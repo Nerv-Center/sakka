@@ -29,9 +29,9 @@ const filtered = computed(() => {
 <template>
   <div class="flex flex-col h-full">
     <!-- Header -->
-    <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
-      <h1 class="text-xl font-semibold text-gray-900">Components</h1>
-      <p class="text-sm text-gray-500 mt-1">Configure interactive components used in your content.</p>
+    <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
+      <h1 class="text-xl font-semibold text-admin-fg">Components</h1>
+      <p class="text-sm text-admin-muted mt-1">Configure interactive components used in your content.</p>
     </div>
 
     <div class="flex-1 overflow-y-auto p-8">
@@ -54,7 +54,7 @@ const filtered = computed(() => {
           <div
             v-for="c in filtered"
             :key="c.name"
-            class="bg-white border border-gray-200 rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all cursor-pointer"
+            class="bg-admin-surface border border-admin-border rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all cursor-pointer"
             @click="router.push(themeSlug ? `/themes/${themeSlug}/components/${c.name}` : `/components/${c.name}`)"
           >
             <div class="flex items-center gap-3">
@@ -62,15 +62,15 @@ const filtered = computed(() => {
                 <div :class="c.icon" class="text-admin-accent text-xl"></div>
               </div>
               <div class="min-w-0">
-                <h3 class="text-sm font-semibold text-gray-900">{{ c.label }}</h3>
-                <span class="text-xs text-gray-400 font-mono">{{ c.name }}</span>
+                <h3 class="text-sm font-semibold text-admin-fg">{{ c.label }}</h3>
+                <span class="text-xs text-admin-muted font-mono">{{ c.name }}</span>
               </div>
             </div>
-            <p class="text-sm text-gray-500 leading-relaxed">{{ c.description }}</p>
+            <p class="text-sm text-admin-muted leading-relaxed">{{ c.description }}</p>
           </div>
         </div>
 
-        <p v-else class="text-sm text-gray-400 text-center py-12">
+        <p v-else class="text-sm text-admin-muted text-center py-12">
           No components match your search.
         </p>
       </template>

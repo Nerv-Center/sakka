@@ -29,7 +29,7 @@ function resetVar(v: BaseCssVar) {
 </script>
 
 <template>
-  <div v-if="vars.length === 0" class="text-sm text-gray-400">
+  <div v-if="vars.length === 0" class="text-sm text-admin-muted">
     No variables in this group.
   </div>
 
@@ -45,13 +45,13 @@ function resetVar(v: BaseCssVar) {
       <template v-else>
         <div class="min-w-48">
           <div class="flex items-center gap-1 mb-1">
-            <label class="text-xs text-gray-600" :title="varLabel(v.name)">
+            <label class="text-xs text-admin-fg" :title="varLabel(v.name)">
               {{ varLabel(v.name) }}
-              <span class="text-[10px] text-gray-300 font-mono ml-1">--{{ v.name }}</span>
+              <span class="text-[10px] text-admin-muted font-mono ml-1">--{{ v.name }}</span>
             </label>
             <button
               v-if="isChanged(v) && !readOnly"
-              class="text-gray-300 hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
+              class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
               title="Reset to saved value"
               @mousedown.stop
               @click="resetVar(v)"
@@ -64,7 +64,7 @@ function resetVar(v: BaseCssVar) {
           <template v-if="v.kind === 'color'">
             <div class="flex items-center gap-2">
               <button
-                class="w-8 h-8 rounded-md border border-gray-300 p-0 shrink-0"
+                class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
                 :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
                 :style="{ backgroundColor: v.value }"
                 :data-swatch="v.name"
@@ -76,7 +76,7 @@ function resetVar(v: BaseCssVar) {
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-                class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+                class="w-24 px-2 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
               >
             </div>
           </template>
@@ -86,26 +86,26 @@ function resetVar(v: BaseCssVar) {
             <div class="flex items-center gap-2">
               <div
                 v-if="v.value.startsWith('url(')"
-                class="w-8 h-8 rounded-md border border-gray-300 bg-gray-50 overflow-hidden shrink-0"
+                class="w-8 h-8 rounded-md border border-admin-border bg-admin-surface overflow-hidden shrink-0"
               >
                 <img
                   :src="v.value.replace(/^url\(/, '').replace(/\)$/, '')"
                   class="w-full h-full object-cover"
                 >
               </div>
-              <div v-else class="w-8 h-8 rounded-md border border-gray-300 bg-gray-50 flex items-center justify-center shrink-0">
-                <div class="i-carbon-no-image text-sm text-gray-300"></div>
+              <div v-else class="w-8 h-8 rounded-md border border-admin-border bg-admin-surface flex items-center justify-center shrink-0">
+                <div class="i-carbon-no-image text-sm text-admin-muted"></div>
               </div>
               <button
                 v-if="!readOnly"
-                class="px-2.5 py-1.5 text-xs rounded-md border border-gray-300 text-gray-600 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+                class="px-2.5 py-1.5 text-xs rounded-md border border-admin-border text-admin-fg bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
                 @click="emit('pick-image', v.name)"
               >
                 Browse
               </button>
               <button
                 v-if="!readOnly && v.value !== 'none'"
-                class="px-2.5 py-1.5 text-xs rounded-md border border-gray-300 text-gray-400 bg-white hover:bg-gray-50 cursor-pointer transition-colors"
+                class="px-2.5 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
                 @click="emit('update', v.name, 'none')"
               >
                 Clear
@@ -132,7 +132,7 @@ function resetVar(v: BaseCssVar) {
                 :value="v.value"
                 :disabled="readOnly"
                 @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-                class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400 text-right"
+                class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted text-right"
               >
             </div>
           </template>
@@ -145,7 +145,7 @@ function resetVar(v: BaseCssVar) {
               :value="v.value"
               :disabled="readOnly"
               @change="emit('update', v.name, ($event.target as HTMLInputElement).value)"
-              class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+              class="w-48 px-2 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
             >
           </template>
         </div>

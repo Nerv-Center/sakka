@@ -291,7 +291,7 @@ async function handleRemoveBlock(ip: string) {
           </div>
 
           <template v-if="config.enabled">
-            <div class="border-t border-gray-100 mt-3 pt-3 space-y-4">
+            <div class="border-t border-admin-border mt-3 pt-3 space-y-4">
               <RangeSlider
                 :model-value="100 - config.threshold"
                 :min="0" :max="100" :step="5"
@@ -324,23 +324,23 @@ async function handleRemoveBlock(ip: string) {
               </div>
 
               <!-- Provider availability -->
-              <div class="border-t border-gray-100 pt-3">
+              <div class="border-t border-admin-border pt-3">
                 <div class="text-xs font-medium text-admin-muted uppercase tracking-wide mb-2">Intelligence Providers</div>
                 <div class="space-y-1.5">
                   <div class="flex items-center gap-2 text-sm">
-                    <div class="w-1.5 h-1.5 rounded-full" :class="config.abuseipdbKey ? 'bg-emerald-500' : 'bg-gray-300'" />
+                    <div class="w-1.5 h-1.5 rounded-full" :class="config.abuseipdbKey ? 'bg-emerald-500' : 'bg-admin-muted'" />
                     <span :class="config.abuseipdbKey ? 'text-admin-fg' : 'text-admin-muted'">AbuseIPDB</span>
                     <Badge v-if="config.abuseipdbKey" variant="emerald" size="xs">Connected</Badge>
                     <span v-else class="text-xs text-admin-muted">Not configured</span>
                   </div>
                   <div class="flex items-center gap-2 text-sm">
-                    <div class="w-1.5 h-1.5 rounded-full" :class="config.crowdsecKey ? 'bg-emerald-500' : 'bg-gray-300'" />
+                    <div class="w-1.5 h-1.5 rounded-full" :class="config.crowdsecKey ? 'bg-emerald-500' : 'bg-admin-muted'" />
                     <span :class="config.crowdsecKey ? 'text-admin-fg' : 'text-admin-muted'">CrowdSec</span>
                     <Badge v-if="config.crowdsecKey" variant="emerald" size="xs">Connected</Badge>
                     <span v-else class="text-xs text-admin-muted">Not configured</span>
                   </div>
                   <div class="flex items-center gap-2 text-sm">
-                    <div class="w-1.5 h-1.5 rounded-full" :class="config.getipintelEmail ? 'bg-emerald-500' : 'bg-gray-300'" />
+                    <div class="w-1.5 h-1.5 rounded-full" :class="config.getipintelEmail ? 'bg-emerald-500' : 'bg-admin-muted'" />
                     <span :class="config.getipintelEmail ? 'text-admin-fg' : 'text-admin-muted'">GetIPIntel</span>
                     <Badge v-if="config.getipintelEmail" variant="emerald" size="xs">Connected</Badge>
                     <span v-else class="text-xs text-admin-muted">Not configured</span>
@@ -373,7 +373,7 @@ async function handleRemoveBlock(ip: string) {
               class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
               :class="activeFilter === stat.key
                 ? `bg-${stat.color}-50 ring-${stat.color}-200`
-                : 'bg-admin-surface ring-gray-200 hover:bg-admin-surface hover:ring-gray-300'"
+                : 'bg-admin-surface ring-admin-border hover:bg-admin-surface hover:ring-admin-muted'"
               @click="setFilter(stat.key)"
             >
               <div class="text-xl font-bold" :class="`text-${stat.color}-600`">{{ stat.count.toLocaleString() }}</div>
@@ -424,7 +424,7 @@ async function handleRemoveBlock(ip: string) {
 
             <table v-else class="w-full text-sm">
               <thead>
-                <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
+                <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
                   <th class="pb-2 font-medium">IP Address</th>
                   <th class="pb-2 font-medium">Reason</th>
                   <th class="pb-2 font-medium">Country</th>
@@ -439,7 +439,7 @@ async function handleRemoveBlock(ip: string) {
                 <tr
                   v-for="event in filteredLiveBlocks"
                   :key="event.ip"
-                  class="border-b border-gray-50 hover:bg-admin-surface/50"
+                  class="border-b border-admin-border hover:bg-admin-surface/50"
                 >
                   <td class="py-2.5 font-mono text-xs text-admin-muted">{{ event.ip }}</td>
                   <td class="py-2.5">
@@ -472,7 +472,7 @@ async function handleRemoveBlock(ip: string) {
             <template v-else>
               <table class="w-full text-sm">
                 <thead>
-                  <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
+                  <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
                     <th class="pb-2 font-medium">IP Address</th>
                     <th class="pb-2 font-medium">Reason</th>
                     <th class="pb-2 font-medium">Country</th>
@@ -488,7 +488,7 @@ async function handleRemoveBlock(ip: string) {
                   <tr
                     v-for="entry in filteredHistoryBlocks"
                     :key="entry.id"
-                    class="border-b border-gray-50 hover:bg-admin-surface/50"
+                    class="border-b border-admin-border hover:bg-admin-surface/50"
                   >
                     <td class="py-2.5 font-mono text-xs text-admin-muted">{{ entry.ip }}</td>
                     <td class="py-2.5">

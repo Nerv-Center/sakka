@@ -70,9 +70,9 @@ function onText(e: Event) {
 
 <template>
   <div class="min-w-48">
-    <label class="text-xs text-gray-600 block mb-1" :title="field.label">
+    <label class="text-xs text-admin-fg block mb-1" :title="field.label">
       {{ field.label }}
-      <span class="text-[10px] text-gray-300 font-mono ml-1">--{{ field.varName }}</span>
+      <span class="text-[10px] text-admin-muted font-mono ml-1">--{{ field.varName }}</span>
     </label>
 
     <!-- Select (font family, weight, density, …) -->
@@ -81,7 +81,7 @@ function onText(e: Event) {
       :value="selectedOption"
       :disabled="readOnly"
       @change="onSelect"
-      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+      class="w-48 px-2 py-1.5 text-xs rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
     >
       <option v-for="o in field.spec.options ?? []" :key="o" :value="o">{{ o }}</option>
     </select>
@@ -103,14 +103,14 @@ function onText(e: Event) {
         :value="value"
         :disabled="readOnly"
         @change="onText"
-        class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent text-right disabled:bg-gray-50 disabled:text-gray-400"
+        class="w-16 px-1.5 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent text-right disabled:bg-admin-bg disabled:text-admin-muted"
       >
     </div>
 
     <!-- Colour swatch + hex (colours normally live in the Colours tab; here for completeness) -->
     <div v-else-if="field.spec.control === 'color'" class="flex items-center gap-2">
       <button
-        class="w-8 h-8 rounded-md border border-gray-300 p-0 shrink-0"
+        class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
         :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
         :style="{ backgroundColor: value }"
         @click="emit('pick-color', field.varName, $event)"
@@ -120,7 +120,7 @@ function onText(e: Event) {
         :value="value"
         :disabled="readOnly"
         @change="onText"
-        class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+        class="w-24 px-2 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
       >
     </div>
 
@@ -131,7 +131,7 @@ function onText(e: Event) {
       :value="value"
       :disabled="readOnly"
       @change="onText"
-      class="w-48 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+      class="w-48 px-2 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
     >
   </div>
 </template>

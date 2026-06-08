@@ -263,7 +263,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
                   @click="updateLayer(layer.id, { position: pos } as Partial<WallpaperLayer>)"
                 ></button>
               </div>
-              <span class="text-xs text-gray-400">{{ layer.position }}</span>
+              <span class="text-xs text-admin-muted">{{ layer.position }}</span>
             </div>
 
             <label class="deco-sublabel">Repeat</label>
@@ -441,9 +441,9 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 
     <!-- Empty state -->
     <div v-else class="deco-empty">
-      <div class="i-carbon-image text-2xl text-gray-200 mb-1"></div>
-      <div class="text-xs text-gray-400 mb-1">No decoration layers</div>
-      <div class="text-xs text-gray-300 mb-3 leading-relaxed px-2 text-center">
+      <div class="i-carbon-image text-2xl text-admin-muted mb-1"></div>
+      <div class="text-xs text-admin-muted mb-1">No decoration layers</div>
+      <div class="text-xs text-admin-muted mb-3 leading-relaxed px-2 text-center">
         Add images to overlay on your background &mdash; characters, patterns, ornaments.
       </div>
     </div>

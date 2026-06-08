@@ -33,7 +33,7 @@ function tagStyle(tag: string): string {
     case 'title': return 'bg-blue-100 text-blue-600' // theme-token-allow: change-type palette
     case 'body': return 'bg-purple-100 text-purple-600'
     case 'tags': return 'bg-teal-100 text-teal-600'
-    case 'summary': return 'bg-gray-200 text-admin-muted'
+    case 'summary': return 'bg-gray-200 text-admin-muted' // theme-token-allow: change-type palette
     case 'publish': return 'bg-emerald-100 text-emerald-600'
     case 'unpublish': return 'bg-amber-100 text-amber-600'
     default: return 'bg-admin-surface text-admin-muted'

@@ -99,18 +99,18 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col h-full">
     <!-- Toolbar -->
-    <div class="h-12 border-b border-gray-200 flex items-center gap-3 px-4 shrink-0">
+    <div class="h-12 border-b border-admin-border flex items-center gap-3 px-4 shrink-0">
       <button
-        class="text-xs text-gray-500 hover:text-gray-700 flex items-center gap-1 bg-transparent border-none cursor-pointer"
+        class="text-xs text-admin-muted hover:text-admin-fg flex items-center gap-1 bg-transparent border-none cursor-pointer"
         @click="router.push('/library')"
       >
         <div class="i-carbon-arrow-left text-sm"></div>
         Library
       </button>
 
-      <div class="w-px h-5 bg-gray-200"></div>
+      <div class="w-px h-5 bg-admin-border"></div>
 
-      <span class="text-sm font-medium text-gray-900">{{ moduleName }}.typ</span>
+      <span class="text-sm font-medium text-admin-fg">{{ moduleName }}.typ</span>
 
       <span v-if="isDirty" class="text-[10px] text-amber-500 font-medium">unsaved</span>
       <span v-else-if="saveStatus === 'saved'" class="text-[10px] text-green-500">saved</span>
@@ -119,11 +119,11 @@ onBeforeUnmount(() => {
 
       <!-- Detected exports -->
       <div v-if="exports.length > 0" class="hidden sm:flex items-center gap-1.5 mr-2">
-        <span class="text-[10px] text-gray-400">Exports:</span>
+        <span class="text-[10px] text-admin-muted">Exports:</span>
         <span
           v-for="exp in exports"
           :key="exp"
-          class="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded"
+          class="text-[10px] px-1.5 py-0.5 bg-admin-surface text-admin-muted rounded"
         >{{ exp }}</span>
       </div>
 
@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
     <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
     <!-- Editor -->
-    <div v-if="loading" class="flex-1 flex items-center justify-center text-sm text-gray-400">
+    <div v-if="loading" class="flex-1 flex items-center justify-center text-sm text-admin-muted">
       Loading...
     </div>
     <div v-else ref="editorRef" class="flex-1 overflow-hidden"></div>

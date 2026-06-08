@@ -293,7 +293,7 @@ const MODES = computed(() =>
       <label class="bg-label">Background Color</label>
       <div class="flex items-center gap-2">
         <button
-          class="w-8 h-8 rounded-md border border-gray-300 p-0 shrink-0"
+          class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
           :class="readOnly ? 'cursor-default' : 'cursor-pointer'"
           :style="{ backgroundColor: bgColor }"
           @click="showColorPicker = !showColorPicker"
@@ -302,7 +302,7 @@ const MODES = computed(() =>
           type="text"
           :value="bgColor"
           :disabled="readOnly"
-          class="w-24 px-2 py-1.5 text-xs rounded-md border border-gray-300 font-mono bg-white outline-none focus:border-admin-accent disabled:bg-gray-50 disabled:text-gray-400"
+          class="w-24 px-2 py-1.5 text-xs rounded-md border border-admin-border font-mono bg-admin-surface outline-none focus:border-admin-accent disabled:bg-admin-bg disabled:text-admin-muted"
           @change="emit('update:bgColor', ($event.target as HTMLInputElement).value)"
         >
         <button
@@ -330,7 +330,7 @@ const MODES = computed(() =>
           v-for="preset in CSS_BG_PRESETS"
           :key="preset.name"
           :disabled="readOnly"
-          class="h-8 rounded border border-gray-200 cursor-pointer transition-all hover:border-admin-accent hover:scale-105 p-0"
+          class="h-8 rounded border border-admin-border cursor-pointer transition-all hover:border-admin-accent hover:scale-105 p-0"
           :style="{ background: preset.value }"
           :title="preset.name"
           @click="applyPreset(preset.value)"
@@ -360,8 +360,8 @@ const MODES = computed(() =>
         <img :src="wallpaperUrl" class="bg-image-thumb" alt="Background">
       </div>
       <div v-else class="bg-image-empty">
-        <div class="i-carbon-image text-lg text-gray-300"></div>
-        <span class="text-xs text-gray-300">No image selected</span>
+        <div class="i-carbon-image text-lg text-admin-muted"></div>
+        <span class="text-xs text-admin-muted">No image selected</span>
       </div>
       <div class="flex gap-2 mt-2 mb-3">
         <button
@@ -406,7 +406,7 @@ const MODES = computed(() =>
               @click="emit('update:bgProp', 'bg-position', pos)"
             ></button>
           </div>
-          <span class="text-xs text-gray-400">{{ bgPosition }}</span>
+          <span class="text-xs text-admin-muted">{{ bgPosition }}</span>
         </div>
 
         <!-- Repeat -->

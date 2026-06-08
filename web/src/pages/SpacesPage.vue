@@ -136,12 +136,12 @@ const themeOptions = computed(() => [
           <EmptyState v-if="spaces.length === 0" compact>No spaces yet.</EmptyState>
           <template v-else>
             <!-- Column headers -->
-            <div class="flex items-center gap-3 pb-2 border-b border-gray-100 text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
+            <div class="flex items-center gap-3 pb-2 border-b border-admin-border text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
               <div class="flex-1">Space</div>
               <div>Theme</div>
               <div class="w-20 text-right">Categories</div>
             </div>
-            <div class="divide-y divide-gray-100">
+            <div class="divide-y divide-admin-border">
               <ItemRow v-for="sb in spaces" :key="sb.slug">
                 <div class="flex-1 min-w-0 cursor-pointer" @click="router.push(`/spaces/${sb.slug}`)">
                   <div class="text-sm font-medium text-admin-fg hover:text-admin-accent transition-colors">{{ sb.name }}</div>

@@ -49,7 +49,7 @@ onMounted(loadHoneypot)
 
         <table v-else class="w-full text-sm">
           <thead>
-            <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-gray-100">
+            <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
               <th class="pb-2 font-medium">IP Address</th>
               <th class="pb-2 font-medium">User Agent</th>
               <th class="pb-2 font-medium text-right">Hits</th>
@@ -62,7 +62,7 @@ onMounted(loadHoneypot)
             <tr
               v-for="entry in honeypotEntries"
               :key="entry.ip"
-              class="border-b border-gray-50 hover:bg-admin-surface/50"
+              class="border-b border-admin-border hover:bg-admin-surface/50"
             >
               <td class="py-2.5 font-mono text-xs text-admin-muted">{{ entry.ip }}</td>
               <td class="py-2.5 text-xs text-admin-muted max-w-xs truncate">{{ entry.user_agent }}</td>

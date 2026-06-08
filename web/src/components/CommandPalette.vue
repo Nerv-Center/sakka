@@ -507,7 +507,7 @@ onMounted(() => {
       <!-- Panel -->
       <div class="relative w-full max-w-2xl mx-4 bg-admin-surface rounded-xl shadow-2xl overflow-hidden">
         <!-- Search input row -->
-        <div class="flex items-center px-4 border-b border-gray-100">
+        <div class="flex items-center px-4 border-b border-admin-border">
           <div class="i-carbon-search text-admin-muted text-lg shrink-0" />
           <input
             ref="inputRef"

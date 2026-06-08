@@ -115,7 +115,7 @@ async function saveSettings() {
             </div>
           </div>
 
-          <div class="border-t border-gray-100 pt-3.5 space-y-3">
+          <div class="border-t border-admin-border pt-3.5 space-y-3">
             <label class="flex items-center gap-3 cursor-pointer">
               <input
                 v-model="showLicenseFooter"
@@ -170,7 +170,7 @@ async function saveSettings() {
             class="inline-block w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
             :class="lspStatus.path
               ? 'bg-emerald-500'
-              : tinymistLsp ? 'bg-amber-500' : 'bg-gray-300'"
+              : tinymistLsp ? 'bg-amber-500' : 'bg-admin-muted'"
           ></span>
           <div v-if="lspStatus.path" class="text-admin-muted">
             Detected at <code class="font-mono text-admin-fg">{{ lspStatus.path }}</code>

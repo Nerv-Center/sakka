@@ -72,7 +72,7 @@ const hasSelections = computed(() =>
     </template>
 
     <!-- Search -->
-    <div class="px-5 py-3 border-b border-gray-100 shrink-0">
+    <div class="px-5 py-3 border-b border-admin-border shrink-0">
       <div class="relative">
         <div class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-sm pointer-events-none"></div>
         <input

@@ -39,7 +39,7 @@ const IMAGE_STYLES = [
 <template>
   <template v-if="activeGroup === 'style'">
     <!-- Shape -->
-    <label class="text-xs font-medium text-gray-600 block mb-2">Shape</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">Shape</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="s in SHAPES"
@@ -47,7 +47,7 @@ const IMAGE_STYLES = [
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.shape ?? 'soft') === s.value
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'shape', s.value)"
       >
         <span class="text-xs font-medium">{{ s.label }}</span>
@@ -56,7 +56,7 @@ const IMAGE_STYLES = [
     </div>
 
     <!-- Depth -->
-    <label class="text-xs font-medium text-gray-600 block mb-2">Depth</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">Depth</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="d in DEPTHS"
@@ -64,7 +64,7 @@ const IMAGE_STYLES = [
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.depth ?? 'subtle') === d.value
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'depth', d.value)"
       >
         <span class="text-xs font-medium">{{ d.label }}</span>
@@ -73,7 +73,7 @@ const IMAGE_STYLES = [
     </div>
 
     <!-- Borders -->
-    <label class="text-xs font-medium text-gray-600 block mb-2">Borders</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">Borders</label>
     <div class="flex flex-col gap-1.5">
       <button
         v-for="b in BORDERS"
@@ -81,7 +81,7 @@ const IMAGE_STYLES = [
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.borders ?? 'hairline') === b.value
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'borders', b.value)"
       >
         <span class="text-xs font-medium">{{ b.label }}</span>
@@ -91,8 +91,8 @@ const IMAGE_STYLES = [
   </template>
 
   <template v-if="activeGroup === 'image'">
-    <label class="text-xs font-medium text-gray-600 block mb-2">Image Style</label>
-    <p class="text-[10px] text-gray-400 mb-3">Default cover image treatment for cards across the site. Spaces can override per-space.</p>
+    <label class="text-xs font-medium text-admin-fg block mb-2">Image Style</label>
+    <p class="text-[10px] text-admin-muted mb-3">Default cover image treatment for cards across the site. Spaces can override per-space.</p>
     <div class="flex flex-col gap-1.5">
       <button
         v-for="s in IMAGE_STYLES"
@@ -100,7 +100,7 @@ const IMAGE_STYLES = [
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.image_style ?? 'dominant') === s.value
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'image_style', s.value)"
       >
         <span class="text-xs font-medium">{{ s.label }}</span>

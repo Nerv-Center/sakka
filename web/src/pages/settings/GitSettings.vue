@@ -220,7 +220,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-gray-300"></span>
+            <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-admin-muted"></span>
             <span v-if="status.initialized">{{ status.total_versions }} version{{ status.total_versions === 1 ? '' : 's' }} saved</span>
             <span v-else>Not initialized</span>
           </div>

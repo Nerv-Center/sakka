@@ -22,8 +22,8 @@ const fitOptions = [
 <template>
   <!-- Layout -->
   <template v-if="activeGroup === 'layout'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Max height</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Max height</label>
       <input
         type="range"
         min="200" max="1000" step="50"
@@ -31,12 +31,12 @@ const fitOptions = [
         class="flex-1 accent-admin-accent"
         @input="emit('update', 'max_height', ($event.target as HTMLInputElement).value)"
       />
-      <span class="text-xs text-gray-500 w-12 text-right tabular-nums">
+      <span class="text-xs text-admin-muted w-12 text-right tabular-nums">
         {{ config.max_height ?? '500' }}px
       </span>
     </div>
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Image fit</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Image fit</label>
       <div class="flex gap-1.5">
         <button
           v-for="opt in fitOptions"
@@ -45,7 +45,7 @@ const fitOptions = [
           class="flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
           :class="(config.object_fit ?? 'contain') === opt.value
             ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-            : 'bg-white border-gray-200 text-gray-400 hover:border-gray-300 hover:text-gray-500'"
+            : 'bg-admin-surface border-admin-border text-admin-muted hover:border-admin-muted hover:text-admin-fg'"
           @click="emit('update', 'object_fit', opt.value)"
         >
           <span class="w-7 h-7" v-html="opt.icon"></span>
@@ -57,8 +57,8 @@ const fitOptions = [
 
   <!-- Controls -->
   <template v-if="activeGroup === 'controls'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Show arrows</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Show arrows</label>
       <input
         type="checkbox"
         class="shrink-0 cursor-pointer accent-admin-accent"
@@ -66,8 +66,8 @@ const fitOptions = [
         @change="emit('update', 'show_arrows', ($event.target as HTMLInputElement).checked ? 'true' : 'false')"
       />
     </div>
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Show dots</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Show dots</label>
       <input
         type="checkbox"
         class="shrink-0 cursor-pointer accent-admin-accent"
@@ -79,8 +79,8 @@ const fitOptions = [
 
   <!-- Animation -->
   <template v-if="activeGroup === 'animation'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Transition speed</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Transition speed</label>
       <input
         type="range"
         min="100" max="1000" step="50"
@@ -88,7 +88,7 @@ const fitOptions = [
         class="flex-1 accent-admin-accent"
         @input="emit('update', 'transition_speed', ($event.target as HTMLInputElement).value)"
       />
-      <span class="text-xs text-gray-500 w-14 text-right tabular-nums">
+      <span class="text-xs text-admin-muted w-14 text-right tabular-nums">
         {{ config.transition_speed ?? '300' }}ms
       </span>
     </div>

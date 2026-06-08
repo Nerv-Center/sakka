@@ -320,7 +320,7 @@ const categoryOptions = computed(() =>
           <EmptyState v-if="modules.length === 0" compact>
             No library modules yet. Create one to share reusable Typst functions across posts.
           </EmptyState>
-          <div v-else class="divide-y divide-gray-100">
+          <div v-else class="divide-y divide-admin-border">
             <div
               v-for="m in modules"
               :key="m.name"
