@@ -59,4 +59,27 @@ describe('InheritIndicator', () => {
     await w.get('[data-testid="inherit-reset"]').trigger('click')
     expect(w.emitted('update:override')!.at(-1)).toEqual([''])
   })
+
+  // Regression (found via MCP runtime check): when the INSTANCE DEFAULT is empty
+  // — the common fresh-instance case — the switch must still engage and reveal
+  // the control row so the user can pick a value. Previously `overriding` was
+  // derived purely from isOverridden(value); the empty seed read as "unset" and
+  // the switch silently reverted, making the setting impossible to override.
+  it('can override even when the instance default is empty (switch engages, control appears)', async () => {
+    const w = mount(InheritIndicator, {
+      props: { descriptor: theme, instanceDefault: '', override: null, themes: ['codex', 'terminal'] },
+      global: {
+        stubs: {
+          SettingControl: {
+            props: ['descriptor', 'modelValue', 'themes'],
+            template: '<input class="ctl" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+          },
+        },
+      },
+    })
+    expect(w.find('.ctl').exists()).toBe(false)            // starts inherited
+    await w.get('[data-testid="inherit-switch"]').trigger('click')
+    expect(w.find('.ctl').exists()).toBe(true)             // switch engaged → row 2 visible
+    expect(w.find('[data-testid="inherit-reset"]').exists()).toBe(true)
+  })
 })

@@ -13,7 +13,7 @@
  *   - editing the control    → emits the edited value
  *   - Reset / switch off      → emits '' (empty string = inherit)
  */
-import { computed } from 'vue'
+import { ref, watch } from 'vue'
 import type { SettingDescriptor } from './settings-registry'
 import { isOverridden } from './settings-registry'
 import SettingControl from './SettingControl.vue'
@@ -29,11 +29,28 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:override': [value: string] }>()
 
-const overriding = computed(() => isOverridden(props.descriptor, props.override))
+// Local override state. Initialised from the stored value, but the switch owns
+// the on/off transition directly — so an inheritable whose INSTANCE DEFAULT is
+// empty can still be overridden (the seed is empty, yet row 2 stays open for the
+// user to pick a value). Deriving this purely from isOverridden(value) made the
+// switch un-toggleable whenever the default was empty (the common fresh-instance
+// case), which is the bug this fixes.
+const overriding = ref(isOverridden(props.descriptor, props.override))
+watch(() => props.override, (v) => {
+  // Reflect an externally-set override (e.g. initial load / reload) as "on".
+  // Never force "off" here — that's the switch's / Reset's job.
+  if (isOverridden(props.descriptor, v)) overriding.value = true
+})
 
 function onSwitch(on: boolean) {
-  // ON → seed the override with the current default; OFF → clear (inherit).
+  overriding.value = on
+  // ON → seed the override with the current default (may be empty); OFF → clear.
   emit('update:override', on ? props.instanceDefault : '')
+}
+
+function reset() {
+  overriding.value = false
+  emit('update:override', '')
 }
 </script>
 
@@ -49,7 +66,7 @@ function onSwitch(on: boolean) {
       </span>
       <span v-else data-testid="inherit-default" class="inherit-default-note">
         Default: {{ instanceDefault || '(default)' }}
-        <button data-testid="inherit-reset" class="inherit-reset" @click="emit('update:override', '')">Reset</button>
+        <button data-testid="inherit-reset" class="inherit-reset" @click="reset">Reset</button>
       </span>
 
       <ToggleSwitch
