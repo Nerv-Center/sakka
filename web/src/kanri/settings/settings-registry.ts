@@ -10,7 +10,7 @@
 //     GET /settings response (config.* / runtime_settings.*) and written via
 //     updateSettings(); `instanceField` names the UpdateSettings field.
 //   - space overrides are nullable typed columns on the `spaces` row, surfaced
-//     on SpaceInfo and written via updateSpace(); `spaceField` names the column.
+//     on SpaceInfo and written via updateSpaceSettings(); `spaceField` names the column.
 //   - effective value at a space = spaceOverride ?? instanceDefault.
 //
 // v1 inheritable set = theme, default_visibility, default_license ONLY. `layout`
@@ -42,8 +42,6 @@ export interface SettingDescriptor {
   instanceField?: string
   /** SpaceInfo column (the per-space override). Required for space + inheritable. */
   spaceField?: string
-  /** When true, this row appears in a SPACE surface only for an instance admin. */
-  adminOnlyInSpace?: boolean
 }
 
 // The v1 registry. Intentionally small — adoption is incremental (per the
@@ -87,16 +85,6 @@ export const SETTINGS_REGISTRY: SettingDescriptor[] = [
     spaceField: 'description',
   },
   {
-    key: 'space_type', label: 'Type', group: 'Identity',
-    scope: 'space', kind: 'scalar', control: 'select',
-    options: [
-      { name: 'Blog', slug: 'blog' },
-      { name: 'Wiki', slug: 'wiki' },
-      { name: 'Notes', slug: 'notes' },
-    ],
-    spaceField: 'space_type',
-  },
-  {
     key: 'visibility', label: 'Space visibility', group: 'Identity',
     scope: 'space', kind: 'scalar', control: 'select',
     hint: "This space's own discoverability (distinct from default post visibility).",
@@ -108,19 +96,6 @@ export const SETTINGS_REGISTRY: SettingDescriptor[] = [
     spaceField: 'visibility',
   },
 
-  // ── Space surface, instance-admin only (infra assignment pointers) ───────
-  {
-    key: 'git_remote', label: 'Git remote', group: 'Infrastructure',
-    scope: 'space', kind: 'scalar', control: 'text',
-    hint: 'Named remote this space mirrors to. Instance-admin only.',
-    spaceField: 'git_remote', adminOnlyInSpace: true,
-  },
-  {
-    key: 'backend_name', label: 'Storage backend', group: 'Infrastructure',
-    scope: 'space', kind: 'scalar', control: 'text',
-    hint: 'Named media backend for this space. Instance-admin only.',
-    spaceField: 'backend_name', adminOnlyInSpace: true,
-  },
 ]
 
 /**

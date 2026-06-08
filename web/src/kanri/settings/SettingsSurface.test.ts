@@ -1,18 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
-import { ref } from 'vue'
 import type { SpaceInfo } from '@/api/types'
-
-// Auth: default admin; tests flip user.value.role to exercise adminOnlyInSpace.
-const user = ref<{ role: string } | null>({ role: 'admin' })
-vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ user, isAdmin: { get value() { return user.value?.role === 'admin' } } }),
-}))
 
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
-  updateSpace: vi.fn(),
+  updateSpaceSettings: vi.fn(),
   getSpace: vi.fn(),
 }))
 
@@ -41,7 +34,6 @@ const SPACE: SpaceInfo = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  user.value = { role: 'admin' }
   vi.mocked(getSettings).mockResolvedValue(SETTINGS as never)
   vi.mocked(getSpace).mockResolvedValue(SPACE as never)
 })
@@ -84,21 +76,11 @@ describe('SettingsSurface', () => {
     expect(indKeys).toEqual(expect.arrayContaining(['theme', 'default_visibility', 'default_license']))
     const ctlKeys = w.findAll('.control').map(c => c.attributes('data-key'))
     expect(ctlKeys).toContain('name')
+    expect(ctlKeys).toContain('description')
     expect(ctlKeys).toContain('visibility')
-  })
-
-  it('space scope as instance admin: adminOnlyInSpace rows (git_remote) DO render', async () => {
-    user.value = { role: 'admin' }
-    const w = await mountSurface(SPACE)
-    const ctlKeys = w.findAll('.control').map(c => c.attributes('data-key'))
-    expect(ctlKeys).toContain('git_remote')
-  })
-
-  it('space scope as a non-admin: adminOnlyInSpace rows are hidden', async () => {
-    user.value = { role: 'user' }
-    const w = await mountSurface(SPACE)
-    const ctlKeys = w.findAll('.control').map(c => c.attributes('data-key'))
+    // Infra + space_type are not space-admin-editable; they must not appear.
     expect(ctlKeys).not.toContain('git_remote')
     expect(ctlKeys).not.toContain('backend_name')
+    expect(ctlKeys).not.toContain('space_type')
   })
 })

@@ -7,21 +7,18 @@
  *   - instance: plain controls; instance-only + inheritable rows, all sections.
  *   - space:    a subset — inheritable rows wear the Inherited/Overridden
  *               indicator; instance-only sections vanish; the space-only
- *               Identity rows appear. adminOnlyInSpace rows (git/CDN assignment)
- *               render only for an instance admin.
+ *               Identity rows appear.
  *
  * Reads: instance defaults from getSettings(); space overrides from getSpace()
  * (nullable columns on SpaceInfo). The effective/inherited state is derived in
  * the frontend — no new read API. Writes: instance → updateSettings(); space →
- * updateSpace(). Theme's space override is a SpaceInfo column write here (the
- * theme_assignments routing is handled by the existing updateSpace path).
+ * updateSpaceSettings() (space-admin endpoint; excludes infra + space_type).
  */
 import { ref, computed, onMounted } from 'vue'
-import { getSettings, updateSettings, getSpace, updateSpace } from '@/api/client'
-import type { SpaceInfo, SettingsResponse, UpdateSettings, UpdateSpace } from '@/api/types'
-import { useAuth } from '@/composables/useAuth'
+import { getSettings, updateSettings, getSpace, updateSpaceSettings } from '@/api/client'
+import type { SpaceInfo, SettingsResponse, UpdateSettings, SpaceSettingsUpdate } from '@/api/types'
 import {
-  SETTINGS_REGISTRY, scopeApplies, effectiveValue,
+  SETTINGS_REGISTRY, scopeApplies,
   type SettingDescriptor,
 } from './settings-registry'
 import InheritIndicator from './InheritIndicator.vue'
@@ -34,15 +31,12 @@ import { toErrorMessage } from '@/utils/error'
 
 const props = withDefaults(defineProps<{ scope?: SpaceInfo | null }>(), { scope: null })
 
-const { isAdmin } = useAuth()
-
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
 const savedFlash = ref(false)
 
 const settings = ref<SettingsResponse | null>(null)
-const space = ref<SpaceInfo | null>(null)
 
 // Working copy of instance default values, keyed by descriptor.key.
 const instanceValues = ref<Record<string, string>>({})
@@ -53,13 +47,7 @@ const themes = computed(() => settings.value?.themes ?? [])
 
 // ── Which rows render at this scope ──────────────────────────────────────────
 const applies = computed(() => scopeApplies(props.scope?.slug ?? null))
-const visibleDescriptors = computed(() =>
-  SETTINGS_REGISTRY.filter(applies.value).filter(d => {
-    // adminOnlyInSpace rows appear in a SPACE only for an instance admin.
-    if (props.scope && d.adminOnlyInSpace) return isAdmin.value
-    return true
-  }),
-)
+const visibleDescriptors = computed(() => SETTINGS_REGISTRY.filter(applies.value))
 
 // Group → descriptors, preserving registry order within a group.
 const groups = computed(() => {
@@ -106,7 +94,6 @@ async function load() {
     if (props.scope) {
       // Re-fetch the authoritative row (props.scope may be a stale list entry).
       const sp = await getSpace(props.scope.slug)
-      space.value = sp
       const ov: Record<string, string | null> = {}
       for (const d of SETTINGS_REGISTRY) {
         if (d.spaceField) ov[d.key] = readSpaceField(d, sp)
@@ -144,29 +131,30 @@ function spaceControlValue(d: SettingDescriptor): string {
   return spaceOverrides.value[d.key] ?? ''
 }
 
-const _effective = effectiveValue // referenced to keep the import meaningful if unused in template
-
 // ── Save ─────────────────────────────────────────────────────────────────────
 async function save() {
   saving.value = true
   error.value = ''
   try {
     if (props.scope) {
-      // Build an UpdateSpace from the space + inheritable override columns.
-      const payload: UpdateSpace = {}
-      for (const d of visibleDescriptors.value) {
-        if (!d.spaceField) continue
-        const raw = spaceOverrides.value[d.key]
-        // Empty string clears an inheritable override (send undefined → keep null
-        // by the backend's `|| undefined` convention). For required identity
-        // fields (name, space_type, visibility) send the value as-is.
-        ;(payload as Record<string, unknown>)[d.spaceField] = raw === '' || raw == null ? undefined : raw
+      // Build the narrow SpaceSettingsUpdate payload.
+      // Identity fields (name, visibility) must always carry a value — fall back
+      // to the existing space value so a blank input never wipes the field.
+      // description sends as-is (empty string is allowed; backend maps ""→None).
+      // Inheritable fields (theme, default_visibility, default_license) send the
+      // override when set, else undefined to clear/inherit.
+      const raw = spaceOverrides.value
+      const payload: SpaceSettingsUpdate = {
+        name: raw['name'] || props.scope.name,
+        description: raw['description'] ?? undefined,
+        visibility: raw['visibility'] || props.scope.visibility,
+        theme: raw['theme'] === '' || raw['theme'] == null ? undefined : raw['theme'],
+        default_visibility: raw['default_visibility'] === '' || raw['default_visibility'] == null
+          ? undefined : raw['default_visibility'],
+        default_license: raw['default_license'] === '' || raw['default_license'] == null
+          ? undefined : raw['default_license'],
       }
-      // name/visibility/space_type must always be sent (they are not nullable).
-      payload.name = spaceOverrides.value['name'] ?? props.scope.name
-      payload.visibility = spaceOverrides.value['visibility'] ?? props.scope.visibility
-      payload.space_type = spaceOverrides.value['space_type'] ?? props.scope.space_type
-      await updateSpace(props.scope.slug, payload)
+      await updateSpaceSettings(props.scope.slug, payload)
     } else {
       const payload: UpdateSettings = {}
       for (const d of visibleDescriptors.value) {
@@ -216,7 +204,7 @@ async function save() {
             :themes="themes"
             @update:override="setSpaceOverride(d, $event)"
           />
-          <!-- Space scope + identity/infra → a plain control bound to the column. -->
+          <!-- Space scope + identity → a plain control bound to the column. -->
           <FormField v-else-if="scope" :label="d.label" :hint="d.hint">
             <SettingControl
               :descriptor="d"
