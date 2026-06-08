@@ -293,6 +293,7 @@ export interface SiteConfig {
   locale: string | null
   date_format: string | null
   default_license: string | null
+  default_visibility: string | null
   editor?: EditorConfig
   allow_custom_js: boolean
   show_license_footer: boolean
@@ -316,6 +317,7 @@ export interface UpdateSettings {
   locale?: string
   date_format?: string
   default_license?: string
+  default_visibility?: string
   editor_tinymist_lsp?: boolean
   show_license_footer?: boolean
   show_license_badge?: boolean

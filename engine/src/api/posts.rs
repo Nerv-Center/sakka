@@ -766,16 +766,25 @@ pub async fn create(
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
 
-    // Resolve visibility: payload > space default > "public"
+    // Resolve visibility: payload > space default > instance default > "public".
+    // The DB `spaces` row is authoritative; `_space.toml` is a generated/legacy
+    // artifact that can drift, so the post-create default reads the DB row
+    // to keep the create default aligned with everything that renders.
     let default_vis = {
-        let space_toml = state.project_dir.join("content").join(&space).join("_space.toml");
-        if let Ok(content) = std::fs::read_to_string(&space_toml) {
-            toml::from_str::<sakka_content::content::space::SpaceConfig>(&content)
-                .ok()
-                .and_then(|c| c.default_visibility)
-                .unwrap_or_else(|| "public".to_string())
+        let space_row_vis = sakka_db::spaces::get(&state.pool, &space)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.default_visibility);
+        if let Some(v) = space_row_vis {
+            v
         } else {
-            "public".to_string()
+            sakka_db::settings::get(&state.pool, sakka_db::settings::SITE_DEFAULT_VISIBILITY)
+                .await
+                .ok()
+                .flatten()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "public".to_string())
         }
     };
 
@@ -1821,6 +1830,120 @@ pub(crate) mod tests {
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
         }).await;
+    }
+
+    /// FIX A regression: post-create must read the DEFAULT post visibility from
+    /// the authoritative DB `spaces` row, not the hand-authored `_space.toml`.
+    ///
+    /// The DB row says default_visibility='unlisted' and NO `_space.toml` exists.
+    /// A create with no explicit visibility must default to 'unlisted'.
+    /// (Before the fix, the absent TOML fell back to 'public'.)
+    #[tokio::test]
+    async fn create_uses_db_default_visibility_not_space_toml() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_vis",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "author").await.unwrap();
+
+        // Space row with an 'unlisted' default — and deliberately no _space.toml.
+        let _ = sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, sections_json: None,
+            cover: None, cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: Some("unlisted".into()),
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+        }).await;
+
+        // The category directory must exist (create() checks cat_dir.exists()).
+        std::fs::create_dir_all(
+            tmp.path().join("content").join("blog").join("general"),
+        ).unwrap();
+
+        // AuthUser.role is the system-level role ("user"/"admin"), not the
+        // space-level role. require_content_creator accepts "user" | "admin".
+        let user = AuthUser { id: user_id, username: "author_vis".into(), role: "user".into() };
+
+        let result = create(
+            State(state.clone()),
+            Extension(user),
+            Path(("blog".into(), "general".into())),
+            Json(CreatePost {
+                title: "Hello".into(),
+                slug: None, tags: None, summary: None, draft: Some(true),
+                body: "= Hi".into(), publish_at: None,
+                visibility: None,    // no explicit visibility → inherit the space default
+                sticky: None, parent_category: None, parent_slug: None,
+                license: None, cover: None,
+            }),
+        ).await;
+
+        let info = result.expect("create should succeed").0;
+        assert_eq!(
+            info.visibility, "unlisted",
+            "new post must inherit the DB space default_visibility, got '{}'", info.visibility,
+        );
+    }
+
+    /// FIX A regression (instance cascade): when the space has NO default_visibility
+    /// but the instance setting `site.default_visibility` is set, the post should
+    /// inherit the instance default.
+    #[tokio::test]
+    async fn create_falls_back_to_instance_default_visibility() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "author_vis2",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, "blog", "author").await.unwrap();
+
+        // Space row with NO default_visibility — instance default should win.
+        let _ = sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
+            space_type: "blog".into(), layout: None, sections_json: None,
+            cover: None, cover_display: None, cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+        }).await;
+
+        // Set the instance default visibility to "unlisted".
+        sakka_db::settings::set(
+            &state.pool, sakka_db::settings::SITE_DEFAULT_VISIBILITY, "unlisted",
+        ).await.unwrap();
+
+        std::fs::create_dir_all(
+            tmp.path().join("content").join("blog").join("general"),
+        ).unwrap();
+
+        let user = AuthUser { id: user_id, username: "author_vis2".into(), role: "user".into() };
+
+        let result = create(
+            State(state.clone()),
+            Extension(user),
+            Path(("blog".into(), "general".into())),
+            Json(CreatePost {
+                title: "Hello2".into(),
+                slug: None, tags: None, summary: None, draft: Some(true),
+                body: "= Hi2".into(), publish_at: None,
+                visibility: None,    // no explicit visibility → inherit instance default
+                sticky: None, parent_category: None, parent_slug: None,
+                license: None, cover: None,
+            }),
+        ).await;
+
+        let info = result.expect("create should succeed").0;
+        assert_eq!(
+            info.visibility, "unlisted",
+            "new post must inherit the instance default_visibility when space has none, got '{}'",
+            info.visibility,
+        );
     }
 
     /// Insert a DB record for a post without an author (no FK constraint).

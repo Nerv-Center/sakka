@@ -15,7 +15,8 @@ pub const SITE_DEFAULT_THEME:  &str = "site.default_theme";
 pub const SITE_LOCALE:         &str = "site.locale";
 pub const SITE_DATE_FORMAT:    &str = "site.date_format";
 pub const SITE_POSTS_PER_PAGE:   &str = "site.posts_per_page";
-pub const SITE_DEFAULT_LICENSE:  &str = "site.default_license";
+pub const SITE_DEFAULT_LICENSE:    &str = "site.default_license";
+pub const SITE_DEFAULT_VISIBILITY: &str = "site.default_visibility";
 
 // Component config keys
 pub const SP_BLUR_AMOUNT:           &str = "component.spoiler.blur_amount";
@@ -138,8 +139,9 @@ pub async fn get_site_overrides(pool: &Pool) -> Result<SiteOverrides> {
         posts_per_page: get(pool, SITE_POSTS_PER_PAGE).await?
             .as_deref()
             .and_then(|v| v.parse().ok()),
-        default_license:  non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
-        footer_text:      non_empty(get(pool, SITE_FOOTER_TEXT).await?),
+        default_license:     non_empty(get(pool, SITE_DEFAULT_LICENSE).await?),
+        default_visibility:  non_empty(get(pool, SITE_DEFAULT_VISIBILITY).await?),
+        footer_text:         non_empty(get(pool, SITE_FOOTER_TEXT).await?),
         admin_bar_style:  non_empty(get(pool, ADMIN_BAR_STYLE).await?),
         homepage_theme:   non_empty(get(pool, HOMEPAGE_THEME).await?),
         show_license_footer: get(pool, SHOW_LICENSE_FOOTER).await?.map(|v| v != "false"),
@@ -471,6 +473,37 @@ pub async fn footer_text(pool: &Pool) -> String {
 mod tests {
     use super::*;
     use crate::init_in_memory;
+
+    #[tokio::test]
+    async fn site_default_visibility_round_trips() {
+        let pool = init_in_memory().await.unwrap();
+        // The key is seeded as empty by the migration; GET should return no value
+        // (empty string → None via non_empty).
+        let before = get_site_overrides(&pool).await.unwrap();
+        assert!(
+            before.default_visibility.is_none(),
+            "default_visibility starts as None (empty seeded value)",
+        );
+
+        // Persist a non-empty value and confirm GET returns it.
+        set(&pool, SITE_DEFAULT_VISIBILITY, "unlisted").await.unwrap();
+        let after = get(&pool, SITE_DEFAULT_VISIBILITY).await.unwrap();
+        assert_eq!(after.as_deref(), Some("unlisted"));
+
+        let overrides = get_site_overrides(&pool).await.unwrap();
+        assert_eq!(
+            overrides.default_visibility.as_deref(), Some("unlisted"),
+            "get_site_overrides must surface the persisted default_visibility",
+        );
+
+        // Clearing back to empty → None again.
+        set(&pool, SITE_DEFAULT_VISIBILITY, "").await.unwrap();
+        let cleared = get_site_overrides(&pool).await.unwrap();
+        assert!(
+            cleared.default_visibility.is_none(),
+            "clearing to empty string yields None from get_site_overrides",
+        );
+    }
 
     #[tokio::test]
     async fn test_get_unknown_key_returns_none() {
