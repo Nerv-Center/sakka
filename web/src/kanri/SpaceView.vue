@@ -11,6 +11,7 @@ import MediaPanel from './panels/MediaPanel.vue'
 import WritePanel from './panels/WritePanel.vue'
 import SettingsPanel from './panels/SettingsPanel.vue'
 import MembersSurface from './panels/MembersSurface.vue'
+import InvitationsSurface from '@/components/invitations/InvitationsSurface.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -64,6 +65,8 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <WritePanel    v-else-if="view === 'write'"    :key="space.slug" :space="space" />
     <SettingsPanel  v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
     <MembersSurface v-else-if="view === 'members'"  :key="space.slug" :scope="space" />
+    <InvitationsSurface v-else-if="view === 'invitations' && canManage" :key="space.slug" :scope="space" />
+    <div v-else-if="view === 'invitations'" class="sv-state">You need space-admin access to manage invitations.</div>
     <div v-else class="sv-state">Unknown view.</div>
   </template>
 </template>

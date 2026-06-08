@@ -121,3 +121,16 @@ describe('spaceViewPath', () => {
     expect(ids).toContain('members')
   })
 })
+
+describe('space invitations view', () => {
+  it('SPACE_DOMAINS admin group includes the invitations view', () => {
+    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
+    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+    expect(ids).toContain('invitations')
+  })
+
+  it('resolveNav maps /s/tech/invitations to the space admin domain', () => {
+    const nav = resolveNav('/s/tech/invitations', undefined)
+    expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'invitations', space: 'tech' })
+  })
+})
