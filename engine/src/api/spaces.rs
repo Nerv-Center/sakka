@@ -615,6 +615,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn space_settings_update_clears_override_when_sent_empty() {
+        // Regression: sending Some("") for default_license / default_visibility
+        // must clear the existing DB override (set the column to NULL).
+        // Previously the frontend omitted empty values entirely (undefined →
+        // omitted by JSON.stringify), so the backend's `if let Some(…)` branch
+        // never fired and the old value stayed in the DB.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "clear-test").await;
+
+        // Seed the space with known override values.
+        let mut row = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must exist after creation");
+        row.default_license = Some("CC-BY-4.0".to_string());
+        row.default_visibility = Some("unlisted".to_string());
+        sakka_db::spaces::update(&state.pool, &space_slug, &row)
+            .await
+            .unwrap();
+
+        // Grant space-admin to a regular user.
+        let sa_id = create_user(&state, "sa-clear", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        // Call update_settings with empty strings — the backend must clear both columns.
+        let _ = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: None,
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: Some("".to_string()),
+                default_license: Some("".to_string()),
+            }),
+        )
+        .await
+        .expect("clearing overrides via empty string must succeed");
+
+        // Re-fetch from DB: both columns must be None (cleared).
+        let after = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must still exist after settings update");
+
+        assert!(
+            after.default_license.is_none(),
+            "default_license must be cleared when sent as empty string; got {:?}",
+            after.default_license,
+        );
+        assert!(
+            after.default_visibility.is_none(),
+            "default_visibility must be cleared when sent as empty string; got {:?}",
+            after.default_visibility,
+        );
+    }
+
+    #[tokio::test]
     async fn space_settings_update_preserves_infra_fields() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;

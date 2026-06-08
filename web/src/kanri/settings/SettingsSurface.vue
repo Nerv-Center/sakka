@@ -141,26 +141,29 @@ async function save() {
       // Identity fields (name, visibility) must always carry a value — fall back
       // to the existing space value so a blank input never wipes the field.
       // description sends as-is (empty string is allowed; backend maps ""→None).
-      // Inheritable fields (theme, default_visibility, default_license) send the
-      // override when set, else undefined to clear/inherit.
+      // Inheritable fields (theme, default_visibility, default_license): send ''
+      // when cleared so the backend receives Some("") and clears the override.
+      // Sending undefined would be omitted by JSON.stringify, causing the backend
+      // to skip the field entirely (if let Some(…)) and leave the DB value in
+      // place — making Reset a no-op on reload.
       const raw = spaceOverrides.value
       const payload: SpaceSettingsUpdate = {
         name: raw['name'] || props.scope.name,
         description: raw['description'] ?? undefined,
         visibility: raw['visibility'] || props.scope.visibility,
-        theme: raw['theme'] === '' || raw['theme'] == null ? undefined : raw['theme'],
-        default_visibility: raw['default_visibility'] === '' || raw['default_visibility'] == null
-          ? undefined : raw['default_visibility'],
-        default_license: raw['default_license'] === '' || raw['default_license'] == null
-          ? undefined : raw['default_license'],
+        theme: raw['theme'] ?? '',
+        default_visibility: raw['default_visibility'] ?? '',
+        default_license: raw['default_license'] ?? '',
       }
       await updateSpaceSettings(props.scope.slug, payload)
     } else {
       const payload: UpdateSettings = {}
       for (const d of visibleDescriptors.value) {
         if (!d.instanceField) continue
+        // Always include the field value, even when empty. The backend treats
+        // Some("") as "clear this setting"; omitting (undefined) means "skip".
         ;(payload as Record<string, unknown>)[d.instanceField] =
-          instanceValues.value[d.key] === '' ? undefined : instanceValues.value[d.key]
+          instanceValues.value[d.key] ?? ''
       }
       await updateSettings(payload)
     }

@@ -10,7 +10,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import SettingsSurface from './SettingsSurface.vue'
-import { getSettings, getSpace } from '@/api/client'
+import { getSettings, getSpace, updateSpaceSettings, updateSettings } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
@@ -52,6 +52,55 @@ async function mountSurface(scope: SpaceInfo | null) {
   await flushPromises()
   return w
 }
+
+describe('SettingsSurface — save payload correctness', () => {
+  it('space scope: Reset/clear sends empty string (not omitted) for inheritable fields', async () => {
+    vi.mocked(updateSpaceSettings).mockResolvedValue({} as never)
+    const w = await mountSurface(SPACE)
+
+    // Call setSpaceOverride to clear the three inheritable fields
+    // (simulates InheritIndicator emitting Reset for each).
+    const vm = w.vm as unknown as {
+      setSpaceOverride: (d: { key: string }, v: string) => void
+    }
+    vm.setSpaceOverride({ key: 'theme' }, '')
+    vm.setSpaceOverride({ key: 'default_visibility' }, '')
+    vm.setSpaceOverride({ key: 'default_license' }, '')
+
+    await w.find('button.btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]
+    // '' MUST be present — not undefined — so JSON.stringify serialises the field
+    // and the backend receives Some(""), which clears the DB override.
+    expect(payload.theme).toBe('')
+    expect(payload.default_visibility).toBe('')
+    expect(payload.default_license).toBe('')
+  })
+
+  it('instance scope: cleared value sends empty string (not omitted)', async () => {
+    vi.mocked(updateSettings).mockResolvedValue({} as never)
+    const w = await mountSurface(null)
+
+    // setInstanceValue is an internal function in script setup.
+    // Vue Test Utils exposes all setup bindings on w.vm directly.
+    const vm = w.vm as unknown as {
+      setInstanceValue: (d: { key: string }, v: string) => void
+    }
+    // Clear default_license (simulates the user clearing the field and saving).
+    vm.setInstanceValue({ key: 'default_license' }, '')
+
+    await w.find('button.btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledOnce()
+    const [payload] = vi.mocked(updateSettings).mock.calls[0]
+    // '' MUST be present so the backend's `if let Some(v)` branch fires and
+    // stores "" (which is read back as None / cleared).
+    expect((payload as Record<string, unknown>).default_license).toBe('')
+  })
+})
 
 describe('SettingsSurface', () => {
   it('instance scope (null): renders plain controls, no indicators, header reads INSTANCE', async () => {
