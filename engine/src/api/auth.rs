@@ -455,11 +455,39 @@ pub async fn register(
         }
     }
 
-    // --- Atomically consume invitation if used ---
-    // Uses `claim()` — a single UPDATE...RETURNING — to eliminate the
-    // TOCTOU race between find_valid and a separate mark_used call.
+    // --- Atomically consume invitation if used, then record + grant ---
+    // `claim()` is a single UPDATE...RETURNING — no TOCTOU between find_valid
+    // and a separate mark_used. After consuming we (1) grant the per-space role
+    // for space-scoped invites, (2) record who redeemed which invite (Pillar 2),
+    // and (3) write the redemption audit row.
     if let Some(ref hash) = inv_hash {
         sakka_db::invitations::claim(pool, hash).await?;
+
+        if let Some(ref inv) = invitation {
+            // (1) Grant the per-space role when the invite is scoped to a space.
+            //     The system role stays `user`; the capability lives in this row.
+            if inv.scope_type == "space"
+                && let Some(ref space_slug) = inv.scope_value
+                && matches!(inv.role.as_str(), "reader" | "author" | "editor" | "space-admin")
+            {
+                sakka_db::permissions::set(pool, user_id, space_slug, &inv.role).await?;
+            }
+
+            // (2) Per-redemption record (the "who" the counter lacks).
+            let _ = sakka_db::invitations::record_redemption(pool, hash, user_id, ip.as_deref()).await;
+
+            // (3) Redemption audit row linking redeemer -> invite.
+            let detail = serde_json::json!({
+                "scope_type":  inv.scope_type,
+                "scope_value": inv.scope_value,
+                "role":        inv.role,
+            }).to_string();
+            let _ = sakka_db::audit::log(
+                pool, Some(user_id),
+                sakka_db::audit::actions::INVITE_REDEEM,
+                Some("invitation"), Some(hash), Some(&detail), ip.as_deref(),
+            ).await;
+        }
     }
 
     // --- Create session ---
@@ -1916,6 +1944,109 @@ mod tests {
                 prop_assert!(validate_password(&s).is_err());
             }
         }
+    }
+
+    // --- Task 11: space-scoped invite grants per-space role + redemption audit ---
+
+    /// Register a user via an optional invitation token and return the
+    /// AuthResponse. Uses loopback IP and assumes a first user has already been
+    /// created (so bootstrap mode is off). If no admin exists yet (user_count=0),
+    /// the caller is responsible for setting up state correctly.
+    async fn register_with_invite(
+        state: Arc<AppState>,
+        username: &str,
+        invitation_token: Option<&str>,
+    ) -> Result<axum::response::Response, ApiError> {
+        register(
+            State(state),
+            Extension(crate::api::ClientIp(Some("127.0.0.1".to_string()))),
+            Json(RegisterRequest {
+                username:         username.to_string(),
+                password:         "password12345".to_string(),
+                invitation_token: invitation_token.map(str::to_string),
+                setup_token:      None,
+                email:            None,
+            }),
+        ).await
+    }
+
+    #[tokio::test]
+    async fn space_scoped_invite_grants_per_space_role_and_logs_redemption() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let pool = state.pool.clone();
+
+        // Create an admin so we are out of bootstrap mode.
+        let ph = hash_password("adminpass12345").unwrap();
+        sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
+            .await.unwrap();
+
+        // A space-scoped invite for "tech" at role "author" (created directly).
+        let raw = "redeem-raw-token-abc";
+        let hash = sha256_hex(raw);
+        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
+            token_hash: &hash, email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        // Register a new user redeeming that invite.
+        let resp = register_with_invite(state.clone(), "newjoiner", Some(raw))
+            .await
+            .expect("registration with a valid space invite succeeds");
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let auth: AuthResponse = serde_json::from_slice(&body).unwrap();
+        let new_user_id = auth.user.id;
+
+        // 1. Per-space role granted from the invite scope.
+        let perm = sakka_db::permissions::get(&pool, new_user_id, "tech").await.unwrap()
+            .expect("a per-space row must be granted");
+        assert_eq!(perm.role, "author");
+
+        // 2. Redemption recorded with the redeemer identity.
+        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash).await.unwrap();
+        assert_eq!(redemptions.len(), 1);
+        assert_eq!(redemptions[0].user_id, new_user_id);
+
+        // 3. An invite.redeem audit row links creator-invite-redeemer.
+        let audit = sakka_db::audit::list(&pool, 20, 0).await.unwrap();
+        assert!(audit.iter().any(|r|
+            r.action == sakka_db::audit::actions::INVITE_REDEEM
+            && r.user_id == Some(new_user_id)
+            && r.resource_id.as_deref() == Some(hash.as_str())
+        ), "an invite.redeem audit row must link the redeemer to the invite");
+    }
+
+    #[tokio::test]
+    async fn non_space_invite_does_not_create_stray_space_grant() {
+        // A site-scoped invite must NOT create any space_permissions row.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let pool = state.pool.clone();
+
+        // Create admin to exit bootstrap mode.
+        let ph = hash_password("adminpass12345").unwrap();
+        sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
+            .await.unwrap();
+
+        let raw = "site-invite-token-xyz";
+        let hash = sha256_hex(raw);
+        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
+            token_hash: &hash, email: None, role: "editor", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "site", scope_value: None,
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let resp = register_with_invite(state.clone(), "sitejoiner", Some(raw))
+            .await
+            .expect("registration with a site invite succeeds");
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let auth: AuthResponse = serde_json::from_slice(&body).unwrap();
+        let new_user_id = auth.user.id;
+
+        // No stray space grant.
+        let perms = sakka_db::permissions::list_for_user(&pool, new_user_id).await.unwrap();
+        assert!(perms.is_empty(), "site-scoped invite must not create any space_permissions row; got: {perms:?}");
     }
 
     // --- page_bg_effect resolution ──────────────────────────────────────────
