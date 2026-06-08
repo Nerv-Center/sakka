@@ -20,10 +20,13 @@ const props = withDefaults(defineProps<{
   quickEditSaving: boolean
   /** Enable tree mode — indented title column with expand/collapse */
   tree?: boolean
+  /** Space-scoped view: show only the category in Location, drop the type badge. */
+  hideSpace?: boolean
 }>(), {
   includeTags: () => [],
   excludeTags: () => [],
   tree: false,
+  hideSpace: false,
 })
 
 const emit = defineEmits<{
@@ -482,9 +485,9 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
           </td>
 
           <td v-if="isVisible('location')" class="py-2.5 px-4">
-            <div class="font-mono text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
+            <div class="font-mono text-xs text-admin-muted">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</div>
             <Badge
-              v-if="spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
+              v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
               :variant="spaceTypeMap[post.space]"
               size="xs"
               class="mt-0.5"
@@ -499,6 +502,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
           <td v-if="isVisible('status')" class="py-2.5 px-4">
             <div class="flex items-center gap-1 flex-wrap">
               <Badge
+                dot
                 :variant="post.draft ? 'draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'scheduled' : 'published'"
               >{{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}</Badge>
               <Badge v-if="post.sticky" variant="pinned" size="xs" title="Pinned">Pinned</Badge>
@@ -514,16 +518,10 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               <button
                 v-for="tag in post.tags"
                 :key="tag"
-                class="inline-block px-1.5 py-0.5 rounded text-xs bg-transparent border-none cursor-pointer p-0 transition-colors"
-                :class="includeTags.includes(tag)
-                  ? 'bg-teal-100 text-teal-700'
-                  : excludeTags.includes(tag)
-                    ? 'bg-red-100 text-red-700'
-                    : 'bg-admin-accent-soft text-admin-muted hover:bg-teal-50 hover:text-teal-600'"
+                class="post-tag"
+                :class="includeTags.includes(tag) ? 'post-tag--inc' : excludeTags.includes(tag) ? 'post-tag--exc' : ''"
                 @click="emit('toggle-include-tag', tag)"
-              >
-                {{ tag }}
-              </button>
+              >{{ tag }}</button>
             </div>
           </td>
           <td class="py-2.5 px-4 text-right">
@@ -566,3 +564,28 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
     </table>
   </div>
 </template>
+
+<style scoped>
+/* Distinctive tag chips — accent #pills (was muted plain text). Include /
+   exclude states reuse the status tokens; color-mix keeps them readable in
+   both light and dark. */
+.post-tag {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px 2px 7px; border-radius: 6px;
+  font-size: 11.5px; line-height: 1.4; cursor: pointer; transition: 0.12s;
+  background: var(--admin-accent-soft); color: var(--admin-accent);
+  border: 1px solid color-mix(in srgb, var(--admin-accent) 22%, transparent);
+}
+.post-tag::before { content: "#"; opacity: 0.55; margin-right: 1px; }
+.post-tag:hover { border-color: var(--admin-accent); }
+.post-tag--inc {
+  background: color-mix(in srgb, var(--admin-success) 16%, transparent);
+  color: var(--admin-success);
+  border-color: color-mix(in srgb, var(--admin-success) 40%, transparent);
+}
+.post-tag--exc {
+  background: color-mix(in srgb, var(--admin-danger) 16%, transparent);
+  color: var(--admin-danger);
+  border-color: color-mix(in srgb, var(--admin-danger) 40%, transparent);
+}
+</style>

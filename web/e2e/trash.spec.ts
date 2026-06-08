@@ -47,7 +47,7 @@ function makeTrashedPost(slug: string) {
 
 // --- Route mocks ---
 
-/** Mock /api/posts (the "all posts" endpoint used by ContentPage). */
+/** Mock /api/posts (the public "all posts" feed). */
 async function mockAllPosts(page: Page, slugs: string[]) {
   await page.route('**/api/posts', route => {
     if (route.request().method() === 'GET') {

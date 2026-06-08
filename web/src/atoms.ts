@@ -25,9 +25,11 @@ export const atoms: Atom[] = [
     icon: 'i-carbon-document',
     category: 'content',
     requiredRole: 'user',
-    ownScroll: true,
+    // PostsPanel is block content (no flex-1 inner-scroll region): the shell
+    // surface scrolls it, matching /s/:space/posts. ownScroll would collapse it.
+    ownScroll: false,
     views: {
-      admin: () => import('@/pages/ContentPage.vue'),
+      admin: () => import('@/pages/PostsPage.vue'),
     },
   },
   {
