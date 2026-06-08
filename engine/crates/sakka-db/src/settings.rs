@@ -313,12 +313,17 @@ pub async fn invite_role_ceiling(pool: &Pool, space_slug: &str) -> String {
 }
 
 /// The per-space `max_uses` cap. Cascade: per-space override -> global -> 25.
+///
+/// Always returns at least 1. A stored value of `"0"` or a negative number is
+/// floored to 1 so that `clamp(1, cap)` in the invitation handler can never
+/// panic with "min > max".
 pub async fn invite_max_uses_cap(pool: &Pool, space_slug: &str) -> i64 {
     cascade_get(pool, space_slug, "max_uses_cap", INVITE_MAX_USES_CAP, "25")
         .await
         .trim()
         .parse()
         .unwrap_or(25)
+        .max(1)
 }
 
 /// The per-space invite TTL cap in hours. Cascade: per-space override -> global -> 720.
@@ -923,6 +928,30 @@ mod invite_policy_tests {
         set(&pool, &space_invite_key("cooking", "max_uses_cap"), "1").await.unwrap();
         assert_eq!(invite_max_uses_cap(&pool, "cooking").await, 1);
         assert_eq!(invite_max_uses_cap(&pool, "tech").await, 5);
+    }
+
+    /// A stored cap of "0" or a negative value must yield 1, not 0/-N.
+    /// Without the `.max(1)` floor, `clamp(1, 0)` in the invitation handler
+    /// panics with "min > max" and causes a 500.
+    #[tokio::test]
+    async fn max_uses_cap_zero_and_negative_are_floored_to_one() {
+        let pool = init_in_memory().await.unwrap();
+        // "0" parses to 0 → must be floored to 1.
+        set(&pool, INVITE_MAX_USES_CAP, "0").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 1,
+            "cap=\"0\" must yield 1, not 0 (clamp(1,0) panics)");
+        // "-5" parses to -5 → must be floored to 1.
+        set(&pool, INVITE_MAX_USES_CAP, "-5").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 1,
+            "cap=\"-5\" must yield 1, not -5");
+        // Per-space override of "0" is also floored.
+        set(&pool, &space_invite_key("cooking", "max_uses_cap"), "0").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "cooking").await, 1,
+            "per-space cap=\"0\" must yield 1");
+        // A valid positive value passes through unchanged.
+        set(&pool, INVITE_MAX_USES_CAP, "10").await.unwrap();
+        assert_eq!(invite_max_uses_cap(&pool, "tech").await, 10,
+            "positive cap must pass through unchanged");
     }
 
     #[tokio::test]
