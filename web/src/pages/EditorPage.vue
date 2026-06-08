@@ -1,4 +1,9 @@
 <script setup lang="ts">
+/* theme-palette-file: the post editor is a full-viewport (bareLayout) writing
+   room that stays light by design — it frames a literal white blog-preview pane
+   and a CodeMirror surface. Adapting it to dark mode is a separate focused pass
+   (the editor surface + CodeMirror theme decided together), not part of the
+   admin-chrome sweep, so this file is exempt from the gray/accent token rules. */
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {

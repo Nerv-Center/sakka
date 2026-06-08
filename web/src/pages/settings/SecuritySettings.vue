@@ -293,8 +293,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 :key="zone.key"
                 class="rounded-lg p-3 transition-colors"
                 :class="rolePolicies[role][zone.key].allowed
-                  ? 'bg-admin-surface border border-gray-150'
-                  : 'bg-admin-surface border border-gray-100 opacity-60'"
+                  ? 'bg-admin-surface border border-admin-border'
+                  : 'bg-admin-surface border border-admin-border opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
                   <span class="flex items-center gap-1.5 text-xs font-semibold text-admin-fg">
@@ -346,7 +346,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           <div
             v-for="(override, idx) in userOverrides"
             :key="override.userId"
-            class="border border-gray-100 rounded-lg p-3"
+            class="border border-admin-border rounded-lg p-3"
           >
             <div class="flex items-center justify-between mb-3">
               <span class="text-sm font-medium text-admin-fg">{{ override.userId }}</span>
@@ -364,8 +364,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 :key="zone.key"
                 class="rounded-md p-2.5 transition-colors"
                 :class="override.policies[zone.key].allowed
-                  ? 'bg-admin-surface/50 border border-gray-100'
-                  : 'bg-admin-surface border border-gray-100 opacity-60'"
+                  ? 'bg-admin-surface/50 border border-admin-border'
+                  : 'bg-admin-surface border border-admin-border opacity-60'"
               >
                 <div class="flex items-center justify-between mb-1">
                   <span class="flex items-center gap-1.5 text-xs font-medium text-admin-muted">

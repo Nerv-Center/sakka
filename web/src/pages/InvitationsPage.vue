@@ -208,7 +208,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <span class="data-card-label">Expires</span>
               <span class="data-card-value">{{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}</span>
             </div>
-            <div v-if="isActive(row)" class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+            <div v-if="isActive(row)" class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-admin-surface text-admin-muted border-none cursor-pointer hover:bg-admin-surface"
                 @click.stop="selectInvitation(row)"

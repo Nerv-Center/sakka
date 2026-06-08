@@ -122,17 +122,17 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
       />
 
       <div class="flex flex-col gap-2 mb-3">
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.shooting" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, shooting: ($event.target as HTMLInputElement).checked })"
           > Shooting stars
         </label>
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.parallax" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
           > Mouse parallax
         </label>
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.invertColors" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, invertColors: ($event.target as HTMLInputElement).checked })"
           > Light mode (dark dots)
@@ -161,7 +161,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
     <!-- Camouflage options -->
     <template v-if="bgEffect.effect === 'camouflage'">
-      <label class="bgfx-sublabel">Color Scheme <span class="text-gray-300 ml-1">{{ bgEffect.scheme ?? 0 }}</span></label>
+      <label class="bgfx-sublabel">Color Scheme <span class="text-admin-muted ml-1">{{ bgEffect.scheme ?? 0 }}</span></label>
       <div class="bgfx-segmented mb-3">
         <button v-for="s in [0, 1, 2, 3, 4]" :key="s" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.scheme ?? 0) === s ? 'bgfx-seg-active' : ''"
@@ -201,10 +201,10 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
               <input type="color"
                 :value="(bgEffect.customColor1 as string) ?? '#6366f1'"
                 :disabled="readOnly"
-                class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                class="w-6 h-6 rounded border border-admin-border p-0 cursor-pointer"
                 @input="emit('update:bgEffect', { ...bgEffect, customColor1: ($event.target as HTMLInputElement).value })"
               >
-              <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor1 as string) ?? '#6366f1' }}</span>
+              <span class="text-[10px] text-admin-muted font-mono">{{ (bgEffect.customColor1 as string) ?? '#6366f1' }}</span>
             </div>
           </div>
           <div>
@@ -213,10 +213,10 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
               <input type="color"
                 :value="(bgEffect.customColor2 as string) ?? '#ec4899'"
                 :disabled="readOnly"
-                class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                class="w-6 h-6 rounded border border-admin-border p-0 cursor-pointer"
                 @input="emit('update:bgEffect', { ...bgEffect, customColor2: ($event.target as HTMLInputElement).value })"
               >
-              <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customColor2 as string) ?? '#ec4899' }}</span>
+              <span class="text-[10px] text-admin-muted font-mono">{{ (bgEffect.customColor2 as string) ?? '#ec4899' }}</span>
             </div>
           </div>
           <div>
@@ -225,10 +225,10 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
               <input type="color"
                 :value="(bgEffect.customBg as string) ?? '#0a0a14'"
                 :disabled="readOnly"
-                class="w-6 h-6 rounded border border-gray-300 p-0 cursor-pointer"
+                class="w-6 h-6 rounded border border-admin-border p-0 cursor-pointer"
                 @input="emit('update:bgEffect', { ...bgEffect, customBg: ($event.target as HTMLInputElement).value })"
               >
-              <span class="text-[10px] text-gray-400 font-mono">{{ (bgEffect.customBg as string) ?? '#0a0a14' }}</span>
+              <span class="text-[10px] text-admin-muted font-mono">{{ (bgEffect.customBg as string) ?? '#0a0a14' }}</span>
             </div>
           </div>
         </div>
@@ -299,22 +299,22 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
       />
 
       <div class="flex flex-col gap-2 mb-3">
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.showZeppelins ?? true" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showZeppelins: ($event.target as HTMLInputElement).checked })"
           > Zeppelins
         </label>
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.showGalleons ?? true" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showGalleons: ($event.target as HTMLInputElement).checked })"
           > Galleons
         </label>
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.castle ?? true" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, castle: ($event.target as HTMLInputElement).checked })"
           > Castle
         </label>
-        <label class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+        <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="bgEffect.parallax ?? true" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
           > Mouse parallax

@@ -54,7 +54,7 @@ async function toggle(scope: string) {
   <BaseModal :title="`Assign: ${theme}`" :width="440" @close="emit('close')">
     <div class="px-5 py-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
-      <p class="text-xs text-gray-400 mb-3">
+      <p class="text-xs text-admin-muted mb-3">
         Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.
       </p>
 
@@ -97,7 +97,7 @@ async function toggle(scope: string) {
         <span class="assign-current">{{ currentThemeFor('invitation') }}</span>
       </div>
 
-      <div class="text-[10px] text-gray-400 uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
+      <div class="text-[10px] text-admin-muted uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
 
       <template v-for="sp in spaces" :key="sp.slug">
         <div
@@ -108,13 +108,13 @@ async function toggle(scope: string) {
           <input type="checkbox" :checked="isAssigned(`space.${sp.slug}`)" class="pointer-events-none accent-admin-accent">
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium">{{ sp.name || sp.slug }}</div>
-            <div class="text-[10px] text-gray-400">{{ sp.space_type || 'blog' }}</div>
+            <div class="text-[10px] text-admin-muted">{{ sp.space_type || 'blog' }}</div>
           </div>
           <span class="assign-current">{{ currentThemeFor(`space.${sp.slug}`) }}</span>
         </div>
       </template>
 
-      <p v-if="spaces.length === 0" class="text-xs text-gray-400 py-3 text-center">No spaces yet.</p>
+      <p v-if="spaces.length === 0" class="text-xs text-admin-muted py-3 text-center">No spaces yet.</p>
     </div>
     <template #footer>
       <button class="btn-secondary" @click="emit('close')">Done</button>

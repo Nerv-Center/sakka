@@ -450,7 +450,7 @@ async function onDelete(id: number) {
       <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-admin-muted py-4 text-center">
         No passkeys registered yet.
       </div>
-      <div class="divide-y divide-gray-100">
+      <div class="divide-y divide-admin-border">
         <ItemRow v-for="pk in passkeys" :key="pk.id">
           <div class="i-carbon-fingerprint text-xl text-admin-muted shrink-0"></div>
           <div class="flex-1 min-w-0">

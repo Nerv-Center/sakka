@@ -20,6 +20,17 @@
 //   dark-blue-on-dark in dark mode. Flags `*-{indigo,blue,sky}-NNN` utilities;
 //   use the admin-accent tokens instead (`text-admin-accent`, ...).
 //
+// Rule 3 — raw gray utility class or solid bg-white in chrome.
+//   The admin surfaces/text/borders are tokens that flip in dark mode. A raw
+//   `text-gray-600`, `bg-gray-50`, `border-gray-200`, or solid `bg-white`
+//   ignores the theme and renders light-on-light (or fixed gray) in dark mode.
+//   Flags `*-gray-NNN` utilities and bare `bg-white`. Translucent white
+//   (`bg-white/30`) is a legitimate overlay on dark elements and is NOT
+//   flagged. Use the admin tokens (`text-admin-fg`/`-muted`, `bg-admin-surface`,
+//   `border-admin-border`, …); for an always-dark element use `bg-admin-rail-bg`
+//   + `bg-white/NN` dividers. Categorical/data grays (chart fills, status dots)
+//   and literal previews/swatches use the escape hatches below.
+//
 // Escape hatches:
 //   - per line:  a trailing  /* theme-token-allow: <reason> */  (also honoured
 //     on the line directly above, for template attributes that can't carry an
@@ -50,6 +61,14 @@ const HEX_RE = /#[0-9a-fA-F]{6}\b/g
 // shade — `text-indigo-600`, `bg-blue-50`, `border-b-sky-500`, etc. The
 // leading `-` anchors it to a utility prefix so prose never matches.
 const ACCENT_UTIL_RE = /-(indigo|blue|sky)-(50|100|200|300|400|500|600|700|800|900)\b/g
+
+// Rule 3: a gray utility at a numbered shade (`text-gray-600`, `bg-gray-50`,
+// `border-gray-200`, `from-gray-100`, …) or a SOLID `bg-white`. The leading `-`
+// anchors gray to a utility prefix so prose never matches. The `(?!\/)`
+// lookahead lets translucent white (`bg-white/30`) through — that's a
+// legitimate overlay on dark elements, not light-on-light chrome.
+const GRAY_UTIL_RE = /-gray-(50|100|200|300|400|500|600|700|800|900)\b/g
+const SOLID_WHITE_RE = /\bbg-white\b(?!\/)/g
 
 /**
  * Build the map of forbidden literal -> [token names] from admin-tokens.css.
@@ -128,6 +147,37 @@ export function scanAccentUtilities(text, file = '<input>') {
   return out
 }
 
+/**
+ * Rule 3. Scan one .vue file for raw gray utility classes / solid bg-white.
+ * Skips <style> blocks (this rule targets template utility classes; raw CSS
+ * grays are out of scope). Whole-file allowlist via the palette-file marker;
+ * per-line via the allow marker on the line or the line directly above.
+ * Returns an array of { kind:'gray-utility', file, line, matches, text }.
+ */
+export function scanGrayUtilities(text, file = '<input>') {
+  if (text.includes(ALLOW_FILE)) return []
+  const out = []
+  const lines = text.split('\n')
+  let inStyle = false
+  lines.forEach((line, i) => {
+    if (/<style[\s>]/.test(line)) inStyle = true
+    if (!inStyle) {
+      const prev = i > 0 ? lines[i - 1] : ''
+      if (!(line.includes(ALLOW_LINE) || prev.includes(ALLOW_LINE))) {
+        const matches = [
+          ...[...line.matchAll(GRAY_UTIL_RE)].map((m) => m[0].replace(/^-/, '')),
+          ...[...line.matchAll(SOLID_WHITE_RE)].map((m) => m[0]),
+        ]
+        if (matches.length) {
+          out.push({ kind: 'gray-utility', file, line: i + 1, matches: [...new Set(matches)], text: line.trim() })
+        }
+      }
+    }
+    if (line.includes('</style>')) inStyle = false
+  })
+  return out
+}
+
 function vueFiles(dir) {
   const out = []
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -147,6 +197,7 @@ export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE }
     const text = readFileSync(f, 'utf8')
     violations.push(...scanFileText(text, forbidden, rel))
     violations.push(...scanAccentUtilities(text, rel))
+    violations.push(...scanGrayUtilities(text, rel))
   }
   return { forbidden, violations }
 }
@@ -165,6 +216,7 @@ function main() {
 
   const inlined = violations.filter((v) => v.kind === 'inlined-token')
   const utils = violations.filter((v) => v.kind === 'accent-utility')
+  const grays = violations.filter((v) => v.kind === 'gray-utility')
 
   if (inlined.length) {
     console.error(
@@ -195,6 +247,22 @@ function main() {
     console.error('\n  Categorical/data colour (badge, chart, type map)? Mark the line with a')
     console.error(`  /* ${ALLOW_LINE}: <reason> */ comment (or the line above), or — for a`)
     console.error(`  component that is wholly a colour palette — add /* ${ALLOW_FILE}: <reason> */.\n`)
+  }
+
+  if (grays.length) {
+    console.error(`\n✖ ${grays.length} raw gray utility / solid bg-white class(es).\n`)
+    console.error('  These ignore the admin theme and render light-on-light (or fixed gray) in')
+    console.error('  dark mode. Use the admin tokens (text-admin-fg / text-admin-muted,')
+    console.error('  bg-admin-surface, border-admin-border, ...); for an always-dark element use')
+    console.error('  bg-admin-rail-bg with bg-white/NN dividers:\n')
+    for (const v of grays) {
+      console.error(`  ${v.file}:${v.line}`)
+      console.error(`    ${v.matches.join(', ')}`)
+      console.error(`    | ${v.text}`)
+    }
+    console.error('\n  Literal preview / swatch / data-visual (chart fill, status dot, font sample)?')
+    console.error(`  Mark the line with a /* ${ALLOW_LINE}: <reason> */ comment (or the line`)
+    console.error(`  above), or — for a whole preview/palette component — add /* ${ALLOW_FILE}: <reason> */.\n`)
   }
 
   if (violations.length) process.exit(1)

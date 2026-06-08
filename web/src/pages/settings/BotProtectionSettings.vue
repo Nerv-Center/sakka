@@ -432,7 +432,7 @@ function formatTime(ts: number) {
 
       <!-- Advanced: Blocked IPs list -->
       <SectionCard v-if="advancedOpen && honeypotEntries.length > 0" title="Blocked IPs">
-        <div class="divide-y divide-gray-100 -mx-5 -mb-5">
+        <div class="divide-y divide-admin-border -mx-5 -mb-5">
           <div
             v-for="entry in honeypotEntries"
             :key="entry.ip"

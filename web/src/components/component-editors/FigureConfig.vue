@@ -26,7 +26,7 @@ const ALIGNS = [
 <template>
   <template v-if="activeGroup === 'style'">
     <!-- Style picker -->
-    <label class="text-xs font-medium text-gray-600 block mb-2">Figure Style</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">Figure Style</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="s in STYLES"
@@ -34,7 +34,7 @@ const ALIGNS = [
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
         :class="(config.style ?? 'none') === s.value
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
-          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+          : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
         @click="emit('update', 'style', s.value)"
       >
         <span class="text-xs font-medium">{{ s.label }}</span>
@@ -43,15 +43,15 @@ const ALIGNS = [
     </div>
 
     <!-- Caption alignment -->
-    <label class="text-xs font-medium text-gray-600 block mb-1.5">Caption Alignment</label>
-    <div class="flex rounded-md border border-gray-200 overflow-hidden">
+    <label class="text-xs font-medium text-admin-fg block mb-1.5">Caption Alignment</label>
+    <div class="flex rounded-md border border-admin-border overflow-hidden">
       <button
         v-for="a in ALIGNS"
         :key="a.value"
         class="flex-1 px-2 py-1.5 text-xs border-none cursor-pointer transition-colors capitalize"
         :class="(config.caption_align ?? 'center') === a.value
           ? 'bg-admin-accent-soft text-admin-accent font-medium'
-          : 'bg-white text-gray-500 hover:bg-gray-50'"
+          : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'"
         @click="emit('update', 'caption_align', a.value)"
       >{{ a.label }}</button>
     </div>

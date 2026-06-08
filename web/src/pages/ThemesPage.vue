@@ -252,7 +252,7 @@ function isDarkTheme(slug: string): boolean {
               <div class="theme-meta">
                 <span>{{ t.templates.length }} templates</span>
                 <template v-if="themeUsage(t.slug).usedBy.length > 0">
-                  <span class="text-gray-300">&middot;</span>
+                  <span class="text-admin-muted">&middot;</span>
                   <span>{{ themeUsage(t.slug).usedBy.length }} {{ themeUsage(t.slug).usedBy.length === 1 ? 'space' : 'spaces' }}</span>
                 </template>
               </div>
@@ -308,11 +308,11 @@ function isDarkTheme(slug: string): boolean {
         </router-link>
       </div>
 
-      <div v-else-if="search" class="text-center py-8 text-gray-400 text-sm">
+      <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">
         No themes matching "{{ search }}"
       </div>
 
-      <div v-else class="text-center py-12 text-gray-400">
+      <div v-else class="text-center py-12 text-admin-muted">
         <div class="text-3xl mb-2">No themes yet</div>
         <p class="text-sm">Create your first theme to get started.</p>
       </div>

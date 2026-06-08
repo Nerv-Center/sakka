@@ -309,7 +309,7 @@ function formatDate(ts: number): string {
             <span class="data-card-label">Created</span>
             <span class="data-card-value">{{ formatDate(row.created_at) }}</span>
           </div>
-          <div class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+          <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
             <select
               :value="row.role"
               class="flex-1 text-xs border border-admin-border rounded px-1.5 py-1 bg-admin-surface"

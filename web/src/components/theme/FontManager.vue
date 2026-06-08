@@ -81,22 +81,22 @@ function formatSize(bytes: number): string {
     <!-- Font list -->
     <div v-if="families.length > 0" class="mb-3">
       <div v-for="fam in families" :key="fam.family" class="mb-2">
-        <div class="text-xs font-medium text-gray-700 mb-1" :style="{ fontFamily: `'${fam.family}', sans-serif` }">
+        <div class="text-xs font-medium text-admin-fg mb-1" :style="{ fontFamily: `'${fam.family}', sans-serif` }">
           {{ fam.family }}
         </div>
         <div class="space-y-0.5">
           <div
             v-for="file in fam.files"
             :key="file.filename"
-            class="flex items-center gap-2 text-[11px] text-gray-500 py-0.5 px-2 rounded hover:bg-gray-50 group"
+            class="flex items-center gap-2 text-[11px] text-admin-muted py-0.5 px-2 rounded hover:bg-admin-accent-soft group"
           >
             <span class="font-mono truncate flex-1">{{ file.filename }}</span>
-            <span class="text-gray-300">{{ file.format }}</span>
-            <span class="text-gray-300">{{ file.weight }}</span>
-            <span class="text-gray-300">{{ formatSize(file.size) }}</span>
+            <span class="text-admin-muted">{{ file.format }}</span>
+            <span class="text-admin-muted">{{ file.weight }}</span>
+            <span class="text-admin-muted">{{ formatSize(file.size) }}</span>
             <button
               v-if="!readOnly"
-              class="text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+              class="text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
               :disabled="deleting === file.filename"
               @click="removeFont(file.filename)"
             >
@@ -113,12 +113,12 @@ function formatSize(bytes: number): string {
     <div
       v-if="!readOnly"
       class="border border-dashed rounded-md p-3 text-center transition-colors"
-      :class="dragOver ? 'border-admin-accent bg-admin-accent-soft' : 'border-gray-300 hover:border-gray-400'"
+      :class="dragOver ? 'border-admin-accent bg-admin-accent-soft' : 'border-admin-border hover:border-admin-muted'"
       @dragover.prevent="dragOver = true"
       @dragleave="dragOver = false"
       @drop.prevent="onDrop"
     >
-      <label class="cursor-pointer text-xs text-gray-500 hover:text-gray-700">
+      <label class="cursor-pointer text-xs text-admin-muted hover:text-admin-fg">
         <span v-if="uploading">Uploading…</span>
         <span v-else>
           Drop font files here or
@@ -133,7 +133,7 @@ function formatSize(bytes: number): string {
           @change="onFileInput"
         >
       </label>
-      <div class="text-[10px] text-gray-300 mt-1">.woff2 only — max 10 MB</div>
+      <div class="text-[10px] text-admin-muted mt-1">.woff2 only — max 10 MB</div>
     </div>
 
     <!-- Error -->

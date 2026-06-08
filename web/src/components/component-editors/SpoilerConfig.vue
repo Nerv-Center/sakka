@@ -118,30 +118,30 @@ function clearPatternImage() {
 
   <!-- Box mode -->
   <template v-if="activeGroup === 'box'">
-    <div class="flex items-center gap-4 py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 w-32 shrink-0">Overlay colors</label>
+    <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Overlay colors</label>
       <div
-        class="w-6 h-6 rounded border border-gray-300 shrink-0"
+        class="w-6 h-6 rounded border border-admin-border shrink-0"
         :style="{ background: config.placeholder_bg ?? '#111111' }"
         title="Background"
       ></div>
       <div
-        class="w-6 h-6 rounded border border-gray-300 shrink-0"
+        class="w-6 h-6 rounded border border-admin-border shrink-0"
         :style="{ background: config.placeholder_fg ?? '#ffffff' }"
         title="Foreground"
       ></div>
-      <span class="text-[10px] text-gray-400">Edit in Style &rsaquo; Colors</span>
+      <span class="text-[10px] text-admin-muted">Edit in Style &rsaquo; Colors</span>
     </div>
 
     <!-- Pattern selector -->
-    <div class="py-2 border-b border-gray-100 last:border-0">
-      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Pattern</label>
+    <div class="py-2 border-b border-admin-border last:border-0">
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Pattern</label>
       <div class="flex flex-wrap gap-1.5 items-center">
         <button
           v-for="pat in ['none', 'stripes', 'crosshatch', 'dots']"
           :key="pat"
           class="w-8 h-8 rounded border-2 cursor-pointer shrink-0 overflow-hidden"
-          :class="(config.placeholder_pattern ?? 'none') === pat ? 'border-admin-accent' : 'border-gray-300 hover:border-gray-400'"
+          :class="(config.placeholder_pattern ?? 'none') === pat ? 'border-admin-accent' : 'border-admin-border hover:border-admin-muted'"
           :title="pat"
           :style="{
             background: config.placeholder_bg ?? '#111111',
@@ -159,7 +159,7 @@ function clearPatternImage() {
         <!-- Custom image swatch -->
         <label
           class="w-8 h-8 rounded border-2 cursor-pointer shrink-0 overflow-hidden flex items-center justify-center relative"
-          :class="(config.placeholder_pattern ?? 'none') === 'image' ? 'border-admin-accent' : 'border-gray-300 hover:border-gray-400'"
+          :class="(config.placeholder_pattern ?? 'none') === 'image' ? 'border-admin-accent' : 'border-admin-border hover:border-admin-muted'"
           :style="(config.placeholder_pattern ?? 'none') === 'image' && config.placeholder_image
             ? { backgroundImage: `url('${config.placeholder_image}')`, backgroundSize: 'cover', background: '' }
             : { background: config.placeholder_bg ?? '#111111' }"
@@ -181,8 +181,8 @@ function clearPatternImage() {
   <!-- Label settings -->
   <template v-if="activeGroup === 'text'">
     <!-- Preset chips -->
-    <div class="py-2 border-b border-gray-100">
-      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Preset</label>
+    <div class="py-2 border-b border-admin-border">
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Preset</label>
       <div class="flex flex-wrap gap-1.5">
         <button
           v-for="preset in PRESETS"
@@ -190,15 +190,15 @@ function clearPatternImage() {
           class="text-xs px-2.5 py-1 rounded-full border cursor-pointer transition-colors"
           :class="activePreset === preset.key
             ? 'bg-admin-accent text-admin-accent-fg border-admin-accent'
-            : 'bg-white text-gray-700 border-gray-300 hover:border-admin-accent'"
+            : 'bg-admin-surface text-admin-fg border-admin-border hover:border-admin-accent'"
           @click="selectPreset(preset.key)"
         >{{ preset.label }}</button>
       </div>
     </div>
 
     <!-- Icon picker -->
-    <div class="py-2 border-b border-gray-100">
-      <label class="text-xs font-medium text-gray-600 mb-1.5 block">Button icon</label>
+    <div class="py-2 border-b border-admin-border">
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Button icon</label>
       <div class="flex gap-1.5 items-center">
         <button
           v-for="icon in ICON_OPTIONS"
@@ -206,7 +206,7 @@ function clearPatternImage() {
           class="w-8 h-8 rounded border-2 cursor-pointer flex items-center justify-center text-base transition-colors"
           :class="activeIcon === icon
             ? 'border-admin-accent bg-admin-accent-soft'
-            : 'border-gray-200 hover:border-gray-400 bg-white'"
+            : 'border-admin-border hover:border-admin-muted bg-admin-surface'"
           @click="selectIcon(icon)"
         >{{ icon || '—' }}</button>
       </div>
@@ -215,7 +215,7 @@ function clearPatternImage() {
     <!-- i18n translations (collapsible) -->
     <div class="py-2">
       <button
-        class="flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer bg-transparent border-none p-0 hover:text-admin-accent"
+        class="flex items-center gap-1.5 text-xs font-medium text-admin-fg cursor-pointer bg-transparent border-none p-0 hover:text-admin-accent"
         @click="showI18n = !showI18n"
       >
         <span class="transition-transform" :class="showI18n ? 'rotate-90' : ''">▸</span>
@@ -223,11 +223,11 @@ function clearPatternImage() {
       </button>
       <div v-if="showI18n" class="mt-2 space-y-1.5">
         <div v-for="lang in LANGUAGES" :key="lang.code" class="flex items-center gap-2">
-          <span class="text-xs text-gray-500 w-6 shrink-0 font-mono">{{ lang.code }}</span>
+          <span class="text-xs text-admin-muted w-6 shrink-0 font-mono">{{ lang.code }}</span>
           <input
             type="text"
             :value="translations[lang.code] ?? ''"
-            class="flex-1 text-xs px-2 py-1 rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
+            class="flex-1 text-xs px-2 py-1 rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             :placeholder="lang.label"
             maxlength="200"
             @input="updateTranslation(lang.code, ($event.target as HTMLInputElement).value)"
@@ -249,7 +249,7 @@ function clearPatternImage() {
       @update:model-value="emit('update', 'mosaic_block_size', String($event))"
     />
     <div class="flex items-center gap-3 py-2">
-      <span class="text-xs font-semibold text-gray-700 uppercase tracking-wide">Censored blur</span>
+      <span class="text-xs font-semibold text-admin-fg uppercase tracking-wide">Censored blur</span>
       <ToggleSwitch
         :model-value="censorBlurEnabled"
         @update:model-value="toggleCensorBlur($event)"

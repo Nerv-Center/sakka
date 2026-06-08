@@ -280,7 +280,7 @@ function save() {
           v-model="editCode"
           :placeholder="editType === 'css' ? ':root { --accent: #e63946; }' : '// Your custom JavaScript here'"
           spellcheck="false"
-          class="w-full min-h-[280px] border border-admin-border rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-gray-900 text-gray-100"
+          class="w-full min-h-[280px] border border-admin-border rounded px-3 py-2.5 font-mono text-[13px] leading-relaxed resize-y focus:outline-none focus:border-admin-accent bg-admin-rail-bg text-white"
         ></textarea>
       </div>
       <div class="px-5 py-1 text-[11px] text-admin-muted">

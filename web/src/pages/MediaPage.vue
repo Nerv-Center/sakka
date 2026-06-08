@@ -701,7 +701,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           <Transition name="fade">
             <div v-if="spaceDropdownOpen" class="absolute z-30 mt-1 w-full bg-admin-surface border border-admin-border rounded-lg shadow-lg overflow-hidden">
               <div class="fixed inset-0 z-[-1]" @click="closeSpaceDropdown"></div>
-              <div class="p-2 border-b border-gray-100">
+              <div class="p-2 border-b border-admin-border">
                 <input
                   v-model="spaceSearchQuery"
                   type="text"
@@ -1064,33 +1064,33 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
               <!-- Metadata -->
               <div class="mt-2">
-                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">Type</span>
                   <span class="text-admin-fg font-medium">{{ selected.content_type }}</span>
                 </div>
-                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">Size</span>
                   <span class="text-admin-fg font-medium">{{ formatSize(selected.size) }}</span>
                 </div>
-                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">Uploaded</span>
                   <span class="text-admin-fg font-medium">{{ formatDate(selected.uploaded_at) }}</span>
                 </div>
-                <div class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                <div class="flex justify-between text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">By</span>
                   <span class="text-admin-fg font-medium">{{ selected.uploaded_by_name || '—' }}</span>
                 </div>
-                <div v-if="hasMultipleBackends" class="flex justify-between text-[11px] py-1 border-b border-gray-100">
+                <div v-if="hasMultipleBackends" class="flex justify-between text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">Backend</span>
                   <span class="text-admin-fg font-medium">{{ selected.backend }}</span>
                 </div>
-                <div class="flex justify-between items-center text-[11px] py-1 border-b border-gray-100">
+                <div class="flex justify-between items-center text-[11px] py-1 border-b border-admin-border">
                   <span class="text-admin-muted">Visibility</span>
                   <button
                     class="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer border-0 bg-transparent"
                     :class="selected.is_private
                       ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
-                      : 'text-admin-muted bg-admin-surface hover:bg-gray-200'"
+                      : 'text-admin-muted bg-admin-surface hover:bg-admin-accent-soft'"
                     :title="selected.is_private ? t('media.private.makePublic') : t('media.private.makePrivate')"
                     :data-testid="`media-toggle-private-${selected.filename}`"
                     @click.stop="onToggleVisibility(selected)"
@@ -1183,7 +1183,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
 
           <!-- No file selected -->
           <div v-else class="bg-admin-surface rounded-lg border border-admin-border p-8 text-center">
-            <div class="i-carbon-image text-3xl text-gray-200 mx-auto mb-2"></div>
+            <div class="i-carbon-image text-3xl text-admin-muted mx-auto mb-2"></div>
             <div class="text-xs text-admin-muted">Click a file to see details</div>
           </div>
         </div>
@@ -1194,7 +1194,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
     <Transition name="slide-up">
       <div
         v-if="bulkMode"
-        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white rounded-lg shadow-xl px-5 py-3 flex items-center gap-4"
+        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-admin-rail-bg text-white rounded-lg shadow-xl px-5 py-3 flex items-center gap-4"
       >
         <span class="text-sm font-medium">
           {{ bulkSelected.size }} file{{ bulkSelected.size === 1 ? '' : 's' }} selected
@@ -1211,7 +1211,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         >
           Deselect all
         </button>
-        <div class="w-px h-5 bg-gray-600"></div>
+        <div class="w-px h-5 bg-white/20"></div>
         <button
           class="px-3 py-1.5 text-sm font-medium rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity"
           :disabled="bulkDownloading"
@@ -1343,7 +1343,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <a
           v-for="u in usage"
           :key="`${u.space}/${u.category}/${u.slug}`"
-          class="flex items-center gap-3 py-2.5 border-b border-gray-100 last:border-b-0 cursor-pointer hover:bg-admin-surface -mx-1 px-1 rounded transition-colors"
+          class="flex items-center gap-3 py-2.5 border-b border-admin-border last:border-b-0 cursor-pointer hover:bg-admin-surface -mx-1 px-1 rounded transition-colors"
           @click="router.push(`/editor/${u.space}/${u.category}/${u.slug}`); showUsageModal = false"
         >
           <div class="min-w-0">

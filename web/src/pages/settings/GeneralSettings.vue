@@ -215,7 +215,7 @@ async function saveSettings() {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(value, key) in importPreview.settings" :key="key" class="border-t border-gray-100">
+                <tr v-for="(value, key) in importPreview.settings" :key="key" class="border-t border-admin-border">
                   <td class="px-2 py-1 font-mono text-admin-muted">{{ key }}</td>
                   <td class="px-2 py-1 text-admin-fg truncate max-w-xs">{{ value || '(empty)' }}</td>
                 </tr>

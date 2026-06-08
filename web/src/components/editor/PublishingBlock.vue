@@ -26,7 +26,7 @@ const statusLabel = computed(() => {
 
 const statusColor = computed(() => {
   switch (postStatus.value) {
-    case 'draft': return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' }
+    case 'draft': return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' } // theme-token-allow: status-dot palette
     case 'scheduled': return { dot: 'bg-amber-400', badge: 'border-amber-300 text-amber-600 bg-amber-50' }
     case 'published': return { dot: 'bg-emerald-500', badge: 'border-emerald-400 text-emerald-600 bg-emerald-50' }
   }

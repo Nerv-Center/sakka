@@ -106,11 +106,11 @@ function onCustomVideo(e: Event) {
 <template>
   <!-- Loading -->
   <template v-if="loading">
-    <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
-      <h1 class="text-xl font-semibold text-gray-900">Loading...</h1>
+    <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
+      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-gray-400">Loading component...</span>
+      <span class="text-sm text-admin-muted">Loading component...</span>
     </div>
   </template>
 
@@ -141,26 +141,21 @@ function onCustomVideo(e: Event) {
       </template>
 
       <template #preview>
-        <div v-if="componentName === 'spoiler'" class="shrink-0 flex items-center gap-3 px-3 py-1.5 bg-gray-50 border-b border-gray-100 text-xs text-gray-400">
+        <div v-if="componentName === 'spoiler'" class="shrink-0 flex items-center gap-3 px-3 py-1.5 bg-admin-surface border-b border-admin-border text-xs text-admin-muted">
           <span>Preview media</span>
-          <label class="flex items-center gap-1 text-gray-500 hover:text-gray-800 cursor-pointer">
+          <label class="flex items-center gap-1 text-admin-muted hover:text-admin-fg cursor-pointer">
             <div class="i-carbon-image text-sm"></div>
             Image
             <input type="file" accept="image/*" class="hidden" @change="onCustomImage">
           </label>
-          <label class="flex items-center gap-1 text-gray-500 hover:text-gray-800 cursor-pointer">
+          <label class="flex items-center gap-1 text-admin-muted hover:text-admin-fg cursor-pointer">
             <div class="i-carbon-video text-sm"></div>
             Video
             <input type="file" accept="video/*" class="hidden" @change="onCustomVideo">
           </label>
         </div>
-        <iframe
-          ref="previewRef"
-          :src="fixtureUrl"
-          sandbox="allow-scripts"
-          class="flex-1 w-full border-none bg-white"
-          @load="onPreviewLoad"
-        ></iframe>
+        <!-- theme-token-allow: fixture iframe renders the blog component on a literal white canvas -->
+        <iframe ref="previewRef" :src="fixtureUrl" sandbox="allow-scripts" class="flex-1 w-full border-none bg-white" @load="onPreviewLoad"></iframe>
       </template>
 
       <template #config>

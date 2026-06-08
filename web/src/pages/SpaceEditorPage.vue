@@ -374,7 +374,7 @@ async function handleDeleteCategory(
   <PageHeader :title="loading ? 'Loading...' : spaceName || slug">
     <template #actions>
       <button
-        class="text-sm text-gray-500 hover:text-gray-900 bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-gray-100 transition-colors"
+        class="text-sm text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-admin-accent-soft transition-colors"
         @click="router.push('/spaces')"
       >
         <div class="i-carbon-arrow-left text-base"></div>
@@ -388,17 +388,17 @@ async function handleDeleteCategory(
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-gray-400 py-12 text-center">Loading space...</div>
+    <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">Loading space...</div>
 
     <template v-else>
       <div class="max-w-xl space-y-4">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Info</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Info</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Name</label>
+              <label class="text-xs text-admin-muted block mb-1">Name</label>
               <input
                 v-model="spaceName"
                 type="text"
@@ -406,7 +406,7 @@ async function handleDeleteCategory(
               >
             </div>
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Description</label>
+              <label class="text-xs text-admin-muted block mb-1">Description</label>
               <input
                 v-model="spaceDescription"
                 type="text"
@@ -415,20 +415,20 @@ async function handleDeleteCategory(
               >
             </div>
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Type</label>
+              <label class="text-xs text-admin-muted block mb-1">Type</label>
               <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." :clearable="false" :searchable="false" />
             </div>
           </div>
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Visibility</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Visibility</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Space visibility</label>
+              <label class="text-xs text-admin-muted block mb-1">Space visibility</label>
               <select
                 v-model="spaceVisibility"
-                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
                 <option value="public">Public — listed everywhere, visible to all</option>
                 <option value="unlisted">Unlisted — accessible by URL, hidden from listings</option>
@@ -439,15 +439,15 @@ async function handleDeleteCategory(
               </p>
             </div>
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Default post visibility</label>
+              <label class="text-xs text-admin-muted block mb-1">Default post visibility</label>
               <select
                 v-model="spaceDefaultVisibility"
-                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
                 <option value="">Public (default)</option>
                 <option value="unlisted">Unlisted</option>
               </select>
-              <p class="text-xs text-gray-400 mt-1">
+              <p class="text-xs text-admin-muted mt-1">
                 New posts inherit this visibility unless overridden.
               </p>
             </div>
@@ -455,62 +455,62 @@ async function handleDeleteCategory(
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">License</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">License</h3>
           <div>
-            <label class="text-xs text-gray-500 block mb-1">Default license for posts</label>
+            <label class="text-xs text-admin-muted block mb-1">Default license for posts</label>
             <LicensePicker v-model="spaceDefaultLicense" size="small" placeholder="Site default" />
-            <p class="text-xs text-gray-400 mt-1">
+            <p class="text-xs text-admin-muted mt-1">
               Posts in this space use this license unless overridden per-post.
             </p>
           </div>
         </SectionCard>
 
         <SectionCard v-if="availableBackends.length > 1">
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Media</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Media</h3>
           <div>
-            <label class="text-xs text-gray-500 block mb-1">Storage backend</label>
+            <label class="text-xs text-admin-muted block mb-1">Storage backend</label>
             <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" :clearable="false" pinned="" />
-            <p class="text-xs text-gray-400 mt-1">
+            <p class="text-xs text-admin-muted mt-1">
               Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.
             </p>
           </div>
         </SectionCard>
 
         <SectionCard v-if="gitRemotes.length">
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Git Remote</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Git Remote</h3>
           <div>
-            <label class="text-xs text-gray-500 block mb-1">Push content to</label>
+            <label class="text-xs text-admin-muted block mb-1">Push content to</label>
             <select v-model="spaceGitRemote" class="input-base">
               <option value="">None (local only)</option>
               <option v-for="r in gitRemotes" :key="r.codename" :value="r.codename">
                 {{ r.codename }}
               </option>
             </select>
-            <p class="text-xs text-gray-400 mt-1">
+            <p class="text-xs text-admin-muted mt-1">
               Assign this space to a named remote. Content changes are tracked in its repo.
             </p>
           </div>
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Appearance</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Appearance</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Theme</label>
+              <label class="text-xs text-admin-muted block mb-1">Theme</label>
               <div class="flex items-center gap-2">
                 <span class="text-sm">{{ spaceTheme || defaultTheme }}</span>
                 <router-link :to="themeEditorUrl" class="text-xs text-admin-accent hover:text-admin-accent">Edit</router-link>
-                <router-link to="/themes" class="text-xs text-gray-400 hover:text-gray-600">Assign</router-link>
+                <router-link to="/themes" class="text-xs text-admin-muted hover:text-admin-fg">Assign</router-link>
               </div>
             </div>
             <div v-if="spaceType === 'blog'">
-              <label class="text-xs text-gray-500 block mb-1">Layout</label>
+              <label class="text-xs text-admin-muted block mb-1">Layout</label>
               <LayoutPicker v-model="spaceLayout" />
             </div>
             <div>
-              <label class="text-xs text-gray-500 block mb-1">Cover Image</label>
+              <label class="text-xs text-admin-muted block mb-1">Cover Image</label>
               <div v-if="spaceCover" class="space-y-2">
-                <div class="rounded-md overflow-hidden border border-gray-200 bg-gray-50">
+                <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
                   <img
                     :src="`/media/${spaceCover}`"
                     :alt="spaceCover"
@@ -518,7 +518,7 @@ async function handleDeleteCategory(
                   />
                 </div>
                 <div class="flex items-center justify-between">
-                  <span class="text-xs text-gray-500 truncate">{{ spaceCover }}</span>
+                  <span class="text-xs text-admin-muted truncate">{{ spaceCover }}</span>
                   <button
                     class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
                     @click="spaceCover = ''"
@@ -528,17 +528,17 @@ async function handleDeleteCategory(
                 </div>
               </div>
               <button
-                class="w-full text-xs px-3 py-1.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 cursor-pointer"
+                class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
                 @click="showCoverPicker = true"
               >
                 {{ spaceCover ? 'Change cover' : 'Choose from media' }}
               </button>
             </div>
             <div v-if="spaceCover">
-              <label class="text-xs text-gray-500 block mb-1">Card Display</label>
+              <label class="text-xs text-admin-muted block mb-1">Card Display</label>
               <select
                 v-model="spaceCoverDisplay"
-                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
                 <option value="">Theme default</option>
                 <option value="dominant">Dominant — large image, text below</option>
@@ -550,11 +550,11 @@ async function handleDeleteCategory(
               </select>
             </div>
             <div v-if="spaceCover">
-              <label class="text-xs text-gray-500 block mb-1">Focal Point Remix</label>
+              <label class="text-xs text-admin-muted block mb-1">Focal Point Remix</label>
               <div class="flex items-center gap-2">
                 <select
                   v-model.number="spaceCoverRemixId"
-                  class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-gray-200 bg-white"
+                  class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
                 >
                   <option :value="null">None (center)</option>
                   <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
@@ -564,7 +564,7 @@ async function handleDeleteCategory(
                   class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
                 >Edit</router-link>
               </div>
-              <p v-if="coverRemixes.length === 0" class="text-xs text-gray-400 mt-1">
+              <p v-if="coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
                 No remixes yet —
                 <router-link
                   :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
@@ -587,7 +587,7 @@ async function handleDeleteCategory(
         <!-- Categories -->
         <SectionCard>
           <div class="flex items-center gap-2 mb-3">
-            <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Categories</h3>
+            <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider">Categories</h3>
             <div class="flex-1"></div>
             <button
               class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer flex items-center gap-0.5"
@@ -604,7 +604,7 @@ async function handleDeleteCategory(
               v-model="newCategoryName"
               type="text"
               placeholder="Category name"
-              class="flex-1 px-2 py-1 text-sm rounded border border-gray-300 bg-white outline-none focus:border-admin-accent"
+              class="flex-1 px-2 py-1 text-sm rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
               @keydown.enter="handleCreateCategory"
               @keydown.escape="showNewCategory = false"
             >
@@ -618,10 +618,10 @@ async function handleDeleteCategory(
           </div>
 
           <!-- Category list -->
-          <div v-if="categories.length === 0 && !showNewCategory" class="text-sm text-gray-400 py-3 text-center">
+          <div v-if="categories.length === 0 && !showNewCategory" class="text-sm text-admin-muted py-3 text-center">
             No categories yet.
           </div>
-          <div v-else class="divide-y divide-gray-100">
+          <div v-else class="divide-y divide-admin-border">
             <div
               v-for="cat in categories"
               :key="cat.slug"
@@ -643,7 +643,7 @@ async function handleDeleteCategory(
                   @click="openIconPicker(cat)"
                 >
                   <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
-                  <div v-else class="i-carbon-image text-xs text-gray-300"></div>
+                  <div v-else class="i-carbon-image text-xs text-admin-muted"></div>
                 </button>
                 <button
                   v-if="cat.icon"
@@ -659,7 +659,7 @@ async function handleDeleteCategory(
                   <input
                     v-model="editName"
                     type="text"
-                    class="w-full px-1.5 py-0.5 text-sm rounded border border-admin-accent bg-white outline-none focus:border-admin-accent"
+                    class="w-full px-1.5 py-0.5 text-sm rounded border border-admin-accent bg-admin-surface outline-none focus:border-admin-accent"
                     @keydown.enter="finishRename(cat)"
                     @keydown.escape="editingCategory = null"
                     @blur="finishRename(cat)"
@@ -667,25 +667,25 @@ async function handleDeleteCategory(
                 </template>
                 <template v-else>
                   <button
-                    class="text-sm text-gray-900 hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
+                    class="text-sm text-admin-fg hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
                     title="Click to rename"
                     @click="startRename(cat)"
                   >
                     {{ cat.name }}
                   </button>
-                  <div class="text-[10px] text-gray-400 font-mono">{{ cat.slug }}</div>
+                  <div class="text-[10px] text-admin-muted font-mono">{{ cat.slug }}</div>
                 </template>
               </div>
 
               <!-- Post count -->
-              <span class="text-xs text-gray-400 whitespace-nowrap">
+              <span class="text-xs text-admin-muted whitespace-nowrap">
                 {{ cat.post_count }} post{{ cat.post_count === 1 ? '' : 's' }}
               </span>
 
               <!-- Delete (hidden for "general") -->
               <button
                 v-if="cat.slug !== 'general'"
-                class="text-gray-400 hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
+                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                 title="Delete category"
                 @click="startDelete(cat)"
               >
@@ -697,18 +697,18 @@ async function handleDeleteCategory(
 
         <!-- Permissions -->
         <SectionCard>
-          <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Permissions</h3>
-          <p class="text-xs text-gray-400 mb-3">
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Permissions</h3>
+          <p class="text-xs text-admin-muted mb-3">
             Grant specific users access to this space. Admins always have full access.
           </p>
 
           <!-- Grant form -->
           <div class="flex gap-2 mb-3">
-            <select v-model.number="newPermUserId" class="flex-1 text-sm border border-gray-200 rounded-md px-2 py-1 bg-white">
+            <select v-model.number="newPermUserId" class="flex-1 text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface">
               <option :value="null" disabled>Select user...</option>
               <option v-for="u in availableUsers" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
-            <select v-model="newPermRole" class="text-sm border border-gray-200 rounded-md px-2 py-1 bg-white">
+            <select v-model="newPermRole" class="text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface">
               <option value="editor">Editor</option>
               <option value="author">Author</option>
             </select>
@@ -720,19 +720,19 @@ async function handleDeleteCategory(
           </div>
 
           <!-- Permission list -->
-          <div v-if="permissions.length === 0" class="text-xs text-gray-400">
+          <div v-if="permissions.length === 0" class="text-xs text-admin-muted">
             No explicit permissions. Only admins and users with matching site-level roles can access this space.
           </div>
           <div v-else class="space-y-1">
             <div
               v-for="perm in permissions"
               :key="perm.user_id"
-              class="flex items-center gap-2 px-2 py-1 bg-gray-50 rounded text-sm group"
+              class="flex items-center gap-2 px-2 py-1 bg-admin-surface rounded text-sm group"
             >
-              <span class="font-medium text-gray-700">{{ usernameForId(perm.user_id) }}</span>
-              <span class="text-xs text-gray-400 capitalize">{{ perm.role }}</span>
+              <span class="font-medium text-admin-fg">{{ usernameForId(perm.user_id) }}</span>
+              <span class="text-xs text-admin-muted capitalize">{{ perm.role }}</span>
               <button
-                class="ml-auto text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
+                class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
                 @click="handleRevokePermission(perm.user_id)"
               >Revoke</button>
             </div>

@@ -493,11 +493,11 @@ function resetAll() {
 <template>
   <!-- Loading -->
   <template v-if="loading">
-    <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
-      <h1 class="text-xl font-semibold text-gray-900">Loading...</h1>
+    <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
+      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-gray-400">Loading theme...</span>
+      <span class="text-sm text-admin-muted">Loading theme...</span>
     </div>
   </template>
 
@@ -536,17 +536,17 @@ function resetAll() {
           :badge="isReadOnly ? 'Built-in' : undefined"
           :badge-icon="isReadOnly ? 'i-carbon-locked' : undefined"
         >
-          <div class="w-px h-5 bg-gray-200 mx-1.5"></div>
+          <div class="w-px h-5 bg-admin-border mx-1.5"></div>
         </EditorToolbarNav>
 
         <!-- Light / Dark toggle. File themes always show it; token themes show it
              once they expose a dark palette (dark-valued tokens) to edit. -->
-        <div v-if="!tokenMode || tv.cssVarsDark.value.length > 0" class="flex items-center rounded-md ring-1 ring-gray-200 overflow-hidden">
+        <div v-if="!tokenMode || tv.cssVarsDark.value.length > 0" class="flex items-center rounded-md ring-1 ring-admin-border overflow-hidden">
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'light'
               ? 'bg-amber-50 text-amber-700 font-medium'
-              : 'bg-white text-gray-400 hover:text-gray-600'"
+              : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'light'"
           >
             <div class="i-carbon-sun inline-block text-sm align-middle mr-0.5"></div>
@@ -555,8 +555,8 @@ function resetAll() {
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
             :class="editMode === 'dark'
-              ? 'bg-gray-800 text-gray-100 font-medium'
-              : 'bg-white text-gray-400 hover:text-gray-600'"
+              ? 'bg-admin-rail-bg text-white font-medium'
+              : 'bg-admin-surface text-admin-muted hover:text-admin-fg'"
             @click="editMode = 'dark'"
           >
             <div class="i-carbon-moon inline-block text-sm align-middle mr-0.5"></div>
@@ -600,24 +600,24 @@ function resetAll() {
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'select'
                 ? 'bg-admin-accent-soft text-admin-accent font-medium'
-                : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+                : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'select'"
             >Select</button>
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'manage'
                 ? 'bg-admin-accent-soft text-admin-accent font-medium'
-                : 'bg-transparent text-gray-400 hover:text-gray-600 hover:bg-gray-50'"
+                : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'manage'"
             >
               Upload
-              <span v-if="fonts.fontFamilies.value.length" class="text-[10px] text-gray-300 ml-0.5">{{ fonts.fontFamilies.value.length }}</span>
+              <span v-if="fonts.fontFamilies.value.length" class="text-[10px] text-admin-muted ml-0.5">{{ fonts.fontFamilies.value.length }}</span>
             </button>
           </div>
 
           <!-- Select tab -->
           <template v-if="fonts.fontPanelTab.value === 'select'">
-            <label class="text-xs text-gray-500 block mb-1.5">Font family</label>
+            <label class="text-xs text-admin-muted block mb-1.5">Font family</label>
             <SearchSelect
               :model-value="fonts.currentFontValue.value"
               :options="fonts.fontOptions.value"
@@ -626,14 +626,14 @@ function resetAll() {
               @update:model-value="fonts.selectFont($event as string)"
             />
             <div class="mt-4">
-              <label class="text-xs text-gray-400 block mb-1.5">Preview</label>
+              <label class="text-xs text-admin-muted block mb-1.5">Preview</label>
               <div
-                class="px-3 py-3 rounded-md border border-gray-200 bg-gray-50 leading-relaxed"
+                class="px-3 py-3 rounded-md border border-admin-border bg-admin-surface leading-relaxed"
                 :style="{ fontFamily: fonts.previewFontCss.value }"
               >
-                <div class="text-base mb-1">The quick brown fox jumps over the lazy dog.</div>
-                <div class="text-sm text-gray-500 mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
-                <div class="text-xs text-gray-400">
+                <div class="text-base mb-1 text-admin-fg">The quick brown fox jumps over the lazy dog.</div>
+                <div class="text-sm text-admin-muted mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
+                <div class="text-xs text-admin-muted">
                   <span class="font-bold">Bold</span> &middot;
                   <span class="italic">Italic</span> &middot;
                   <span class="font-bold italic">Bold Italic</span>
@@ -655,7 +655,7 @@ function resetAll() {
                body size, line height, prompt glyph — proper selects/sliders. -->
           <div
             v-if="typeFields.length"
-            class="mt-4 pt-4 border-t border-gray-100 flex flex-wrap gap-x-5 gap-y-3"
+            class="mt-4 pt-4 border-t border-admin-border flex flex-wrap gap-x-5 gap-y-3"
           >
             <ManifestField
               v-for="f in typeFields"
@@ -733,18 +733,18 @@ function resetAll() {
           <template v-if="!colorDrillGroup">
             <!-- Seed section -->
             <template v-if="!isReadOnly">
-              <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Seed</h3>
-              <p class="text-[10px] text-gray-400 mb-2">Pick a base color to auto-generate a matching palette.</p>
+              <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">Seed</h3>
+              <p class="text-[10px] text-admin-muted mb-2">Pick a base color to auto-generate a matching palette.</p>
               <div class="flex items-center gap-2 mb-3">
                 <button
-                  class="w-7 h-7 rounded-md border border-gray-300 cursor-pointer shrink-0 p-0"
+                  class="w-7 h-7 rounded-md border border-admin-border cursor-pointer shrink-0 p-0"
                   :style="{ background: tv.seedColor.value }"
                   @click="tv.showSeedPicker.value = !tv.showSeedPicker.value"
                 ></button>
                 <input
                   type="text"
                   v-model="tv.seedColor.value"
-                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent"
+                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
                 >
                 <button
                   class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 border-none cursor-pointer transition-opacity whitespace-nowrap"
@@ -761,7 +761,7 @@ function resetAll() {
               </div>
             </template>
 
-            <h3 class="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Colors</h3>
+            <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">Colors</h3>
             <ColorScopeOverview
               :groups="colorGroups"
               @select="colorDrillGroup = $event"
@@ -802,21 +802,21 @@ function resetAll() {
         <!-- Structure variants (token mode only): structural gestures the theme
              owns; toggled live via `data-<key>` on the preview body. -->
         <template v-if="activeGroup === 'structure'">
-          <p class="text-[10px] text-gray-400 mb-3">
+          <p class="text-[10px] text-admin-muted mb-3">
             Structural gestures this theme defines. Toggle them on or off — the
             theme owns the underlying markup and CSS.
           </p>
           <div v-for="[key, variant] in structureEntries" :key="key" class="mb-3">
             <div class="flex items-center gap-2 mb-1.5">
-              <span class="text-xs text-gray-700 font-medium">{{ variant.label || key }}</span>
+              <span class="text-xs text-admin-fg font-medium">{{ variant.label || key }}</span>
               <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-admin-accent" title="Customized here"></span>
-              <span class="ml-auto text-[10px] text-gray-300 font-mono">{{ key }}</span>
+              <span class="ml-auto text-[10px] text-admin-muted font-mono">{{ key }}</span>
             </div>
 
             <!-- select variant -->
             <select
               v-if="variant.control === 'select'"
-              class="w-full px-2 py-1.5 text-xs rounded-md border border-gray-300 bg-white outline-none focus:border-admin-accent"
+              class="w-full px-2 py-1.5 text-xs rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
               :value="structureSelectValue(key, variant)"
               @change="onEditStructure(key, ($event.target as HTMLSelectElement).value)"
             >
@@ -824,7 +824,7 @@ function resetAll() {
             </select>
 
             <!-- toggle variant (on/off) -->
-            <label v-else class="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            <label v-else class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
               <input
                 type="checkbox"
                 :checked="structureChecked(key)"
@@ -861,7 +861,7 @@ function resetAll() {
             @pick-image="mediaPickerVar = $event"
           />
         </div>
-        <div v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-gray-400">
+        <div v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-admin-muted">
           No {{ editMode }} mode overrides for this group.
         </div>
       </template>

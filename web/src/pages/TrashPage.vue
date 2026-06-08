@@ -297,7 +297,7 @@ async function executeDestroy() {
             <span class="data-card-label">Location</span>
             <span class="data-card-value font-mono">{{ row.space }}/{{ row.category }}</span>
           </div>
-          <div class="flex gap-2 mt-2.5 pt-2 border-t border-gray-100">
+          <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
             <button
               class="px-2.5 py-1 text-xs rounded-md bg-emerald-50 text-emerald-600 border-none cursor-pointer hover:bg-emerald-100"
               :disabled="restoring"
