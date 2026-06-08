@@ -462,7 +462,6 @@ mod tests {
 
     /// Create a space via the create handler (as a system admin) and return the slug.
     async fn create_space_as_admin(state: &Arc<AppState>, admin_id: i64, name: &str) -> String {
-        let slug = slug::slugify(name);
         create(
             State(state.clone()),
             Extension(admin_auth(admin_id)),
@@ -485,8 +484,6 @@ mod tests {
         .expect("create space must succeed")
         .0
         .slug
-        .clone();
-        slug
     }
 
     // ── update_settings tests ─────────────────────────────────────────
@@ -615,5 +612,83 @@ mod tests {
         .expect("system admin must be able to update space settings");
 
         assert_eq!(resp.0.name, "Admin Updated");
+    }
+
+    #[tokio::test]
+    async fn space_settings_update_preserves_infra_fields() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "infra-check").await;
+
+        // Seed the infrastructure fields that the narrow endpoint must NOT touch.
+        let mut row = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must exist after creation");
+        row.git_remote = Some("origin-mirror".to_string());
+        row.backend_name = Some("cdn-east".to_string());
+        row.space_type = "wiki".to_string();
+        row.cover = Some("hero.jpg".to_string());
+        row.layout = Some("wide".to_string());
+        sakka_db::spaces::update(&state.pool, &space_slug, &row)
+            .await
+            .unwrap();
+
+        // Grant a regular user space-admin on this space.
+        let sa_id = create_user(&state, "sa-infra", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        // The space-admin renames the space — nothing else.
+        // We re-fetch from DB below, so the returned SpaceInfo is intentionally discarded.
+        let _ = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Renamed".to_string()),
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .expect("space-admin settings update must succeed");
+
+        // Re-fetch and verify: name changed, infra fields untouched.
+        let after = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must still exist after settings update");
+
+        assert_eq!(after.name, "Renamed", "name must be updated by narrow endpoint");
+        assert_eq!(
+            after.git_remote.as_deref(),
+            Some("origin-mirror"),
+            "git_remote must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.backend_name.as_deref(),
+            Some("cdn-east"),
+            "backend_name must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.space_type, "wiki",
+            "space_type must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.cover.as_deref(),
+            Some("hero.jpg"),
+            "cover must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.layout.as_deref(),
+            Some("wide"),
+            "layout must not be wiped by narrow settings update"
+        );
     }
 }
