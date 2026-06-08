@@ -1,17 +1,25 @@
 <script setup lang="ts">
 /**
- * Scope-aware posts list (decision P). One component drives both the house
- * "All posts" view (scope = null → every readable post, with a space filter)
- * and a space's Posts tab (scope = that space → locked to it). Reuses the
- * shipped PostTable / NotesList list surfaces + the same open/delete/move/
- * quick-edit handlers as ContentPage, so behaviour stays in one shape; the
- * slice-4 cut-over points /admin/posts at this same surface.
+ * Scope-aware posts list — the single post-management surface. One component
+ * drives both the house "All posts" view (scope = null → the caller's
+ * cross-space readable set, with a Space filter) and a space's Posts tab
+ * (scope = that space → locked to it: no Space/Type filter, category-only
+ * Location). Reuses the shared ContentFilterBar + PostTable / NotesList list
+ * surfaces and the same open/delete/move/quick-edit handlers, so the
+ * behaviour lives in one shape. /admin/posts renders this via PostsPage
+ * (house); /s/:space/posts renders it via SpaceView (space scope).
  */
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listReadablePosts, listSpacePosts, listTags, deletePost, movePost, updatePost } from '@/api/client'
+import {
+  listReadablePosts, listSpacePosts, listSpaces, listTags,
+  deletePost, movePost, updatePost,
+} from '@/api/client'
 import type { PostEntry, TagInfo, SpaceInfo, UpdatePost } from '@/api/types'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { useSpaceRole } from '@/composables/useSpaceRole'
+import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
+import TagFilterModal from '@/components/TagFilterModal.vue'
 import PostTable from '@/components/content/PostTable.vue'
 import NotesList from '@/components/content/NotesList.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -22,11 +30,15 @@ import MoveModal from '@/components/ui/MoveModal.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
 import { toErrorMessage } from '@/utils/error'
 
-const props = defineProps<{ scope: SpaceInfo | null; canWrite: boolean }>()
+const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: boolean }>(), {
+  scope: null,
+  canWrite: false,
+})
 
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
+const spaces = ref<SpaceInfo[]>([])
 const allTags = ref<TagInfo[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -38,9 +50,16 @@ async function load() {
     // Space scope → the RBAC-scoped per-space list. House scope (null) → the
     // cross-space readable list (own drafts + readable spaces' content).
     const loadPosts = props.scope ? listSpacePosts(props.scope.slug) : listReadablePosts()
-    const [p, t] = await Promise.all([loadPosts, listTags()])
+    const [p, t, s] = await Promise.all([
+      loadPosts,
+      listTags(),
+      // Space-type map for the house view (row labels + the Type filter). In a
+      // single space the type is already known from the scope, so skip the call.
+      props.scope ? Promise.resolve<SpaceInfo[]>([]) : listSpaces(),
+    ])
     posts.value = p
     allTags.value = t
+    spaces.value = s
   } catch (e) {
     error.value = toErrorMessage(e, 'Failed to load posts')
   } finally {
@@ -52,17 +71,69 @@ onMounted(load)
 // panel instance may be reused across /s/<a>/posts → /s/<b>/posts).
 watch(() => props.scope?.slug, load)
 
+// --- Filters ---
 const search = ref('')
-const filterSpace = ref('') // only used in the house (scope = null) view
+const filterSpace = ref('')          // house view only
+const filterCategory = ref<string[]>([])
+const filterStatus = ref('')
+const filterType = ref('')           // house view only
+const includeTags = ref<string[]>([])
+const excludeTags = ref<string[]>([])
+const showTagFilter = ref(false)
+
+// Categories are per-space, so reset the category filter when the house Space
+// filter changes.
+watch(filterSpace, () => { filterCategory.value = [] })
 
 const scopeSlug = computed(() => props.scope?.slug ?? null)
-const isWiki = computed(() => props.scope?.space_type === 'wiki')
-const isNotes = computed(() => props.scope?.space_type === 'notes')
+// The "active" space for categories/role: the scope, or (house) the selected
+// Space filter.
+const targetSpaceSlug = computed(() => scopeSlug.value ?? (filterSpace.value || null))
 
-// space type per slug — for the house view PostTable needs it to label rows
+const spaceTypeMap = computed<Record<string, string>>(() => {
+  if (props.scope) return { [props.scope.slug]: props.scope.space_type }
+  const m: Record<string, string> = {}
+  for (const s of spaces.value) m[s.slug] = s.space_type
+  return m
+})
+
+// The list type is fixed in a single space; in the house view it's only known
+// once one Space is selected (otherwise the list is mixed → flat table).
+const activeSpaceType = computed(() => {
+  if (props.scope) return props.scope.space_type
+  if (filterSpace.value) return spaceTypeMap.value[filterSpace.value] ?? 'blog'
+  return ''
+})
+const isWiki = computed(() => activeSpaceType.value === 'wiki')
+const isNotes = computed(() => activeSpaceType.value === 'notes')
+
+// --- Filter-bar options ---
 const uniqueSpaces = computed(() => [...new Set(posts.value.map(p => p.space))].sort())
-const spaceTypeMap = computed<Record<string, string>>(() =>
-  props.scope ? { [props.scope.slug]: props.scope.space_type } : {})
+const spaceOptions = computed(() => [
+  { name: 'All spaces', slug: '' },
+  ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
+])
+const categoryOptions = computed(() => {
+  const target = targetSpaceSlug.value
+  if (!target) return []
+  const set = new Set(posts.value.filter(p => p.space === target).map(p => p.category))
+  return [...set].sort().map(c => ({ name: c, slug: c }))
+})
+const statusOptions = [
+  { name: 'All status', slug: '' },
+  { name: 'Published', slug: 'published' },
+  { name: 'Draft', slug: 'draft' },
+]
+
+// Tag list for the modal (name + count over the loaded posts).
+const tagOptions = computed(() => {
+  const counts = new Map<string, number>()
+  for (const post of posts.value)
+    for (const tag of post.tags) counts.set(tag, (counts.get(tag) || 0) + 1)
+  return [...counts.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, count]) => ({ name, count }))
+})
 
 const filteredPosts = computed(() => posts.value.filter(p => {
   if (scopeSlug.value) { if (p.space !== scopeSlug.value) return false }
@@ -73,12 +144,34 @@ const filteredPosts = computed(() => posts.value.filter(p => {
       || p.slug.toLowerCase().includes(q)
       || p.space.toLowerCase().includes(q)
       || p.category.toLowerCase().includes(q)
+      || (p.summary?.toLowerCase().includes(q) ?? false)
       || p.tags.some(t => t.toLowerCase().includes(q)))) return false
   }
+  if (filterCategory.value.length && !filterCategory.value.includes(p.category)) return false
+  if (filterStatus.value === 'published' && p.draft) return false
+  if (filterStatus.value === 'draft' && !p.draft) return false
+  if (!scopeSlug.value && filterType.value && spaceTypeMap.value[p.space] !== filterType.value) return false
+  if (includeTags.value.length && !p.tags.some(t => includeTags.value.includes(t))) return false
+  if (excludeTags.value.length && p.tags.some(t => excludeTags.value.includes(t))) return false
   return true
 }))
 
-function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }
+const hasActiveFilters = computed(() =>
+  !!(search.value || filterSpace.value || filterCategory.value.length || filterStatus.value
+    || filterType.value || includeTags.value.length || excludeTags.value.length))
+
+const countLabel = computed(() => hasActiveFilters.value
+  ? `${filteredPosts.value.length} of ${posts.value.length} posts`
+  : `${posts.value.length} ${posts.value.length === 1 ? 'post' : 'posts'}`)
+
+// --- Write affordance ---
+// Space scope → the role SpaceView already fetched (passed via canWrite). House
+// scope → look up the selected Space filter so the "New post" button appears
+// once the user picks a space they may write in (admins always may).
+const houseRoleSlug = computed(() => props.scope ? null : (filterSpace.value || null))
+const houseRole = useSpaceRole(houseRoleSlug)
+const canWriteHere = computed(() => props.scope ? props.canWrite : houseRole.canWrite.value)
+const newTargetSpace = computed(() => props.scope?.slug ?? (filterSpace.value || ''))
 
 const showNewPost = ref(false)
 function handleNewPostConfirm(space: string, category: string) {
@@ -86,7 +179,18 @@ function handleNewPostConfirm(space: string, category: string) {
   router.push(`/write/${space}/${category}`)
 }
 
-// --- delete / move / quick-edit (same shape as ContentPage) ---
+function openPost(p: PostEntry) { router.push(`/write/${p.space}/${p.category}/${p.slug}`) }
+
+function toggleIncludeTag(tag: string) {
+  if (includeTags.value.includes(tag)) {
+    includeTags.value = includeTags.value.filter(t => t !== tag)
+  } else {
+    excludeTags.value = excludeTags.value.filter(t => t !== tag)
+    includeTags.value = [...includeTags.value, tag]
+  }
+}
+
+// --- delete / move / quick-edit ---
 const postKey = (p: PostEntry) => `${p.space}/${p.category}/${p.slug}`
 const deleteAction = useConfirmAction<PostEntry[]>()
 async function executeDelete() {
@@ -129,19 +233,30 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 
 <template>
   <div class="posts">
-    <div class="posts-bar">
-      <input v-model="search" class="posts-search" type="text" placeholder="Search posts…" data-testid="kanri-posts-search" />
-      <select v-if="!scope" v-model="filterSpace" class="posts-space" data-testid="kanri-posts-space-filter">
-        <option value="">All spaces</option>
-        <option v-for="s in uniqueSpaces" :key="s" :value="s">{{ s }}</option>
-      </select>
-      <div class="posts-count">{{ filteredPosts.length }} {{ filteredPosts.length === 1 ? 'post' : 'posts' }}</div>
+    <div class="posts-head">
+      <div class="posts-count" data-testid="kanri-posts-count">{{ countLabel }}</div>
       <button
-        v-if="scope && canWrite"
+        v-if="canWriteHere && newTargetSpace"
         class="posts-new" data-testid="kanri-posts-new"
         @click="showNewPost = true"
       ><span class="i-carbon-add"></span> {{ isNotes ? 'New note' : 'New post' }}</button>
     </div>
+
+    <ContentFilterBar
+      v-model:search="search"
+      v-model:filter-space="filterSpace"
+      v-model:filter-category="filterCategory"
+      v-model:filter-status="filterStatus"
+      v-model:filter-type="filterType"
+      v-model:include-tags="includeTags"
+      v-model:exclude-tags="excludeTags"
+      :space-options="spaceOptions"
+      :category-options="categoryOptions"
+      :status-options="statusOptions"
+      :show-space="!scope"
+      :show-type="!scope"
+      @open-tag-filter="showTagFilter = true"
+    />
 
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
     <LoadingPlaceholder v-if="loading" text="Loading posts…" />
@@ -163,16 +278,25 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       v-else
       :posts="filteredPosts"
       :tree="isWiki"
-      :include-tags="[]"
-      :exclude-tags="[]"
+      :include-tags="includeTags"
+      :exclude-tags="excludeTags"
       :all-tags="allTags"
       :space-type-map="spaceTypeMap"
+      :hide-space="!!scope"
       :quick-edit-saving="quickEditSaving"
       @open="openPost"
       @move="movingPosts = $event"
       @delete="deleteAction.request($event)"
-      @toggle-include-tag="() => {}"
+      @toggle-include-tag="toggleIncludeTag"
       @update="handleQuickUpdate"
+    />
+
+    <TagFilterModal
+      v-if="showTagFilter"
+      :all-tags="tagOptions"
+      v-model:include-tags="includeTags"
+      v-model:exclude-tags="excludeTags"
+      @close="showTagFilter = false"
     />
 
     <ConfirmModal
@@ -195,7 +319,8 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
     />
     <NewPostModal
       v-if="showNewPost"
-      :initial-space="scope?.slug ?? ''"
+      :initial-space="newTargetSpace"
+      :initial-category="filterCategory[0] ?? ''"
       @confirm="handleNewPostConfirm"
       @close="showNewPost = false"
     />
@@ -204,21 +329,11 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 
 <style scoped>
 .posts { padding: 22px 28px; }
-.posts-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.posts-search {
-  flex: 0 1 320px; font-size: 13px; padding: 7px 12px;
-  background: var(--admin-surface); color: var(--admin-fg);
-  border: 1px solid var(--admin-border); border-radius: 8px; outline: none;
-}
-.posts-search:focus { border-color: var(--admin-accent); }
-.posts-space {
-  font-size: 13px; padding: 7px 10px; background: var(--admin-surface); color: var(--admin-fg);
-  border: 1px solid var(--admin-border); border-radius: 8px;
-}
+.posts-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .posts-count { font-size: 12px; color: var(--admin-muted); }
 .posts-new {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  background: var(--admin-accent); color: #fff; border: none; border-radius: 999px;
+  background: var(--admin-accent); color: var(--admin-accent-fg); border: none; border-radius: 999px;
   padding: 7px 15px; cursor: pointer; font-size: 12px; font-weight: 500;
 }
 .posts-new:hover { filter: brightness(1.06); }

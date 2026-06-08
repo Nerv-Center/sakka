@@ -4,11 +4,17 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import FilterPill from '@/components/ui/FilterPill.vue'
 
-defineProps<{
+withDefaults(defineProps<{
   spaceOptions: { name: string; slug: string }[]
   categoryOptions: { name: string; slug: string }[]
   statusOptions: { name: string; slug: string }[]
-}>()
+  /** Space scope hides + locks the Space filter (and the cross-space Type filter). */
+  showSpace?: boolean
+  showType?: boolean
+}>(), {
+  showSpace: true,
+  showType: true,
+})
 
 defineEmits<{
   'open-tag-filter': []
@@ -64,8 +70,8 @@ function clearAllFilters() {
   >
     <template #filters>
       <!-- Location -->
-      <SearchSelect v-model="filterSpace" :options="spaceOptions" placeholder="Space" icon="i-carbon-folder" />
-      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="!filterSpace" multiple multi-display="dropdown" icon="i-carbon-category" />
+      <SearchSelect v-if="showSpace" v-model="filterSpace" :options="spaceOptions" placeholder="Space" icon="i-carbon-folder" />
+      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="showSpace && !filterSpace" multiple multi-display="dropdown" icon="i-carbon-category" />
 
       <!-- Metadata -->
       <button
@@ -79,6 +85,7 @@ function clearAllFilters() {
       </button>
       <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" icon="i-carbon-circle-dash" />
       <SearchSelect
+        v-if="showType"
         v-model="filterType"
         :options="[
           { label: 'Blog', value: 'blog', color: 'bg-admin-surface text-admin-fg' },
@@ -95,7 +102,7 @@ function clearAllFilters() {
     <template v-if="hasActiveFilters" #pills>
       <div class="flex items-center gap-1.5 mt-3 flex-wrap">
         <FilterPill v-if="search" @remove="clearFilter('search')">search: {{ search }}</FilterPill>
-        <FilterPill v-if="filterSpace" color="indigo" @remove="clearFilter('space')">space: {{ filterSpace }}</FilterPill>
+        <FilterPill v-if="showSpace && filterSpace" color="indigo" @remove="clearFilter('space')">space: {{ filterSpace }}</FilterPill>
         <FilterPill
           v-for="cat in filterCategory"
           :key="'cat-' + cat"
@@ -119,7 +126,7 @@ function clearAllFilters() {
           :color="filterStatus === 'draft' ? 'amber' : 'emerald'"
           @remove="clearFilter('status')"
         >{{ filterStatus }}</FilterPill>
-        <FilterPill v-if="filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>
+        <FilterPill v-if="showType && filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>
         <button
           class="text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer"
           @click="clearAllFilters"

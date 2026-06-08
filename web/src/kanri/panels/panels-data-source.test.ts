@@ -14,10 +14,12 @@ vi.mock('@/api/client', () => ({
   listAllPosts: vi.fn(),
   listSpacePosts: vi.fn(),
   listReadablePosts: vi.fn(),
+  listSpaces: vi.fn(),
   listTags: vi.fn(),
   deletePost: vi.fn(),
   movePost: vi.fn(),
   updatePost: vi.fn(),
+  getMySpacePermission: vi.fn(),
 }))
 vi.mock('@/composables/useLocale', () => ({
   useLocale: () => ({ formatDate: (d: string) => d }),
@@ -26,7 +28,8 @@ vi.mock('@/composables/useLocale', () => ({
 import PostsPanel from './PostsPanel.vue'
 import OverviewPanel from './OverviewPanel.vue'
 import WritePanel from './WritePanel.vue'
-import { listAllPosts, listSpacePosts, listReadablePosts, listTags } from '@/api/client'
+import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
+import { listAllPosts, listSpacePosts, listReadablePosts, listSpaces, listTags } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
@@ -55,7 +58,7 @@ const router = createRouter({
 const stubs = {
   PostTable: true, NotesList: true, EmptyState: true, LoadingPlaceholder: true,
   ErrorBanner: true, ConfirmModal: true, MoveModal: true, NewPostModal: true,
-  Badge: true,
+  Badge: true, ContentFilterBar: true, TagFilterModal: true,
 }
 
 beforeEach(() => {
@@ -64,6 +67,7 @@ beforeEach(() => {
   vi.mocked(listAllPosts).mockResolvedValue([] as never)
   vi.mocked(listSpacePosts).mockResolvedValue([] as never)
   vi.mocked(listReadablePosts).mockResolvedValue([] as never)
+  vi.mocked(listSpaces).mockResolvedValue([] as never)
 })
 
 describe('PostsPanel data source', () => {
@@ -82,6 +86,24 @@ describe('PostsPanel data source', () => {
     expect(listReadablePosts).toHaveBeenCalled()
     expect(listAllPosts).not.toHaveBeenCalled()
     expect(listSpacePosts).not.toHaveBeenCalled()
+  })
+})
+
+describe('PostsPanel scope-awareness', () => {
+  it('space scope hides + locks the Space and Type filters', async () => {
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const cfb = w.findComponent(ContentFilterBar)
+    expect(cfb.props('showSpace')).toBe(false)
+    expect(cfb.props('showType')).toBe(false)
+  })
+
+  it('house scope exposes the cross-space Space and Type filters', async () => {
+    const w = mount(PostsPanel, { props: { scope: null, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const cfb = w.findComponent(ContentFilterBar)
+    expect(cfb.props('showSpace')).toBe(true)
+    expect(cfb.props('showType')).toBe(true)
   })
 })
 
