@@ -1,47 +1,26 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { API, apiFetch, seedPost, deletePost } from './_helpers'
 
 // Auth is cookie-based (sakka_session) — the storageState from global-setup
-// injects it automatically into every test context.
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
-
-// ── Auth helpers ─────────────────────────────────────────────────────────────
-// The session cookie is injected via storageState but fetch() calls made
-// directly from Node (outside of page.request) need the cookie header.
-// We read the session value from the persisted auth state written by global-setup.
-function sessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
-}
-
-function authHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Cookie: sessionCookie(),
-  }
-}
+// injects it automatically into every test context. Node-side seeding uses the
+// shared `_helpers` (apiFetch/seedPost/deletePost), which carry the bootstrap
+// admin's cookie. The editor SPA is served only under /_kanri/, so every
+// page.goto() below is prefixed accordingly.
 
 // ── Space / note lifecycle helpers ───────────────────────────────────────────
 
 const SPACE_SLUG = 'research-e2e'
 const SPACE_NAME = 'Research E2E'
 
-/** Idempotent: create the notes space, ignore 409 conflict. */
+/**
+ * Idempotent: create the notes space, ignore 409 conflict. Creating a space
+ * auto-grants the creator (the bootstrap admin) space-admin on it and a default
+ * `general` category, so the seed helpers below can author there. (seedPost has
+ * no space_type knob — the space must be created notes-typed here first.)
+ */
 async function ensureNotesSpace(): Promise<void> {
-  const res = await fetch(`${API}/spaces`, {
+  const res = await apiFetch('/spaces', {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify({
       name: SPACE_NAME,
       slug: SPACE_SLUG,
@@ -55,54 +34,41 @@ async function ensureNotesSpace(): Promise<void> {
 }
 
 /**
- * Delete all posts in a category (both live and trash), then the category itself.
- * There is no top-level DELETE /spaces/:slug endpoint, so we clean up by removing
- * all content first and then leaving the empty space (harmless in the test DB).
- *
- * TODO: When a space DELETE API is added, replace this with a single call.
+ * Delete all posts in a category (both live and trash). There is no top-level
+ * DELETE /spaces/:slug endpoint, so we clean up by removing all content and
+ * leaving the empty space (harmless in the test DB).
  */
 async function cleanupNoteSpace(): Promise<void> {
-  // Soft-delete topic-a and topic-b, then permanently remove from trash.
   for (const slug of ['topic-a', 'topic-b']) {
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
-      method: 'DELETE',
-      headers: authHeaders(false),
-    }).catch(() => {})
-    await fetch(`${API}/trash/${SPACE_SLUG}/general/${slug}`, {
-      method: 'DELETE',
-      headers: authHeaders(false),
-    }).catch(() => {})
+    await deletePost(slug, { space: SPACE_SLUG })
   }
 }
 
 // ── API helper: create a note directly (faster than navigating UI for setup) ─
+// seedPost defaults to example/general; scope it to the notes space here.
 
 async function createNote(slug: string, title: string, body = ''): Promise<void> {
-  // Idempotent: clean any leftover from prior runs first.
-  await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
-    method: 'DELETE',
-    headers: authHeaders(false),
-  }).catch(() => {})
-  await fetch(`${API}/trash/${SPACE_SLUG}/general/${slug}`, {
-    method: 'DELETE',
-    headers: authHeaders(false),
-  }).catch(() => {})
+  await seedPost(slug, title, { space: SPACE_SLUG, body })
+}
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title, slug, body, draft: false }),
-    })
-    if (res.ok || res.status === 409) return
-    if (attempt < 2) await new Promise(r => setTimeout(r, 600 * (attempt + 1)))
-    else throw new Error(`createNote(${slug}) failed: ${res.status} ${await res.text()}`)
-  }
+/**
+ * The EditorMetaRail (outline / backlinks / forward-links / graph sections) is
+ * collapsed by default — `showRightRail` starts false. Click the left-rail
+ * outline toggle to open it before asserting any `meta-section-*` content.
+ * Waits for the rail to mount so callers can assert sub-sections immediately.
+ */
+async function openMetaRail(page: import('@playwright/test').Page): Promise<void> {
+  await page.locator('[data-testid="left-rail-rail"]').click()
+  await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible({ timeout: 5_000 })
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-test.describe('Notes editor — full graph workflow', () => {
+// Serial: every test shares the one notes space and the topic-a/topic-b slugs,
+// and each createNote() deletes-then-recreates them. Run in parallel, two
+// workers race on the same slugs (one deletes topic-b mid-flight while another
+// reads its backlinks → a 404), so the suite must run one test at a time.
+test.describe.serial('Notes editor — full graph workflow', () => {
   test.beforeAll(async () => {
     await ensureNotesSpace()
   })
@@ -120,14 +86,14 @@ test.describe('Notes editor — full graph workflow', () => {
     await createNote('topic-a', 'Topic A', '')
 
     // Navigate to Note A's editor.
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
 
     // Wait for the NoteHead title to confirm the note loaded.
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('[data-testid="notehead-title"]')).toContainText('Topic A', { timeout: 5_000 })
 
-    // The EditorMetaRail should be visible (right rail in notes mode).
-    await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible({ timeout: 5_000 })
+    // Open the meta rail (collapsed by default) to surface the link sections.
+    await openMetaRail(page)
 
     // Initially the body is empty, so the forward-links rail shows the empty state.
     await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible()
@@ -159,7 +125,7 @@ test.describe('Notes editor — full graph workflow', () => {
   test('typing [[ shows autocomplete popover', async ({ page }) => {
     await createNote('topic-a', 'Topic A', '')
 
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
 
     const editor = page.locator('.cm-content')
@@ -187,7 +153,7 @@ test.describe('Notes editor — full graph workflow', () => {
     await cleanupNoteSpace()
     await createNote('topic-a', 'Topic A', '')
 
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
 
     const editor = page.locator('.cm-content')
@@ -214,7 +180,8 @@ test.describe('Notes editor — full graph workflow', () => {
     // The forward-links rail should now list the newly created note's slug.
     // The created slug is derived from "topi" (or the title-based slug the
     // onCreateNew handler assigned). We match loosely since the exact slug
-    // depends on the server-side title-to-slug logic.
+    // depends on the server-side title-to-slug logic. Open the meta rail first.
+    await openMetaRail(page)
     const forwardLinksBody = page.locator('[data-testid="meta-forward-links-body"]')
     await expect(forwardLinksBody).toBeVisible()
     // There should be at least one forward-link button rendered.
@@ -265,10 +232,11 @@ test.describe('Notes editor — full graph workflow', () => {
     )
 
     // Navigate to Note B — its backlinks rail should list Topic A.
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-b`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-b`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
 
-    // Make sure the backlinks section is visible and open.
+    // Open the meta rail; the backlinks section is open by default within it.
+    await openMetaRail(page)
     await expect(page.locator('[data-testid="meta-section-backlinks"]')).toBeVisible()
     await expect(page.locator('[data-testid="meta-backlinks-body"]')).toBeVisible({ timeout: 3_000 })
 
@@ -289,8 +257,9 @@ test.describe('Notes editor — full graph workflow', () => {
     )
 
     // Start on Note B.
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-b`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-b`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
+    await openMetaRail(page)
     await expect(page.locator('[data-testid="meta-backlinks-body"]')).toBeVisible({ timeout: 3_000 })
     await expect(page.locator('[data-testid="backlink-row-topic-a"]')).toBeVisible({ timeout: 10_000 })
 
@@ -313,10 +282,11 @@ test.describe('Notes editor — full graph workflow', () => {
       'See [[topic-b]] for more.',
     )
 
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
 
-    // The forward-links rail should show topic-b.
+    // The forward-links rail should show topic-b (open the meta rail first).
+    await openMetaRail(page)
     await expect(page.locator('[data-testid="meta-forward-links-body"]')).toBeVisible({ timeout: 3_000 })
     await expect(page.locator('[data-testid="forward-link-topic-b"]')).toBeVisible({ timeout: 5_000 })
 
@@ -333,7 +303,7 @@ test.describe('Notes editor — full graph workflow', () => {
   test('navigator Recent section lists the current note', async ({ page }) => {
     await createNote('topic-a', 'Topic A', '')
 
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
 
     // The NavigatorPanel is rendered in notes mode. Its "Recent" section
@@ -361,21 +331,22 @@ test.describe('Notes editor — full graph workflow', () => {
       '[[topic-b]]',
     )
 
-    await page.goto(`/write/${SPACE_SLUG}/general/topic-a`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/topic-a`)
     await expect(page.locator('[data-testid="notehead-title"]')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 5_000 })
 
-    // Locate the wikilink decoration inside CodeMirror. The wikilinkClickPlugin
-    // wraps [[slug]] in a <span class="cm-wikilink"> (or similar). We click on
-    // any element in .cm-content that visually contains "topic-b".
-    //
-    // FIXME: If the plugin uses a different class, update this selector by
-    // searching for the actual class name in wikilinkClickPlugin.ts.
-    const wikilinkSpan = page.locator('.cm-content').getByText('topic-b').first()
+    // wikilinkClickPlugin does NOT decorate `[[slug]]` — it reads the doc
+    // position under the pointer on a Cmd/Ctrl+click and extracts the slug from
+    // the surrounding `[[ ]]`. CodeMirror renders the body as a full-width
+    // `.cm-line` block, so clicking its centre would land past the closing `]]`
+    // (where the extractor returns null). Click near the left edge instead, on
+    // the short `[[topic-b]]` token itself.
+    const firstLine = page.locator('.cm-content .cm-line').first()
+    await expect(firstLine).toContainText('[[topic-b]]')
 
     // Use platform-appropriate modifier key.
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
-    await wikilinkSpan.click({ modifiers: [modifier] })
+    await firstLine.click({ modifiers: [modifier], position: { x: 35, y: 8 } })
 
     // Should navigate to topic-b.
     await expect(page).toHaveURL(/topic-b/, { timeout: 5_000 })
