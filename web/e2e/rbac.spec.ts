@@ -16,22 +16,16 @@
  * other parallel E2E suites.
  */
 
-import { test, expect, type APIRequestContext } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect } from '@playwright/test'
+import { API, apiFetch, seedSpaceRole } from './_helpers'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
-
-// Unique suffix so parallel runs don't stomp on each other
-const SUFFIX = Date.now()
+// Unique suffix so parallel runs don't stomp on each other (pid distinguishes
+// the two workers even when they start in the same millisecond).
+const SUFFIX = `${Date.now()}-${process.pid}`
 const SPACE_SLUG = `rbac-e2e-${SUFFIX}`
 const SPACE_NAME = `RBAC E2E ${SUFFIX}`
 
 // Test user names
-const ADMIN_USERNAME = `rbac-admin-${SUFFIX}`
 const READER_USERNAME = `rbac-reader-${SUFFIX}`
 const AUTHOR_USERNAME = `rbac-author-${SUFFIX}`
 const TEST_PASSWORD = 'rbac-test-password-123'
@@ -42,33 +36,9 @@ const DRAFT_POST_SLUG = `rbac-draft-${SUFFIX}`
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 
-/** Read the admin session cookie planted by globalSetup. */
-function adminSessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
-}
-
-/** Headers for Node fetch() calls authenticated as the global admin. */
-function adminHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Cookie: adminSessionCookie(),
-  }
-}
-
-/** Authenticated fetch wrapper for the global admin account. */
-async function adminFetch(path: string, options: RequestInit = {}) {
-  return fetch(`${API}${path}`, {
-    ...options,
-    headers: { ...adminHeaders(), ...((options.headers ?? {}) as Record<string, string>) },
-  })
-}
+// The admin-authenticated fetch (session cookie from global-setup) is the shared
+// `apiFetch`. Per-space grants use the shared `seedSpaceRole`. Only logging in as
+// a freshly created NON-admin user is spec-specific, so it lives here.
 
 /** Log in as a test user and return their session cookie header value. */
 async function loginAs(username: string, password: string): Promise<string> {
@@ -94,7 +64,7 @@ let readerSession = ''  // cookie header value for reader-user
 test.describe('RBAC — roles and visibility tiers', () => {
   test.beforeAll(async () => {
     // 1. Create the private test space
-    const spaceRes = await adminFetch('/spaces', {
+    const spaceRes = await apiFetch('/spaces', {
       method: 'POST',
       body: JSON.stringify({
         slug: SPACE_SLUG,
@@ -109,14 +79,15 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
     // 2. Create test users via the invitation system.
     //
-    // /auth/register is rate-limited (10 req / 15 min / IP); we space the
-    // calls out modestly and tolerate 409 (user already exists from a prior
-    // run with the same SUFFIX — shouldn't happen, but be defensive).
+    // Instance invitations carry a SYSTEM role (admin|user) — the per-space
+    // `author`/`reader` roles are granted separately below. Tolerate 409
+    // (user already exists from a prior run with the same SUFFIX — shouldn't
+    // happen, but be defensive).
     async function createInvitedUser(username: string): Promise<number> {
       const email = `${username}@rbac-e2e.local`
-      const invRes = await adminFetch('/admin/invitations', {
+      const invRes = await apiFetch('/admin/invitations', {
         method: 'POST',
-        body: JSON.stringify({ email, role: 'author' }),
+        body: JSON.stringify({ email, role: 'user' }),
       })
       if (!invRes.ok) throw new Error(`Invitation for ${username} failed: ${invRes.status} ${await invRes.text()}`)
       const { token } = await invRes.json() as { token: string }
@@ -135,17 +106,10 @@ test.describe('RBAC — roles and visibility tiers', () => {
     }
 
     authorUserId = await createInvitedUser(AUTHOR_USERNAME)
-    // Small pause between auth calls to stay clear of the 10-per-15min rate
-    // limiter. The window is generous; ~150ms keeps us well under in practice.
-    await new Promise(r => setTimeout(r, 150))
     readerUserId = await createInvitedUser(READER_USERNAME)
-    await new Promise(r => setTimeout(r, 150))
 
     // 3. Grant author-user the "author" per-space role
-    const grantRes = await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${authorUserId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ role: 'author' }),
-    })
+    const grantRes = await seedSpaceRole(authorUserId, 'author', SPACE_SLUG)
     if (!grantRes.ok) {
       throw new Error(`Failed to grant author role: ${grantRes.status} ${await grantRes.text()}`)
     }
@@ -154,7 +118,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     authorSession = await loginAs(AUTHOR_USERNAME, TEST_PASSWORD)
 
     // Create the "general" category if needed
-    await adminFetch(`/spaces/${SPACE_SLUG}/categories`, {
+    await apiFetch(`/spaces/${SPACE_SLUG}/categories`, {
       method: 'POST',
       body: JSON.stringify({ slug: 'general', name: 'General' }),
     }).catch(() => {}) // ignore if already exists
@@ -180,16 +144,16 @@ test.describe('RBAC — roles and visibility tiers', () => {
   test.afterAll(async () => {
     // Delete posts from trash too (soft-deleted first)
     for (const slug of [PUBLIC_POST_SLUG, DRAFT_POST_SLUG]) {
-      await adminFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}`, { method: 'DELETE' })
+      await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}`, { method: 'DELETE' })
         .catch(() => {})
-      await adminFetch(`/trash/${SPACE_SLUG}/general/${slug}`, { method: 'DELETE' })
+      await apiFetch(`/trash/${SPACE_SLUG}/general/${slug}`, { method: 'DELETE' })
         .catch(() => {})
     }
 
     // Delete test users
     for (const id of [authorUserId, readerUserId]) {
       if (id !== -1) {
-        await adminFetch(`/admin/users/${id}`, { method: 'DELETE' }).catch(() => {})
+        await apiFetch(`/admin/users/${id}`, { method: 'DELETE' }).catch(() => {})
       }
     }
 
@@ -248,10 +212,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   test('reader-user invited to space cannot see author draft', async ({ page }) => {
     // Grant reader-user a reader role on the space.
-    const grantRes = await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${readerUserId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ role: 'reader' }),
-    })
+    const grantRes = await seedSpaceRole(readerUserId, 'reader', SPACE_SLUG)
     expect(grantRes.ok).toBeTruthy()
 
     // No re-login needed — `can_read_post` and `require_space_read` query the
@@ -270,7 +231,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     expect(slugs).not.toContain(DRAFT_POST_SLUG)
 
     // Cleanup: revoke reader's space role after this test
-    await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${readerUserId}`, {
+    await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${readerUserId}`, {
       method: 'DELETE',
     }).catch(() => {})
   })
@@ -282,11 +243,10 @@ test.describe('RBAC — roles and visibility tiers', () => {
     // a private space must get 404 (not 403 — we don't leak existence).
     //
     // This used to spin up a second admin account to test "system admin doesn't
-    // auto-bypass", but that adds 2 auth-rate-limited calls (register + login).
-    // Reader-user is already authenticated and has NO per-space role on a fresh
-    // space — the assertion is the same.
+    // auto-bypass"; reader-user is already authenticated and has NO per-space
+    // role on a fresh space — the assertion is the same with fewer auth calls.
     const freshSlug = `rbac-gate-${SUFFIX}`
-    const createRes = await adminFetch('/spaces', {
+    const createRes = await apiFetch('/spaces', {
       method: 'POST',
       body: JSON.stringify({
         slug: freshSlug,
