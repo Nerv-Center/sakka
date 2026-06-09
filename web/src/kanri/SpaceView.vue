@@ -64,7 +64,8 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <MediaPanel    v-else-if="view === 'media'"    :key="space.slug" :scope="space" />
     <WritePanel    v-else-if="view === 'write'"    :key="space.slug" :space="space" />
     <SettingsPanel  v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
-    <MembersSurface v-else-if="view === 'members'"  :key="space.slug" :scope="space" />
+    <MembersSurface v-else-if="view === 'members' && canManage"  :key="space.slug" :scope="space" />
+    <div v-else-if="view === 'members'" class="sv-state">You need space-admin access to manage members.</div>
     <InvitationsSurface v-else-if="view === 'invitations' && canManage" :key="space.slug" :scope="space" />
     <div v-else-if="view === 'invitations'" class="sv-state">You need space-admin access to manage invitations.</div>
     <div v-else class="sv-state">Unknown view.</div>

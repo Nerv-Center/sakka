@@ -81,6 +81,8 @@ async function mountView(path: string) {
         MediaPanel: true,
         WritePanel: true,
         SettingsPanel: true,
+        MembersSurface: true,
+        InvitationsSurface: true,
       },
     },
   })
@@ -112,6 +114,31 @@ describe('SpaceView', () => {
     const wrapper = await mountView('/s/alpha/settings')
     expect(wrapper.find('settings-panel-stub').exists()).toBe(true)
     expect(wrapper.find('overview-panel-stub').exists()).toBe(false)
+  })
+
+  it('gates the Members tab behind canManage — a non-manager sees the access notice, not the surface', async () => {
+    // Default perm role is 'editor' (a writer, not a manager) and isAdmin=false.
+    const wrapper = await mountView('/s/alpha/members')
+    expect(wrapper.find('members-surface-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('You need space-admin access to manage members')
+  })
+
+  it('renders MembersSurface for a space-admin', async () => {
+    vi.mocked(getMySpacePermission).mockResolvedValue(
+      { ...ALPHA_PERM, role: 'space-admin' } as never,
+    )
+    const wrapper = await mountView('/s/alpha/members')
+    expect(wrapper.find('members-surface-stub').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('You need space-admin access')
+  })
+
+  it('renders MembersSurface for a system admin even without a space role', async () => {
+    isAdminRef.value = true
+    vi.mocked(getMySpacePermission).mockResolvedValue(
+      { ...ALPHA_PERM, role: 'reader', can_write: false } as never,
+    )
+    const wrapper = await mountView('/s/alpha/members')
+    expect(wrapper.find('members-surface-stub').exists()).toBe(true)
   })
 
   it('shows not-found state and a link to /home when space is missing', async () => {
