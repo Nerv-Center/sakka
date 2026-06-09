@@ -18,7 +18,10 @@ function makePostEntry() {
 }
 
 async function mockPostsList(page: Page) {
-  await page.route('**/api/posts', route => {
+  // /_kanri/posts 301-redirects to /admin/posts, where the scope-aware
+  // PostsPanel (no space scope) loads the cross-space readable set from
+  // /api/posts/readable — so that's the endpoint to stub.
+  await page.route('**/api/posts/readable', route => {
     if (route.request().method() === 'GET') {
       return route.fulfill({
         status: 200, contentType: 'application/json',
@@ -82,6 +85,7 @@ test.describe('Quick Edit', () => {
 
     await page.getByText('Open full editor').click()
 
-    await expect(page).toHaveURL(new RegExp(`/_kanri/editor/example/general/${SLUG}`))
+    // The link targets /editor/<...>, which 301-redirects to the /write room.
+    await expect(page).toHaveURL(new RegExp(`/_kanri/write/example/general/${SLUG}`))
   })
 })
