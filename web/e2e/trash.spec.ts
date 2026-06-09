@@ -1,225 +1,146 @@
-import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect } from '@playwright/test'
+import { apiFetch, seedPost, deletePost } from './_helpers'
 
 /**
- * Trash workflow tests. The first 3 mock API responses to avoid server rebuild
- * contention under parallel workers — the API logic is covered by Rust tests.
- * The editor test needs a real post for CodeMirror to load, so it uses the API
- * with retry + a mocked DELETE response.
+ * Trash workflow tests — real API-backed round-trips. Each test seeds a post
+ * with a unique slug, drives the soft-delete / restore / permanent-delete UI,
+ * then reads the result back through the API so we assert actual persistence,
+ * not just a row vanishing. Unique slugs + containment assertions keep the
+ * tests isolation-safe under the 2-worker shared server.
  */
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
-
-function adminToken(): string {
-  const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-  const entry = state.origins?.[0]?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
-  if (!entry) throw new Error('No sakka_token found in auth state')
-  return entry.value as string
+/** Soft-delete a post (moves it to trash) without purging the trashed copy. */
+async function moveToTrash(slug: string) {
+  const res = await apiFetch(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`soft-delete ${slug} failed: ${res.status}`)
 }
 
-function authHeaders(json = true): Record<string, string> {
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${adminToken()}` }
+/** True if the post is currently listed in the trash. */
+async function inTrash(slug: string): Promise<boolean> {
+  const res = await apiFetch('/trash')
+  const items = (await res.json()) as Array<{ slug: string }>
+  return items.some(p => p.slug === slug)
 }
 
-// --- Mock data matching real API types ---
-
-function makePostEntry(slug: string) {
-  return {
-    space: 'example', category: 'general', slug,
-    title: slug.replace(/-/g, ' '), summary: null, tags: [],
-    date: '2026-01-01', draft: false, publish_at: null,
-    visibility: 'public', sticky: false, parent: null, license: null,
-    cover: null, modified: null,
-  }
+/** True if the (live) post exists at example/general. */
+async function postExists(slug: string): Promise<boolean> {
+  const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+  return res.ok
 }
-
-function makeTrashedPost(slug: string) {
-  return {
-    space: 'example', category: 'general', slug,
-    title: slug.replace(/-/g, ' '), summary: null, tags: [],
-    date: '2026-01-01', draft: false,
-    deleted_at: new Date().toISOString(),
-  }
-}
-
-// --- Route mocks ---
-
-/** Mock /api/posts (the public "all posts" feed). */
-async function mockAllPosts(page: Page, slugs: string[]) {
-  await page.route('**/api/posts', route => {
-    if (route.request().method() === 'GET') {
-      return route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify(slugs.map(makePostEntry)),
-      })
-    }
-    return route.fallback()
-  })
-}
-
-/** Mock /api/trash (the trash list endpoint). */
-async function mockTrashList(page: Page, slugs: string[]) {
-  await page.route('**/api/trash', route => {
-    if (route.request().method() === 'GET') {
-      return route.fulfill({
-        status: 200, contentType: 'application/json',
-        body: JSON.stringify(slugs.map(makeTrashedPost)),
-      })
-    }
-    return route.fallback()
-  })
-}
-
-async function mockSoftDelete(page: Page, slug: string) {
-  await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-    if (route.request().method() === 'DELETE') {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
-    }
-    return route.fallback()
-  })
-}
-
-async function mockRestore(page: Page, slug: string) {
-  await page.route(`**/api/trash/example/general/${slug}`, route => {
-    if (route.request().method() === 'POST') {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
-    }
-    return route.fallback()
-  })
-}
-
-async function mockPermanentDelete(page: Page, slug: string) {
-  await page.route(`**/api/trash/example/general/${slug}`, route => {
-    if (route.request().method() === 'DELETE') {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
-    }
-    return route.fallback()
-  })
-}
-
-// --- Real API helpers (editor test only) ---
-
-async function createPostWithRetry(slug: string) {
-  const title = slug.replace(/-/g, ' ')
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const resp = await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST', headers: authHeaders(),
-      body: JSON.stringify({ title, slug, body: '= test' }),
-    })
-    if (resp.ok || resp.status === 409) return
-    if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
-    else throw new Error(`Create post '${slug}' failed after 3 attempts: ${resp.status}`)
-  }
-}
-
-async function cleanup(slug: string) {
-  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
-}
-
-// --- Tests ---
 
 test.describe('Trash', () => {
-  test('deleting a post from content page moves it to trash', async ({ page }) => {
+  test('deleting a post from posts page moves it to trash', async ({ page }) => {
     const slug = `trash-content-${Date.now()}`
     const title = slug.replace(/-/g, ' ')
+    await seedPost(slug, title)
 
-    await mockAllPosts(page, [slug])
-    await mockSoftDelete(page, slug)
+    try {
+      await page.goto('/_kanri/posts')
+      const row = page.locator('tr', { hasText: title })
+      await expect(row).toBeVisible({ timeout: 10_000 })
 
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText(title)).toBeVisible({ timeout: 10_000 })
+      await row.locator('button[title="Move to Trash"]').click()
+      await expect(page.getByText(/to trash\? You can restore/)).toBeVisible()
 
-    const row = page.locator('tr', { hasText: title })
-    await row.locator('button[title="Move to Trash"]').click()
+      const trashResponse = page.waitForResponse(
+        r => r.url().includes(`/posts/${slug}`) && r.request().method() === 'DELETE',
+      )
+      await page.locator('.btn-danger').click()
+      await trashResponse
 
-    await expect(page.getByText(/to trash\? You can restore/)).toBeVisible()
-    const trashResponse = page.waitForResponse(r => r.url().includes(`/posts/${slug}`) && r.request().method() === 'DELETE')
-    await page.locator('.btn-danger').click()
-    await trashResponse
-
-    await expect(page.locator('tbody').getByText(title)).not.toBeVisible({ timeout: 10_000 })
-
-    // Verify appears in trash
-    await mockTrashList(page, [slug])
-    await page.goto('/_kanri/trash')
-    await expect(page.getByText(title)).toBeVisible({ timeout: 10_000 })
+      // Gone from the posts table…
+      await expect(page.locator('tbody').getByText(title, { exact: true })).not.toBeVisible({ timeout: 10_000 })
+      // …and present in trash (UI + API).
+      await page.goto('/_kanri/trash')
+      await expect(page.locator('tr', { hasText: title })).toBeVisible({ timeout: 10_000 })
+      expect(await inTrash(slug)).toBe(true)
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('restore post from trash', async ({ page }) => {
     const slug = `trash-restore-${Date.now()}`
     const title = slug.replace(/-/g, ' ')
+    await seedPost(slug, title)
+    await moveToTrash(slug)
 
-    await mockTrashList(page, [slug])
-    await mockRestore(page, slug)
+    try {
+      await page.goto('/_kanri/trash')
+      const row = page.locator('tr', { hasText: title })
+      await expect(row).toBeVisible({ timeout: 10_000 })
 
-    await page.goto('/_kanri/trash')
-    await expect(page.getByText(title)).toBeVisible({ timeout: 10_000 })
+      const restoreResponse = page.waitForResponse(
+        r => r.url().includes(slug) && r.request().method() === 'POST',
+      )
+      await row.locator('button[title="Restore"]').click()
+      await restoreResponse
 
-    const row = page.locator('tr', { hasText: title })
-    const restoreResponse = page.waitForResponse(r => r.url().includes(slug) && r.request().method() === 'POST')
-    await row.locator('button[title="Restore"]').click()
-    await restoreResponse
-
-    await expect(page.locator('tbody').getByText(title)).not.toBeVisible({ timeout: 10_000 })
-
-    // Verify back in posts list
-    await mockAllPosts(page, [slug])
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText(title)).toBeVisible({ timeout: 10_000 })
+      // Gone from trash…
+      await expect(page.locator('tbody').getByText(title, { exact: true })).not.toBeVisible({ timeout: 10_000 })
+      // …and the live post is back (API round-trip).
+      expect(await postExists(slug)).toBe(true)
+      expect(await inTrash(slug)).toBe(false)
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('permanently delete from trash', async ({ page }) => {
     const slug = `trash-perma-${Date.now()}`
     const title = slug.replace(/-/g, ' ')
-
-    await mockTrashList(page, [slug])
-    await mockPermanentDelete(page, slug)
+    await seedPost(slug, title)
+    await moveToTrash(slug)
 
     await page.goto('/_kanri/trash')
-    await expect(page.getByText(title)).toBeVisible({ timeout: 10_000 })
-
     const row = page.locator('tr', { hasText: title })
-    await row.locator('button[title="Delete permanently"]').click()
+    await expect(row).toBeVisible({ timeout: 10_000 })
 
+    await row.locator('button[title="Delete permanently"]').click()
     await expect(page.getByText(/Permanently delete/)).toBeVisible()
-    const deleteResponse = page.waitForResponse(r => r.url().includes(slug) && r.request().method() === 'DELETE')
+
+    const deleteResponse = page.waitForResponse(
+      r => r.url().includes(slug) && r.request().method() === 'DELETE',
+    )
     await page.locator('.btn-danger').click()
     await deleteResponse
 
-    await expect(page.locator('tbody').getByText(title)).not.toBeVisible({ timeout: 5000 })
+    // Gone from trash for good (UI + API).
+    await expect(page.locator('tbody').getByText(title, { exact: true })).not.toBeVisible({ timeout: 10_000 })
+    expect(await inTrash(slug)).toBe(false)
   })
 
   test('editor delete moves to trash and navigates to posts', async ({ page }) => {
     const slug = `trash-editor-${Date.now()}`
-    await cleanup(slug)
-    await createPostWithRetry(slug)
-
-    // Mock the DELETE so rebuild contention can't 500
-    await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-      if (route.request().method() === 'DELETE') {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
-      }
-      return route.fallback()
-    })
+    const title = slug.replace(/-/g, ' ')
+    await seedPost(slug, title)
 
     try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
+      await page.goto(`/_kanri/write/example/general/${slug}`)
       await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
-      page.once('dialog', d => d.accept())
+      // Blog editor deletes via the head ⋯ menu. The delete is gated by TWO
+      // native confirms (the editor page and the save composable each prompt),
+      // so accept every dialog — `page.once` would leave the second one to be
+      // auto-dismissed and silently cancel the delete.
+      page.on('dialog', d => d.accept())
+      await page.getByTestId('head-menu-trigger').click()
+      const deleteItem = page.getByTestId('head-menu-delete')
+      await expect(deleteItem).toBeVisible()
 
-      await page.getByTitle('More options').click()
-      const menuItem = page.locator('button.dd-item', { hasText: 'Move to trash' })
-      await expect(menuItem).toBeVisible()
-      await menuItem.click()
+      const trashResponse = page.waitForResponse(
+        r => r.url().includes(`/posts/${slug}`) && r.request().method() === 'DELETE',
+      )
+      await deleteItem.click()
+      await trashResponse
 
-      await expect(page).toHaveURL(/\/_kanri\/posts/, { timeout: 10_000 })
+      // handleDelete() routes to /posts → 301 → /admin/posts.
+      await expect(page).toHaveURL(/\/_kanri\/admin\/posts/, { timeout: 10_000 })
+
+      // The post landed in trash (API round-trip).
+      expect(await inTrash(slug)).toBe(true)
     } finally {
-      await cleanup(slug)
+      await deletePost(slug)
     }
   })
 })
