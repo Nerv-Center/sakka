@@ -104,9 +104,9 @@ pub struct InvitationListResponse {
 ///
 /// Returns all invitations (pending and used), newest first, plus status counts.
 /// Each entry includes a `redeemers` list (username + redeemed_at) so the instance
-/// oversight surface can render the "Redeemed by" column. One query per row (N+1)
-/// is acceptable here: this endpoint is admin-only and page-size bounded (max 500).
-/// A batched variant is the clean follow-up if the admin list grows large.
+/// oversight surface can render the "Redeemed by" column. Redeemers for the whole
+/// page are resolved in one grouped query, so the endpoint stays at a fixed number
+/// of queries regardless of page size (no per-row N+1).
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -117,14 +117,22 @@ pub async fn list(
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
-    let mut invitations = Vec::with_capacity(rows.len());
-    for r in rows {
-        let redeemers = sakka_db::invitations::list_redeemers(&state.pool, &r.token_hash)
-            .await.unwrap_or_default();
-        let mut entry = InvitationEntry::from(r);
-        entry.redeemers = redeemers;
-        invitations.push(entry);
-    }
+
+    // Resolve every row's redeemers in ONE grouped query (not per-row), then
+    // attach by token. Keeps the oversight list at a fixed query count whatever
+    // the page size.
+    let tokens: Vec<String> = rows.iter().map(|r| r.token_hash.clone()).collect();
+    let mut by_token = sakka_db::invitations::list_redeemers_for_tokens(&state.pool, &tokens)
+        .await.unwrap_or_default();
+    let invitations = rows
+        .into_iter()
+        .map(|r| {
+            let redeemers = by_token.remove(&r.token_hash).unwrap_or_default();
+            let mut entry = InvitationEntry::from(r);
+            entry.redeemers = redeemers;
+            entry
+        })
+        .collect();
     Ok(Json(InvitationListResponse { invitations, counts }))
 }
 
@@ -376,13 +384,14 @@ pub async fn revoke_for_space(
 ) -> Result<StatusCode, ApiError> {
     require_space_admin(&state.pool, &auth_user, &space).await?;
 
-    // Load the invite to verify it belongs to this space. find_valid only returns
-    // un-consumed/un-expired rows; for revoke we need any row, so query directly
-    // via the update helper's read path is wrong — use list_for_scope and match.
-    let owned = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, 500, 0)
+    // Verify the invite exists AND is scoped to THIS space before deleting.
+    // A direct point lookup on the token_hash primary key — not a scan — so a
+    // space with thousands of invites still revokes in O(1), and an invite is
+    // never silently un-revokable for sitting beyond a page window. Missing or
+    // wrong-space → 404 (don't reveal another space's invite exists).
+    let owned = sakka_db::invitations::find_by_token_hash(&state.pool, &token_hash)
         .await?
-        .into_iter()
-        .any(|r| r.token_hash == token_hash);
+        .is_some_and(|r| r.scope_type == "space" && r.scope_value.as_deref() == Some(space.as_str()));
     if !owned {
         return Err(ApiError::not_found("invitation not found"));
     }
