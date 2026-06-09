@@ -26,14 +26,16 @@ test.describe('Standalone Pages', () => {
   // but the kanri restructure only registers /admin/pages/:slug (and a /pages
   // -> /admin/pages list redirect, no :slug catch-all). So Create lands the
   // user on a blank, unrouted screen. The assertion below is the correct
-  // target; un-fixme once PagesPage routes to /admin/pages/:slug (or a
-  // /pages/:pathMatch(.*)* redirect is added, mirroring the /themes/* one).
-  test.fixme('create page from template and verify in list', async ({ page }) => {
+  // Create pushes /pages/:slug, which now 301-redirects to /admin/pages/:slug
+  // (the /pages/:pathMatch(.*)* catch-all, mirroring /themes/*).
+  test('create page from template and verify in list', async ({ page }) => {
     await page.goto('/_kanri/pages')
 
-    // Open new page modal
+    // Open new page modal. "New Page" is both the trigger button and the modal
+    // heading, so scope the visibility check to the heading to avoid a
+    // strict-mode match on both.
     await page.getByRole('button', { name: 'New Page' }).click()
-    await expect(page.getByText('New Page')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New Page' })).toBeVisible()
 
     // Fill the form
     await page.locator('input[placeholder="About Us"]').fill('E2E About')
@@ -129,10 +131,9 @@ test.describe('Standalone Pages', () => {
     await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible({ timeout: 5000 })
   })
 
-  // BLOCKED by the same app bug as 'create page from template' — Create routes
-  // to the unrouted /pages/:slug, so the code editor never mounts. Un-fixme
-  // once PagesPage navigates to /admin/pages/:slug.
-  test.fixme('create code mode page', async ({ page }) => {
+  // Create pushes /pages/:slug, which now 301-redirects to /admin/pages/:slug,
+  // so the code editor mounts.
+  test('create code mode page', async ({ page }) => {
     await page.goto('/_kanri/pages')
 
     // Open new page modal
