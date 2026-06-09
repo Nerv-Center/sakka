@@ -2,11 +2,12 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Bot Protection Settings', () => {
   test('navigates to bot protection page', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
-
-    // Click bot protection sidebar link
-    await page.getByRole('link', { name: 'Bot Protection' }).click()
+    // Bot Protection lives under the admin console's Defense group in the
+    // scope-primary shell sub-nav. Land on the admin dashboard, open the Admin
+    // domain tab, then click the Bot Protection view.
+    await page.goto('/_kanri/admin/dashboard')
+    await page.getByTestId('kanri-tab-admin').click()
+    await page.getByTestId('kanri-view-bot-protection').click()
     await page.waitForURL('**/bot-protection')
     await expect(page.getByRole('heading', { name: 'Bot Protection', level: 1 })).toBeVisible()
   })
