@@ -22,7 +22,7 @@ function isActive(sectionId: string): boolean {
       <RouterLink
         v-for="section in settingsSections"
         :key="section.id"
-        :to="`/settings/${section.id}`"
+        :to="`/admin/settings/${section.id}`"
         class="px-4 py-2.5 text-sm border-b-2 -mb-px transition-colors no-underline"
         :class="isActive(section.id)
           ? 'border-admin-accent text-admin-accent font-medium'
