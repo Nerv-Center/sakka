@@ -226,6 +226,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/admin/invitations/{token_hash}",   auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/admin/invitation-themes",          auth: Admin },
 
+    // ── Admin: git remotes ────────────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/git-remotes",                 auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/git-remotes",                 auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/git-remotes/status",          auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/git-remotes/{codename}",      auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/git-remotes/{codename}",      auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/git-remotes/{codename}/sync", auth: Admin },
+
     // ── Admin: stats ─────────────────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/stats",                      auth: Admin },
 

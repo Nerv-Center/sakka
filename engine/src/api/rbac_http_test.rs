@@ -2238,6 +2238,42 @@ async fn space_members_writer_lists_co_members_anon_401() {
     assert!(!names.contains(&"writer"), "excludes self; got {names:?}");
 }
 
+/// `GET /admin/git-remotes`: the route is registered and admin-gated.
+/// Regression — the git_remotes routes had been left unwired (handlers + DB
+/// existed, but no route registered them and they were absent from the auth
+/// allow-list), so the git settings tab 401'd and the client logged the admin
+/// out. Anonymous → 401; a non-admin → 403; a system admin → 200.
+#[tokio::test]
+async fn admin_git_remotes_route_is_wired_and_admin_gated() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_aid, atoken) =
+        create_test_user(&state.pool, "gradmin", sakka_db::users::Role::Admin).await;
+    let (_uid, utoken) =
+        create_test_user(&state.pool, "gruser", sakka_db::users::Role::User).await;
+
+    let resp = router(state.clone())
+        .oneshot(get_request("/admin/git-remotes", None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "anonymous → 401");
+
+    let resp = router(state.clone())
+        .oneshot(get_request("/admin/git-remotes", Some(&utoken)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "non-admin → 403");
+
+    let resp = router(state)
+        .oneshot(get_request("/admin/git-remotes", Some(&atoken)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "admin → 200 (route must be wired)");
+    let body = body_bytes(resp).await;
+    let remotes: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(remotes.as_array().unwrap().is_empty(), "no remotes configured yet");
+}
+
 // ── Tests: GET /spaces/{space}/media (readable-scoped media listing) ──────────
 //
 // `GET /spaces/{space}/media` is the contributor-facing counterpart to the

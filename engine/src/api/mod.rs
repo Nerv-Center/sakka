@@ -76,6 +76,7 @@ pub mod snippets;
 pub mod categories;
 pub mod home_sections;
 pub mod git_handler;
+pub mod git_remotes_handler;
 pub mod layout;
 pub mod lib_handler;
 pub mod lsp;
@@ -680,6 +681,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/invitations/update",         post(invitations_handler::update_invitation))
         .route("/admin/invitations/{token_hash}", axum::routing::delete(invitations_handler::revoke))
         .route("/admin/invitation-themes",      get(invitations_handler::list_themes))
+        // Git remotes (named per-space content push targets) — admin only.
+        .route("/admin/git-remotes",                 get(git_remotes_handler::list).post(git_remotes_handler::create))
+        .route("/admin/git-remotes/status",          get(git_remotes_handler::status))
+        .route("/admin/git-remotes/{codename}",      axum::routing::put(git_remotes_handler::update).delete(git_remotes_handler::delete))
+        .route("/admin/git-remotes/{codename}/sync", post(git_remotes_handler::sync))
         .route("/admin/stats",                  get(stats::get_stats))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
