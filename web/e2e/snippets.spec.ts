@@ -1,29 +1,10 @@
 import { test, expect } from '@playwright/test'
-
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-
-function authHeaders(): Record<string, string> {
-  try {
-    const { readFileSync } = require('fs')
-    const { join, dirname } = require('path')
-    const { fileURLToPath } = require('url')
-    const __dirname = dirname(fileURLToPath(import.meta.url))
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const token = state.origins?.[0]?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')?.value
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    }
-  } catch {
-    return { 'Content-Type': 'application/json' }
-  }
-}
+import { apiFetch } from './_helpers'
 
 /** Reset snippets to empty via API so each test starts clean. */
 async function clearSnippets() {
-  await fetch(`${BASE_URL}/api/settings`, {
+  await apiFetch('/settings', {
     method: 'PUT',
-    headers: authHeaders(),
     body: JSON.stringify({ custom_snippets: '[]' }),
   })
 }
@@ -42,9 +23,8 @@ async function seedSnippets(snippets: Array<{
     enabled: true,
     sort_order: i,
   }))
-  await fetch(`${BASE_URL}/api/settings`, {
+  await apiFetch('/settings', {
     method: 'PUT',
-    headers: authHeaders(),
     body: JSON.stringify({ custom_snippets: JSON.stringify(payload) }),
   })
 }
@@ -61,33 +41,45 @@ test.describe('Snippets Page', () => {
   })
 
   test('filter tabs work', async ({ page }) => {
-    // Seed one CSS and one JS snippet
+    // Seed two CSS snippets. The test instance runs with allow_custom_js=false,
+    // so the settings API strips any JS snippet before persisting it — seeding a
+    // JS row here would never survive. CSS rows are enough to exercise the
+    // type filter in both directions: a CSS snippet shows under All + CSS and
+    // is hidden under JS.
     await seedSnippets([
       { name: 'my-styles', type: 'css', code: 'body {}' },
-      { name: 'my-script', type: 'js', code: 'void 0' },
+      { name: 'more-styles', type: 'css', code: '.x {}' },
     ])
 
     await page.goto('/_kanri/snippets')
     await expect(page.getByRole('heading', { name: 'Snippets' })).toBeVisible()
 
-    // All tab: both visible
-    await expect(page.getByText('my-styles')).toBeVisible()
-    await expect(page.getByText('my-script')).toBeVisible()
+    // Scope the type tabs to the snippets content: the shell rail also has an
+    // "All" item, so an unscoped getByRole('button', { name: 'All' }) is
+    // ambiguous. The tab row is the flex/border-b container holding them.
+    const tabBar = page.locator('div.flex.border-b').filter({
+      has: page.getByRole('button', { name: /^CSS/ }),
+    })
 
-    // CSS tab: only CSS visible
-    await page.getByRole('button', { name: 'CSS' }).click()
+    // All tab: both CSS snippets visible
     await expect(page.getByText('my-styles')).toBeVisible()
-    await expect(page.getByText('my-script')).not.toBeVisible()
+    await expect(page.getByText('more-styles')).toBeVisible()
 
-    // JS tab: only JS visible
-    await page.getByRole('button', { name: 'JS' }).click()
-    await expect(page.getByText('my-script')).toBeVisible()
+    // CSS tab: both still visible
+    await tabBar.getByRole('button', { name: /^CSS/ }).click()
+    await expect(page.getByText('my-styles')).toBeVisible()
+    await expect(page.getByText('more-styles')).toBeVisible()
+
+    // JS tab: CSS snippets filtered out, empty-state shown
+    await tabBar.getByRole('button', { name: /^JS/ }).click()
     await expect(page.getByText('my-styles')).not.toBeVisible()
+    await expect(page.getByText('more-styles')).not.toBeVisible()
+    await expect(page.getByText(/No JS snippets yet/)).toBeVisible()
 
     // Back to All: both visible again
-    await page.getByRole('button', { name: 'All' }).click()
+    await tabBar.getByRole('button', { name: /^All/ }).click()
     await expect(page.getByText('my-styles')).toBeVisible()
-    await expect(page.getByText('my-script')).toBeVisible()
+    await expect(page.getByText('more-styles')).toBeVisible()
   })
 
   test('cancel discards unsaved editor changes', async ({ page }) => {
