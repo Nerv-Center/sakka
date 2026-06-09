@@ -29,14 +29,18 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled()
     await createBtn.click()
 
-    // Should navigate to editor with space/category in URL
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general$/, { timeout: 5000 })
+    // Should navigate to the editor with space/category in the URL. The modal
+    // pushes /editor/<space>/<cat>, which 301-redirects to the /write room.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/general$/, { timeout: 5000 })
 
     // Verify editor opened with correct space/category context
     await expect(page.locator('[data-testid="editor"], .cm-editor, textarea')).toBeVisible({ timeout: 5000 })
   })
 
   test('content page: pre-selects filtered space', { tag: '@smoke' }, async ({ page }) => {
+    // /_kanri/posts 301-redirects to /admin/posts (the scope-aware PostsPanel
+    // with no space scope). Its "New post" launcher carries a stable testid and
+    // only renders once a writable space is picked in the filter bar.
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -44,8 +48,8 @@ test.describe('New Post Modal', () => {
     await pickSearchSelect(page, 'All spaces', 'example')
     await page.waitForTimeout(300)
 
-    // Open the New Post modal
-    await page.getByRole('button', { name: 'New Post' }).click()
+    // Open the New Post modal from the panel's launcher.
+    await page.getByTestId('kanri-posts-new').click()
     const modal = page.locator('.fixed.inset-0')
     await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
@@ -110,7 +114,8 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled({ timeout: 3000 })
     await createBtn.click()
 
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
+    // /editor/<space>/<cat> 301-redirects to the /write room.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/e2e-modal-cat$/, { timeout: 5000 })
 
     // Verify category was persisted to the backend
     const catRes = await page.request.get(`${API}/spaces/example/categories`)
