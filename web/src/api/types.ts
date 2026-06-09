@@ -46,6 +46,18 @@ export interface UpdateSpace {
   git_remote?: string
 }
 
+/** Narrow payload for the per-space space-admin settings endpoint.
+ *  Intentionally omits infrastructure fields (git_remote, backend_name)
+ *  and space_type — only a system admin may change those via PUT /spaces/{slug}. */
+export interface SpaceSettingsUpdate {
+  name?: string
+  description?: string
+  visibility?: string
+  theme?: string
+  default_visibility?: string
+  default_license?: string
+}
+
 // --- Categories ---
 
 export interface CategoryInfo {
@@ -281,6 +293,7 @@ export interface SiteConfig {
   locale: string | null
   date_format: string | null
   default_license: string | null
+  default_visibility: string | null
   editor?: EditorConfig
   allow_custom_js: boolean
   show_license_footer: boolean
@@ -304,6 +317,7 @@ export interface UpdateSettings {
   locale?: string
   date_format?: string
   default_license?: string
+  default_visibility?: string
   editor_tinymist_lsp?: boolean
   show_license_footer?: boolean
   show_license_badge?: boolean
@@ -716,6 +730,12 @@ export interface PasskeyInfo {
   last_used_at: number | null
 }
 
+export interface InviteRedeemer {
+  user_id: number
+  username: string
+  redeemed_at: number
+}
+
 export interface InvitationEntry {
   token_hash: string
   email: string | null
@@ -732,6 +752,7 @@ export interface InvitationEntry {
   use_count: number
   theme: string | null
   message: string | null
+  redeemers?: InviteRedeemer[]
 }
 
 export interface StatusCounts {

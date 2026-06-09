@@ -10,7 +10,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
-use super::{require_admin, ApiError};
+use super::{require_admin, require_space_admin, ApiError};
 
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
@@ -67,6 +67,8 @@ pub struct InvitationEntry {
     pub use_count:      i64,
     pub theme:          Option<String>,
     pub message:        Option<String>,
+    #[serde(default)]
+    pub redeemers:      Vec<sakka_db::invitations::RedeemerRow>,
 }
 
 impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
@@ -87,6 +89,7 @@ impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
             use_count:      r.use_count,
             theme:          r.theme,
             message:        r.message,
+            redeemers:      Vec::new(),
         }
     }
 }
@@ -100,6 +103,10 @@ pub struct InvitationListResponse {
 /// `GET /api/admin/invitations[?limit=100&offset=0]`
 ///
 /// Returns all invitations (pending and used), newest first, plus status counts.
+/// Each entry includes a `redeemers` list (username + redeemed_at) so the instance
+/// oversight surface can render the "Redeemed by" column. Redeemers for the whole
+/// page are resolved in one grouped query, so the endpoint stays at a fixed number
+/// of queries regardless of page size (no per-row N+1).
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -110,10 +117,23 @@ pub async fn list(
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
-    Ok(Json(InvitationListResponse {
-        invitations: rows.into_iter().map(InvitationEntry::from).collect(),
-        counts,
-    }))
+
+    // Resolve every row's redeemers in ONE grouped query (not per-row), then
+    // attach by token. Keeps the oversight list at a fixed query count whatever
+    // the page size.
+    let tokens: Vec<String> = rows.iter().map(|r| r.token_hash.clone()).collect();
+    let mut by_token = sakka_db::invitations::list_redeemers_for_tokens(&state.pool, &tokens)
+        .await.unwrap_or_default();
+    let invitations = rows
+        .into_iter()
+        .map(|r| {
+            let redeemers = by_token.remove(&r.token_hash).unwrap_or_default();
+            let mut entry = InvitationEntry::from(r);
+            entry.redeemers = redeemers;
+            entry
+        })
+        .collect();
+    Ok(Json(InvitationListResponse { invitations, counts }))
 }
 
 #[derive(Deserialize)]
@@ -226,6 +246,162 @@ pub async fn create(
         token_hash,
         expires_at,
     }))
+}
+
+/// `POST /api/spaces/{space}/invitations`
+///
+/// Create a space-scoped invitation as a space-admin. The trust model is
+/// server-enforced: scope_value is FORCED to the path `{space}` (no IDOR into
+/// another space), and the role must be a per-space role (system roles
+/// admin/user are rejected). Role-ceiling and max_uses/TTL clamping are applied
+/// in `clamp_space_invite` (see the caps task). Returns the raw token once.
+pub async fn create_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(payload): Json<CreateInvitation>,
+) -> Result<Json<CreateInvitationResponse>, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+
+    // Per-space role only — never a system role — AND at or below the ceiling.
+    let role = payload.role.as_deref().unwrap_or("author");
+    let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, &space).await;
+    if !sakka_db::settings::role_at_or_below(role, &ceiling) {
+        return Err(ApiError::forbidden(format!(
+            "invite role '{role}' is not a per-space role at or below this space's ceiling ('{ceiling}')"
+        )));
+    }
+
+    // Validate identity type (same rules as the instance endpoint).
+    if let Some(ref id_type) = payload.identity_type {
+        if !VALID_IDENTITY_TYPES.contains(&id_type.as_str()) {
+            return Err(ApiError::bad_request(format!("Invalid identity_type: '{id_type}'")));
+        }
+        if payload.identity_value.is_none() {
+            return Err(ApiError::bad_request("identity_value required when identity_type is set"));
+        }
+    }
+
+    // Validate theme.
+    if let Some(ref theme) = payload.theme
+        && !is_valid_theme(theme) {
+            return Err(ApiError::bad_request(format!("Invalid theme: '{theme}'")));
+        }
+
+    // Clamp max_uses to [1, cap].
+    let cap = sakka_db::settings::invite_max_uses_cap(&state.pool, &space).await;
+    let max_uses = payload.max_uses.unwrap_or(1).clamp(1, cap);
+
+    // Clamp TTL to [1, cap] hours.
+    let default_ttl = sakka_db::settings::invite_ttl_hours(&state.pool).await.unwrap_or(72) as i64;
+    let ttl_cap = sakka_db::settings::invite_ttl_cap_hours(&state.pool, &space).await;
+    let ttl_hours = default_ttl.min(ttl_cap).max(1);
+    let ttl_secs = ttl_hours * 3600;
+
+    let raw_token = bs58::encode(uuid::Uuid::new_v4().as_bytes()).into_string();
+    let token_hash = sha256_hex(&raw_token);
+    let expires_at = chrono::Utc::now().timestamp() + ttl_secs;
+
+    sakka_db::invitations::create(
+        &state.pool,
+        &sakka_db::invitations::CreateParams {
+            token_hash:     &token_hash,
+            email:          payload.email.as_deref(),
+            role,
+            invited_by:     Some(auth_user.id).filter(|&id| id != 0),
+            ttl_secs,
+            identity_type:  payload.identity_type.as_deref(),
+            identity_value: payload.identity_value.as_deref(),
+            scope_type:     "space",        // FORCED — never the client value
+            scope_value:    Some(space.as_str()),  // FORCED to the path
+            max_uses,
+            theme:          payload.theme.as_deref(),
+            message:        payload.message.as_deref(),
+        },
+    ).await?;
+
+    // Pillar 2 audit: who created what, where, for whom.
+    let detail = serde_json::json!({
+        "space":    space,
+        "role":     role,
+        "max_uses": max_uses,
+        "ttl_hours": ttl_hours,
+        "email":    payload.email,
+        "identity_type":  payload.identity_type,
+        "identity_value": payload.identity_value,
+        "message":  payload.message,
+    }).to_string();
+    let _ = sakka_db::audit::log(
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::INVITE_CREATE,
+        Some("invitation"),
+        Some(&token_hash),
+        Some(&detail),
+        None,
+    ).await;
+
+    Ok(Json(CreateInvitationResponse { token: raw_token, token_hash, expires_at }))
+}
+
+/// `GET /api/spaces/{space}/invitations[?limit=100&offset=0]`
+///
+/// List this space's invitations (scope_type='space', scope_value={space}),
+/// newest first. Space-admin of this space (or instance admin) only.
+pub async fn list_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Query(params): Query<PaginationParams>,
+) -> Result<Json<InvitationListResponse>, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let offset = params.offset.unwrap_or(0);
+    let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
+    // Compute counts from the already-fetched, space-scoped rows so the space
+    // tab shows counts for this space only — not the instance-wide total.
+    let now = chrono::Utc::now().timestamp();
+    let counts = sakka_db::invitations::StatusCounts {
+        active:  rows.iter().filter(|r| r.use_count < r.max_uses && r.expires_at > now).count() as i64,
+        used:    rows.iter().filter(|r| r.use_count >= r.max_uses).count() as i64,
+        expired: rows.iter().filter(|r| r.expires_at <= now && r.use_count < r.max_uses).count() as i64,
+    };
+    Ok(Json(InvitationListResponse {
+        invitations: rows.into_iter().map(InvitationEntry::from).collect(),
+        counts,
+    }))
+}
+
+/// `DELETE /api/spaces/{space}/invitations/{token_hash}`
+///
+/// Revoke a space-scoped invitation. Space-admin of this space (or instance
+/// admin) only, AND the target invite MUST be scoped to `{space}` — a space-admin
+/// cannot revoke another space's invite (returns 404 to avoid revealing it).
+pub async fn revoke_for_space(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, token_hash)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+
+    // Verify the invite exists AND is scoped to THIS space before deleting.
+    // A direct point lookup on the token_hash primary key — not a scan — so a
+    // space with thousands of invites still revokes in O(1), and an invite is
+    // never silently un-revokable for sitting beyond a page window. Missing or
+    // wrong-space → 404 (don't reveal another space's invite exists).
+    let owned = sakka_db::invitations::find_by_token_hash(&state.pool, &token_hash)
+        .await?
+        .is_some_and(|r| r.scope_type == "space" && r.scope_value.as_deref() == Some(space.as_str()));
+    if !owned {
+        return Err(ApiError::not_found("invitation not found"));
+    }
+
+    let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
+    if found {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("invitation not found"))
+    }
 }
 
 /// `DELETE /api/admin/invitations/expired`
@@ -388,6 +564,20 @@ mod tests {
 
     fn author_user(id: i64) -> AuthUser {
         AuthUser { id, role: "author".into(), username: "author".into() }
+    }
+
+    /// A user with system role `user` (no system privilege).
+    fn member_user(id: i64) -> AuthUser {
+        AuthUser { id, role: "user".into(), username: "member".into() }
+    }
+
+    /// Create a user (system role `user`), grant them `role` in `space`, return id.
+    async fn space_member(state: &Arc<AppState>, username: &str, space: &str, role: &str) -> i64 {
+        let hash = crate::api::auth_core::hash_password("password12345").unwrap();
+        let id = sakka_db::users::create(&state.pool, username, &hash, sakka_db::users::Role::User)
+            .await.unwrap();
+        sakka_db::permissions::set(&state.pool, id, space, role).await.unwrap();
+        id
     }
 
     /// Create a real admin user in the DB and return (user_id, AuthUser).
@@ -597,5 +787,311 @@ mod tests {
         ).await.err().expect("should be rejected");
 
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn space_create_forces_scope_to_path_ignoring_client_value() {
+        // SECURITY §12.1 — IDOR: a space-admin of "tech" passes scope_value="cooking";
+        // the server must overwrite it with the path "tech".
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let Json(resp) = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: Some("space".into()),
+                scope_value: Some("cooking".into()),   // attacker tries another space
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.expect("space-admin within ceiling should succeed");
+
+        // Read the persisted invite back: scope must be the path, not "cooking".
+        let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await.unwrap().expect("invite exists");
+        assert_eq!(inv.scope_type, "space");
+        assert_eq!(inv.scope_value.as_deref(), Some("tech"),
+            "scope_value MUST be forced to the path space, not the client value");
+    }
+
+    #[tokio::test]
+    async fn space_create_rejects_system_role() {
+        // SECURITY §12.2 — privilege escalation: a space-admin must not mint an
+        // invite carrying a system role (admin/user).
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        for sys_role in ["admin", "user"] {
+            let err = create_for_space(
+                State(state.clone()),
+                Extension(member_user(sa)),
+                Path("tech".to_string()),
+                Json(CreateInvitation {
+                    email: None, role: Some(sys_role.into()),
+                    identity_type: None, identity_value: None,
+                    scope_type: None, scope_value: None,
+                    max_uses: None, theme: None, message: None,
+                }),
+            ).await.err().expect("system role must be rejected");
+            assert_eq!(err.0, StatusCode::FORBIDDEN, "system role '{sys_role}' must be 403");
+        }
+    }
+
+    #[tokio::test]
+    async fn space_create_rejected_for_non_space_admin() {
+        // An editor of the space (not space-admin) cannot create invites.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let ed = space_member(&state, "ed", "tech", "editor").await;
+
+        let err = create_for_space(
+            State(state.clone()),
+            Extension(member_user(ed)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("editor must be rejected");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_create_rejects_role_above_default_ceiling() {
+        // SECURITY §12.2 — default ceiling is editor; space-admin invite is rejected.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let err = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("space-admin".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.err().expect("space-admin role above editor ceiling must be rejected");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_create_allows_role_at_raised_ceiling() {
+        // An instance admin raises tech's ceiling to space-admin; now it's allowed.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
+            "space-admin",
+        ).await.unwrap();
+
+        let Json(resp) = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("space-admin".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None, message: None,
+            }),
+        ).await.expect("at raised ceiling, space-admin invite succeeds");
+        let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await.unwrap().unwrap();
+        assert_eq!(inv.role, "space-admin");
+    }
+
+    #[tokio::test]
+    async fn space_create_writes_audit_row() {
+        // SECURITY Pillar 2 — creation is logged with creator, space, role, target.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        let _ = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: Some("invitee@example.com".into()),
+                role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: None, theme: None,
+                message: Some("welcome".into()),
+            }),
+        ).await.expect("create ok");
+
+        let rows = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        let entry = rows.iter()
+            .find(|r| r.action == sakka_db::audit::actions::INVITE_CREATE)
+            .expect("an invite.create audit row must exist");
+        assert_eq!(entry.user_id, Some(sa), "creator recorded");
+        assert_eq!(entry.resource_type.as_deref(), Some("invitation"));
+        let detail = entry.detail.as_deref().unwrap_or("");
+        assert!(detail.contains("tech"), "detail names the space: {detail}");
+        assert!(detail.contains("author"), "detail names the role: {detail}");
+        assert!(detail.contains("invitee@example.com"), "detail names the target: {detail}");
+    }
+
+    #[tokio::test]
+    async fn space_create_clamps_max_uses_and_ttl_to_caps() {
+        // SECURITY §12.3 — caps bound the blast radius.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        // Tight caps: max 3 uses, 24h TTL.
+        sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_MAX_USES_CAP, "3").await.unwrap();
+        sakka_db::settings::set(&state.pool, sakka_db::settings::INVITE_TTL_CAP_HOURS, "24").await.unwrap();
+
+        let before = chrono::Utc::now().timestamp();
+        let Json(resp) = create_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Json(CreateInvitation {
+                email: None, role: Some("author".into()),
+                identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None,
+                max_uses: Some(9999),   // way over the cap
+                theme: None, message: None,
+            }),
+        ).await.expect("succeeds but clamped");
+
+        let inv = sakka_db::invitations::find_valid(&state.pool, &resp.token_hash)
+            .await.unwrap().unwrap();
+        assert_eq!(inv.max_uses, 3, "max_uses clamped down to the cap");
+        // expires_at must be within ~24h (cap), not the default 72h.
+        let ttl = resp.expires_at - before;
+        assert!(ttl <= 24 * 3600 + 5, "TTL clamped to the 24h cap, got {ttl}s");
+        assert!(ttl > 23 * 3600, "TTL should be near the cap, got {ttl}s");
+    }
+
+    #[tokio::test]
+    async fn space_list_returns_only_this_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+
+        // One tech invite, one cooking invite (created directly in DB).
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "tech_inv", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "cook_inv", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("cooking"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let Json(resp) = list_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.expect("space-admin can list own space");
+
+        assert_eq!(resp.invitations.len(), 1, "only the tech invite");
+        assert_eq!(resp.invitations[0].token_hash, "tech_inv");
+    }
+
+    #[tokio::test]
+    async fn space_list_rejected_for_other_space_admin() {
+        // A space-admin of cooking cannot list tech's invites.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "cooking", "space-admin").await;
+
+        let err = list_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path("tech".to_string()),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.err().expect("must be 403");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_revoke_deletes_own_space_invite() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "tech_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let status = revoke_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path(("tech".to_string(), "tech_del".to_string())),
+        ).await.expect("revoke own-space invite");
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(sakka_db::invitations::find_valid(&state.pool, "tech_del").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn instance_list_includes_redeemers() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (admin_id, auth) = create_db_admin(&state).await;
+
+        // Create an invite and record a redemption against it.
+        let Json(created) = create(
+            State(state.clone()),
+            Extension(auth.clone()),
+            Json(CreateInvitation {
+                email: None, role: None, identity_type: None, identity_value: None,
+                scope_type: None, scope_value: None, max_uses: Some(5), theme: None, message: None,
+            }),
+        ).await.unwrap();
+        sakka_db::invitations::record_redemption(&state.pool, &created.token_hash, admin_id, None)
+            .await.unwrap();
+
+        let Json(resp) = list(
+            State(state),
+            Extension(auth),
+            Query(PaginationParams { limit: None, offset: None }),
+        ).await.unwrap();
+
+        let entry = resp.invitations.iter()
+            .find(|i| i.token_hash == created.token_hash).unwrap();
+        assert_eq!(entry.redeemers.len(), 1, "redeemed-by populated for oversight");
+        assert_eq!(entry.redeemers[0].username, "admin");
+    }
+
+    #[tokio::test]
+    async fn space_revoke_refuses_cross_space_invite() {
+        // SECURITY §12.4 — tech's space-admin cannot revoke a cooking invite.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+            token_hash: "cook_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("cooking"),
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let err = revoke_for_space(
+            State(state.clone()),
+            Extension(member_user(sa)),
+            Path(("tech".to_string(), "cook_del".to_string())),
+        ).await.err().expect("must refuse cross-space revoke");
+        assert_eq!(err.0, StatusCode::NOT_FOUND, "out-of-scope invite is 404, not revealed");
+        // The cooking invite must still exist.
+        assert!(sakka_db::invitations::find_valid(&state.pool, "cook_del").await.unwrap().is_some());
     }
 }

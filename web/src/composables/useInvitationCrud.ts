@@ -2,15 +2,17 @@ import { ref, computed, watch, type Ref } from 'vue'
 import { toErrorMessage } from '@/utils/error'
 import {
   listInvitations,
+  listSpaceInvitations,
   revokeInvitation,
+  revokeSpaceInvitation,
   purgeExpiredInvitations,
   listInvitationThemes,
 } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useDataTable, type ColumnDef } from '@/composables/useDataTable'
-import type { InvitationEntry, StatusCounts, InvitationTheme } from '@/api/types'
+import type { InvitationEntry, StatusCounts, InvitationTheme, SpaceInfo } from '@/api/types'
 
-export function useInvitationCrud() {
+export function useInvitationCrud(scope: Ref<SpaceInfo | null> = ref(null)) {
   const allInvitations = ref<InvitationEntry[]>([])
   const counts = ref<StatusCounts>({ active: 0, used: 0, expired: 0 })
   const themes = ref<InvitationTheme[]>([])
@@ -27,10 +29,10 @@ export function useInvitationCrud() {
   // ── Data loading ──
 
   const { loading } = usePageLoad(async () => {
-    const [invResp, themeList] = await Promise.all([
-      listInvitations(),
-      listInvitationThemes(),
-    ])
+    const loadList = scope.value
+      ? listSpaceInvitations(scope.value.slug)
+      : listInvitations()
+    const [invResp, themeList] = await Promise.all([loadList, listInvitationThemes()])
     allInvitations.value = invResp.invitations
     counts.value = invResp.counts
     themes.value = themeList
@@ -91,7 +93,8 @@ export function useInvitationCrud() {
   async function handleRevoke(tokenHash: string) {
     error.value = ''
     try {
-      await revokeInvitation(tokenHash)
+      if (scope.value) await revokeSpaceInvitation(scope.value.slug, tokenHash)
+      else await revokeInvitation(tokenHash)
       allInvitations.value = allInvitations.value.filter(i => i.token_hash !== tokenHash)
       counts.value = { ...counts.value, active: Math.max(0, counts.value.active - 1) }
     } catch (e: unknown) {
@@ -103,7 +106,7 @@ export function useInvitationCrud() {
     error.value = ''
     try {
       await purgeExpiredInvitations()
-      const resp = await listInvitations()
+      const resp = scope.value ? await listSpaceInvitations(scope.value.slug) : await listInvitations()
       allInvitations.value = resp.invitations
       counts.value = resp.counts
     } catch (e: unknown) {
@@ -151,6 +154,7 @@ export function useInvitationCrud() {
     themes,
     error,
     loading,
+    scope,
     // Panel state
     showCreate,
     selectedInvitation,

@@ -69,6 +69,7 @@ pub struct UpdateSettings {
     pub locale: Option<String>,
     pub date_format: Option<String>,
     pub default_license: Option<String>,
+    pub default_visibility: Option<String>,
     // Infrastructure settings (stored in sakka.toml — require restart)
     pub base_url: Option<String>,
     pub editor_tinymist_lsp: Option<bool>,
@@ -141,6 +142,7 @@ pub async fn get_settings(
         locale:         overrides.locale.or_else(|| config.locale.clone()),
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
         default_license: overrides.default_license,
+        default_visibility: overrides.default_visibility,
         editor:         config.editor.clone(),
         allow_custom_js: config.security.allow_custom_js,
         show_license_footer: overrides.show_license_footer.unwrap_or(true),
@@ -200,6 +202,10 @@ pub async fn update_settings(
     if let Some(license) = payload.default_license {
         let val = if license.is_empty() { "" } else { &license };
         s::set(&state.pool, s::SITE_DEFAULT_LICENSE, val).await?;
+    }
+    if let Some(visibility) = payload.default_visibility {
+        let val = if visibility.is_empty() { "" } else { &visibility };
+        s::set(&state.pool, s::SITE_DEFAULT_VISIBILITY, val).await?;
     }
 
     // --- Infrastructure settings → TOML (require restart to take full effect) ---
@@ -389,6 +395,7 @@ pub async fn update_settings(
         locale:         overrides.locale.or_else(|| config.locale.clone()),
         date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
         default_license: overrides.default_license,
+        default_visibility: overrides.default_visibility,
         editor:         config.editor.clone(),
         allow_custom_js: config.security.allow_custom_js,
         show_license_footer: overrides.show_license_footer.unwrap_or(true),

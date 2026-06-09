@@ -1,5 +1,5 @@
 import { execSync, spawn, type ChildProcess } from 'child_process'
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'fs'
+import { cpSync, mkdtempSync, writeFileSync, mkdirSync, existsSync, createWriteStream } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -44,6 +44,15 @@ export default async function globalSetup() {
     stdio: 'pipe',
   })
 
+  // Mirror the server's stdout+stderr to a stable file (outside the temp dir,
+  // so it survives teardown) — when a test fails with a 500, the server-side
+  // error is traceable here.
+  const serverLogPath = join(tmpdir(), 'sakka-e2e-server.log')
+  const serverLog = createWriteStream(serverLogPath)
+  serverProcess.stdout?.pipe(serverLog)
+  serverProcess.stderr?.pipe(serverLog)
+  process.env.TEST_SERVER_LOG = serverLogPath
+
   // Store for teardown
   process.env.TEST_PORT = String(PORT)
   process.env.TEST_TEMP_DIR = tempDir
@@ -58,11 +67,13 @@ export default async function globalSetup() {
   const BASE = `http://localhost:${PORT}/api`
   const CREDS = { username: 'e2e_admin', password: 'e2e_password_123' }
 
-  await fetch(`${BASE}/auth/register`, {
+  const regRes = await fetch(`${BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(CREDS),
   })
+  const adminId =
+    ((await regRes.json().catch(() => null)) as { user?: { id: number } } | null)?.user?.id ?? 1
 
   const loginRes = await fetch(`${BASE}/auth/login`, {
     method: 'POST',
@@ -100,6 +111,15 @@ export default async function globalSetup() {
       origins: [],
     }),
   )
+
+  // The bootstrap admin is a SYSTEM admin, which does not auto-author in a space
+  // (require_space_write is per-space). Grant a per-space writer role on the
+  // scaffold space so the editor/content e2e can seed and edit posts.
+  await fetch(`${BASE}/admin/spaces/example/permissions/${adminId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
+    body: JSON.stringify({ role: 'space-admin' }),
+  }).catch(() => {})
 }
 
 function findBinary(): string {

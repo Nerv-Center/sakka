@@ -111,17 +111,23 @@ pub struct SpaceMemberEntry {
 
 /// `GET /api/spaces/:space/members`
 ///
-/// List this space's members (username + role) to suggest draft-share
-/// recipients. Gated by `require_space_write`: only authors/editors/space-admins
-/// — the people who create the drafts being shared — may enumerate co-members,
-/// scoped to a single space (never the global user roster). The caller is
-/// excluded from the result.
+/// List this space's members (username + role). Two audiences: writers
+/// (authors/editors/space-admins) enumerate co-members to suggest draft-share
+/// recipients; a system admin enumerates any space's roster to administer it
+/// (the management surface's role mutations are already `require_space_admin`).
+/// Writers are gated by `require_space_write`; a system admin bypasses it here
+/// because listing members is administration, not authoring. Scoped to a single
+/// space (never the global user roster). The caller is excluded from the result.
 pub async fn list_members(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
-    require_space_write(&state.pool, &auth_user, &space).await?;
+    // System admins administer any space's roster without a per-space write role
+    // (require_space_write's no-admin-bypass guards *authoring*, not this read).
+    if auth_user.role != "admin" {
+        require_space_write(&state.pool, &auth_user, &space).await?;
+    }
     let members = sakka_db::permissions::list_members(&state.pool, &space).await?;
     Ok(Json(
         members
@@ -647,6 +653,34 @@ mod tests {
             Path("tech".to_string()),
         ).await.unwrap_err();
         assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn list_members_system_admin_non_member_allowed() {
+        // A system admin administering a space they are NOT a member of must be
+        // able to enumerate its roster — listing members is administration (the
+        // surface's role-change/remove ops are already require_space_admin), not
+        // authoring, so it does not need a per-space write role. (require_space_write
+        // deliberately withholds *authoring* from non-member admins; this read is
+        // not authoring.)
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        space_member(&state, "ed", "tech", "editor").await;
+        space_member(&state, "rd", "tech", "reader").await;
+        // System admin with no per-space role on 'tech' (make_auth_user → role "admin").
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+
+        let list = list_members(
+            State(state),
+            Extension(make_auth_user(admin_id)),
+            Path("tech".to_string()),
+        ).await.unwrap();
+
+        let names: Vec<&str> = list.0.iter().map(|m| m.username.as_str()).collect();
+        assert!(
+            names.contains(&"ed") && names.contains(&"rd"),
+            "system admin enumerates the full roster; got {names:?}",
+        );
     }
 
     // ---------------------------------------------------------------

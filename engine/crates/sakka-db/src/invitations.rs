@@ -219,6 +219,22 @@ pub async fn update(
     Ok(query.fetch_optional(pool).await?)
 }
 
+/// Fetch one invitation by its token hash, regardless of status (used or
+/// expired rows included). Unlike [`find_valid`], this does no validity
+/// filtering — it is the read path for ownership checks and revoke, where the
+/// row must be found whatever its state. An indexed point lookup on the
+/// `token_hash` primary key, so it stays O(1) no matter how many invitations
+/// a scope has accumulated.
+pub async fn find_by_token_hash(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow>> {
+    let row = sqlx::query_as::<_, InvitationRow>(
+        &q("SELECT * FROM invitations WHERE token_hash = $1"),
+    )
+    .bind(token_hash)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
 /// Delete a single invitation by its token hash (revoke). Returns true if it existed.
 pub async fn delete_one(pool: &Pool, token_hash: &str) -> Result<bool> {
     let result = sqlx::query(&q("DELETE FROM invitations WHERE token_hash = $1"))
@@ -242,6 +258,31 @@ pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Invitation
     let rows = sqlx::query_as::<_, InvitationRow>(
         &q("SELECT * FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2"),
     )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// List invitations restricted to one scope (e.g. scope_type="space",
+/// scope_value="tech"), newest first, with pagination. Powers the space-scoped
+/// invitation surface so a space-admin only ever sees their own space's invites.
+pub async fn list_for_scope(
+    pool:        &Pool,
+    scope_type:  &str,
+    scope_value: &str,
+    limit:       i64,
+    offset:      i64,
+) -> Result<Vec<InvitationRow>> {
+    let rows = sqlx::query_as::<_, InvitationRow>(
+        &q("SELECT * FROM invitations
+            WHERE scope_type = $1 AND scope_value = $2
+            ORDER BY created_at DESC
+            LIMIT $3 OFFSET $4"),
+    )
+    .bind(scope_type)
+    .bind(scope_value)
     .bind(limit)
     .bind(offset)
     .fetch_all(pool)
@@ -273,6 +314,122 @@ pub struct StatusCounts {
     pub active:  i64,
     pub used:    i64,
     pub expired: i64,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct RedemptionRow {
+    pub id:          i64,
+    pub token_hash:  String,
+    pub user_id:     i64,
+    pub redeemed_at: i64,
+    pub ip_addr:     Option<String>,
+}
+
+/// Record that `user_id` redeemed the invitation `token_hash`. One row per
+/// redemption — for multi-use invites this is how "who joined via this link"
+/// is answered (the invitations counter only has use_count/used_at).
+pub async fn record_redemption(
+    pool:       &Pool,
+    token_hash: &str,
+    user_id:    i64,
+    ip_addr:    Option<&str>,
+) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(
+        &q("INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
+         VALUES ($1, $2, $3, $4)"),
+    )
+    .bind(token_hash)
+    .bind(user_id)
+    .bind(now)
+    .bind(ip_addr)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// List redemptions for one invitation, newest first.
+pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<RedemptionRow>> {
+    let rows = sqlx::query_as::<_, RedemptionRow>(
+        &q("SELECT * FROM invite_redemptions WHERE token_hash = $1
+            ORDER BY redeemed_at DESC, id DESC"),
+    )
+    .bind(token_hash)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+pub struct RedeemerRow {
+    pub user_id:     i64,
+    pub username:    String,
+    pub redeemed_at: i64,
+}
+
+/// List the redeemers of one invitation with usernames resolved (one indexed
+/// join). Powers the instance oversight "Redeemed by" column.
+pub async fn list_redeemers(pool: &Pool, token_hash: &str) -> Result<Vec<RedeemerRow>> {
+    let rows = sqlx::query_as::<_, RedeemerRow>(
+        &q("SELECT ir.user_id AS user_id, u.username AS username, ir.redeemed_at AS redeemed_at \
+            FROM invite_redemptions ir JOIN users u ON u.id = ir.user_id \
+            WHERE ir.token_hash = $1 ORDER BY ir.redeemed_at DESC"),
+    )
+    .bind(token_hash)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+#[derive(sqlx::FromRow)]
+struct RedeemerWithToken {
+    token_hash:  String,
+    user_id:     i64,
+    username:    String,
+    redeemed_at: i64,
+}
+
+/// Batched sibling of [`list_redeemers`]: resolve the redeemers of many
+/// invitations in a single indexed query, grouped by `token_hash`. Powers the
+/// instance oversight list without an N+1 (one query per invitation row).
+/// Tokens with no redemptions are simply absent from the map — callers default
+/// to an empty list. Empty input → empty map. Each group preserves newest-first
+/// order, matching [`list_redeemers`].
+pub async fn list_redeemers_for_tokens(
+    pool:   &Pool,
+    tokens: &[String],
+) -> Result<std::collections::HashMap<String, Vec<RedeemerRow>>> {
+    let mut out: std::collections::HashMap<String, Vec<RedeemerRow>> =
+        std::collections::HashMap::new();
+    if tokens.is_empty() {
+        return Ok(out);
+    }
+    // Chunk to stay well under the per-statement bind-parameter limit
+    // (SQLite ~999, Postgres 65535). 500 matches the other batched helpers.
+    for chunk in tokens.chunks(500) {
+        let placeholders: Vec<String> =
+            (1..=chunk.len()).map(|i| format!("${i}")).collect();
+        let raw = format!(
+            "SELECT ir.token_hash AS token_hash, ir.user_id AS user_id, \
+             u.username AS username, ir.redeemed_at AS redeemed_at \
+             FROM invite_redemptions ir JOIN users u ON u.id = ir.user_id \
+             WHERE ir.token_hash IN ({}) ORDER BY ir.redeemed_at DESC",
+            placeholders.join(", "),
+        );
+        let sql = q(&raw);
+        let mut query = sqlx::query_as::<_, RedeemerWithToken>(&sql);
+        for t in chunk {
+            query = query.bind(t);
+        }
+        for row in query.fetch_all(pool).await? {
+            out.entry(row.token_hash).or_default().push(RedeemerRow {
+                user_id:     row.user_id,
+                username:    row.username,
+                redeemed_at: row.redeemed_at,
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -616,5 +773,131 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let found = delete_one(&pool, "nosuchhash").await.unwrap();
         assert!(!found);
+    }
+
+    #[tokio::test]
+    async fn test_record_and_list_redemptions() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        create(&pool, &default_params("redeemhash")).await.unwrap();
+
+        // No redemptions yet.
+        assert!(list_redemptions(&pool, "redeemhash").await.unwrap().is_empty());
+
+        // Record one redemption.
+        record_redemption(&pool, "redeemhash", uid, Some("203.0.113.7")).await.unwrap();
+
+        let rows = list_redemptions(&pool, "redeemhash").await.unwrap();
+        assert_eq!(rows.len(), 1, "exactly one redemption recorded");
+        assert_eq!(rows[0].token_hash, "redeemhash");
+        assert_eq!(rows[0].user_id, uid);
+        assert_eq!(rows[0].ip_addr.as_deref(), Some("203.0.113.7"));
+        assert!(rows[0].redeemed_at > 0, "redeemed_at must be a real timestamp");
+    }
+
+    #[tokio::test]
+    async fn test_list_redeemers_resolves_usernames() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await; // username "inviter"
+        create(&pool, &default_params("rdz")).await.unwrap();
+        record_redemption(&pool, "rdz", uid, None).await.unwrap();
+
+        let redeemers = list_redeemers(&pool, "rdz").await.unwrap();
+        assert_eq!(redeemers.len(), 1);
+        assert_eq!(redeemers[0].user_id, uid);
+        assert_eq!(redeemers[0].username, "inviter");
+    }
+
+    #[tokio::test]
+    async fn test_list_for_scope_filters_to_space() {
+        let pool = init_in_memory().await.unwrap();
+        // Two space-scoped invites for "tech", one for "cooking", one site-wide.
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t1") }).await.unwrap();
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t2") }).await.unwrap();
+        create(&pool, &CreateParams { scope_type: "space", scope_value: Some("cooking"), ..default_params("c1") }).await.unwrap();
+        create(&pool, &default_params("site1")).await.unwrap();
+
+        let tech = list_for_scope(&pool, "space", "tech", 100, 0).await.unwrap();
+        assert_eq!(tech.len(), 2, "only the two tech invites");
+        assert!(tech.iter().all(|r| r.scope_value.as_deref() == Some("tech")));
+
+        let cooking = list_for_scope(&pool, "space", "cooking", 100, 0).await.unwrap();
+        assert_eq!(cooking.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_find_by_token_hash_returns_any_status() {
+        let pool = init_in_memory().await.unwrap();
+        // An already-expired invite — find_valid rejects it, but revoke must
+        // still be able to find (and delete) it.
+        create(&pool, &CreateParams { ttl_secs: -10, ..default_params("dead") })
+            .await
+            .unwrap();
+        assert!(find_valid(&pool, "dead").await.unwrap().is_none(), "expired → not valid");
+        assert!(
+            find_by_token_hash(&pool, "dead").await.unwrap().is_some(),
+            "find_by_token_hash must return an expired invite regardless of status",
+        );
+        assert!(find_by_token_hash(&pool, "nope").await.unwrap().is_none(), "missing → None");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_token_hash_finds_invite_beyond_the_scan_window() {
+        // Regression: revoke_for_space used to verify ownership by scanning only
+        // the first 500 rows of a scope (list_for_scope limit 500). An invite
+        // past that window was silently un-revokable. The point lookup finds
+        // every invite regardless of position.
+        let pool = init_in_memory().await.unwrap();
+        let mut tokens = Vec::new();
+        for i in 0..501 {
+            let tok = format!("k{i:04}");
+            create(&pool, &CreateParams {
+                scope_type: "space", scope_value: Some("tech"), ..default_params(&tok)
+            }).await.unwrap();
+            tokens.push(tok);
+        }
+        // The bounded scan the old revoke used sees only 500 of the 501.
+        let scanned = list_for_scope(&pool, "space", "tech", 500, 0).await.unwrap();
+        assert_eq!(scanned.len(), 500, "scan is capped at the page window");
+        let seen: std::collections::HashSet<&str> =
+            scanned.iter().map(|r| r.token_hash.as_str()).collect();
+        let missed = tokens.iter().filter(|t| !seen.contains(t.as_str())).count();
+        assert_eq!(missed, 1, "exactly one invite falls outside the 500-row window");
+        // The point lookup finds all 501, including the one the scan missed.
+        for t in &tokens {
+            assert!(
+                find_by_token_hash(&pool, t).await.unwrap().is_some(),
+                "find_by_token_hash must find {t} regardless of scan window",
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_list_redeemers_for_tokens_groups_by_token() {
+        let pool = init_in_memory().await.unwrap();
+        let u1 = make_user(&pool).await; // "inviter"
+        let u2 = crate::users::create(&pool, "joiner", "$2b$h", crate::users::Role::User)
+            .await
+            .unwrap();
+        create(&pool, &default_params("inv_a")).await.unwrap();
+        create(&pool, &default_params("inv_b")).await.unwrap();
+        // inv_a redeemed by both users, inv_b by one, inv_none by nobody.
+        record_redemption(&pool, "inv_a", u1, None).await.unwrap();
+        record_redemption(&pool, "inv_a", u2, None).await.unwrap();
+        record_redemption(&pool, "inv_b", u2, None).await.unwrap();
+
+        let map = list_redeemers_for_tokens(
+            &pool,
+            &["inv_a".to_string(), "inv_b".to_string(), "inv_none".to_string()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(map.get("inv_a").map(|v| v.len()), Some(2), "inv_a has two redeemers");
+        assert_eq!(map.get("inv_b").map(|v| v.len()), Some(1), "inv_b has one redeemer");
+        assert!(!map.contains_key("inv_none"), "a token with no redemptions is absent");
+
+        // Empty input short-circuits to an empty map.
+        assert!(list_redeemers_for_tokens(&pool, &[]).await.unwrap().is_empty());
     }
 }

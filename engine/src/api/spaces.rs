@@ -12,9 +12,9 @@ use crate::serve::AppState;
 use sakka_content::content::space::Section;
 use sakka_db::spaces::SpaceRow;
 
-use super::{require_admin, validate_media_filename, validate_slug, ApiError};
+use super::{require_admin, require_space_admin, validate_media_filename, validate_slug, ApiError};
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct SpaceInfo {
     slug: String,
     name: String,
@@ -354,4 +354,405 @@ pub async fn update(
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     Ok(Json(space_info_from_row(row, theme)))
+}
+
+/// Narrow payload for the per-space space-admin settings endpoint.
+///
+/// Intentionally omits `git_remote`, `backend_name`, and `space_type` — these
+/// are infrastructure fields that only a system admin may change via the full
+/// `PUT /api/spaces/{slug}` endpoint. The exclusion is structural (not a
+/// runtime gate): a per-space space-admin's request body is parsed into this
+/// type, so it is UNCOMPILABLE to include those fields in such a request.
+#[derive(Deserialize)]
+pub struct SpaceSettingsUpdate {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub visibility: Option<String>,
+    pub theme: Option<String>,
+    pub default_visibility: Option<String>,
+    pub default_license: Option<String>,
+}
+
+/// `PUT /api/spaces/{slug}/settings`
+///
+/// A per-space space-admin (or system admin) updates their OWN space's everyday
+/// settings — name, description, visibility, theme, default_visibility,
+/// default_license. Infrastructure fields (`git_remote`, `backend_name`) and
+/// `space_type` are intentionally absent from `SpaceSettingsUpdate`; they can
+/// only be changed via the full `PUT /api/spaces/{slug}` (system admin only).
+pub async fn update_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(payload): Json<SpaceSettingsUpdate>,
+) -> Result<Json<SpaceInfo>, ApiError> {
+    require_space_admin(&state.pool, &auth_user, &space).await?;
+    validate_slug(&space)?;
+
+    let mut row = sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
+
+    // Apply only the narrow set of everyday fields.
+    if let Some(name) = payload.name { row.name = name; }
+    if let Some(desc) = payload.description {
+        row.description = if desc.is_empty() { None } else { Some(desc) };
+    }
+    if let Some(theme) = payload.theme {
+        let scope = format!("space.{}", space);
+        if theme.is_empty() {
+            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
+        } else {
+            sakka_db::theme_assignments::set(&state.pool, &scope, &theme).await?;
+        }
+    }
+    if let Some(vis) = payload.visibility
+        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
+            row.visibility = vis;
+        }
+    if let Some(dv) = payload.default_visibility {
+        row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
+    }
+    if let Some(dl) = payload.default_license {
+        row.default_license = if dl.is_empty() { None } else { Some(dl) };
+    }
+
+    sakka_db::spaces::update(&state.pool, &space, &row).await?;
+
+    state.commit_queue.commit(format!("Update space settings {}", space)).await;
+    state.build_queue.build_background();
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let space_audit = space.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::SPACE_UPDATE,
+            Some("space"), Some(&space_audit), None, None,
+        ).await;
+    });
+
+    let theme = resolve_space_theme(&state.pool, &row.slug).await;
+    Ok(Json(space_info_from_row(row, theme)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
+    }
+
+    async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
+        let hash = crate::api::auth_core::hash_password("password12345").unwrap();
+        sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
+    }
+
+    fn admin_auth(id: i64) -> AuthUser {
+        AuthUser { id, username: "admin".to_string(), role: "admin".to_string() }
+    }
+
+    fn user_auth(id: i64) -> AuthUser {
+        AuthUser { id, username: "member".to_string(), role: "user".to_string() }
+    }
+
+    /// Create a space via the create handler (as a system admin) and return the slug.
+    async fn create_space_as_admin(state: &Arc<AppState>, admin_id: i64, name: &str) -> String {
+        create(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Json(CreateSpace {
+                name: name.to_string(),
+                description: None,
+                theme: None,
+                space_type: None,
+                layout: None,
+                sections: None,
+                cover: None,
+                cover_display: None,
+                cover_remix_id: None,
+                visibility: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .expect("create space must succeed")
+        .0
+        .slug
+    }
+
+    // ── update_settings tests ─────────────────────────────────────────
+
+    #[tokio::test]
+    async fn space_admin_can_update_own_space_settings() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "myspace").await;
+
+        // Grant space-admin role to a regular user
+        let sa_id = create_user(&state, "sa", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Updated Name".to_string()),
+                description: Some("A new desc".to_string()),
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: Some("CC-BY-4.0".to_string()),
+            }),
+        )
+        .await
+        .expect("space-admin update must succeed");
+
+        assert_eq!(resp.0.name, "Updated Name");
+        assert_eq!(resp.0.description, Some("A new desc".to_string()));
+        assert_eq!(resp.0.default_license, Some("CC-BY-4.0".to_string()));
+    }
+
+    #[tokio::test]
+    async fn per_space_reader_cannot_update_settings() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "myspace2").await;
+
+        // Grant only reader role — below space-admin
+        let reader_id = create_user(&state, "reader", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, reader_id, &space_slug, "reader")
+            .await
+            .unwrap();
+
+        let err = update_settings(
+            State(state.clone()),
+            Extension(user_auth(reader_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Hacked".to_string()),
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn space_admin_cannot_update_other_space_settings() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_a = create_space_as_admin(&state, admin_id, "space-a").await;
+        let space_b = create_space_as_admin(&state, admin_id, "space-b").await;
+
+        // Grant space-admin only for space A
+        let sa_id = create_user(&state, "sa", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_a, "space-admin")
+            .await
+            .unwrap();
+
+        // Attempt to update space B (a different space) → must fail
+        let err = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_b.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Trespass".to_string()),
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn system_admin_can_update_space_settings() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "adminspace").await;
+
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Admin Updated".to_string()),
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .expect("system admin must be able to update space settings");
+
+        assert_eq!(resp.0.name, "Admin Updated");
+    }
+
+    #[tokio::test]
+    async fn space_settings_update_clears_override_when_sent_empty() {
+        // Regression: sending Some("") for default_license / default_visibility
+        // must clear the existing DB override (set the column to NULL).
+        // Previously the frontend omitted empty values entirely (undefined →
+        // omitted by JSON.stringify), so the backend's `if let Some(…)` branch
+        // never fired and the old value stayed in the DB.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "clear-test").await;
+
+        // Seed the space with known override values.
+        let mut row = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must exist after creation");
+        row.default_license = Some("CC-BY-4.0".to_string());
+        row.default_visibility = Some("unlisted".to_string());
+        sakka_db::spaces::update(&state.pool, &space_slug, &row)
+            .await
+            .unwrap();
+
+        // Grant space-admin to a regular user.
+        let sa_id = create_user(&state, "sa-clear", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        // Call update_settings with empty strings — the backend must clear both columns.
+        let _ = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: None,
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: Some("".to_string()),
+                default_license: Some("".to_string()),
+            }),
+        )
+        .await
+        .expect("clearing overrides via empty string must succeed");
+
+        // Re-fetch from DB: both columns must be None (cleared).
+        let after = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must still exist after settings update");
+
+        assert!(
+            after.default_license.is_none(),
+            "default_license must be cleared when sent as empty string; got {:?}",
+            after.default_license,
+        );
+        assert!(
+            after.default_visibility.is_none(),
+            "default_visibility must be cleared when sent as empty string; got {:?}",
+            after.default_visibility,
+        );
+    }
+
+    #[tokio::test]
+    async fn space_settings_update_preserves_infra_fields() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "infra-check").await;
+
+        // Seed the infrastructure fields that the narrow endpoint must NOT touch.
+        let mut row = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must exist after creation");
+        row.git_remote = Some("origin-mirror".to_string());
+        row.backend_name = Some("cdn-east".to_string());
+        row.space_type = "wiki".to_string();
+        row.cover = Some("hero.jpg".to_string());
+        row.layout = Some("wide".to_string());
+        sakka_db::spaces::update(&state.pool, &space_slug, &row)
+            .await
+            .unwrap();
+
+        // Grant a regular user space-admin on this space.
+        let sa_id = create_user(&state, "sa-infra", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        // The space-admin renames the space — nothing else.
+        // We re-fetch from DB below, so the returned SpaceInfo is intentionally discarded.
+        let _ = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                name: Some("Renamed".to_string()),
+                description: None,
+                visibility: None,
+                theme: None,
+                default_visibility: None,
+                default_license: None,
+            }),
+        )
+        .await
+        .expect("space-admin settings update must succeed");
+
+        // Re-fetch and verify: name changed, infra fields untouched.
+        let after = sakka_db::spaces::get(&state.pool, &space_slug)
+            .await
+            .unwrap()
+            .expect("space must still exist after settings update");
+
+        assert_eq!(after.name, "Renamed", "name must be updated by narrow endpoint");
+        assert_eq!(
+            after.git_remote.as_deref(),
+            Some("origin-mirror"),
+            "git_remote must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.backend_name.as_deref(),
+            Some("cdn-east"),
+            "backend_name must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.space_type, "wiki",
+            "space_type must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.cover.as_deref(),
+            Some("hero.jpg"),
+            "cover must not be wiped by narrow settings update"
+        );
+        assert_eq!(
+            after.layout.as_deref(),
+            Some("wide"),
+            "layout must not be wiped by narrow settings update"
+        );
+    }
 }

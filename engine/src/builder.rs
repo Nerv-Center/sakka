@@ -2277,6 +2277,7 @@ mod tests {
             hooks: Default::default(),
             editor: Default::default(),
             default_license: None,
+            default_visibility: None,
             icon: None,
             oidc: vec![],
             footer_text: None,

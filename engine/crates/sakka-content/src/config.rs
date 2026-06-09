@@ -67,6 +67,9 @@ pub struct SiteConfig {
     /// OIDC / OAuth2 providers. Each entry becomes a "Sign in with X" button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oidc: Vec<OidcProviderConfig>,
+    /// Default post visibility for this instance (DB-only, not set in sakka.toml).
+    #[serde(default, skip_serializing)]
+    pub default_visibility: Option<String>,
     /// Custom footer text (DB-only, not set in sakka.toml).
     #[serde(default, skip_serializing)]
     pub footer_text: Option<String>,
@@ -398,8 +401,9 @@ pub struct SiteOverrides {
     pub locale:         Option<String>,
     pub date_format:    Option<String>,
     pub posts_per_page:  Option<usize>,
-    pub default_license: Option<String>,
-    pub footer_text:     Option<String>,
+    pub default_license:     Option<String>,
+    pub default_visibility:  Option<String>,
+    pub footer_text:         Option<String>,
     pub admin_bar_style: Option<String>,
     pub homepage_theme:  Option<String>,
     pub show_license_footer: Option<bool>,
@@ -427,6 +431,7 @@ pub struct SiteConfigPublic {
     pub locale: Option<String>,
     pub date_format: Option<String>,
     pub default_license: Option<String>,
+    pub default_visibility: Option<String>,
     pub editor: EditorConfig,
     pub allow_custom_js: bool,
     pub show_license_footer: bool,
@@ -444,6 +449,7 @@ impl From<&SiteConfig> for SiteConfigPublic {
             locale: c.locale.clone(),
             date_format: c.date_format.clone(),
             default_license: c.default_license.clone(),
+            default_visibility: c.default_visibility.clone(),
             editor: c.editor.clone(),
             allow_custom_js: c.security.allow_custom_js,
             show_license_footer: c.show_license_footer,
@@ -916,6 +922,7 @@ backend = "local"
             hooks: HooksConfig::default(),
             editor: EditorConfig::default(),
             default_license: None,
+            default_visibility: None,
             icon: None,
             snippets: vec![],
             oidc: vec![],

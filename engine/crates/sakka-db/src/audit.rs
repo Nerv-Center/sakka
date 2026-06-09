@@ -47,6 +47,8 @@ pub mod actions {
     pub const ROLE_CHANGE:          &str = "user.role_change";
     pub const PASSWORD_CHANGE:      &str = "user.password_change";
     pub const PASSWORD_RESET_ADMIN: &str = "user.password_reset_by_admin";
+    pub const INVITE_CREATE:        &str = "invite.create";
+    pub const INVITE_REDEEM:        &str = "invite.redeem";
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -307,5 +309,21 @@ mod tests {
         let deleted = delete_older_than(&pool, 365).await.unwrap();
         assert_eq!(deleted, 0, "should keep recent entries");
         assert_eq!(list(&pool, 10, 0).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_invite_action_constants_logged() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "inviter").await;
+        log(&pool, Some(uid), actions::INVITE_CREATE, Some("invitation"), Some("tokhash"),
+            Some("{\"space\":\"tech\",\"role\":\"author\"}"), Some("127.0.0.1")).await.unwrap();
+        log(&pool, Some(uid), actions::INVITE_REDEEM, Some("invitation"), Some("tokhash"),
+            None, None).await.unwrap();
+
+        let entries = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].action, actions::INVITE_REDEEM);
+        assert_eq!(entries[1].action, actions::INVITE_CREATE);
+        assert_eq!(entries[1].resource_type.as_deref(), Some("invitation"));
     }
 }

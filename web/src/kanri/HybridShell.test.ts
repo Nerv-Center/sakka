@@ -184,4 +184,14 @@ describe('HybridShell', () => {
     expect(text).toContain('Home')
     expect(text).not.toContain('Themes')
   })
+
+  it('on a space route, a system admin with no per-space role shows the "instance admin" chip (not "site admin")', async () => {
+    // Admin user, but no explicit per-space permission row → the fallback chip.
+    vi.mocked(getMySpacePermission).mockResolvedValue({ role: null, can_write: true } as never)
+    user.value = { role: 'admin', username: 'tester', display_name: null }
+    const wrapper = await mountShell('/s/alpha/overview')
+    const chip = wrapper.find('[data-testid="kanri-role-chip"]')
+    expect(chip.exists()).toBe(true)
+    expect(chip.text()).toBe('instance admin')
+  })
 })

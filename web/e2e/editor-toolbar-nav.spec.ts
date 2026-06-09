@@ -1,21 +1,43 @@
 import { test, expect } from '@playwright/test'
+import { readFileSync } from 'fs'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+const __dirname = dirname(fileURLToPath(import.meta.url))
+
+// Authoring a post needs a per-space write role; the bootstrap admin session
+// (granted space-admin on `example` in global-setup) supplies it. Dev-mode's
+// unauthenticated __dev__ admin is a system admin and is NOT a space writer.
+function authCookie(): string {
+  try {
+    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
+    const c = (state.cookies as Array<{ name: string; value: string }>)
+      .find(c => c.name === 'sakka_session')
+    return c ? `sakka_session=${c.value}` : ''
+  } catch { return '' }
+}
+const COOKIE = authCookie()
+
+function api(path: string, init: RequestInit = {}) {
+  return fetch(`${API}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', Cookie: COOKIE, ...(init.headers as Record<string, string> ?? {}) },
+  })
+}
 
 async function createPost(slug: string, title: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+  await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
   // Retry up to 3 times (SQLite busy under parallel workers)
   for (let attempt = 0; attempt < 3; attempt++) {
     await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
-    const res = await fetch(`${API}/spaces/example/general/posts`, {
+    const res = await api(`/spaces/example/general/posts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title, slug, body: `= ${title}\n\nContent.\n`, draft: false }),
     })
     if (res.ok) return
     if (res.status === 409) {
-      // Already exists — delete and retry
-      await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+      await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
       continue
     }
     if (attempt === 2) throw new Error(`createPost(${slug}) failed: ${res.status}`)
@@ -23,7 +45,7 @@ async function createPost(slug: string, title: string) {
 }
 
 async function deletePost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
+  await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
 }
 
 async function openEditor(page: import('@playwright/test').Page, slug: string) {

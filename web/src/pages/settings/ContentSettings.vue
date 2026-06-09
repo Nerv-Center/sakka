@@ -17,6 +17,7 @@ const homepageTheme = ref('')
 const themes = ref<string[]>([])
 const postsPerPage = ref(10)
 const defaultLicense = ref('')
+const defaultVisibility = ref('public')
 const showLicenseFooter = ref(true)
 const showLicenseBadge = ref(true)
 const tinymistLsp = ref(true)
@@ -25,7 +26,7 @@ const lspStatus = ref<LspStatus | null>(null)
 const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   defaultTheme.value, homepageTheme.value,
-  postsPerPage.value, defaultLicense.value,
+  postsPerPage.value, defaultLicense.value, defaultVisibility.value,
   showLicenseFooter.value, showLicenseBadge.value,
   tinymistLsp.value,
 ])
@@ -37,6 +38,7 @@ async function loadSettings() {
   themes.value = settings.themes
   postsPerPage.value = settings.config.posts_per_page ?? 10
   defaultLicense.value = settings.config.default_license ?? ''
+  defaultVisibility.value = settings.config.default_visibility ?? 'public'
   showLicenseFooter.value = settings.config.show_license_footer ?? true
   showLicenseBadge.value = settings.config.show_license_badge ?? true
   tinymistLsp.value = settings.config.editor?.tinymist_lsp ?? true
@@ -60,12 +62,21 @@ const homepageThemeOptions = computed(() => [
   ...themes.value.map(t => ({ name: t, slug: t })),
 ])
 
+// Site-wide default post visibility. Private is intentionally absent — a
+// site-wide default of "private for everything" makes no sense; spaces and
+// individual posts can still go private. A space may override this default.
+const visibilityOptions = [
+  { name: 'Public', slug: 'public' },
+  { name: 'Unlisted', slug: 'unlisted' },
+]
+
 async function saveSettings() {
   await updateSettings({
     default_theme: defaultTheme.value || undefined,
     homepage_theme: homepageTheme.value || undefined,
     posts_per_page: postsPerPage.value,
     default_license: defaultLicense.value || undefined,
+    default_visibility: defaultVisibility.value || undefined,
     show_license_footer: showLicenseFooter.value,
     show_license_badge: showLicenseBadge.value,
     editor_tinymist_lsp: tinymistLsp.value,
@@ -114,6 +125,10 @@ async function saveSettings() {
               </FormField>
             </div>
           </div>
+
+          <FormField label="Default Visibility" hint="New posts start with this visibility unless changed per-post. A space may override it.">
+            <SearchSelect v-model="defaultVisibility" :options="visibilityOptions" data-testid="default-visibility" />
+          </FormField>
 
           <div class="border-t border-admin-border pt-3.5 space-y-3">
             <label class="flex items-center gap-3 cursor-pointer">

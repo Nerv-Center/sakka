@@ -100,6 +100,9 @@ describe('resolveNav (space level)', () => {
   it('unknown space view falls back to overview', () => {
     expect(resolveNav('/s/alpha/bogus', undefined)).toMatchObject({ domain: 'manage', view: 'overview' })
   })
+  it('puts members in the admin domain', () => {
+    expect(resolveNav('/s/alpha/members', undefined)).toMatchObject({ domain: 'admin', view: 'members' })
+  })
 })
 
 describe('spaceViewPath', () => {
@@ -108,5 +111,26 @@ describe('spaceViewPath', () => {
   })
   it('SPACE_DOMAINS lists write, manage, admin', () => {
     expect(SPACE_DOMAINS.map(d => d.id)).toEqual(['write', 'manage', 'admin'])
+  })
+  it('SPACE_DOMAINS admin group includes settings and members', () => {
+    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
+    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+    // toContain (not toEqual) so the delegated-invitations plan can add
+    // 'invitations' to this same group without breaking this assertion.
+    expect(ids).toContain('settings')
+    expect(ids).toContain('members')
+  })
+})
+
+describe('space invitations view', () => {
+  it('SPACE_DOMAINS admin group includes the invitations view', () => {
+    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
+    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+    expect(ids).toContain('invitations')
+  })
+
+  it('resolveNav maps /s/tech/invitations to the space admin domain', () => {
+    const nav = resolveNav('/s/tech/invitations', undefined)
+    expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'invitations', space: 'tech' })
   })
 })
