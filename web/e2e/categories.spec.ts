@@ -1,9 +1,17 @@
 import { test, expect } from '@playwright/test'
+import { apiFetch, seedPost, deletePost } from './_helpers'
 
+// Category CRUD lives on the instance-admin space console at
+// /admin/spaces/:slug (the SpaceEditorPage). The storageState session is the
+// bootstrap admin, so the admin-gated page loads. Category endpoints are under
+// /api/spaces/<space>/categories; per-space posts under
+// /api/spaces/<space>/<category>/posts.
 test.describe('Categories in Space Editor', () => {
   test('delete empty category with confirm modal', async ({ page }) => {
-    await page.goto('/_kanri/spaces/example')
-    const catSection = page.locator('div.bg-white', { has: page.getByRole('heading', { name: 'Categories' }) })
+    await page.goto('/_kanri/admin/spaces/example')
+    // Scope to the Categories SectionCard (now bg-admin-surface after the
+    // dark-mode token sweep, not bg-white).
+    const catSection = page.locator('div.bg-admin-surface', { has: page.getByRole('heading', { name: 'Categories' }) })
     await expect(catSection).toBeVisible()
 
     // Create an empty category to delete
@@ -27,35 +35,32 @@ test.describe('Categories in Space Editor', () => {
   })
 
   test('delete category with posts shows picker modal', async ({ page }) => {
-    const baseUrl = `http://localhost:${process.env.TEST_PORT || 4445}`
-
     // Clean up leftover artifacts from prior runs
-    await fetch(`${baseUrl}/api/spaces/example/general/posts/test-post-in-category`, { method: 'DELETE' })
-    await fetch(`${baseUrl}/api/trash/example/general/test-post-in-category`, { method: 'DELETE' })
-    await fetch(`${baseUrl}/api/spaces/example/has-posts/posts/test-post-in-category`, { method: 'DELETE' })
-    await fetch(`${baseUrl}/api/trash/example/has-posts/test-post-in-category`, { method: 'DELETE' })
-    await fetch(`${baseUrl}/api/spaces/example/categories/has-posts`, {
+    await deletePost('test-post-in-category', { category: 'general' })
+    await deletePost('test-post-in-category', { category: 'has-posts' })
+    await apiFetch('/spaces/example/categories/has-posts', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
-    })
+    }).catch(() => {})
 
-    // Create a post in a new category via API
-    await fetch(`${baseUrl}/api/spaces/example/categories`, {
+    // Create a new category, then a post inside it, via the API.
+    await apiFetch('/spaces/example/categories', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Has Posts' }),
     })
-    await fetch(`${baseUrl}/api/spaces/example/has-posts/posts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: 'Test Post In Category',
-        body: '= Test\n\nContent here.',
-      }),
-    })
+    await seedPost('test-post-in-category', 'Test Post In Category', { category: 'has-posts' })
 
-    await page.goto('/_kanri/spaces/example')
+    // Wait until the backend reports the post under has-posts, so the page's
+    // category list shows post_count > 0 and the delete opens the picker modal
+    // (not the empty-category confirm).
+    await expect.poll(async () => {
+      const res = await apiFetch('/spaces/example/categories')
+      if (!res.ok) return -1
+      const cats = await res.json() as Array<{ slug: string; post_count: number }>
+      return cats.find(c => c.slug === 'has-posts')?.post_count ?? -1
+    }, { timeout: 5_000 }).toBe(1)
+
+    await page.goto('/_kanri/admin/spaces/example')
     await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Has Posts' })).toBeVisible({ timeout: 5000 })
 
@@ -77,4 +82,12 @@ test.describe('Categories in Space Editor', () => {
     await expect(page.getByRole('button', { name: 'Has Posts' })).not.toBeVisible({ timeout: 5000 })
   })
 
+  test.afterAll(async () => {
+    // Best-effort cleanup so re-runs and sibling specs start clean.
+    await deletePost('test-post-in-category', { category: 'has-posts' })
+    await apiFetch('/spaces/example/categories/has-posts', {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    }).catch(() => {})
+  })
 })
