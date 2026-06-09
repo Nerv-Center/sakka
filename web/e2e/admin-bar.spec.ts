@@ -49,7 +49,7 @@ test.describe('Admin controls — authenticated', () => {
     await expect(editLink).toBeVisible({ timeout: 5000 })
     await expect(editLink).toContainText('Edit this page')
     await editLink.click()
-    await expect(page).toHaveURL(/\/_kanri\/editor\//)
+    await expect(page).toHaveURL(/\/_kanri\/write\//)
   })
 
   test('dashboard link on homepage', async ({ page }) => {
