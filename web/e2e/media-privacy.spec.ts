@@ -22,7 +22,11 @@ const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
 const API = `${BASE_URL}/api`
 
 // Unique suffix so parallel runs don't collide on space names or filenames.
-const SUFFIX = Date.now()
+// Two playwright workers are separate processes; Date.now() alone can collide
+// when both import this module in the same millisecond, producing identical
+// space slugs and a UNIQUE-constraint 500 on the second create. Mixing in the
+// process id makes each worker's slugs distinct.
+const SUFFIX = `${Date.now()}-${process.pid}`
 
 // Space slugs are auto-derived from names via slug::slugify on the server.
 // "Media Privacy Private NNN" → "media-privacy-private-nnn"
