@@ -103,7 +103,7 @@ test.describe('Image Remixes', () => {
     })
     const created = await createRes.json()
 
-    await page.goto('/_kanri/media/remix/test-remix.jpg')
+    await page.goto('/_kanri/admin/media/remix/test-remix.jpg')
 
     // Should show the remix label in the sidebar
     await expect(page.getByText('e2e test remix')).toBeVisible({ timeout: 5000 })
@@ -116,7 +116,7 @@ test.describe('Image Remixes', () => {
   })
 
   test('remix editor shows empty state when no remixes', async ({ page }) => {
-    await page.goto('/_kanri/media/remix/no-remixes-here.jpg')
+    await page.goto('/_kanri/admin/media/remix/no-remixes-here.jpg')
     await expect(page.getByText('No remixes yet')).toBeVisible({ timeout: 5000 })
   })
 })
