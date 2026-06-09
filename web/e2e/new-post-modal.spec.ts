@@ -1,7 +1,23 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import { pickSearchSelect } from './helpers'
 
 const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+
+// NewPostModal auto-selects the space only when the user has exactly one
+// writable space (NewPostModal.vue: `spaces.length === 1`). An admin sees every
+// space, and a concurrent spec (e.g. notes-editor) can create another in the
+// shared test DB — then the modal shows the space picker instead of
+// auto-selecting. Select Example explicitly in that case so these
+// dashboard-launched tests stay robust under the parallel suite.
+async function ensureExampleSpace(page: Page, modal: Locator) {
+  const picker = modal.getByRole('button', { name: 'Select space...' })
+  const selected = modal.locator('button', { hasText: 'Example' }).first()
+  await expect(picker.or(selected)).toBeVisible({ timeout: 5_000 })
+  if (await picker.isVisible()) {
+    await pickSearchSelect(page, 'Select space...', 'Example')
+  }
+  await expect(selected).toBeVisible()
+}
 
 test.describe('New Post Modal', () => {
   test('dashboard: select space + category then navigate to editor', async ({ page }) => {
@@ -16,10 +32,11 @@ test.describe('New Post Modal', () => {
     const createBtn = modal.getByRole('button', { name: 'Create' })
     await expect(createBtn).toBeDisabled()
 
-    // Scaffold has only one space — auto-selected, so space shows "Example"
-    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+    // Ensure the Example space is selected (auto-selected when it is the only
+    // writable space; otherwise pick it from the modal's space picker).
+    await ensureExampleSpace(page, modal)
 
-    // Wait for categories to load after auto-selection
+    // Wait for categories to load after selection
     await page.waitForTimeout(500)
 
     // Pick category — scaffold has "general"
@@ -94,10 +111,11 @@ test.describe('New Post Modal', () => {
     const modal = page.locator('.fixed.inset-0')
     await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
-    // Scaffold has only one space — auto-selected, so space shows "Example"
-    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+    // Ensure the Example space is selected (auto-selected when it is the only
+    // writable space; otherwise pick it from the modal's space picker).
+    await ensureExampleSpace(page, modal)
 
-    // Wait for categories to load after auto-selection
+    // Wait for categories to load after selection
     await expect(modal.locator('button[title="New category"]')).toBeVisible({ timeout: 5_000 })
 
     // Click the "+" button to show new category input
