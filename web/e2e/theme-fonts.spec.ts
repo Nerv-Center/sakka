@@ -15,13 +15,13 @@ test.describe('Theme Fonts - Custom theme', () => {
   })
 
   test('font list in theme editor UI', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/admin/themes/${THEME_NAME}/edit`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Typography group tab (labeled "Type")
     await page.getByRole('button', { name: 'Type' }).click()
 
-    // Font management section should be visible
-    await expect(page.getByText('Font Family')).toBeVisible({ timeout: 5_000 })
+    // Font management section should be visible (Select tab shows the picker)
+    await expect(page.getByText('Font family')).toBeVisible({ timeout: 5_000 })
   })
 })
