@@ -120,10 +120,12 @@ test.describe('Command Palette', () => {
     await gotoEditor(page)
 
     await openPalette(page)
-    // Wait for the palette to fully open (async data fetch) before sending keys
     await expect(page.getByPlaceholder(PLACEHOLDER)).toBeVisible()
-    // Default view lists the recent post (index 0) then the nav commands.
-    // ArrowDown moves selection to the first command (Dashboard); Enter follows it.
+    // Filter to a single, stable command so the selection is deterministic
+    // regardless of how many recent posts the concurrent suite has churned into
+    // the default view. ArrowDown selects Dashboard; Enter follows it.
+    await page.getByPlaceholder(PLACEHOLDER).fill('Dashboard')
+    await expect(page.getByRole('button', { name: /Dashboard/ })).toBeVisible()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
 

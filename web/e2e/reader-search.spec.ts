@@ -12,6 +12,19 @@ async function openSearch(page: Page) {
   )
 }
 
+/** Poll /search-index.json until it lists `title`. Under the full concurrent
+ *  suite a sibling spec's site rebuild briefly regenerates the index, so wait
+ *  for it to settle before driving the modal (which fetches it once on open). */
+async function waitForIndexEntry(page: Page, title: string) {
+  await expect(async () => {
+    const titles = await page.evaluate(async () => {
+      const r = await fetch('/search-index.json', { cache: 'no-store' })
+      return ((await r.json()) as Array<{ title: string }>).map(e => e.title)
+    })
+    expect(titles).toContain(title)
+  }).toPass({ timeout: 15_000 })
+}
+
 test.describe('Reader Search', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')
@@ -59,6 +72,7 @@ test.describe('Reader Search', () => {
 
   // smoke test
   test('finds content by title', async ({ page }) => {
+    await waitForIndexEntry(page, 'Hello World')
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
 
@@ -79,6 +93,7 @@ test.describe('Reader Search', () => {
 
   // smoke test
   test('navigates to result on click', async ({ page }) => {
+    await waitForIndexEntry(page, 'Hello World')
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
 
@@ -92,6 +107,7 @@ test.describe('Reader Search', () => {
 
   // smoke test
   test('keyboard navigation works', async ({ page }) => {
+    await waitForIndexEntry(page, 'Hello World')
     await openSearch(page)
     await page.locator('#search-input').fill('Hello')
     await expect(page.locator('#search-results a').first()).toBeVisible()
