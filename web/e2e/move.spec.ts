@@ -1,73 +1,46 @@
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import { pickSearchSelect } from './helpers'
+import { apiFetch, seedPost, deletePost } from './_helpers'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
+// Unique category for this spec's move target. A timestamp suffix keeps it
+// distinct from any category another spec creates in the shared test DB.
+const TARGET_CAT = `move-target-${Date.now()}`
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
-
-function adminToken(): string {
-  const state = JSON.parse(
-    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
-  )
-  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
-  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
-  if (!entry) throw new Error('No sakka_token found in auth state')
-  return entry.value as string
-}
-
-async function api(path: string, options: RequestInit = {}) {
-  const res = await fetch(`${API}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${adminToken()}`,
-      ...options.headers,
-    },
-  })
-  return res.json()
-}
-
-async function apiDelete(path: string) {
-  await fetch(`${API}${path}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${adminToken()}` },
-  }).catch(() => {})
+/**
+ * The MoveModal space picker auto-selects only for a single-post move
+ * (it pre-fills the post's current space). For a bulk move it shows the
+ * picker; another spec may have created a second space in the shared DB,
+ * so select Example explicitly rather than assuming a lone option.
+ */
+async function pickSpaceIfNeeded(page: Page, modal: Locator, label = 'Example') {
+  const picker = modal.getByRole('button', { name: 'Select space...' })
+  const selected = modal.locator('button', { hasText: label }).first()
+  await expect(picker.or(selected)).toBeVisible({ timeout: 5_000 })
+  if (await picker.isVisible()) {
+    await pickSearchSelect(page, 'Select space...', label)
+  }
+  await expect(selected).toBeVisible()
 }
 
 test.describe('Move posts', () => {
-  // Create a test category before move tests, clean up after
+  // Create the move-target category before move tests, clean up after.
   test.beforeAll(async () => {
-    await api('/spaces/example/categories', {
+    await apiFetch('/spaces/example/categories', {
       method: 'POST',
-      body: JSON.stringify({ name: 'move-target' }),
+      body: JSON.stringify({ name: TARGET_CAT }),
     })
   })
 
   test.afterAll(async () => {
-    await api('/spaces/example/categories/move-target', {
+    await apiFetch(`/spaces/example/categories/${TARGET_CAT}`, {
       method: 'DELETE',
       body: JSON.stringify({}),
-    })
+    }).catch(() => {})
   })
 
   test('move single post via content page', async ({ page }) => {
-    // Clean leftovers + create test post with retry for rebuild contention
-    await apiDelete('/spaces/example/general/posts/move-test-post')
-    await apiDelete('/trash/example/general/move-test-post')
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await fetch(`${API}/spaces/example/general/posts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken()}` },
-        body: JSON.stringify({ title: 'Move Test Post', body: '= Move Test\n\nContent.' }),
-      })
-      if (res.ok || res.status === 409) break
-      if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
-      else throw new Error(`Create failed: ${res.status}`)
-    }
+    const slug = `move-test-post-${Date.now()}`
+    await seedPost(slug, 'Move Test Post')
 
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Move Test Post')).toBeVisible({ timeout: 10_000 })
@@ -80,46 +53,36 @@ test.describe('Move posts', () => {
     const modal = page.locator('.fixed')
     await expect(modal.getByText('Move "Move Test Post"')).toBeVisible()
 
-    // Space is pre-selected for single-post move; pick category
+    // Space is pre-selected for single-post move; pick the destination category.
+    await pickSpaceIfNeeded(page, modal)
     const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
     await expect(catTrigger).toBeEnabled({ timeout: 5000 })
-    await pickSearchSelect(page, 'Select category...', 'move-target')
+    await pickSearchSelect(page, 'Select category...', TARGET_CAT)
 
     // Click Move button in modal
     await modal.locator('button', { hasText: /^Move$/ }).click()
 
-    // Post should now show the new location
-    await expect(row.getByText('example/move-target')).toBeVisible({ timeout: 5000 })
+    // Post should now show the new location in the table
+    await expect(row.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
+
+    // Confirm the move persisted server-side (round-trip readback).
+    const movedRes = await apiFetch(`/spaces/example/${TARGET_CAT}/posts/${slug}`)
+    expect(movedRes.ok).toBe(true)
 
     // Clean up: move back and delete
-    await api('/spaces/example/move-target/posts/move-test-post/move', {
+    await apiFetch(`/spaces/example/${TARGET_CAT}/posts/${slug}/move`, {
       method: 'POST',
       body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
     })
-    await apiDelete('/spaces/example/general/posts/move-test-post')
-    await apiDelete('/trash/example/general/move-test-post')
+    await deletePost(slug)
   })
 
   test('bulk move posts via content page', async ({ page }) => {
-    // Clean leftovers
-    for (const slug of ['bulk-move-a', 'bulk-move-b']) {
-      await apiDelete(`/spaces/example/general/posts/${slug}`)
-      await apiDelete(`/trash/example/general/${slug}`)
-      await apiDelete(`/spaces/example/move-target/posts/${slug}`)
-    }
-    // Create two test posts with retry
-    for (const [title, body] of [['Bulk Move A', '= A'], ['Bulk Move B', '= B']]) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const res = await fetch(`${API}/spaces/example/general/posts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken()}` },
-          body: JSON.stringify({ title, body }),
-        })
-        if (res.ok || res.status === 409) break
-        if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
-        else throw new Error(`Create '${title}' failed: ${res.status}`)
-      }
-    }
+    const stamp = Date.now()
+    const slugA = `bulk-move-a-${stamp}`
+    const slugB = `bulk-move-b-${stamp}`
+    await seedPost(slugA, 'Bulk Move A')
+    await seedPost(slugB, 'Bulk Move B')
 
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Bulk Move A')).toBeVisible({ timeout: 10_000 })
@@ -140,29 +103,30 @@ test.describe('Move posts', () => {
     await expect(modal.getByText('Move 2 posts')).toBeVisible()
 
     // Select destination (space not pre-selected for bulk move)
-    await pickSearchSelect(page, 'Select space...', 'Example')
+    await pickSpaceIfNeeded(page, modal)
     const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
     await expect(catTrigger).toBeEnabled({ timeout: 5000 })
-    await pickSearchSelect(page, 'Select category...', 'move-target')
+    await pickSearchSelect(page, 'Select category...', TARGET_CAT)
 
     await modal.locator('button', { hasText: /^Move$/ }).click()
 
     // Both should now show new location
-    await expect(rowA.getByText('example/move-target')).toBeVisible({ timeout: 5000 })
-    await expect(rowB.getByText('example/move-target')).toBeVisible({ timeout: 5000 })
+    await expect(rowA.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
+    await expect(rowB.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
+
+    // Confirm both moves persisted server-side.
+    for (const slug of [slugA, slugB]) {
+      const res = await apiFetch(`/spaces/example/${TARGET_CAT}/posts/${slug}`)
+      expect(res.ok).toBe(true)
+    }
 
     // Clean up
-    await api('/spaces/example/move-target/posts/bulk-move-a/move', {
-      method: 'POST',
-      body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
-    })
-    await api('/spaces/example/move-target/posts/bulk-move-b/move', {
-      method: 'POST',
-      body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
-    })
-    await apiDelete('/spaces/example/general/posts/bulk-move-a')
-    await apiDelete('/spaces/example/general/posts/bulk-move-b')
-    await apiDelete('/trash/example/general/bulk-move-a')
-    await apiDelete('/trash/example/general/bulk-move-b')
+    for (const slug of [slugA, slugB]) {
+      await apiFetch(`/spaces/example/${TARGET_CAT}/posts/${slug}/move`, {
+        method: 'POST',
+        body: JSON.stringify({ target_space: 'example', target_category: 'general' }),
+      })
+      await deletePost(slug)
+    }
   })
 })
