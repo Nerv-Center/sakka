@@ -1,10 +1,11 @@
 import { defineConfig } from '@playwright/test'
 import { cpus } from 'os'
 
-// Scale workers to available CPU — each worker + server needs ~2 cores
-// for preview compilations to not 504 under load.
+// The whole suite shares ONE test server (spawned in global-setup), so high
+// parallelism makes preview compilations 504 and cascades toBeVisible
+// timeouts. Cap at 2 workers; still scaled down further on low-core machines.
 const CORES_PER_WORKER = 4
-const MAX_WORKERS = 4
+const MAX_WORKERS = 2
 const cores = cpus().length
 const workers = Math.min(MAX_WORKERS, Math.max(1, Math.floor(cores / CORES_PER_WORKER)))
 
