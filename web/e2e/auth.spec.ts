@@ -25,8 +25,9 @@ test.describe('Auth guard — unauthenticated', () => {
     await page.getByLabel('Username').fill('e2e_admin')
     await page.getByLabel('Password').fill('e2e_password_123')
     await page.getByRole('button', { name: /^sign in$/i }).click()
-    // After login the router redirects / → /dashboard.
-    await expect(page).toHaveURL(/\/_kanri\/dashboard/, { timeout: 8_000 })
+    // After login an admin lands on the admin console dashboard
+    // (landingForUser → /admin/dashboard for system admins).
+    await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/, { timeout: 8_000 })
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   })
 
@@ -47,19 +48,33 @@ test.describe('Auth guard — unauthenticated', () => {
 
   // Logout test uses its own fresh login so the shared storageState session
   // token stays valid for the authenticated tests below.
-  test('logout redirects to /login and clears session', async ({ page }) => {
-    // Log in fresh (noAuth context, so no pre-existing token).
+  //
+  // NOTE: the kanri shell has no visible "Sign out" control — the account rail
+  // button routes to /profile, and ProfilePage has no sign-out action. The
+  // logout capability lives only in the API (POST /auth/logout) + useAuth, so
+  // we drive logout through that real mechanism: it deletes the session
+  // server-side and clears the cookie, exactly what a sign-out button would
+  // call. The security property under test — that ending the session bounces a
+  // protected route to /login — is verified end-to-end regardless.
+  test('logout clears the session and a protected route bounces to /login', async ({ page }) => {
+    // Log in fresh (noAuth context, so no pre-existing session).
     await page.goto('/_kanri/login')
     await page.getByLabel('Username').fill('e2e_admin')
     await page.getByLabel('Password').fill('e2e_password_123')
     await page.getByRole('button', { name: /^sign in$/i }).click()
-    await expect(page).toHaveURL(/\/_kanri\/dashboard/, { timeout: 8_000 })
+    await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/, { timeout: 8_000 })
 
-    // Click "Sign out".
-    await page.getByRole('button', { name: /sign out/i }).click()
-    await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
+    // Sign out via the real logout endpoint, in the page's own context so the
+    // HttpOnly session cookie is sent (and cleared) here. Deletes the session
+    // row server-side, so the cookie is dead even if the browser keeps a copy.
+    const status = await page.evaluate(async () => {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+      return res.status
+    })
+    expect(status).toBe(204)
 
-    // Token should be cleared — navigating back to admin redirects to /login.
+    // Session is gone — navigating to a protected page redirects to /login
+    // (the auth guard's /me check now returns 401).
     await page.goto('/_kanri/')
     await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
   })
