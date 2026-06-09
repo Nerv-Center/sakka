@@ -77,10 +77,10 @@ test.describe('Auth guard — authenticated', () => {
 
   test('sidebar shows username', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/')
-    // The profile link in the sidebar displays the username as its text.
-    // Wait for the async loadUser() to populate the user ref.
-    await expect(page.getByText('e2e_admin')).toBeVisible({ timeout: 8_000 })
-    // The link navigates to /profile.
-    await expect(page.locator('a[href*="profile"]')).toBeVisible()
+    // The account rail button shows the user's initial avatar; the full username
+    // lives in its title, and it routes to /profile. Wait for loadUser().
+    const account = page.getByTestId('kanri-rail-account')
+    await expect(account).toBeVisible({ timeout: 8_000 })
+    await expect(account).toHaveAttribute('title', /e2e_admin/)
   })
 })

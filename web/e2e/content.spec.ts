@@ -35,7 +35,7 @@ test.describe('Content', () => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
     await page.getByRole('button', { name: 'Hello World' }).click()
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/hello-world/)
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/general\/hello-world/)
   })
 
   test('clicking tag in table adds include filter', async ({ page }) => {
