@@ -1,15 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Settings', () => {
-  // FIXME: the Versions (git) tab calls GET /admin/git-remotes and
-  // /admin/git-remotes/status (listGitRemotes / getGitRemoteStatuses). Those
-  // routes are unwired — the git_remotes_handler fns and the sakka-db layer
-  // exist, but no route registers them and they're absent from the auth policy,
-  // so the request 401s (deny-by-default). The client's 401 handler then
-  // redirects to /login, landing this navigation on the login screen. Re-enable
-  // once the git-remotes routes are restored. Plain tab-switching is covered by
-  // "tabs include media".
-  test.fixme('tabs navigate between sections', async ({ page }) => {
+  test('tabs navigate between sections', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 

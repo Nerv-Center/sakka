@@ -48,7 +48,7 @@ async function adminFetch(path: string, options: RequestInit = {}) {
 
 test.describe('Members surface', () => {
   let memberUserId = -1
-  const memberUsername = `e2e_member_${Date.now()}`
+  const memberUsername = `e2e_member_${Date.now()}_${process.pid}`
 
   test.beforeAll(async () => {
     // Create a member via the invitation system (register is rate-limited but

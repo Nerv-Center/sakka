@@ -1,5 +1,5 @@
 import { execSync, spawn, type ChildProcess } from 'child_process'
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'fs'
+import { cpSync, mkdtempSync, writeFileSync, mkdirSync, existsSync, createWriteStream } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -43,6 +43,15 @@ export default async function globalSetup() {
     cwd: tempDir,
     stdio: 'pipe',
   })
+
+  // Mirror the server's stdout+stderr to a stable file (outside the temp dir,
+  // so it survives teardown) — when a test fails with a 500, the server-side
+  // error is traceable here.
+  const serverLogPath = join(tmpdir(), 'sakka-e2e-server.log')
+  const serverLog = createWriteStream(serverLogPath)
+  serverProcess.stdout?.pipe(serverLog)
+  serverProcess.stderr?.pipe(serverLog)
+  process.env.TEST_SERVER_LOG = serverLogPath
 
   // Store for teardown
   process.env.TEST_PORT = String(PORT)
