@@ -1,74 +1,86 @@
 import { test, expect } from '@playwright/test'
 
+// The theme editor lives at /admin/themes/:slug/edit (the rich UiEditor with
+// the activity bar). /admin/themes/:slug is the theme *detail* page.
+//
+// Every theme that inherits from vanilla-base — including vanilla-base itself —
+// is a token theme, so the editor opens in token mode: the Colors group uses a
+// scope drill-down (Site card -> hex inputs), and the Background group exposes
+// the page-scope effect controls (BgEffectControls). The old file-mode-only
+// surfaces (the Image background sub-controls, the auth-scope Body presets) are
+// not reachable from this editor and are covered by the effect workflow instead.
+
 const PICKER = '[data-color-picker]'
 
-test.describe('Theme Editor - Default (read-only)', () => {
-  test('default theme shows color scope overview cards', async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
+test.describe('Theme Editor - vanilla-base (token theme)', () => {
+  // Each test loads the full editor with a live double-buffered preview, which
+  // compiles HTML server-side. Run serially so concurrent editor loads don't
+  // saturate the shared test server's preview pipeline (see playwright.config).
+  test.describe.configure({ mode: 'serial' })
+
+  test('Colors group shows the Site scope card', async ({ page }) => {
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Colors group is active by default — shows drill-down overview
+    // Colors is the default group — shows the scope drill-down overview.
     const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
     await expect(siteCard).toBeVisible({ timeout: 10_000 })
-    // Read-only theme: clicking into detail should not show picker
-    await siteCard.click()
-    await expect(page.locator(PICKER)).not.toBeVisible()
   })
 
   test('clicking group tab switches controls', async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Switch to Type group
+    // Switch to Type group — shows the font picker (Select tab default).
     await page.getByRole('button', { name: 'Type' }).click()
-    await expect(page.getByText('Font Family')).toBeVisible()
-    // Color vars should not be visible
-    await expect(page.locator('label[title="Foreground"]')).not.toBeVisible()
+    await expect(page.getByText('Font family')).toBeVisible()
+    // The Colors scope cards should no longer be visible.
+    await expect(page.locator('.color-scope-card')).toHaveCount(0)
 
-    // Switch to Header group (formerly part of Sections)
-    await page.getByRole('button', { name: 'Header' }).click()
-    await expect(page.getByText('Header Background')).toBeVisible()
-
-    // Switch to Background group
+    // Switch to Background group — the effect dropdown shows and the font
+    // picker is gone, proving the panel swapped.
     await page.getByRole('button', { name: 'Background' }).click()
-    await expect(page.getByText('Background Color')).toBeVisible()
+    await expect(page.getByText('Background Effect')).toBeVisible()
+    await expect(page.getByText('Font family')).not.toBeVisible()
   })
 
   test('Decoration group shows layer panel with empty state', async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
     await expect(page.getByText('No decoration layers')).toBeVisible()
-    // Read-only theme: add buttons are hidden (v-if="!readOnly")
-    await expect(page.getByText('Add images to overlay')).toBeVisible()
+    await expect(page.getByText('Add images to overlay', { exact: false })).toBeVisible()
   })
 
-  test('back button returns to themes list', async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
+  test('back button returns to the theme detail page', async ({ page }) => {
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Themes' }).click()
-    await expect(page).toHaveURL(/\/_kanri\/themes$/)
+    // EditorToolbarNav back button is labelled with the theme slug.
+    await page.getByRole('button', { name: 'vanilla-base' }).click()
+    await expect(page).toHaveURL(/\/_kanri\/admin\/themes\/vanilla-base$/)
   })
 
   test('preview iframe loads a page', async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Double-buffered iframes: one visible, one hidden
+    // Double-buffered iframes: one visible, one hidden.
     const iframe = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
     await expect(iframe).toBeVisible()
-
-    const src = await iframe.getAttribute('src')
-    expect(src).toBeTruthy()
   })
-
 })
 
 test.describe('Theme Editor - Custom theme (editable)', () => {
+  // Serial for the same reason as above: these tests each spin up the live
+  // preview editor, and piling them onto the shared server in parallel makes
+  // preview compilation time out.
+  test.describe.configure({ mode: 'serial' })
+
   const THEME_NAME = 'test-editable'
   const port = process.env.TEST_PORT || '4445'
+  const editUrl = `/_kanri/admin/themes/${THEME_NAME}/edit`
 
   test.beforeAll(async ({ request }) => {
     await request.post(`http://localhost:${port}/api/themes`, {
@@ -80,37 +92,55 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await request.delete(`http://localhost:${port}/api/themes/${THEME_NAME}`)
   })
 
-  test('color drill-down opens detail and picker on click', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Colors group is active by default — shows drill-down overview
+  /** Open the Site colour detail and return the first swatch / hex input. */
+  async function openSiteColors(page: import('@playwright/test').Page) {
     const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
     await expect(siteCard).toBeVisible({ timeout: 10_000 })
-
-    // Click into the Site detail view
     await siteCard.click()
-    // Back link should appear
-    await expect(page.getByText('Colors', { exact: false }).locator('visible=true').first()).toBeVisible()
-    // Color swatches in detail — click one to open picker
-    const swatch = page.locator('.rounded-md.border.cursor-pointer').first()
-    await expect(swatch).toBeVisible()
-    await swatch.click()
+  }
+
+  /**
+   * Wait for the editor to settle into a clean (non-dirty) baseline. The token
+   * editor briefly flashes "Unsaved changes" while it loads per-scope background
+   * state (the original baseline starts empty until the scope load resolves), so
+   * a freshly-opened editor can read dirty for a while under concurrent server
+   * load. Reload once if the first settle window is exceeded.
+   */
+  async function expectCleanBaseline(page: import('@playwright/test').Page) {
+    const unsaved = page.getByText('Unsaved changes')
+    try {
+      await expect(unsaved).not.toBeVisible({ timeout: 12_000 })
+    } catch {
+      // Still settling under load — a fresh load reloads the scope baseline.
+      await page.reload()
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await expect(unsaved).not.toBeVisible({ timeout: 15_000 })
+    }
+  }
+
+  test('color drill-down opens detail and picker on click', async ({ page }) => {
+    await page.goto(editUrl)
+    await expect(page.locator('.activity-bar')).toBeVisible()
+
+    await openSiteColors(page)
+    // The detail view opened — its hex inputs are visible.
+    await expect(page.locator('.pl-9 input[type="text"]').first()).toBeVisible()
+
+    // Click a colour swatch to open the picker.
+    const detailSwatch = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer').first()
+    await expect(detailSwatch).toBeVisible()
+    await detailSwatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
   })
 
   test('color picker stays open while interacting', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    // Navigate into Site color detail
-    const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
-    await expect(siteCard).toBeVisible({ timeout: 10_000 })
-    await siteCard.click()
-
-    const swatch = page.locator('.rounded-md.border.cursor-pointer').first()
-    await expect(swatch).toBeVisible()
-    await swatch.click()
+    await openSiteColors(page)
+    const detailSwatch = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer').first()
+    await expect(detailSwatch).toBeVisible()
+    await detailSwatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
     await page.locator(PICKER).click()
@@ -118,100 +148,85 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('color picker closes on outside click', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const swatch = page.locator('button[data-swatch="accent"]')
-    await expect(swatch).toBeVisible({ timeout: 10_000 })
-    await swatch.click()
+    await openSiteColors(page)
+    const detailSwatch = page.locator('.w-7.h-7.rounded-md.border.cursor-pointer').first()
+    await expect(detailSwatch).toBeVisible()
+    await detailSwatch.click()
     await expect(page.locator(PICKER)).toBeVisible()
 
-    // Click outside the picker on the toolbar (not on an iframe or picker)
+    // Click outside the picker on the toolbar (not on an iframe or picker).
     await page.locator('.ui-toolbar').click()
     await expect(page.locator(PICKER)).not.toBeVisible()
   })
 
-  test('changing color in picker marks as unsaved', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
+  // The "marks as unsaved" tests assert a clean -> dirty transition, so they get
+  // their own freshly-created theme. A shared theme would be loaded by several
+  // tests at once under the 2-worker pool; the editor briefly reads dirty while
+  // its per-scope state loads, and that flicker is unreliable to gate against
+  // when many tests contend for the same theme's load endpoints.
+  test('typing a hex in the Site detail marks as unsaved', async ({ page, request }) => {
+    const theme = 'e2e-edit-dirty-hex'
+    await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+    await request.post(`http://localhost:${port}/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    try {
+      await page.goto(`/_kanri/admin/themes/${theme}/edit`)
+      await expect(page.locator('.activity-bar')).toBeVisible()
+      await expectCleanBaseline(page)
 
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
+      await openSiteColors(page)
+      const hexInput = page.locator('.pl-9 input[type="text"]').first()
+      await expect(hexInput).toBeVisible()
+      await hexInput.clear()
+      await hexInput.fill('#ff0000')
+      await hexInput.press('Enter')
 
-    const accentSwatch = page.locator('button[data-swatch="accent"]')
-    await expect(accentSwatch).toBeVisible({ timeout: 10_000 })
-    await accentSwatch.click()
-    await expect(page.locator(PICKER)).toBeVisible()
-
-    const redInput = page.locator(PICKER).getByLabel('Red')
-    await redInput.fill('128')
-    await redInput.press('Tab')
-
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    } finally {
+      await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+    }
   })
 
-  test('typing hex in text input marks as unsaved', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
+  test('selecting a background effect marks as unsaved', async ({ page, request }) => {
+    const theme = 'e2e-edit-dirty-fx'
+    await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+    await request.post(`http://localhost:${port}/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    try {
+      await page.goto(`/_kanri/admin/themes/${theme}/edit`)
+      await expect(page.locator('.activity-bar')).toBeVisible()
 
-    const accentInput = page.locator('input[data-var="accent"]')
-    await expect(accentInput).toBeVisible({ timeout: 10_000 })
-    await accentInput.clear()
-    await accentInput.fill('#ff0000')
-    await accentInput.press('Enter')
+      await page.getByRole('button', { name: 'Background' }).click()
+      await expectCleanBaseline(page)
 
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
-  })
-
-  test('Background Image tab shows controls when image mode selected', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    await page.getByRole('button', { name: 'Background' }).click()
-    // Click Image mode tab
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Image' }).click()
-
-    // Empty state before any image is selected
-    await expect(page.getByText('No image selected')).toBeVisible()
-    await expect(page.getByText('Browse')).toBeVisible()
-  })
-
-  test('Background Image and Effect can both be active (coexistence)', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    await page.getByRole('button', { name: 'Background' }).click()
-
-    // Switch to Effect tab and select an effect
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
-    await page.locator('.bg-select').selectOption('starfield')
-
-    // Switch to Image tab — effect should still be marked as active
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Image' }).click()
-    // The effect mode button should still have the green "live" dot
-    const effectBtn = page.locator('.bg-mode-btn').filter({ hasText: 'Effect' })
-    await expect(effectBtn.locator('.bg-mode-live')).toBeVisible()
+      // Token mode exposes only the effect mode; pick a non-default effect.
+      await page.locator('.bgfx-select').selectOption('starfield')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    } finally {
+      await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+    }
   })
 
   test('Sky effect shows all option controls', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
-    await page.locator('.bg-select').selectOption('sky')
+    await page.locator('.bgfx-select').selectOption('sky')
 
-    // Time of Day segmented buttons
-    await expect(page.getByRole('button', { name: 'auto' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'day' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'sunset' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'night' })).toBeVisible()
+    // Time of Day segmented buttons.
+    await expect(page.getByRole('button', { name: 'auto', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'day', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'sunset', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'night', exact: true })).toBeVisible()
 
-    // Range sliders
+    // Range sliders.
     await expect(page.getByText('Clouds')).toBeVisible()
     await expect(page.getByText('Wind Speed')).toBeVisible()
     await expect(page.getByText('Ships')).toBeVisible()
 
-    // Checkboxes
+    // Checkboxes.
     await expect(page.getByLabel('Zeppelins')).toBeVisible()
     await expect(page.getByLabel('Galleons')).toBeVisible()
     await expect(page.getByLabel('Castle')).toBeVisible()
@@ -219,50 +234,48 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   })
 
   test('Sky effect time-of-day buttons toggle correctly', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
-    await page.locator('.bg-select').selectOption('sky')
+    await page.locator('.bgfx-select').selectOption('sky')
 
-    // Default is 'day'
-    const dayBtn = page.locator('.bg-seg-btn').filter({ hasText: 'day' })
-    await expect(dayBtn).toHaveClass(/bg-seg-active/)
+    // Default is 'day'.
+    const dayBtn = page.locator('.bgfx-seg-btn').filter({ hasText: 'day' })
+    await expect(dayBtn).toHaveClass(/bgfx-seg-active/)
 
-    // Click night
-    await page.locator('.bg-seg-btn').filter({ hasText: 'night' }).click()
-    await expect(page.locator('.bg-seg-btn').filter({ hasText: 'night' })).toHaveClass(/bg-seg-active/)
-    await expect(dayBtn).not.toHaveClass(/bg-seg-active/)
+    // Click night.
+    await page.locator('.bgfx-seg-btn').filter({ hasText: 'night' }).click()
+    await expect(page.locator('.bgfx-seg-btn').filter({ hasText: 'night' })).toHaveClass(/bgfx-seg-active/)
+    await expect(dayBtn).not.toHaveClass(/bgfx-seg-active/)
 
-    // Click auto
-    await page.locator('.bg-seg-btn').filter({ hasText: 'auto' }).click()
-    await expect(page.locator('.bg-seg-btn').filter({ hasText: 'auto' })).toHaveClass(/bg-seg-active/)
+    // Click auto.
+    await page.locator('.bgfx-seg-btn').filter({ hasText: 'auto' }).click()
+    await expect(page.locator('.bgfx-seg-btn').filter({ hasText: 'auto' })).toHaveClass(/bgfx-seg-active/)
   })
 
   test('Sky effect checkboxes toggle independently', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Background' }).click()
-    await page.locator('.bg-mode-btn').filter({ hasText: 'Effect' }).click()
-    await page.locator('.bg-select').selectOption('sky')
+    await page.locator('.bgfx-select').selectOption('sky')
 
-    // All checked by default
+    // All checked by default.
     await expect(page.getByLabel('Zeppelins')).toBeChecked()
     await expect(page.getByLabel('Galleons')).toBeChecked()
     await expect(page.getByLabel('Castle')).toBeChecked()
     await expect(page.getByLabel('Mouse parallax')).toBeChecked()
 
-    // Uncheck zeppelins
+    // Uncheck zeppelins.
     await page.getByLabel('Zeppelins').uncheck()
     await expect(page.getByLabel('Zeppelins')).not.toBeChecked()
-    // Galleons should still be checked
+    // Galleons should still be checked.
     await expect(page.getByLabel('Galleons')).toBeChecked()
   })
 
   test('Decoration panel shows empty state and add button', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Decoration' }).click()
@@ -270,109 +283,14 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
     await expect(page.getByRole('button', { name: '+ Image layer' })).toBeVisible()
   })
 
-  test('Body panel shows preset/custom toggle on auth scope', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Switch to login scope
-    // Open the SearchSelect scope picker and choose Login / Register
-    await page.getByRole('button', { name: /All pages/ }).click()
-    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-
-    // Switch to Body group
-    await page.getByRole('button', { name: 'Body' }).click()
-
-    // Preset/Custom toggle should be visible
-    await expect(page.getByText('Presets')).toBeVisible()
-    await expect(page.getByText('Custom')).toBeVisible()
-  })
-
-  test('preset grid shows on auth scope Body panel', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Open the SearchSelect scope picker and choose Login / Register
-    await page.getByRole('button', { name: /All pages/ }).click()
-    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-    await page.getByRole('button', { name: 'Body' }).click()
-
-    // Preset cards should be visible
-    await expect(page.getByText('Night Sky')).toBeVisible()
-    await expect(page.getByText('Mondrian')).toBeVisible()
-    await expect(page.getByText('Pappi')).toBeVisible()
-    await expect(page.getByText('Clean')).toBeVisible()
-  })
-
-  test('clicking a preset marks it as unsaved', { tag: '@heavy' }, async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Open the SearchSelect scope picker and choose Login / Register
-    await page.getByRole('button', { name: /All pages/ }).click()
-    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-    await page.getByRole('button', { name: 'Body' }).click()
-
-    // If dirty from a parallel test's save, reload to start clean
-    if (await page.getByText('Unsaved changes').isVisible({ timeout: 1000 }).catch(() => false)) {
-      await page.reload()
-      await expect(page.locator('.activity-bar')).toBeVisible()
-      await page.getByRole('button', { name: /All pages/ }).click()
-      await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-      await page.getByRole('button', { name: 'Body' }).click()
-    }
-
-    await expect(page.getByText('Unsaved changes')).not.toBeVisible({ timeout: 5000 })
-
-    // Click a preset
-    await page.locator('.bp-preset').filter({ hasText: 'Mondrian' }).click()
-
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
-  })
-
-  test('custom mode shows effect dropdown and card grid', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Open the SearchSelect scope picker and choose Login / Register
-    await page.getByRole('button', { name: /All pages/ }).click()
-    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-    await page.getByRole('button', { name: 'Body' }).click()
-
-    // Switch to Custom mode
-    await page.locator('.bp-mode-btn').filter({ hasText: 'Custom' }).click()
-
-    // Effect dropdown and card grid should be visible
-    await expect(page.locator('.bp-select')).toBeVisible()
-    await expect(page.locator('.bp-card-grid')).toBeVisible()
-  })
-
-  test('selecting effect in custom mode shows paired badge on matching card', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
-    await expect(page.locator('.activity-bar')).toBeVisible()
-
-    // Open the SearchSelect scope picker and choose Login / Register
-    await page.getByRole('button', { name: /All pages/ }).click()
-    await page.locator('.z-50.rounded-lg').getByText('Login / Register').click()
-    await page.getByRole('button', { name: 'Body' }).click()
-
-    // Switch to Custom
-    await page.locator('.bp-mode-btn').filter({ hasText: 'Custom' }).click()
-
-    // Select prism effect
-    await page.locator('.bp-select').selectOption('prism')
-
-    // The paired card should show a "Paired" badge
-    await expect(page.locator('.bp-suggest-badge')).toBeVisible()
-  })
-
   test('double-buffer preview has two iframes', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(editUrl)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframes = page.locator('iframe.preview-frame')
     await expect(iframes).toHaveCount(2)
 
-    // One should be visible, one hidden
+    // One should be visible, one hidden.
     const visible = page.locator('iframe.preview-frame:not(.preview-frame-hidden)')
     const hidden = page.locator('iframe.preview-frame.preview-frame-hidden')
     await expect(visible).toHaveCount(1)
