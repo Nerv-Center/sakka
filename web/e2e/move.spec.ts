@@ -7,19 +7,25 @@ import { apiFetch, seedPost, deletePost } from './_helpers'
 const TARGET_CAT = `move-target-${Date.now()}`
 
 /**
- * The MoveModal space picker auto-selects only for a single-post move
- * (it pre-fills the post's current space). For a bulk move it shows the
- * picker; another spec may have created a second space in the shared DB,
- * so select Example explicitly rather than assuming a lone option.
+ * Ensure the MoveModal's destination space is `label`.
+ *
+ * A single-post move pre-fills the post's current space asynchronously (the
+ * modal awaits listSpaces() before applying the pre-selection), so the space
+ * trigger briefly shows the "Select space..." placeholder before flipping to
+ * the space name. Wait for the selected state to settle first; only if the
+ * picker is still showing after that grace period (the bulk-move case, which
+ * has no pre-fill) do we open it and pick — explicitly, since a concurrent
+ * spec may have added a second writable space to the shared DB.
  */
-async function pickSpaceIfNeeded(page: Page, modal: Locator, label = 'Example') {
-  const picker = modal.getByRole('button', { name: 'Select space...' })
+async function ensureSpace(page: Page, modal: Locator, label = 'Example') {
   const selected = modal.locator('button', { hasText: label }).first()
-  await expect(picker.or(selected)).toBeVisible({ timeout: 5_000 })
-  if (await picker.isVisible()) {
+  const picker = modal.getByRole('button', { name: 'Select space...' })
+  // Settle: either the pre-fill applies (selected) or it stays a picker.
+  await expect(selected.or(picker)).toBeVisible({ timeout: 5_000 })
+  if (!(await selected.isVisible()) && (await picker.isVisible())) {
     await pickSearchSelect(page, 'Select space...', label)
   }
-  await expect(selected).toBeVisible()
+  await expect(selected).toBeVisible({ timeout: 5_000 })
 }
 
 test.describe('Move posts', () => {
@@ -53,8 +59,9 @@ test.describe('Move posts', () => {
     const modal = page.locator('.fixed')
     await expect(modal.getByText('Move "Move Test Post"')).toBeVisible()
 
-    // Space is pre-selected for single-post move; pick the destination category.
-    await pickSpaceIfNeeded(page, modal)
+    // Space is pre-filled to the post's current space (example) for a
+    // single-post move — wait for that to settle, then pick the category.
+    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible({ timeout: 5_000 })
     const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
     await expect(catTrigger).toBeEnabled({ timeout: 5000 })
     await pickSearchSelect(page, 'Select category...', TARGET_CAT)
@@ -102,8 +109,8 @@ test.describe('Move posts', () => {
     const modal = page.locator('.fixed')
     await expect(modal.getByText('Move 2 posts')).toBeVisible()
 
-    // Select destination (space not pre-selected for bulk move)
-    await pickSpaceIfNeeded(page, modal)
+    // Bulk move has no pre-fill — pick the destination space explicitly.
+    await ensureSpace(page, modal)
     const catTrigger = page.locator('button', { hasText: 'Select category...' }).first()
     await expect(catTrigger).toBeEnabled({ timeout: 5000 })
     await pickSearchSelect(page, 'Select category...', TARGET_CAT)
