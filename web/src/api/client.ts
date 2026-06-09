@@ -45,7 +45,10 @@ import type {
 } from './types'
 import { removeToken } from '@/utils/auth'
 import { z } from 'zod'
-import { PostLightSchema, InvitationListResponseSchema } from './schemas'
+import {
+  PostLightSchema, InvitationListResponseSchema, SpaceInfoSchema,
+  PostFullSchema, UserProfileResponseSchema, UsersListResponseSchema,
+} from './schemas'
 
 const API_BASE = '/api'
 
@@ -98,11 +101,11 @@ async function request<T>(
 // --- Spaces ---
 
 export function listSpaces(): Promise<SpaceInfo[]> {
-  return request('/spaces')
+  return request('/spaces', {}, z.array(SpaceInfoSchema))
 }
 
 export function getSpace(slug: string): Promise<SpaceInfo> {
-  return request(`/spaces/${e(slug)}`)
+  return request(`/spaces/${e(slug)}`, {}, SpaceInfoSchema)
 }
 
 export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
@@ -205,7 +208,7 @@ export function getPost(
   category: string,
   slug: string,
 ): Promise<PostFull> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {}, PostFullSchema)
 }
 
 /** Notes/posts that link TO `slug` via `[[slug]]` wikilinks. Notes-mode rail. */
@@ -259,7 +262,13 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
   )
   if (res.status === 404) throw new Error('not-found')
   if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
-  return res.json()
+  const json = await res.json()
+  const parsed = UserProfileResponseSchema.safeParse(json)
+  if (!parsed.success) {
+    console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, parsed.error.issues)
+    throw new Error(`Unexpected response shape from /users/${e(identity)}`)
+  }
+  return parsed.data
 }
 
 /** Toggle the caller's public_contributions flag on their own profile. */
@@ -891,7 +900,7 @@ export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
 // --- Users ---
 
 export async function listUsers(): Promise<UserEntry[]> {
-  const res: { users: UserEntry[]; total: number } = await request('/admin/users')
+  const res = await request('/admin/users', {}, UsersListResponseSchema)
   return res.users
 }
 

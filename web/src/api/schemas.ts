@@ -79,3 +79,106 @@ export const InvitationListResponseSchema = z.object({
     expired: z.number(),
   }),
 })
+
+// --- Spaces ---
+
+/** Mirrors SpaceInfo in ./types.ts — the per-space payload the kanri space
+ *  panels render (listSpaces / getSpace). A drift here paints a blank space view. */
+export const SpaceInfoSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  theme: z.string().nullable(),
+  space_type: z.string(),
+  layout: z.string().nullable(),
+  cover: z.string().nullable(),
+  cover_display: z.string().nullable(),
+  cover_remix_id: z.number().nullable(),
+  visibility: z.string(),
+  default_visibility: z.string().nullable(),
+  default_license: z.string().nullable(),
+  backend_name: z.string().nullable(),
+  git_remote: z.string().nullable(),
+})
+
+// --- Posts ---
+
+/** Mirrors Contributor in ./types.ts — embedded in PostInfo.last_editor. */
+export const ContributorSchema = z.object({
+  identity: z.string(),
+  user_id: z.number().nullable(),
+  display_name: z.string(),
+  edit_count: z.number(),
+  last_seen: z.number(),
+  is_local: z.boolean(),
+})
+
+/** Mirrors PostInfo in ./types.ts. The trailing optional fields use
+ *  .nullable().optional() to match the `field?: T | null` shape. */
+export const PostInfoSchema = z.object({
+  slug: z.string(),
+  title: z.string(),
+  date: z.string(),
+  tags: z.array(z.string()),
+  summary: z.string().nullable(),
+  draft: z.boolean(),
+  publish_at: z.string().nullable(),
+  visibility: z.string(),
+  sticky: z.boolean(),
+  parent_category: z.string().nullable().optional(),
+  parent_slug: z.string().nullable().optional(),
+  license: z.string().nullable().optional(),
+  cover: z.string().nullable().optional(),
+  modified: z.number().nullable().optional(),
+  last_editor: ContributorSchema.nullable().optional(),
+})
+
+/** Mirrors PostFull (PostInfo + body) in ./types.ts — the editor's load
+ *  payload. A drift here breaks the editor. */
+export const PostFullSchema = PostInfoSchema.extend({
+  body: z.string(),
+})
+
+// --- Profiles ---
+
+/** Mirrors PostContribRef in ./types.ts — a row in a profile's contributions. */
+export const PostContribRefSchema = z.object({
+  space: z.string(),
+  category: z.string(),
+  slug: z.string(),
+  title: z.string(),
+  last_seen: z.number(),
+  edit_count: z.number(),
+})
+
+/** Mirrors UserProfileResponse in ./types.ts — the public profile payload.
+ *  The blank-profile drift that motivated this whole convention. */
+export const UserProfileResponseSchema = z.object({
+  identity: z.string(),
+  user_id: z.number().nullable(),
+  display_name: z.string(),
+  is_local: z.boolean(),
+  member_since: z.number().nullable(),
+  posts_contributed: z.array(PostContribRefSchema),
+})
+
+// --- Users ---
+
+/** Mirrors UserEntry in ./types.ts — the admin Users table rows. */
+export const UserEntrySchema = z.object({
+  id: z.number(),
+  username: z.string(),
+  role: z.string(),
+  display_name: z.string().nullable(),
+  email: z.string().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+  providers: z.array(z.string()),
+})
+
+/** Mirrors the { users, total } envelope returned by GET /admin/users
+ *  (listUsers returns .users). */
+export const UsersListResponseSchema = z.object({
+  users: z.array(UserEntrySchema),
+  total: z.number(),
+})
