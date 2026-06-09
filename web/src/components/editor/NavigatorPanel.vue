@@ -258,8 +258,10 @@ async function applyReparent(
 
   try {
     await updatePost(props.spaceSlug, dragged.category, dragged.slug, {
-      parent_category: next.parent_category,
-      parent_slug:     next.parent_slug,
+      // "" clears the parent on promote-to-root; the endpoint treats an absent
+      // field as no-change, so a null here would leave the page un-rooted.
+      parent_category: next.parent_category ?? '',
+      parent_slug:     next.parent_slug ?? '',
     })
     await cache.refresh(true)
   } catch (e) {
