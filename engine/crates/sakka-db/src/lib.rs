@@ -8,6 +8,18 @@ use {std::time::Duration, sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions
 pub mod dialect;
 pub use dialect::q;
 
+/// True when `e` is (or wraps) a database unique-constraint violation. Lets a
+/// caller map a write race — e.g. two registrations inserting the same username
+/// between a uniqueness check and the INSERT — to a clean 409 instead of a 500.
+pub fn is_unique_violation(e: &anyhow::Error) -> bool {
+    use sqlx::error::DatabaseError;
+    e.chain().any(|src| {
+        src.downcast_ref::<sqlx::Error>()
+            .and_then(|se| se.as_database_error())
+            .is_some_and(|db: &dyn DatabaseError| db.is_unique_violation())
+    })
+}
+
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;

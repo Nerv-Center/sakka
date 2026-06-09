@@ -439,7 +439,17 @@ pub async fn register(
         _       => sakka_db::users::Role::User,
     };
 
-    let user_id = sakka_db::users::create(pool, username, &password_hash, role_enum).await?;
+    let user_id = match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
+        Ok(id) => id,
+        // A concurrent registration can insert the same username between the
+        // uniqueness check above and this INSERT (TOCTOU). The DB unique
+        // constraint is the source of truth — surface the race as the same clean
+        // 409, never a 500.
+        Err(e) if sakka_db::is_unique_violation(&e) => {
+            return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+        }
+        Err(e) => return Err(e.into()),
+    };
 
     // A setup token is only useful before the first admin exists. Remove it
     // after successful bootstrap so leaked old setup URLs cannot be replayed.
@@ -1319,6 +1329,25 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn is_unique_violation_classifies_duplicate_username() {
+        // The exact error behind the registration 500: a second user INSERT with
+        // a taken username. is_unique_violation must classify it, so the handler
+        // maps the TOCTOU race to a clean 409 instead of a 500.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        sakka_db::users::create(&state.pool, "dupe", "$argon2id$hash", sakka_db::users::Role::User)
+            .await
+            .unwrap();
+        let err = sakka_db::users::create(&state.pool, "dupe", "$argon2id$hash2", sakka_db::users::Role::User)
+            .await
+            .expect_err("a duplicate username must error");
+        assert!(
+            sakka_db::is_unique_violation(&err),
+            "duplicate-username error must be classified as a unique violation: {err:?}",
+        );
     }
 
     #[tokio::test]
