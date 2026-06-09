@@ -1,7 +1,6 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 import { deflateSync } from 'zlib'
-
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+import { apiFetch } from './_helpers'
 
 // Build a valid 4x4 RGB PNG that passes server-side decode+re-encode sanitization.
 function crc32(buf: Buffer): number {
@@ -51,17 +50,28 @@ async function uploadFile(page: Page, name: string) {
   await expect(page.locator('.media-card').first()).toBeVisible({ timeout: 10_000 })
 }
 
-/** Delete a file via the API (cleanup helper). */
-async function apiDeleteMedia(page: Page, filename: string) {
-  const token = await page.evaluate(() => localStorage.getItem('sakka_token'))
-  await fetch(`${API}/media/${encodeURIComponent(filename)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => {})
+/** Delete a file via the API (cleanup helper). Auth is the admin session
+ *  cookie carried by apiFetch — the old localStorage Bearer token is gone. */
+async function apiDeleteMedia(filename: string) {
+  await apiFetch(`/media/${encodeURIComponent(filename)}`, { method: 'DELETE' }).catch(() => {})
 }
 
-test.describe('Media', () => {
+// Serial: the empty-state assertion and the upload test mutate the same shared
+// media root, so they must not race each other across the worker pool.
+test.describe.serial('Media', () => {
+  // Unique per-run filename so a crashed prior run (or a concurrent non-Group-E
+  // spec) can't leave a colliding root-level upload behind.
+  const UPLOAD_NAME = `e2e-media-${process.pid}-${Date.now()}.png`
+
+  test.afterAll(async () => {
+    await apiDeleteMedia(UPLOAD_NAME)
+    await apiDeleteMedia('test-upload.png') // sweep any legacy fixed-name leftover
+  })
+
   test('shows empty state', async ({ page }) => {
+    // Sweep our own test artifacts so the scaffold's zero-media baseline holds.
+    await apiDeleteMedia(UPLOAD_NAME)
+    await apiDeleteMedia('test-upload.png')
     await page.goto('/_kanri/media')
     await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible()
     // Scaffold has no media files
@@ -81,12 +91,12 @@ test.describe('Media', () => {
     await page.goto('/_kanri/media')
 
     // Cleanup from any prior failed run
-    await apiDeleteMedia(page, 'test-upload.png')
+    await apiDeleteMedia(UPLOAD_NAME)
     await page.reload()
-    await uploadFile(page, 'test-upload.png')
+    await uploadFile(page, UPLOAD_NAME)
 
     // Click the card to open detail panel
-    await page.locator('.media-card', { hasText: 'test-upload.png' }).click()
+    await page.locator('.media-card', { hasText: UPLOAD_NAME }).click()
 
     // Detail panel should show — click Delete
     await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible({ timeout: 5000 })
@@ -99,6 +109,6 @@ test.describe('Media', () => {
 
     // Wait for modal to close, then verify file is gone
     await expect(modalMsg).not.toBeVisible({ timeout: 5000 })
-    await expect(page.getByText('test-upload.png')).not.toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(UPLOAD_NAME)).not.toBeVisible({ timeout: 5000 })
   })
 })

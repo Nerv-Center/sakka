@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Tests that verify unauthenticated behaviour must run without the default
 // storageState (which pre-injects the admin token). Override per describe block.
@@ -25,8 +25,9 @@ test.describe('Auth guard — unauthenticated', () => {
     await page.getByLabel('Username').fill('e2e_admin')
     await page.getByLabel('Password').fill('e2e_password_123')
     await page.getByRole('button', { name: /^sign in$/i }).click()
-    // After login the router redirects / → /dashboard.
-    await expect(page).toHaveURL(/\/_kanri\/dashboard/, { timeout: 8_000 })
+    // After login an admin lands on the admin console dashboard
+    // (landingForUser → /admin/dashboard for system admins).
+    await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/, { timeout: 8_000 })
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   })
 
@@ -47,19 +48,24 @@ test.describe('Auth guard — unauthenticated', () => {
 
   // Logout test uses its own fresh login so the shared storageState session
   // token stays valid for the authenticated tests below.
-  test('logout redirects to /login and clears session', async ({ page }) => {
-    // Log in fresh (noAuth context, so no pre-existing token).
+  //
+  // Sign out via the account menu on the rail (Profile / Sign out). The item
+  // calls useAuth.logout(), which deletes the session server-side, clears the
+  // cookie, and routes to /login — the full UI workflow a user performs.
+  test('signing out from the account menu clears the session', async ({ page }) => {
+    // Log in fresh (noAuth context, so no pre-existing session).
     await page.goto('/_kanri/login')
     await page.getByLabel('Username').fill('e2e_admin')
     await page.getByLabel('Password').fill('e2e_password_123')
     await page.getByRole('button', { name: /^sign in$/i }).click()
-    await expect(page).toHaveURL(/\/_kanri\/dashboard/, { timeout: 8_000 })
+    await expect(page).toHaveURL(/\/_kanri\/admin\/dashboard/, { timeout: 8_000 })
 
-    // Click "Sign out".
-    await page.getByRole('button', { name: /sign out/i }).click()
+    // Open the account menu and sign out.
+    await page.getByTestId('kanri-rail-account').click()
+    await page.getByTestId('kanri-account-signout').click()
     await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
 
-    // Token should be cleared — navigating back to admin redirects to /login.
+    // Session is gone — navigating to a protected page stays bounced to /login.
     await page.goto('/_kanri/')
     await expect(page).toHaveURL(/\/login/, { timeout: 5_000 })
   })

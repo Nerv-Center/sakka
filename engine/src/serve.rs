@@ -173,6 +173,10 @@ pub struct AppState {
     pub project_dir: PathBuf,
     pub output_dir: PathBuf,
     pub api_token_hash: Option<String>,
+    /// Whether the server runs in local development mode (`[server] dev_mode`).
+    /// Off in production. Gates dev-only relaxations such as the inflated rate-
+    /// limit burst the e2e suite needs; the production limiter is unchanged.
+    pub dev_mode: bool,
     /// Federation-style host for identity strings ("user@<instance_host>").
     /// Falls back to "localhost" at consumer sites when None.
     pub instance_host: Option<String>,
@@ -324,6 +328,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         project_dir: project_dir.to_path_buf(),
         output_dir,
         api_token_hash: None,
+        dev_mode: false,
         instance_host: None,
         share_secret: "test-share-secret".to_string(),
         is_https: false,
@@ -784,6 +789,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
+            dev_mode: config.server.dev_mode,
             instance_host: config.instance_host.clone(),
             share_secret,
             is_https: config.base_url.starts_with("https://"),

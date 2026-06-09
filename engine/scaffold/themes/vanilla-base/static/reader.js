@@ -248,19 +248,18 @@
 
     // ── Auth check + admin injection ──────────────────────────────────
 
-    var token = localStorage.getItem('sakka_token');
-    if (token) {
-        fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
-            .then(function (res) {
-                if (res.status === 401) { localStorage.removeItem('sakka_token'); return null; }
-                if (!res.ok) return null;
-                return res.json();
-            })
-            .then(function (user) { if (user) injectAdmin(user, token); })
-            .catch(function () {});
-    }
+    // Auth is an httpOnly session cookie — send it with credentials and let the
+    // server decide. A logged-out reader gets 401 and no admin tools; a
+    // logged-in admin gets their profile and the admin section injected.
+    fetch('/api/auth/me', { credentials: 'include' })
+        .then(function (res) {
+            if (!res.ok) return null;
+            return res.json();
+        })
+        .then(function (user) { if (user) injectAdmin(user); })
+        .catch(function () {});
 
-    function injectAdmin(user, authToken) {
+    function injectAdmin(user) {
         // Show the bar on non-post pages now that we know user is admin
         if (deferUntilAuth) container.removeAttribute('hidden');
         var slot = document.getElementById('sakka-admin-slot');
@@ -275,7 +274,7 @@
         var newPath = newMeta ? newMeta.content : null;
 
         var editUrl, editLabel;
-        if (editPath) { editUrl = '/_kanri/editor/' + editPath; editLabel = 'Edit this page'; }
+        if (editPath) { editUrl = '/_kanri/write/' + editPath; editLabel = 'Edit this page'; }
         else if (adminPath) { editUrl = '/_kanri/' + adminPath; editLabel = 'Space settings'; }
         else { editUrl = '/_kanri/'; editLabel = 'Dashboard'; }
 
@@ -318,7 +317,7 @@
         container.querySelectorAll('.sakka-bar-rebuild').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 btn.disabled = true; btn.textContent = 'Building\u2026';
-                fetch('/api/build', { method: 'POST', headers: { Authorization: 'Bearer ' + authToken } })
+                fetch('/api/build', { method: 'POST', credentials: 'include' })
                     .then(function (res) {
                         btn.textContent = res.ok ? 'Done' : 'Failed';
                         setTimeout(function () { btn.textContent = 'Rebuild'; btn.disabled = false; }, 2000);

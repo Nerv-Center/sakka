@@ -1,10 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // ── Git Settings ────────────────────────────────────────────────────
 
 test.describe('Git Settings', () => {
   test('save git config and verify persistence', async ({ page }) => {
-    await page.goto('/_kanri/settings/git')
+    await page.goto('/_kanri/admin/settings/git')
     await expect(page.getByText('Version History')).toBeVisible()
 
     const checkbox = page.locator('input[type="checkbox"]')

@@ -1,19 +1,17 @@
-import { test, expect } from '@playwright/test'
-
-const API = '/api'
+import { test, expect } from './fixtures'
 
 test.describe('Standalone Pages', () => {
   test.describe.configure({ mode: 'serial' })
   // Clean up test pages before each test to avoid slug conflicts.
   test.beforeEach(async ({ page }) => {
     for (const slug of ['e2e-about', 'e2e-code', 'e2e-delete', 'e2e-save']) {
-      await page.request.delete(`${API}/admin/pages/${slug}`).catch(() => {})
+      await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
     }
   })
 
   test.afterEach(async ({ page }) => {
     for (const slug of ['e2e-about', 'e2e-code', 'e2e-delete', 'e2e-save']) {
-      await page.request.delete(`${API}/admin/pages/${slug}`).catch(() => {})
+      await page.request.delete(`/api/admin/pages/${slug}`).catch(() => {})
     }
   })
 
@@ -22,12 +20,20 @@ test.describe('Standalone Pages', () => {
     await expect(page.getByText('No pages yet')).toBeVisible()
   })
 
+  // BLOCKED by an app bug: PagesPage navigates to /pages/:slug after Create,
+  // but the kanri restructure only registers /admin/pages/:slug (and a /pages
+  // -> /admin/pages list redirect, no :slug catch-all). So Create lands the
+  // user on a blank, unrouted screen. The assertion below is the correct
+  // Create pushes /pages/:slug, which now 301-redirects to /admin/pages/:slug
+  // (the /pages/:pathMatch(.*)* catch-all, mirroring /themes/*).
   test('create page from template and verify in list', async ({ page }) => {
     await page.goto('/_kanri/pages')
 
-    // Open new page modal
+    // Open new page modal. "New Page" is both the trigger button and the modal
+    // heading, so scope the visibility check to the heading to avoid a
+    // strict-mode match on both.
     await page.getByRole('button', { name: 'New Page' }).click()
-    await expect(page.getByText('New Page')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New Page' })).toBeVisible()
 
     // Fill the form
     await page.locator('input[placeholder="About Us"]').fill('E2E About')
@@ -36,18 +42,18 @@ test.describe('Standalone Pages', () => {
     // Select blank-block template (should be default)
     await page.getByRole('button', { name: 'Create' }).click()
 
-    // Should navigate to the editor
-    await expect(page).toHaveURL(/\/pages\/e2e-about/, { timeout: 5000 })
+    // Should navigate to the page editor (lives under /admin/pages/:slug).
+    await expect(page).toHaveURL(/\/_kanri\/admin\/pages\/e2e-about/, { timeout: 5000 })
   })
 
   test('create page navigates to editor and can add blocks', async ({ page }) => {
     // Create via API with unique slug to avoid parallelism conflicts
     const slug = `e2e-blocks-${Date.now()}`
-    await page.request.post(`${API}/admin/pages`, {
+    await page.request.post(`/api/admin/pages`, {
       data: { slug, title: 'E2E Blocks Test', template: 'blank-block' },
     })
 
-    await page.goto(`/_kanri/pages/${slug}`)
+    await page.goto(`/_kanri/admin/pages/${slug}`)
 
     // Verify editor loaded
     await expect(page.locator('input[placeholder="Page title"]')).toHaveValue('E2E Blocks Test', { timeout: 5000 })
@@ -77,11 +83,11 @@ test.describe('Standalone Pages', () => {
   test('save page and verify persistence', async ({ page }) => {
     // Unique slug to avoid parallelism conflicts
     const slug = `e2e-save-${Date.now()}`
-    await page.request.post(`${API}/admin/pages`, {
+    await page.request.post(`/api/admin/pages`, {
       data: { slug, title: 'E2E Save Test', template: 'blank-block' },
     })
 
-    await page.goto(`/_kanri/pages/${slug}`)
+    await page.goto(`/_kanri/admin/pages/${slug}`)
     await expect(page.locator('input[placeholder="Page title"]')).toHaveValue('E2E Save Test', { timeout: 5000 })
 
     // Add a text block
@@ -106,7 +112,7 @@ test.describe('Standalone Pages', () => {
 
   test('delete page removes it from list', async ({ page }) => {
     // Create via API
-    await page.request.post(`${API}/admin/pages`, {
+    await page.request.post(`/api/admin/pages`, {
       data: { slug: 'e2e-delete', title: 'E2E Delete Test', template: 'blank-block' },
     })
 
@@ -115,7 +121,7 @@ test.describe('Standalone Pages', () => {
     await expect(page.locator('a', { hasText: 'E2E Delete Test' })).toBeVisible({ timeout: 5000 })
 
     // Delete via API
-    const res = await page.request.delete(`${API}/admin/pages/e2e-delete`)
+    const res = await page.request.delete(`/api/admin/pages/e2e-delete`)
     expect(res.ok()).toBe(true)
 
     // Reload and verify it's gone
@@ -123,6 +129,8 @@ test.describe('Standalone Pages', () => {
     await expect(page.locator('a', { hasText: 'E2E Delete Test' })).not.toBeVisible({ timeout: 5000 })
   })
 
+  // Create pushes /pages/:slug, which now 301-redirects to /admin/pages/:slug,
+  // so the code editor mounts.
   test('create code mode page', async ({ page }) => {
     await page.goto('/_kanri/pages')
 
@@ -135,8 +143,8 @@ test.describe('Standalone Pages', () => {
     await page.locator('select').selectOption('blank-code')
     await page.getByRole('button', { name: 'Create' }).click()
 
-    // Should navigate to editor
-    await expect(page).toHaveURL(/\/pages\/e2e-code/, { timeout: 5000 })
+    // Should navigate to the page editor (lives under /admin/pages/:slug).
+    await expect(page).toHaveURL(/\/_kanri\/admin\/pages\/e2e-code/, { timeout: 5000 })
 
     // Code mode should show textarea, not block controls
     await expect(page.locator('textarea[placeholder*="DOCTYPE"]')).toBeVisible({ timeout: 5000 })
@@ -144,7 +152,7 @@ test.describe('Standalone Pages', () => {
   })
 
   test('templates endpoint returns expected templates', async ({ page }) => {
-    const res = await page.request.get(`${API}/admin/pages/templates`)
+    const res = await page.request.get(`/api/admin/pages/templates`)
     expect(res.ok()).toBe(true)
     const templates = await res.json()
     expect(templates).toHaveLength(3)
@@ -155,7 +163,7 @@ test.describe('Standalone Pages', () => {
   })
 
   test('API rejects reserved slug', async ({ page }) => {
-    const res = await page.request.post(`${API}/admin/pages`, {
+    const res = await page.request.post(`/api/admin/pages`, {
       data: { slug: 'api', title: 'Bad', template: 'blank-block' },
     })
     expect(res.ok()).toBe(false)
@@ -163,10 +171,10 @@ test.describe('Standalone Pages', () => {
   })
 
   test('API rejects duplicate slug', async ({ page }) => {
-    await page.request.post(`${API}/admin/pages`, {
+    await page.request.post(`/api/admin/pages`, {
       data: { slug: 'e2e-about', title: 'First', template: 'blank-block' },
     })
-    const res = await page.request.post(`${API}/admin/pages`, {
+    const res = await page.request.post(`/api/admin/pages`, {
       data: { slug: 'e2e-about', title: 'Second', template: 'blank-block' },
     })
     expect(res.ok()).toBe(false)
@@ -175,7 +183,7 @@ test.describe('Standalone Pages', () => {
 
   test('full CRUD lifecycle via API', async ({ page }) => {
     // Create
-    const createRes = await page.request.post(`${API}/admin/pages`, {
+    const createRes = await page.request.post(`/api/admin/pages`, {
       data: { slug: 'e2e-about', title: 'About Us', template: 'blank-block' },
     })
     expect(createRes.ok()).toBe(true)
@@ -183,14 +191,14 @@ test.describe('Standalone Pages', () => {
     expect(created.slug).toBe('e2e-about')
 
     // Read
-    const getRes = await page.request.get(`${API}/admin/pages/e2e-about`)
+    const getRes = await page.request.get(`/api/admin/pages/e2e-about`)
     expect(getRes.ok()).toBe(true)
     const fetched = await getRes.json()
     expect(fetched.title).toBe('About Us')
     expect(fetched.mode).toBe('block')
 
     // Update
-    const updateRes = await page.request.put(`${API}/admin/pages/e2e-about`, {
+    const updateRes = await page.request.put(`/api/admin/pages/e2e-about`, {
       data: {
         title: 'About Our Bakery',
         mode: 'block',
@@ -206,11 +214,11 @@ test.describe('Standalone Pages', () => {
     expect(updated.in_nav).toBe(true)
 
     // Delete
-    const deleteRes = await page.request.delete(`${API}/admin/pages/e2e-about`)
+    const deleteRes = await page.request.delete(`/api/admin/pages/e2e-about`)
     expect(deleteRes.ok()).toBe(true)
 
     // Verify gone
-    const goneRes = await page.request.get(`${API}/admin/pages/e2e-about`)
+    const goneRes = await page.request.get(`/api/admin/pages/e2e-about`)
     expect(goneRes.status()).toBe(404)
   })
 })

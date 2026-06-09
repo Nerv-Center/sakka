@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -122,31 +122,40 @@ test.describe('Firewall Page', () => {
     // Open the disclosure section to access the inputs
     await page.getByRole('button', { name: /Allow.*Block Lists/ }).click()
 
-    // Add an IP to the allowlist
+    // Unique IP per run so the shared firewall DB stays isolated across the
+    // 2-worker pool (other specs never touch the allowlist, but a stale row
+    // from a prior crashed run must not collide). 203.0.113.0/24 is TEST-NET-3.
+    const lastOctet = (process.pid % 200) + 10
+    const testIp = `203.0.113.${lastOctet}`
+    await page.request.delete(`/api/admin/firewall/allowlist/${testIp}`).catch(() => {})
+
+    // The allowlist + blocklist "Add" buttons live inside the disclosure; the
+    // shell sub-nav also renders an "Addons" item, so the name must be exact to
+    // avoid matching it. The first exact "Add" is the allowlist's.
     const allowInput = page.locator('input[placeholder="IP or CIDR"]').first()
-    await allowInput.fill('203.0.113.50')
-    await page.getByRole('button', { name: 'Add' }).first().click()
+    await allowInput.fill(testIp)
+    await page.getByRole('button', { name: 'Add', exact: true }).first().click()
 
     // Should appear in the list
-    await expect(page.getByText('203.0.113.50')).toBeVisible()
+    await expect(page.getByText(testIp)).toBeVisible()
 
     // Verify via API that the entry was persisted
     const addResponse = await page.request.get('/api/admin/firewall/allowlist')
     const afterAdd = await addResponse.json() as Array<{ ip: string }>
-    expect(afterAdd.some(e => e.ip === '203.0.113.50')).toBe(true)
+    expect(afterAdd.some(e => e.ip === testIp)).toBe(true)
 
     // Remove it — the remove button uses an icon (i-carbon-close), no text
-    const entry = page.locator('text=203.0.113.50').locator('..')
+    const entry = page.locator(`text=${testIp}`).locator('..')
     await entry.hover()
     await entry.locator('button:has(.i-carbon-close)').click()
 
     // Should be gone from UI
-    await expect(page.getByText('203.0.113.50')).not.toBeVisible()
+    await expect(page.getByText(testIp)).not.toBeVisible()
 
     // Verify via API that the entry was removed
     const removeResponse = await page.request.get('/api/admin/firewall/allowlist')
     const afterRemove = await removeResponse.json() as Array<{ ip: string }>
-    expect(afterRemove.some(e => e.ip === '203.0.113.50')).toBe(false)
+    expect(afterRemove.some(e => e.ip === testIp)).toBe(false)
   })
 
 })

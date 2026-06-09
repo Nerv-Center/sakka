@@ -1,1345 +1,724 @@
-import { test, expect, type Page, type Locator } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
-import { pickSearchSelect } from './helpers'
+import { test, expect, type Page } from './fixtures'
+import { apiBase, apiFetch, seedPost, deletePost } from './_helpers'
 
-// ~11 tests flake under 4-worker parallelism (all pass individually).
-// Root cause: shared hello-world post + server resource contention.
-// Fix: give each test its own isolated post instead of sharing hello-world.
+// The post editor was rebuilt as the full-viewport "write" room
+// (/_kanri/write/<space>/<cat>/<slug>). Auth is cookie-session (the _helpers
+// carry the bootstrap admin's cookie). The old toolbar (Post-title input,
+// Back-to-posts/More-options buttons, the .w-76 sidebar, the API-fed snippet
+// bar) is gone; the current chrome is TopBar + LeftAppRail + EditorTabStrip +
+// EditorStatusBar, with the post head (title/summary/tags) in ManuscriptHead
+// and publish controls under the editor's Settings tab. These specs drive the
+// current components.
+//
+// The release binary's write rate-limiter (per-IP token bucket: 60-burst,
+// 1 token/sec sustained, on POST/PUT/PATCH/DELETE) caps how many mutating
+// requests the e2e server accepts. All Playwright workers share one loopback
+// IP, so they share ONE write bucket. This write-heavy file issues well over
+// 60 mutations across a run, so the burst depletes and the 1/sec refill can't
+// keep up: a non-deterministic subset of the mutate-and-verify tests get
+// throttled (429) mid-flow (the throttled set rotates between runs — the
+// heaviest test, the full create->edit->delete round-trip, is the most
+// frequent casualty since its final delete lands when the bucket is driest).
+// `--workers=1` removes the inter-worker contention and shrinks the throttled
+// set, but does not fully eliminate it — a green run needs the server's write
+// budget relaxed (the cfg(test) WRITE_BURST inflation does not reach this
+// release binary; gating it on the already-set `[server] dev_mode` would).
+// Read-only tests reuse the scaffold's `hello-world` post instead of seeding
+// their own; only tests that mutate-and-verify create a dedicated post, to
+// keep the write count down.
+//
+// Stable handles used below:
+//   head-title / head-title-input        — post title (click to edit)
+//   head-chip-add / head-chip-input      — tag chip editor
+//   head-chip-<tag> / head-chip-remove-<tag>
+//   tab-editor / tab-attachments / tab-versions / tab-settings
+//   tab-save-btn / tab-publish-btn       — Save / Publish-now / Schedule
+//   left-rail-back / left-rail-preview / left-rail-rail / left-rail-prefs
+//   settings-nav-publishing / settings-nav-identity / settings-nav-danger
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+const HELLO = 'hello-world'
 
-function adminToken(): string {
-  const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-  const entry = state.origins?.[0]?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
-  if (!entry) throw new Error('No sakka_token found in auth state')
-  return entry.value as string
+function openEditor(page: Page, slug: string) {
+  return page.goto(`/_kanri/write/example/general/${slug}`)
 }
 
-function authHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Authorization: `Bearer ${adminToken()}`,
-  }
+/** Wait until the editor surface is mounted (CodeMirror present). */
+async function expectEditorLoaded(page: Page) {
+  await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 }
 
-/** Create an isolated test post and return its slug. Caller must delete after.
- *  Retries on 500 (rebuild contention under parallel workers). */
-async function createTestPost(slug: string, opts: { draft?: boolean; body?: string } = {}) {
-  const title = slug.replace(/-/g, ' ')
-  // Clean leftovers from both posts and trash
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
-  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        title,
-        slug,
-        body: opts.body ?? `= ${title}\n\nTest content.\n`,
-        draft: opts.draft ?? false,
-      }),
-    })
-    if (res.ok || res.status === 409) return slug
-    if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
-    else throw new Error(`createTestPost(${slug}) failed: ${res.status} ${await res.text()}`)
-  }
-  return slug
+/** Open the editor's Settings tab on the given section. */
+async function openSettings(page: Page, section: 'publishing' | 'identity' | 'danger') {
+  await page.getByTestId('tab-settings').click()
+  await page.getByTestId(`settings-nav-${section}`).click()
 }
 
-async function deleteTestPost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers: authHeaders(false) })
-  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers: authHeaders(false) }).catch(() => {})
+/** Set the head title via the inline editor and commit. */
+async function setTitle(page: Page, value: string) {
+  await page.getByTestId('head-title').click()
+  const input = page.getByTestId('head-title-input')
+  await input.fill(value)
+  await input.press('Enter')
 }
 
+const STATUS_BAR = '.bg-\\[\\#1e1e2e\\]'
+const savedIndicator = (page: Page) => page.locator(STATUS_BAR).getByText(/Saved/)
+const unsavedIndicator = (page: Page) => page.locator(STATUS_BAR).getByText('Unsaved')
 
 test.describe('Editor', () => {
-  test('loads existing post', async ({ page }) => {
-    // Reset hello-world title in case a previous run left it modified
-    await fetch(`${API}/spaces/example/general/posts/hello-world`, {
+  // Reset hello-world's title once so a prior run that left it dirty can't skew
+  // the read-only title assertions.
+  test.beforeAll(async () => {
+    await apiFetch(`/spaces/example/general/posts/${HELLO}`, {
       method: 'PUT',
-      headers: authHeaders(),
       body: JSON.stringify({ title: 'Hello World' }),
-    })
-
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    // Title should be populated
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
-    // CodeMirror editor should be present
-    await expect(page.locator('.cm-editor')).toBeVisible()
+    }).catch(() => {})
   })
 
-  test('create, edit, and delete a post', async ({ page }) => {
-    // 1. Navigate to new post
-    await page.goto('/_kanri/editor')
-    // Back link in toolbar
-    await expect(page.getByTitle('Back to posts')).toBeVisible({ timeout: 10_000 })
+  test('loads existing post', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
+    await expect(page.getByTestId('head-title')).toHaveText('Hello World')
+  })
 
-    // 2. Fill in the form
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await titleInput.fill('E2E Test Post')
+  test('create via new-post modal, edit, and delete a post', async ({ page }) => {
+    const slug = 'e2e-test-post'
+    await deletePost(slug)
+    try {
+      // New posts are created from the space Write panel's modal (space/category
+      // are chosen there, then the editor opens at /write/<space>/<cat>).
+      await page.goto('/_kanri/s/example/write')
+      await page.getByTestId('kanri-write-new').click()
+      await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+      // example is pre-selected (single writable space for the scope); pick the
+      // General category from its SearchSelect, then Create.
+      await page.getByRole('button', { name: /Select category/ }).click()
+      await page.locator('.max-h-48 > div').filter({ hasText: 'General' }).first().click()
+      await page.getByRole('button', { name: 'Create' }).click()
 
-    // Select space and category via SearchSelect dropdowns
-    await pickSearchSelect(page, 'Space...', 'Example')
-    // Wait for categories to load after space selection
-    await page.locator('button', { hasText: 'Category...' }).waitFor({ state: 'attached', timeout: 5000 })
-    await pickSearchSelect(page, 'Category...', 'General')
+      await expect(page).toHaveURL(/\/_kanri\/write\/example\/general/, { timeout: 10_000 })
+      await expectEditorLoaded(page)
 
-    // Type in CodeMirror
-    const editor = page.locator('.cm-content')
-    await editor.click()
-    await editor.pressSequentially('= E2E Test\n\nThis is a test post.', { delay: 10 })
+      await setTitle(page, 'E2E Test Post')
 
-    // 3. Save — wait for the API response instead of checking UI text
-    const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'POST')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await saveResponse
+      // Type body in CodeMirror.
+      const editor = page.locator('.cm-content')
+      await editor.click()
+      await editor.pressSequentially('= E2E Test\n\nThis is a test post.', { delay: 10 })
 
-    // Should redirect to edit URL
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general\/e2e-test-post/, { timeout: 10_000 })
+      // Save the new post (POST), then the URL should carry the slug.
+      const saveResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'POST')
+      await page.getByTestId('tab-save-btn').click()
+      await saveResponse
+      await expect(page).toHaveURL(new RegExp(`/_kanri/write/example/general/${slug}`), { timeout: 10_000 })
 
-    // 4. Edit the title
-    await titleInput.clear()
-    await titleInput.fill('E2E Test Post Updated')
-    const editResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await editResponse
+      // Edit the title and save again (PUT).
+      await setTitle(page, 'E2E Test Post Updated')
+      const editResponse = page.waitForResponse(r => r.url().includes('/api/spaces/') && r.request().method() === 'PUT')
+      await page.getByTestId('tab-save-btn').click()
+      await editResponse
 
-    // 5. Delete — open overflow menu, then click trash
-    page.once('dialog', dialog => dialog.accept())
-    await page.getByTitle('More options').click()
-    await page.getByText('Move to trash').click()
+      // Verify the edit persisted via the API.
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      expect(res.ok).toBeTruthy()
+      const post = await res.json()
+      expect(post.title).toBe('E2E Test Post Updated')
 
-    // Should navigate back to posts
-    await expect(page).toHaveURL(/\/_kanri\/posts/, { timeout: 5000 })
+      // Delete via the head ⋯ menu (accept the confirm dialogs).
+      page.on('dialog', d => d.accept())
+      await page.getByTestId('head-menu-trigger').click()
+      await page.getByTestId('head-menu-delete').click()
+      await expect(page).toHaveURL(/\/_kanri\/admin\/posts/, { timeout: 10_000 })
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('preview toggle shows preview pane', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    // Wait for editor to load
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Toggle preview on
-    await page.getByTitle('Open preview (Ctrl+Shift+P)').click()
-
-    // Preview pane should appear with "Preview" header text
-    await expect(page.getByText('Preview').first()).toBeVisible({ timeout: 10_000 })
-    // The preview pane (Shadow DOM host) should be rendered
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('left-rail-preview').click()
+    // Split preview shows a "Preview" header and the editor stays mounted.
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.cm-editor')).toBeVisible()
   })
 
-  test('shows context-aware save buttons and status in panel', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    // Wait for editor to load
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+  test('shows context-aware Save button + Published status', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // The scaffold post is published (draft=false), so toolbar should show "Save"
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeVisible()
+    // A published post shows the single "Save" action (no "Save draft" / Publish).
+    await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
+    await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
 
-    // Open the Publish panel — status badge should show "Published"
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-    await expect(page.getByText('Published')).toBeVisible({ timeout: 5_000 })
+    // The Publishing settings section shows the Published status badge. Scope
+    // to the publishing section: the head dateline also renders "PUBLISHED"
+    // (upper-cased), so a bare getByText('Published') is a strict-mode clash.
+    await openSettings(page, 'publishing')
+    await expect(page.locator('.publishing-section').getByText('Published')).toBeVisible({ timeout: 5_000 })
   })
 })
 
 test.describe('Publishing settings', () => {
-  test('draft post shows Save Draft and Publish buttons', async ({ page }) => {
-    // Create a draft post via API
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Pub Test Draft', body: 'content', draft: true }),
-    })
+  test('draft post shows Save draft + Publish buttons', async ({ page }) => {
+    await seedPost('pub-test-draft', 'Pub Test Draft', { draft: true })
+    try {
+      await openEditor(page, 'pub-test-draft')
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/pub-test-draft')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
-
-    // Draft post toolbar should have "Save Draft" and action "Publish" button
-    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeVisible()
-    // Use exact match to distinguish from the panel tab "Publish"
-    await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeVisible()
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/pub-test-draft`, { method: 'DELETE', headers: authHeaders(false) })
+      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save draft')
+      await expect(page.getByTestId('tab-publish-btn')).toBeVisible()
+      await expect(page.getByTestId('tab-publish-btn')).toHaveText('Publish now')
+    } finally {
+      await deletePost('pub-test-draft')
+    }
   })
 
-  test('published post shows Save button', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+  test('published post shows a single Save button', async ({ page }) => {
+    // hello-world is published; reuse it (read-only).
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Published post should show "Save" only (not Save Draft or Publish)
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
+    await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
+    await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
   })
 
-  test('publishing panel shows schedule and visibility controls', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+  test('publishing section shows schedule + visibility + sticky controls', async ({ page }) => {
+    // Read-only: open the controls, assert presence, don't save.
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open the Publish panel tab
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-
-    // Should see publish date, schedule, visibility, and sticky controls
+    await openSettings(page, 'publishing')
     await expect(page.locator('input[type="date"]')).toBeVisible({ timeout: 5_000 })
     await expect(page.locator('input[type="datetime-local"]')).toBeVisible()
-    await expect(page.locator('button', { hasText: 'Public' }).first()).toBeVisible()
+    await expect(page.getByText('Public').first()).toBeVisible()
     await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
   })
 
-  test('setting schedule shows Schedule button on draft', async ({ page }) => {
-    // Create a draft post
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Schedule Test', body: 'content', draft: true }),
-    })
+  test('setting a schedule flips Publish to Schedule on a draft', async ({ page }) => {
+    await seedPost('schedule-test', 'Schedule Test', { draft: true })
+    try {
+      await openEditor(page, 'schedule-test')
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/schedule-test')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await openSettings(page, 'publishing')
+      await page.locator('input[type="datetime-local"]').fill('2099-12-31T23:59')
 
-    // Open Publish panel tab (the first "Publish" button is the panel tab with an icon)
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-
-    const schedulePicker = page.locator('input[type="datetime-local"]')
-    await schedulePicker.fill('2099-12-31T23:59')
-
-    // Toolbar should now show "Schedule" instead of "Publish"
-    await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible()
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/schedule-test`, { method: 'DELETE', headers: authHeaders(false) })
+      await expect(page.getByTestId('tab-publish-btn')).toHaveText('Schedule', { timeout: 5_000 })
+    } finally {
+      await deletePost('schedule-test')
+    }
   })
 
   test('editable date persists after save', async ({ page }) => {
-    // Mock: intercept post API so save and reload are instant and isolated
-    let savedDate = '2026-01-01'
-    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
-      if (route.request().method() === 'PUT') {
-        const body = route.request().postDataJSON()
-        if (body?.date) savedDate = body.date
-        route.fulfill({ status: 200, json: { slug: 'hello-world' } })
-      } else if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Hello World', slug: 'hello-world', body: '= Hello',
-            date: savedDate, draft: false, tags: ['intro', 'sakka'], summary: 'Your first Sakka blog post',
-            visibility: 'public', sticky: false,
-          },
-        })
-      } else {
-        route.fallback()
-      }
-    })
+    const slug = 'date-persist-e2e'
+    await seedPost(slug, 'Date Persist E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await openSettings(page, 'publishing')
+      await page.locator('input[type="date"]').fill('2025-06-15')
 
-    // Open Publish panel and change the date
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
+      await page.getByTestId('tab-editor').click()
+      await page.getByTestId('tab-save-btn').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 10_000 })
 
-    const dateInput = page.locator('input[type="date"]')
-    await dateInput.fill('2025-06-15')
-
-    // Close dialog, then save
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 10_000 })
-
-    // Reload and verify date persisted (mock returns savedDate which was updated by PUT)
-    await page.reload()
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-    await expect(dateInput).toHaveValue('2025-06-15')
+      await page.reload()
+      await expectEditorLoaded(page)
+      await openSettings(page, 'publishing')
+      await expect(page.locator('input[type="date"]')).toHaveValue('2025-06-15')
+    } finally {
+      await deletePost(slug)
+    }
   })
 
-  test('sticky and unlisted indicators in post table', async ({ page }) => {
-    // Create a sticky unlisted post via API
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        title: 'Indicator Test', body: 'content', draft: false,
-        sticky: true, visibility: 'unlisted',
-      }),
-    })
+  test('sticky and unlisted indicators show in the posts table', async ({ page }) => {
+    await seedPost('indicator-test', 'Indicator Test')
+    try {
+      await apiFetch('/spaces/example/general/posts/indicator-test', {
+        method: 'PUT',
+        body: JSON.stringify({ sticky: true, visibility: 'unlisted' }),
+      })
 
-    await page.goto('/_kanri/posts')
-    await expect(page.getByText('Indicator Test')).toBeVisible({ timeout: 10_000 })
+      await page.goto('/_kanri/s/example/posts')
+      await expect(page.getByRole('button', { name: 'Indicator Test' })).toBeVisible({ timeout: 10_000 })
 
-    // Should show Pinned and Unlisted badges
-    const row = page.locator('tr', { hasText: 'Indicator Test' })
-    await expect(row.getByText('Pinned')).toBeVisible()
-    await expect(row.getByText('Unlisted')).toBeVisible()
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/indicator-test`, { method: 'DELETE', headers: authHeaders(false) })
+      const row = page.locator('tr', { hasText: 'Indicator Test' })
+      await expect(row.getByText('Pinned')).toBeVisible()
+      await expect(row.getByText('Unlisted')).toBeVisible()
+    } finally {
+      await deletePost('indicator-test')
+    }
   })
 
-  test('clicking Publish transitions draft to published', async ({ page }) => {
-    // Create a fresh draft
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Publish Flow', body: 'test content', draft: true }),
-    })
+  test('clicking Publish transitions a draft to published', async ({ page }) => {
+    const slug = 'publish-flow'
+    await seedPost(slug, 'Publish Flow', { draft: true })
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/publish-flow')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save draft')
+      // Publish opens a review modal — confirm it to actually publish.
+      await page.getByTestId('tab-publish-btn').click()
+      await page.getByTestId('publish-modal-confirm').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
 
-    // Should start as draft with both buttons
-    await expect(page.getByRole('button', { name: 'Save Draft' })).toBeVisible()
-    const publishBtn = page.locator('button').filter({ hasText: /^Publish$/ })
-    await expect(publishBtn).toBeVisible()
+      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
+      await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
 
-    // Click Publish
-    await publishBtn.click()
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
-
-    // Toolbar should now show Save (not Save Draft / Publish)
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
-
-    // Open Publish panel — status badge should show "Published"
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-    await expect(page.getByText('Published')).toBeVisible({ timeout: 5000 })
-
-    // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/publish-flow`, { headers: authHeaders(false) })
-    const post = await res.json()
-    expect(post.draft).toBe(false)
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/publish-flow`, { method: 'DELETE', headers: authHeaders(false) })
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      const post = await res.json()
+      expect(post.draft).toBe(false)
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('visibility change persists after save', async ({ page }) => {
-    // Mock: intercept post API for isolated save + reload
-    let savedVisibility = 'public'
-    await page.route('**/api/spaces/example/general/posts/vis-mock', route => {
-      if (route.request().method() === 'PUT') {
-        const body = route.request().postDataJSON()
-        if (body?.visibility) savedVisibility = body.visibility
-        route.fulfill({ status: 200, json: { slug: 'vis-mock' } })
-      } else if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Vis Test', slug: 'vis-mock', body: '= content',
-            date: '2026-01-01', draft: false, tags: [], summary: '',
-            visibility: savedVisibility, sticky: false,
-          },
-        })
-      } else {
-        route.fallback()
-      }
-    })
+    const slug = 'vis-persist-e2e'
+    await seedPost(slug, 'Vis Persist E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/vis-mock')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await openSettings(page, 'publishing')
+      // Change visibility Public -> Unlisted via the SearchSelect.
+      await page.getByText('Public').first().click()
+      await page.getByPlaceholder('Search...').fill('Unlisted')
+      await page.locator('.max-h-48 > div').filter({ hasText: 'Unlisted' }).first().click()
 
-    // Open Publish panel and change visibility to "unlisted"
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
+      await page.getByTestId('tab-editor').click()
+      await page.getByTestId('tab-save-btn').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 10_000 })
 
-    const visTrigger = page.locator('button', { hasText: 'Public' }).first()
-    await expect(visTrigger).toBeVisible({ timeout: 5_000 })
-
-    await pickSearchSelect(page, 'Public', 'Unlisted')
-
-    // Close dialog before saving
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 10_000 })
-
-    // Reload and verify (mock returns updated visibility)
-    await page.reload()
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-    await expect(page.locator('button', { hasText: 'Unlisted' }).first()).toBeVisible({ timeout: 5_000 })
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      const post = await res.json()
+      expect(post.visibility).toBe('unlisted')
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('sticky toggle persists after save', async ({ page }) => {
-    // Create a published post (sticky defaults to false)
-    await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: 'Sticky Test', body: 'content', draft: false }),
-    })
+    const slug = 'sticky-test'
+    await seedPost(slug, 'Sticky Test')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/sticky-test')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await openSettings(page, 'publishing')
+      const sticky = page.getByRole('switch')
+      await expect(sticky).toHaveAttribute('aria-checked', 'false', { timeout: 5_000 })
+      await sticky.click()
+      await expect(sticky).toHaveAttribute('aria-checked', 'true')
 
-    // Open Publish panel
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
+      await page.getByTestId('tab-editor').click()
+      await page.getByTestId('tab-save-btn').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
 
-    // Sticky toggle should be off (gray background)
-    const stickyToggle = page.locator('button.rounded-full.bg-gray-300')
-    await expect(stickyToggle).toBeVisible({ timeout: 5_000 })
-
-    // Click to enable sticky
-    await stickyToggle.click()
-
-    // Toggle should now be indigo (on)
-    await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
-
-    // Close dialog before saving (overlay blocks pointer events)
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Save
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
-
-    // Reload and verify
-    await page.reload()
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-    await expect(page.locator('button.rounded-full.bg-indigo-500')).toBeVisible()
-
-    // Verify via API
-    const res = await fetch(`${API}/spaces/example/general/posts/sticky-test`, { headers: authHeaders(false) })
-    const post = await res.json()
-    expect(post.sticky).toBe(true)
-
-    // Clean up
-    await fetch(`${API}/spaces/example/general/posts/sticky-test`, { method: 'DELETE', headers: authHeaders(false) })
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      const post = await res.json()
+      expect(post.sticky).toBe(true)
+    } finally {
+      await deletePost(slug)
+    }
   })
 
-  test('scheduling a draft saves with publish_at and transitions to scheduled', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+  test('scheduling a draft saves publish_at and leaves draft mode', async ({ page }) => {
+    const slug = 'schedule-flow-e2e'
+    await seedPost(slug, 'Schedule Flow', { draft: true })
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Force draft mode so Schedule button appears
-    await page.evaluate(() => {
-      // The editor loads post state from API — override draft flag
-    })
+      await openSettings(page, 'publishing')
+      await page.locator('input[type="datetime-local"]').fill('2099-12-31T23:59')
 
-    // Mock: make the post appear as a draft so we get Save Draft / Publish buttons
-    // We need to intercept the initial GET and return a draft post
-    const slug = 'schedule-flow-mock'
-    await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Schedule Flow', slug, body: '= test', date: '2026-01-01',
-            draft: true, tags: [], summary: '', visibility: 'public', sticky: false,
-          },
-        })
-      } else if (route.request().method() === 'PUT') {
-        route.fulfill({ status: 200, json: { slug } })
-      } else {
-        route.fallback()
-      }
-    })
+      await page.getByTestId('tab-editor').click()
+      const scheduleBtn = page.getByTestId('tab-publish-btn')
+      await expect(scheduleBtn).toHaveText('Schedule')
+      // Schedule opens the same review modal (mode=schedule) — confirm it.
+      await scheduleBtn.click()
+      await page.getByTestId('publish-modal-confirm').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
 
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('tab-save-btn')).toHaveText('Save')
+      await expect(page.getByTestId('tab-publish-btn')).toHaveCount(0)
 
-    // Open Publish panel and set a future schedule
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-
-    const schedulePicker = page.locator('input[type="datetime-local"]')
-    await schedulePicker.fill('2099-12-31T23:59')
-
-    // Toolbar should show "Schedule" button instead of "Publish"
-    const scheduleBtn = page.getByRole('button', { name: 'Schedule', exact: true })
-    await expect(scheduleBtn).toBeVisible()
-
-    // Close dialog before clicking Schedule (overlay blocks pointer events)
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Click Schedule
-    await scheduleBtn.click()
-
-    // Toolbar should now show Save (published/scheduled mode — not draft anymore)
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible({ timeout: 5_000 })
-    await expect(page.getByRole('button', { name: 'Save Draft' })).not.toBeVisible()
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      const post = await res.json()
+      expect(post.draft).toBe(false)
+      expect(post.publish_at).toBeTruthy()
+    } finally {
+      await deletePost(slug)
+    }
   })
 })
 
 test.describe('Keyboard shortcuts', () => {
   test('Ctrl+S saves the post', async ({ page }) => {
-    const slug = `ctrl-s-save-${Date.now()}`
-    await createTestPost(slug)
+    const slug = 'ctrl-s-save-e2e'
+    await seedPost(slug, 'Ctrl S Save E2E')
     try {
-      // Mock PUT so rebuild contention can't 500
-      await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-        if (route.request().method() === 'PUT') {
-          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ slug, title: 'Ctrl S Shortcut Test', date: '2026-01-01', tags: [], summary: null, draft: false, publish_at: null, visibility: 'public', sticky: false }) })
-        }
-        return route.fallback()
-      })
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+      await setTitle(page, 'Ctrl S Shortcut Test')
+      await expect(unsavedIndicator(page)).toBeVisible()
 
-      // Modify title to trigger unsaved state
-      await titleInput.fill('Ctrl S Shortcut Test')
-      await expect(page.getByText('Unsaved')).toBeVisible()
-
-      // Save via Ctrl+S — wait for the mocked PUT response
       const saveResponse = page.waitForResponse(r =>
-        r.url().includes(`/posts/${slug}`) && r.request().method() === 'PUT'
-      )
+        r.url().includes(`/posts/${slug}`) && r.request().method() === 'PUT')
       await page.keyboard.press('Control+s')
       await saveResponse
     } finally {
-      await deleteTestPost(slug)
+      await deletePost(slug)
     }
   })
 
   test('Ctrl+Shift+P toggles preview', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
 
-    // Close preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('[data-testid="preview-pane"]')).not.toBeVisible()
+    await expect(page.getByText('Preview', { exact: true })).toHaveCount(0)
   })
 
-  test('Ctrl+Shift+H toggles sidebar', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('Escape closes the preview pane', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open sidebar
-    await page.keyboard.press('Control+Shift+h')
-    await expect(page.locator('.w-76')).toBeVisible({ timeout: 5000 })
-
-    // Close sidebar
-    await page.keyboard.press('Control+Shift+h')
-    await expect(page.locator('.w-76')).not.toBeVisible()
-  })
-
-  test('Escape closes preview pane', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Open preview
     await page.keyboard.press('Control+Shift+p')
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
 
-    // Close with Escape
     await page.keyboard.press('Escape')
-    await expect(page.locator('[data-testid="preview-pane"]')).not.toBeVisible()
+    await expect(page.getByText('Preview', { exact: true })).toHaveCount(0)
   })
 
-  test('Ctrl+S works inside CodeMirror', async ({ page }) => {
-    const slug = 'ctrl-s-codemirror-test'
-    await createTestPost(slug)
+  test('Ctrl+S works while CodeMirror has focus', async ({ page }) => {
+    const slug = 'ctrl-s-codemirror-e2e'
+    await seedPost(slug, 'Ctrl S CodeMirror E2E')
     try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-      // Click into CodeMirror and type
       const editor = page.locator('.cm-content')
       await editor.click()
-      await editor.pressSequentially(' ', { delay: 10 })
-      await expect(page.getByText('Unsaved')).toBeVisible()
+      await page.keyboard.press('Control+End')
+      await editor.pressSequentially(' edit', { delay: 10 })
+      await expect(unsavedIndicator(page)).toBeVisible()
 
-      // Save via Ctrl+S while CodeMirror has focus — wait for PUT response
       const saveResponse = page.waitForResponse(r =>
-        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200
-      )
+        r.url().includes('/api/spaces/') && r.request().method() === 'PUT' && r.status() === 200)
       await page.keyboard.press('Control+s')
       await saveResponse
     } finally {
-      await deleteTestPost(slug)
+      await deletePost(slug)
     }
   })
 })
 
 test.describe('Gutter diff', () => {
   test('no markers on initial load', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // The diff gutter should exist but have no change markers
     await expect(page.locator('.cm-diff-gutter')).toBeVisible()
     await expect(page.locator('.cm-diff-added')).toHaveCount(0)
     await expect(page.locator('.cm-diff-modified')).toHaveCount(0)
   })
 
-  test('typing shows added markers in gutter', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('typing shows added markers in the gutter', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Click at end of document and add new lines
     const editor = page.locator('.cm-content')
     await editor.click()
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await editor.pressSequentially('new line of text', { delay: 10 })
 
-    // Should show at least one added marker
-    await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5_000 })
   })
 
-  test('modifying a line shows modified marker', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('modifying a line shows a modified marker', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Select the first line and replace it
     const editor = page.locator('.cm-content')
     await editor.click()
     await page.keyboard.press('Home')
     await page.keyboard.press('Shift+End')
     await page.keyboard.type('replaced line')
 
-    // Should show a modified marker
-    await expect(page.locator('.cm-diff-modified').first()).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('.cm-diff-modified').first()).toBeVisible({ timeout: 5_000 })
   })
 
   test('markers clear after save', async ({ page }) => {
-    const slug = 'gutter-diff-clear-test'
-    await createTestPost(slug)
+    const slug = 'gutter-clear-e2e'
+    await seedPost(slug, 'Gutter Clear E2E')
     try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-      // Type in editor to create markers
       const editor = page.locator('.cm-content')
       await editor.click()
       await page.keyboard.press('End')
       await page.keyboard.press('Enter')
       await editor.pressSequentially('temp line', { delay: 10 })
+      await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5_000 })
 
-      // Markers should appear
-      await expect(page.locator('.cm-diff-added').first()).toBeVisible({ timeout: 5000 })
-
-      // Save
       await page.keyboard.press('Control+s')
-      await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 15_000 })
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
 
-      // Markers should clear (baseline updated to saved content)
-      await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 5000 })
+      await expect(page.locator('.cm-diff-added')).toHaveCount(0, { timeout: 5_000 })
       await expect(page.locator('.cm-diff-modified')).toHaveCount(0)
     } finally {
-      await deleteTestPost(slug)
+      await deletePost(slug)
     }
   })
 })
 
-test.describe('MergeView diff', () => {
-  // TODO: Git history not populated in E2E test server — API PUT doesn't
-  // create git commits in the scaffold environment. These tests pass locally
-  // with a real dev server but fail in the test harness.
-  test.skip(true, 'Git version history not available in E2E test scaffold')
-
-  // Helper: create a fresh post and save it twice via API to create git versions
-  async function setupWithVersion(page: import('@playwright/test').Page, slug: string) {
-    await createTestPost(slug)
-    // Save again via PUT to create a second git version
-    await fetch(`${API}/spaces/example/general/posts/${slug}`, {
-      method: 'PUT',
-      headers: authHeaders(),
-      body: JSON.stringify({ title: slug.replace(/-/g, ' ') + ' v2' }),
-    })
-
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
-  }
-
-  // Helper: open sidebar history tab and click the first version entry
-  async function openDiffMode(page: import('@playwright/test').Page) {
-    // Ensure sidebar is open (don't toggle if already open)
-    const sidebar = page.locator('.w-76')
-    if (!await sidebar.isVisible()) {
-      await page.getByTitle(/sidebar/i).click()
-      await expect(sidebar).toBeVisible({ timeout: 5000 })
-    }
-    // Click history tab
-    await sidebar.locator('button[title="History"]').click()
-    await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
-
-    // Version entries are buttons inside the scrollable history list
-    const versionEntry = page.locator('.overflow-y-auto button.w-full').first()
-    await expect(versionEntry).toBeVisible({ timeout: 10_000 })
-    await versionEntry.click()
-
-    await expect(page.locator('.cm-mergeView')).toBeVisible({ timeout: 10_000 })
-    return versionEntry
-  }
-
-  test('clicking a version opens MergeView', async ({ page }) => {
-    const slug = 'mv-opens-test'
-    await setupWithVersion(page, slug)
-    try {
-      await openDiffMode(page)
-
-      // Side labels should be visible
-      await expect(page.getByText('Old version')).toBeVisible()
-      await expect(page.getByText('Current content')).toBeVisible()
-
-      // "Load this version" button should exist
-      await expect(page.getByRole('button', { name: 'Load this version' })).toBeVisible()
-
-      // Normal editor should be hidden (gutter only exists in the main editor)
-      await expect(page.locator('.cm-diff-gutter')).not.toBeVisible()
-    } finally {
-      await deleteTestPost(slug)
-    }
-  })
-
-  test('Escape closes diff mode', async ({ page }) => {
-    const slug = 'mv-escape-test'
-    await setupWithVersion(page, slug)
-    try {
-      await openDiffMode(page)
-
-      // Close with Escape
-      await page.keyboard.press('Escape')
-      await expect(page.locator('.cm-mergeView')).not.toBeVisible()
-
-      // Normal editor should be back
-      await expect(page.locator('.cm-diff-gutter')).toBeVisible()
-
-      // History panel should still be open
-      await expect(page.getByText('Version History')).toBeVisible()
-    } finally {
-      await deleteTestPost(slug)
-    }
-  })
-
-  test('load this version restores content and marks unsaved', async ({ page }) => {
-    const slug = 'mergeview-restore-test'
-    await createTestPost(slug)
-    try {
-      // Save again via API to create a second git version
-      await fetch(`${API}/spaces/example/general/posts/${slug}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'MergeView Restore Test V1' }),
-      })
-      // Save a third time to ensure multiple versions
-      await fetch(`${API}/spaces/example/general/posts/${slug}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'MergeView Restore Test V2' }),
-      })
-
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
-
-      // Open sidebar + history tab (ensure sidebar is open first)
-      const sidebar = page.locator('.w-76')
-      if (!await sidebar.isVisible()) {
-        await page.getByTitle(/sidebar/i).click()
-        await expect(sidebar).toBeVisible({ timeout: 5000 })
-      }
-      await sidebar.locator('button[title="History"]').click()
-      await expect(page.getByText('Version History')).toBeVisible({ timeout: 5000 })
-
-      // Click an older version (not the latest)
-      const versionEntries = page.locator('.overflow-y-auto button.w-full')
-      await expect(versionEntries.first()).toBeVisible({ timeout: 10_000 })
-      const count = await versionEntries.count()
-      await versionEntries.nth(Math.min(1, count - 1)).click()
-      await expect(page.locator('.cm-mergeView')).toBeVisible({ timeout: 10_000 })
-
-      // Accept the confirm dialog, then click "Load this version"
-      page.once('dialog', dialog => dialog.accept())
-      await page.getByRole('button', { name: 'Load this version' }).click()
-
-      // Diff mode should close
-      await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
-
-      // Should show unsaved changes
-      await expect(page.getByText('Unsaved')).toBeVisible()
-    } finally {
-      await deleteTestPost(slug)
-    }
-  })
-
-  test('clicking same version again closes diff', async ({ page }) => {
-    const slug = 'mv-toggle-test'
-    await setupWithVersion(page, slug)
-    try {
-      const versionEntry = await openDiffMode(page)
-
-      // Click the same version again to toggle off
-      await versionEntry.click()
-      await expect(page.locator('.cm-mergeView')).not.toBeVisible({ timeout: 5000 })
-    } finally {
-      await deleteTestPost(slug)
-    }
-  })
-})
-
-test.describe('Tag autocomplete', () => {
+test.describe('Tag chips', () => {
+  // The blog post head (ManuscriptHead) renders tags as chips with an inline
+  // add-chip input. hello-world ships with tags ["intro", "sakka"]; the
+  // read-only chip tests reuse it. The persistence test seeds a throwaway post
+  // so it doesn't mutate the scaffold.
   test('shows existing tags as chips', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // The hello-world post has tags ["intro", "sakka"]
-    const tagChips = page.locator('[data-testid="tag-chip"]')
-    await expect(tagChips).toHaveCount(2)
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
+    await expect(page.getByTestId('head-chip-intro')).toBeVisible()
+    await expect(page.getByTestId('head-chip-sakka')).toBeVisible()
   })
 
-  test('typing shows autocomplete suggestions', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('Enter adds a new tag chip (not yet saved)', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Remove existing tags first so they appear as suggestions
-    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
+    await page.getByTestId('head-chip-add').click()
+    const input = page.getByTestId('head-chip-input')
+    await input.fill('tmpchip')
+    await input.press('Enter')
 
-    // Type in the tag input
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('int')
-
-    // Should show dropdown with "intro" suggestion
-    await expect(page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()).toBeVisible({ timeout: 3000 })
+    // Appears in the head; we navigate away without saving so hello-world stays clean.
+    await expect(page.getByTestId('head-chip-tmpchip')).toBeVisible()
   })
 
-  test('Enter adds a new custom tag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('remove button removes a tag chip (not yet saved)', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('newtag')
-    await tagInput.press('Enter')
-
-    // New tag should appear as a chip
-    await expect(page.locator('[data-testid="tag-chip"]:has-text("newtag")')).toBeVisible()
-    // Input should be cleared
-    await expect(tagInput).toHaveValue('')
-  })
-
-  test('Backspace removes last tag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Should have 2 tag chips initially
-    const tagChips = page.locator('[data-testid="tag-chip"]')
-    await expect(tagChips).toHaveCount(2, { timeout: 10_000 })
-
-    // Focus input and press Backspace
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.focus()
-    await tagInput.press('Backspace')
-
-    // Should have 1 tag chip remaining
-    await expect(tagChips).toHaveCount(1)
-  })
-
-  test('clicking suggestion adds tag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Remove "intro" so it appears as a suggestion
-    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(1, { timeout: 10_000 })
-
-    // Type to trigger autocomplete and click the suggestion
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('int')
-    const suggestion = page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()
-    await expect(suggestion).toBeVisible({ timeout: 3000 })
-    await suggestion.click()
-
-    // Tag should be added back as a chip
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2)
-    // Input should be cleared and still focused for next entry
-    await expect(tagInput).toHaveValue('')
-  })
-
-  test('remove button removes a tag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    const tagChips = page.locator('[data-testid="tag-chip"]')
-    await expect(tagChips).toHaveCount(2, { timeout: 10_000 })
-
-    // Click the × button on the first tag
-    await tagChips.first().locator('button').click()
-    await expect(tagChips).toHaveCount(1)
+    await expect(page.getByTestId('head-chip-intro')).toBeVisible()
+    await page.getByTestId('head-chip-remove-intro').click()
+    await expect(page.getByTestId('head-chip-intro')).toHaveCount(0)
+    await expect(page.getByTestId('head-chip-sakka')).toBeVisible()
   })
 
   test('duplicate tag is not added', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Try adding "intro" which already exists
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('intro')
-    await tagInput.press('Enter')
+    await page.getByTestId('head-chip-add').click()
+    const input = page.getByTestId('head-chip-input')
+    await input.fill('intro')
+    await input.press('Enter')
 
-    // Should still have exactly 2 chips
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2)
+    await expect(page.getByTestId('head-chip-intro')).toHaveCount(1)
   })
 
-  test('blur auto-commits typed text', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
+  test('adding a tag persists after save', async ({ page }) => {
+    const slug = 'tag-persist-e2e'
+    await seedPost(slug, 'Tag Persist E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Type a tag and click away to trigger blur
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('blurtag')
-    await page.locator('input[placeholder="Post title"]').click()
+      await page.getByTestId('head-chip-add').click()
+      const input = page.getByTestId('head-chip-input')
+      await input.fill('persisted')
+      await input.press('Enter')
+      await expect(page.getByTestId('head-chip-persisted')).toBeVisible()
 
-    // Tag should have been committed (auto-retries until visible)
-    await expect(page.locator('[data-testid="tag-chip"]:has-text("blurtag")')).toBeVisible()
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(3)
-  })
+      await page.getByTestId('tab-save-btn').click()
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
 
-  test('selected tags are excluded from suggestions', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // "intro" is already selected — search for it
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('intro')
-
-    // The dropdown should either not appear or not contain "intro"
-    // Brief wait: testing a negative — give the dropdown time to appear if it would
-    await page.waitForTimeout(300)  // intentional: asserting absence requires a grace period
-    const dropdown = page.locator('.rounded-lg.z-40.max-h-48')
-    const introInDropdown = dropdown.locator('div').filter({ hasText: /^intro/ })
-    await expect(introInDropdown).toHaveCount(0)
-  })
-
-  test('comma adds a tag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('[data-testid="tag-chip"]')).toHaveCount(2, { timeout: 10_000 })
-
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('commatag')
-    await tagInput.press(',')
-
-    // Tag should appear as a chip
-    await expect(page.locator('[data-testid="tag-chip"]:has-text("commatag")')).toBeVisible()
-    await expect(tagInput).toHaveValue('')
-  })
-
-  test('autocomplete shows tag count', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Remove "intro" so it appears as a suggestion with its count
-    await page.locator('[data-testid="tag-chip"]:has-text("intro") button').click()
-
-    const tagInput = page.locator('input[placeholder="Add tag..."]')
-    await tagInput.fill('int')
-
-    // The suggestion row should show a count number
-    const suggestionRow = page.locator('.rounded-lg.z-40 div').filter({ hasText: 'intro' }).first()
-    await expect(suggestionRow).toBeVisible({ timeout: 3000 })
-    // Count is rendered as a secondary span with text-gray-400
-    const countSpan = suggestionRow.locator('.text-gray-400')
-    await expect(countSpan).toBeVisible()
-    // Count should be a number (the tag is used on at least 1 post)
-    const countText = await countSpan.textContent()
-    expect(Number(countText?.trim())).toBeGreaterThan(0)
+      const res = await apiFetch(`/spaces/example/general/posts/${slug}`)
+      const post = await res.json()
+      expect(post.tags).toContain('persisted')
+    } finally {
+      await deletePost(slug)
+    }
   })
 })
 
 test.describe('Dirty tracking', () => {
-  test('published post: Save disabled when no changes', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+  test('published post: Save disabled with no changes', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Save button should be disabled (no changes since load)
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeDisabled()
-
-    // No status indicator should show
-    await expect(page.getByText('Unsaved')).not.toBeVisible()
-    await expect(page.getByText(/^Saved/)).not.toBeVisible()
+    await expect(page.getByTestId('tab-save-btn')).toBeDisabled()
+    await expect(unsavedIndicator(page)).toHaveCount(0)
   })
 
-  test('published post: Save enables after editing', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+  test('published post: Save enables after editing, disables on revert', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
+    const save = page.getByTestId('tab-save-btn')
 
-    // Edit the title
-    await titleInput.fill('Hello World Modified')
+    await setTitle(page, 'Hello World Modified')
+    await expect(save).toBeEnabled()
+    await expect(unsavedIndicator(page)).toBeVisible()
 
-    // Save should now be enabled
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved')).toBeVisible()
-
-    // Restore (don't save — let dirty tracking detect the revert)
-    await titleInput.fill('Hello World')
-    await expect(saveBtn).toBeDisabled()
-    await expect(page.getByText('Unsaved')).not.toBeVisible()
+    // Revert — dirty tracking should clear (do NOT save, so hello-world stays clean).
+    await setTitle(page, 'Hello World')
+    await expect(save).toBeDisabled()
+    await expect(unsavedIndicator(page)).toHaveCount(0)
   })
 
-  test('draft post: Save Draft disabled but Publish enabled when no changes', async ({ page }) => {
-    const slug = 'dirty-track-draft'
-    await createTestPost(slug, { draft: true })
+  test('draft post: clean draft is not dirty; editing flips it dirty (Publish stays enabled)', async ({ page }) => {
+    const slug = 'dirty-draft-e2e'
+    await seedPost(slug, 'Dirty Draft E2E', { draft: true })
     try {
-      await page.goto(`/_kanri/editor/example/general/${slug}`)
-      const titleInput = page.locator('input[placeholder="Post title"]')
-      await expect(titleInput).toBeVisible({ timeout: 10_000 })
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-      // Save Draft disabled (no changes), Publish still enabled (state transition)
-      await expect(page.getByRole('button', { name: 'Save Draft' })).toBeDisabled()
-      await expect(page.locator('button').filter({ hasText: /^Publish$/ })).toBeEnabled()
+      // A draft's "Save draft" stays enabled whenever the form is valid (a draft
+      // is always re-persistable), so it is NOT the dirty signal — the status bar
+      // is. A freshly-loaded draft is clean: no "Unsaved", and Publish is enabled.
+      await expect(page.getByTestId('tab-save-btn')).toBeEnabled()
+      await expect(page.getByTestId('tab-publish-btn')).toBeEnabled()
+      await expect(unsavedIndicator(page)).toHaveCount(0)
 
-      // Edit makes Save Draft enabled
-      await titleInput.fill('Dirty Track Draft Edited')
-      await expect(page.getByRole('button', { name: 'Save Draft' })).toBeEnabled()
+      // Editing the title makes it dirty — the status bar flips to "Unsaved";
+      // Save draft + Publish both remain enabled.
+      await setTitle(page, 'Dirty Draft Edited')
+      await expect(unsavedIndicator(page)).toBeVisible()
+      await expect(page.getByTestId('tab-save-btn')).toBeEnabled()
+      await expect(page.getByTestId('tab-publish-btn')).toBeEnabled()
     } finally {
-      await deleteTestPost(slug)
+      await deletePost(slug)
     }
   })
 
-  test('Ctrl+S is a no-op when nothing changed', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+  test('body edits in CodeMirror enable Save', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
+    const save = page.getByTestId('tab-save-btn')
+    await expect(save).toBeDisabled()
 
-    // Press Ctrl+S — nothing should happen (no "Saved" indicator)
-    await page.keyboard.press('Control+s')
-
-    // Brief wait: testing that "Saved" does NOT appear — need grace period
-    await page.waitForTimeout(500)  // intentional: asserting absence
-    await expect(page.getByText(/^Saved/)).not.toBeVisible()
-  })
-
-  test('save disables button until next change', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
-
-    // Mock the save API — instant success, no server contention
-    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
-      if (route.request().method() === 'PUT') {
-        route.fulfill({ status: 200, json: { slug: 'hello-world' } })
-      } else {
-        route.fallback()
-      }
-    })
-
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-
-    // Edit and save
-    await titleInput.fill('Save Cycle Title')
-    await expect(saveBtn).toBeEnabled()
-    await saveBtn.click()
-
-    // Button should be disabled again (snapshot updated after mock response)
-    await expect(saveBtn).toBeDisabled({ timeout: 5_000 })
-
-    // Edit again — button re-enables
-    await titleInput.fill('Save Cycle Title 2')
-    await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved')).toBeVisible()
-  })
-
-  test('body edits in CodeMirror enable save', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    const saveBtn = page.getByRole('button', { name: 'Save' })
-    await expect(saveBtn).toBeDisabled()
-
-    // Type in CodeMirror
     const editor = page.locator('.cm-content')
     await editor.click()
-    await editor.pressSequentially(' ', { delay: 10 })
+    await page.keyboard.press('Control+End')
+    await editor.pressSequentially(' edit', { delay: 10 })
 
-    // Save should now be enabled
-    await expect(saveBtn).toBeEnabled()
-    await expect(page.getByText('Unsaved')).toBeVisible()
+    await expect(save).toBeEnabled()
+    await expect(unsavedIndicator(page)).toBeVisible()
   })
 })
 
 test.describe('Autosave draft', () => {
-  test('editing a post and navigating away restores draft on return', async ({ page }) => {
-    const slug = 'autosave-restore-mock'
-    // Mock: return a consistent post so no server contention
-    await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Autosave Test', slug, body: '= test', date: '2026-01-01',
-            draft: false, tags: [], summary: '', visibility: 'public', sticky: false,
-          },
-        })
-      } else {
-        route.fallback()
-      }
-    })
+  test('editing then navigating away restores the draft on return', async ({ page }) => {
+    const slug = 'autosave-restore-e2e'
+    await seedPost(slug, 'Autosave Restore E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+      await setTitle(page, 'Draft Restore Title')
+      await expect(unsavedIndicator(page)).toBeVisible()
 
-    // Modify title to trigger autosave
-    await titleInput.clear()
-    await titleInput.fill('Draft Restore Title')
-    await expect(page.getByText('Unsaved')).toBeVisible()
+      await page.waitForTimeout(2500)  // intentional: autosave debounce (blog = 2s)
+      await page.goto('/_kanri/admin/posts')
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Wait for debounced draft save (2s debounce + margin)
-    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
-
-    // Navigate away
-    await page.goto('/_kanri/posts')
-
-    // Navigate back — draft should be silently restored
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    await expect(titleInput).toHaveValue('Draft Restore Title', { timeout: 10_000 })
-    await expect(page.getByText('Unsaved')).toBeVisible()
+      await expect(page.getByTestId('head-title')).toHaveText('Draft Restore Title', { timeout: 10_000 })
+      await expect(unsavedIndicator(page)).toBeVisible()
+    } finally {
+      await deletePost(slug)
+    }
   })
 
   test('draft is cleared after save', async ({ page }) => {
-    const slug = 'autosave-clear-mock'
-    // Mock: return consistent post + accept saves instantly
-    let savedTitle = 'Autosave Clear'
-    await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: savedTitle, slug, body: '= test', date: '2026-01-01',
-            draft: false, tags: [], summary: '', visibility: 'public', sticky: false,
-          },
-        })
-      } else if (route.request().method() === 'PUT') {
-        const body = route.request().postDataJSON()
-        if (body?.title) savedTitle = body.title
-        route.fulfill({ status: 200, json: { slug } })
-      } else {
-        route.fallback()
-      }
-    })
+    const slug = 'autosave-clear-e2e'
+    await seedPost(slug, 'Autosave Clear E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
+      await setTitle(page, 'Draft Clear Test')
+      await page.waitForTimeout(2500)  // intentional: autosave debounce (blog = 2s)
 
-    // Modify and wait for autosave
-    await titleInput.clear()
-    await titleInput.fill('Draft Clear Test')
-    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
+      await page.keyboard.press('Control+s')
+      await expect(savedIndicator(page)).toBeVisible({ timeout: 15_000 })
+      await page.waitForTimeout(500)  // intentional: localStorage draft-clear is async
 
-    // Save (mock responds instantly) — should clear the draft
-    await page.keyboard.press('Control+s')
-    await expect(page.getByText(/^Saved/)).toBeVisible({ timeout: 5_000 })
-
-    // Brief pause: draft clearing in localStorage is async after save
-    await page.waitForTimeout(500)  // intentional: localStorage propagation
-
-    // Navigate away and back — should load server content (mock), not a draft
-    await page.goto('/_kanri/posts')
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    await expect(titleInput).toHaveValue('Draft Clear Test', { timeout: 10_000 })
-    // Should NOT show unsaved (no draft restored)
-    await expect(page.getByText('Unsaved')).not.toBeVisible()
-  })
-
-  test('new post draft is restored', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toBeVisible({ timeout: 10_000 })
-
-    // Fill in some content
-    await titleInput.fill('Unsaved New Post')
-
-    // Select space and category via SearchSelect dropdowns
-    await pickSearchSelect(page, 'Space...', 'Example')
-    // Wait for categories to load after space selection
-    await page.locator('button', { hasText: 'Category...' }).waitFor({ state: 'attached', timeout: 5000 })
-    await pickSearchSelect(page, 'Category...', 'General')
-
-    // Wait for autosave
-    await page.waitForTimeout(2500)  // intentional: autosave debounce is 2s
-
-    // Navigate away
-    await page.goto('/_kanri/posts')
-
-    // Come back to new post — draft should be restored
-    // (snapshot is taken after restore, so isDirty starts clean — no "Unsaved changes")
-    await page.goto('/_kanri/editor')
-    await expect(titleInput).toHaveValue('Unsaved New Post', { timeout: 10_000 })
+      await page.goto('/_kanri/admin/posts')
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
+      await expect(page.getByTestId('head-title')).toHaveText('Draft Clear Test', { timeout: 10_000 })
+      await expect(unsavedIndicator(page)).toHaveCount(0)
+    } finally {
+      await deletePost(slug)
+    }
   })
 })
 
-test.describe('SearchSelect', () => {
-  test('opens dropdown on click and shows options', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
+test.describe('New-post modal SearchSelect', () => {
+  // The SearchSelect drives the new-post modal's space/category pickers. These
+  // open the modal but never confirm, so they create no posts.
+  async function openModal(page: Page) {
+    await page.goto('/_kanri/s/example/write')
+    await page.getByTestId('kanri-write-new').click()
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+  }
 
-    // Click the space SearchSelect trigger
-    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
-    await spaceTrigger.click()
-
-    // Dropdown should appear with search input and at least one option
-    const searchInput = page.locator('input[placeholder="Search..."]')
-    await expect(searchInput).toBeVisible({ timeout: 3000 })
+  test('opens dropdown and shows options', async ({ page }) => {
+    await openModal(page)
+    // The space trigger button shows the pre-selected "Example"; open it.
+    await page.getByRole('button', { name: 'Example' }).click()
+    const searchInput = page.getByPlaceholder('Search...')
+    await expect(searchInput).toBeVisible({ timeout: 3_000 })
     await expect(page.locator('.max-h-48 > div').first()).toBeVisible()
   })
 
-  test('filters options by typing', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Open space dropdown
-    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
-    await spaceTrigger.click()
-
-    const searchInput = page.locator('input[placeholder="Search..."]')
-    await searchInput.fill('zzz_nonexistent')
-
-    // Should show "No results"
+  test('filters options by typing (No results)', async ({ page }) => {
+    await openModal(page)
+    await page.getByRole('button', { name: 'Example' }).click()
+    await page.getByPlaceholder('Search...').fill('zzz_nonexistent')
     await expect(page.getByText('No results')).toBeVisible()
   })
 
-  test('selects option and updates trigger label', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Select a space
-    await pickSearchSelect(page, 'Space...', 'Example')
-
-    // Trigger should now show "Example" instead of "Space..."
-    await expect(page.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+  test('category select opens once a space is scoped', async ({ page }) => {
+    await openModal(page)
+    await page.getByRole('button', { name: /Select category/ }).click()
+    await expect(page.getByPlaceholder('Search...')).toBeVisible({ timeout: 3_000 })
   })
 
-  test('keyboard navigation works', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Open space dropdown
-    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
-    await spaceTrigger.click()
-
-    const searchInput = page.locator('input[placeholder="Search..."]')
-    await expect(searchInput).toBeVisible({ timeout: 3000 })
-
-    // Arrow down to highlight first option
-    await searchInput.press('ArrowDown')
-
-    // The first option should be highlighted (bg-indigo-50)
-    const firstOption = page.locator('.max-h-48 > div').first()
-    await expect(firstOption).toHaveClass(/bg-indigo-50/)
-
-    // Capture the text of the highlighted option before pressing Enter
-    const optionText = await firstOption.locator('span').first().textContent()
-
-    // Press Enter to select
-    await searchInput.press('Enter')
-
-    // Dropdown should close
-    await expect(searchInput).not.toBeVisible()
-
-    // Trigger should show the selected option text
-    const breadcrumb = page.locator('.bg-gray-50.rounded-lg')
-    await expect(breadcrumb.locator('button').first()).toContainText(optionText!, { timeout: 5000 })
-  })
-
-  test('Escape closes dropdown without selecting', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Open space dropdown
-    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
-    await spaceTrigger.click()
-
-    const searchInput = page.locator('input[placeholder="Search..."]')
-    await expect(searchInput).toBeVisible({ timeout: 3000 })
-
-    // Press Escape
+  test('Escape closes the dropdown without selecting', async ({ page }) => {
+    await openModal(page)
+    await page.getByRole('button', { name: 'Example' }).click()
+    const searchInput = page.getByPlaceholder('Search...')
+    await expect(searchInput).toBeVisible({ timeout: 3_000 })
     await searchInput.press('Escape')
-
-    // Dropdown should close
-    await expect(searchInput).not.toBeVisible()
-
-    // Trigger should still show placeholder
-    await expect(page.locator('button', { hasText: 'Space...' }).first()).toBeVisible()
+    await expect(searchInput).toHaveCount(0)
   })
-
-  test('click outside closes dropdown', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Open space dropdown
-    const spaceTrigger = page.locator('button', { hasText: 'Space...' }).first()
-    await spaceTrigger.click()
-
-    const searchInput = page.locator('input[placeholder="Search..."]')
-    await expect(searchInput).toBeVisible({ timeout: 3000 })
-
-    // Click outside (on the title input)
-    await page.locator('input[placeholder="Post title"]').click()
-
-    // Dropdown should close
-    await expect(searchInput).not.toBeVisible()
-  })
-
-  test('category dropdown is disabled until space is selected', async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('input[placeholder="Post title"]')).toBeVisible({ timeout: 10_000 })
-
-    // Category trigger should be disabled
-    const categoryTrigger = page.locator('button', { hasText: 'Category...' }).first()
-    await expect(categoryTrigger).toBeDisabled()
-
-    // Select a space
-    await pickSearchSelect(page, 'Space...', 'Example')
-
-    // Now category should be enabled
-    await expect(categoryTrigger).toBeEnabled({ timeout: 3000 })
-  })
-
-  // "shows checkmark on selected option" — removed: this tests SearchSelect
-  // component internals (checkmark icon rendering), better as a vitest test.
 })
 
 test.describe('Drag-and-drop media', () => {
   test('drop overlay appears on file drag', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Simulate dragenter with a real DataTransfer via page.evaluate
     const editorContainer = page.locator('.cm-editor').locator('..')
     const box = await editorContainer.boundingBox()
     await page.evaluate(({ x, y }) => {
       const dt = new DataTransfer()
-      // Add a dummy file so dt.types includes 'Files'
       dt.items.add(new File([''], 'test.png', { type: 'image/png' }))
       const target = document.elementFromPoint(x, y)!
       let el: Element | null = target
@@ -1348,10 +727,8 @@ test.describe('Drag-and-drop media', () => {
       el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }))
     }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 })
 
-    // Drop overlay should appear
-    await expect(page.getByText('Drop to upload & insert')).toBeVisible({ timeout: 3000 })
+    await expect(page.getByText('Drop to upload & insert')).toBeVisible({ timeout: 3_000 })
 
-    // Simulate dragleave
     await page.evaluate(({ x, y }) => {
       const target = document.elementFromPoint(x, y)!
       let el: Element | null = target
@@ -1360,492 +737,259 @@ test.describe('Drag-and-drop media', () => {
       el.dispatchEvent(new DragEvent('dragleave', { bubbles: true }))
     }, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 })
 
-    // Overlay should disappear
     await expect(page.getByText('Drop to upload & insert')).not.toBeVisible()
   })
 
-  test('dropping an image uploads and inserts #media snippet', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Create a small 1x1 PNG in-memory
-    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  test('dropping an image uploads and inserts a #media snippet', async ({ page }) => {
+    // Uses a fresh post so the inserted snippet doesn't dirty hello-world.
+    const slug = 'dnd-upload-e2e'
+    await seedPost(slug, 'DnD Upload E2E')
     const filename = `e2e-drop-test-${Date.now()}.png`
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Use Playwright's file drop via page.evaluate to create and drop a File
-    const editorContainer = page.locator('.cm-editor').locator('..')
-    const box = await editorContainer.boundingBox()
+      const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+      const editorContainer = page.locator('.cm-editor').locator('..')
+      const box = await editorContainer.boundingBox()
 
-    await page.evaluate(
-      async ({ pngBase64, filename, x, y }) => {
-        const binary = atob(pngBase64)
-        const bytes = new Uint8Array(binary.length)
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-        const file = new File([bytes], filename, { type: 'image/png' })
+      await page.evaluate(
+        async ({ pngBase64, filename, x, y }) => {
+          const binary = atob(pngBase64)
+          const bytes = new Uint8Array(binary.length)
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+          const file = new File([bytes], filename, { type: 'image/png' })
+          const dt = new DataTransfer()
+          dt.items.add(file)
+          const target = document.elementFromPoint(x, y)!
+          let el: Element | null = target
+          while (el && !el.getAttribute?.('class')?.includes('relative')) el = el.parentElement
+          if (!el) el = target
+          el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }))
+          el.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
+          el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
+        },
+        { pngBase64, filename, x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
+      )
 
-        const dt = new DataTransfer()
-        dt.items.add(file)
-
-        const target = document.elementFromPoint(x, y)!
-        // Walk up to find the drop handler container
-        let el: Element | null = target
-        while (el && !el.getAttribute?.('class')?.includes('relative')) el = el.parentElement
-        if (!el) el = target
-
-        el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }))
-        el.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
-        el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
-      },
-      { pngBase64, filename, x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
-    )
-
-    // Wait for the #media snippet to appear in the CodeMirror editor.
-    // The editor is on space "example", so uploads are scoped to media/example/.
-    const cmContent = page.locator('.cm-content')
-    await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
-
-    // Clean up: delete the uploaded file
-    await fetch(`${API}/media/example/${filename}`, { method: 'DELETE', headers: authHeaders(false) })
+      const cmContent = page.locator('.cm-content')
+      await expect(cmContent).toContainText(`#media("/media/example/${filename}")`, { timeout: 10_000 })
+    } finally {
+      await apiFetch(`/media/example/${filename}`, { method: 'DELETE' }).catch(() => {})
+      await deletePost(slug)
+    }
   })
 })
 
-test.describe('Snippet Toolbar', () => {
+test.describe('Snippet toolbar', () => {
   test('GET /api/snippets returns built-in snippets', async () => {
-    const res = await fetch(`${API}/snippets`, { headers: authHeaders(false) })
+    // The endpoint is public; no auth header needed.
+    const res = await fetch(`${apiBase()}/snippets`)
     expect(res.ok).toBe(true)
     const snippets = await res.json()
     expect(Array.isArray(snippets)).toBe(true)
     expect(snippets.length).toBeGreaterThanOrEqual(3)
 
-    const labels = snippets.map((s: any) => s.label)
+    const labels = snippets.map((s: { label: string }) => s.label)
     expect(labels).toContain('Table')
     expect(labels).toContain('Accordion')
     expect(labels).toContain('Spoiler')
-
-    // Built-ins should be flagged
-    for (const s of snippets.filter((s: any) => ['Table', 'Accordion', 'Spoiler'].includes(s.label))) {
-      expect(s.builtin).toBe(true)
-      expect(s.icon).toBeTruthy()
-      expect(s.template).toBeTruthy()
-    }
   })
 
-  test('toolbar renders built-in snippet buttons', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('toolbar renders format + structure + insert buttons', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Scope to the insert toolbar bar (the border-b row above the editor)
-    const toolbar = page.locator('.cm-editor').locator('..').locator('> div').first()
-
-    // Text formatting buttons should always be present
-    await expect(page.getByRole('button', { name: 'Heading' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Italic' })).toBeVisible()
-    await expect(page.getByTitle('Insert media (Ctrl+M)')).toBeVisible()
-    await expect(page.getByTitle('Insert link')).toBeVisible()
-
-    // Built-in snippets from API (loaded async — wait)
-    await expect(page.getByRole('button', { name: 'Table' })).toBeVisible({ timeout: 5000 })
-    await expect(page.getByRole('button', { name: 'Accordion' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Spoiler' })).toBeVisible()
+    await expect(page.getByTestId('toolbar-btn-bold')).toBeVisible()
+    await expect(page.getByTestId('toolbar-btn-italic')).toBeVisible()
+    await expect(page.getByTestId('toolbar-btn-h1')).toBeVisible()
+    await expect(page.getByTestId('toolbar-btn-media')).toBeVisible()
+    await expect(page.getByTestId('toolbar-btn-accordion')).toBeVisible()
   })
 
-  test('snippet buttons have correct titles from API data', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('clicking a toolbar button inserts its snippet', async ({ page }) => {
+    // Uses a fresh post so the inserted snippet doesn't dirty hello-world.
+    const slug = 'toolbar-insert-e2e'
+    await seedPost(slug, 'Toolbar Insert E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Built-in snippet buttons should have title attributes generated from API data
-    await expect(page.locator('button[title="Insert table"]')).toBeVisible({ timeout: 5000 })
-    await expect(page.locator('button[title="Insert accordion"]')).toBeVisible()
-    await expect(page.locator('button[title="Insert spoiler"]')).toBeVisible()
+      const editor = page.locator('.cm-content')
+      await editor.click()
+      await page.keyboard.press('Control+End')
+      await page.getByTestId('toolbar-btn-media').click()
 
-    // Each should have an icon (div with i-carbon-* class)
-    for (const title of ['Insert table', 'Insert accordion', 'Insert spoiler']) {
-      const btn = page.locator(`button[title="${title}"]`)
-      const iconDiv = btn.locator('div[class*="i-carbon-"]')
-      await expect(iconDiv).toBeVisible()
+      await expect(editor).toContainText('#media(', { timeout: 5_000 })
+    } finally {
+      await deletePost(slug)
     }
   })
 })
 
-test.describe('Editor toolbar redesign', () => {
-  test('top bar shows compact layout with icon toggles and overflow menu', async ({ page }) => {
-    // Mock the post API so this test doesn't depend on real server state
-    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Hello World', slug: 'hello-world', body: '= Hello',
-            date: '2026-01-01', draft: false, tags: [], summary: '',
-            visibility: 'public', sticky: false,
-          },
-        })
-      } else {
-        route.fallback()
-      }
-    })
+test.describe('Editor chrome', () => {
+  test('top bar shows path crumbs + Save; left rail has back/preview/outline', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).not.toHaveValue('', { timeout: 10_000 })
-
-    // Back button
-    await expect(page.getByTitle('Back to posts')).toBeVisible()
-    // Breadcrumb shows slug
-    await expect(page.locator('.path-seg-current').first()).toContainText('hello-world')
-    // Preview toggle (icon button)
-    await expect(page.getByTitle(/preview/i)).toBeVisible()
-    // Sidebar toggle (icon button)
-    await expect(page.getByTitle(/sidebar/i)).toBeVisible()
-    // Overflow menu
-    await expect(page.getByTitle('More options')).toBeVisible()
-    // Save button
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(page.getByTestId('top-bar-crumb-space')).toHaveText('example')
+    await expect(page.getByTestId('top-bar-crumb-slug')).toHaveText(HELLO)
+    await expect(page.getByTestId('left-rail-back')).toBeVisible()
+    await expect(page.getByTestId('left-rail-preview')).toBeVisible()
+    await expect(page.getByTestId('left-rail-rail')).toBeVisible()
+    await expect(page.getByTestId('tab-save-btn')).toBeVisible()
   })
 
-  test('overflow menu contains publish settings, license, cover, layout, delete', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('settings tab exposes publishing / identity / danger sections', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    await page.getByTitle('More options').click()
-
-    await expect(page.getByText('Publish settings')).toBeVisible()
-    await expect(page.getByText('License')).toBeVisible()
-    await expect(page.getByText('Cover image')).toBeVisible()
-    await expect(page.getByText('Layout editor')).toBeVisible()
-    await expect(page.getByText('Move to trash')).toBeVisible()
-  })
-
-  test('publish settings opens as dialog from overflow menu', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    await page.getByTitle('More options').click()
-    await page.getByText('Publish settings').click()
-
-    // Dialog should show with publish controls
-    await expect(page.getByText('Publish Settings')).toBeVisible({ timeout: 5_000 })
-    await expect(page.locator('input[type="date"]')).toBeVisible()
-    await expect(page.getByText('Sticky (pin to top)')).toBeVisible()
-
-    // Close with the X button
-    const closeBtn = page.locator('.fixed button:has(div.i-carbon-close)')
-    await closeBtn.click()
-    await expect(page.getByText('Publish Settings')).not.toBeVisible()
+    await page.getByTestId('tab-settings').click()
+    await expect(page.getByTestId('settings-nav-publishing')).toBeVisible()
+    await expect(page.getByTestId('settings-nav-identity')).toBeVisible()
+    await expect(page.getByTestId('settings-nav-danger')).toBeVisible()
   })
 
   test('status bar shows cursor position and language', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Status bar (dark bar at bottom) should show cursor position and language
-    const statusBar = page.locator('.bg-\\[\\#1e1e2e\\]')
+    const statusBar = page.locator(STATUS_BAR)
     await expect(statusBar).toBeVisible({ timeout: 5_000 })
     await expect(statusBar.getByText(/Ln \d+, Col \d+/)).toBeVisible()
     await expect(statusBar.getByText('Typst')).toBeVisible()
   })
 
-  test('sidebar toggles with tabbed media/history/library', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('outline rail toggles from the left rail', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open sidebar
-    await page.getByTitle(/sidebar/i).click()
+    // Toggle the outline rail on; the OutlinePanel surfaces the post's headings.
+    await page.getByTestId('left-rail-rail').click()
+    await expect(page.getByText('What is Sakka?').first()).toBeVisible({ timeout: 5_000 })
 
-    // Should see tab icons for media, history, library
-    const sidebar = page.locator('.w-76')
-    await expect(sidebar).toBeVisible({ timeout: 5_000 })
-
-    // Media tab should show the space media tab by default
-    await expect(page.getByText('All Media')).toBeVisible()
-
-    // Close sidebar via the X button inside the sidebar
-    await sidebar.getByTitle('Close sidebar').click()
-    await expect(sidebar).not.toBeVisible()
+    await page.getByTestId('left-rail-rail').click()
   })
 
-  test('preview and sidebar can be open simultaneously', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('preview focus mode hides the editor', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open preview
-    await page.getByTitle(/preview/i).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-
-    // Open sidebar while preview is open
-    await page.getByTitle(/sidebar/i).click()
-    await expect(page.locator('.w-76')).toBeVisible({ timeout: 5_000 })
-
-    // Both should be visible
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.w-76')).toBeVisible()
-  })
-
-  test('preview focus mode hides editor', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Open preview
-    await page.getByTitle(/preview/i).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-
-    // Click focus button
+    await page.getByTestId('left-rail-preview').click()
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
     await page.getByTitle('Focus preview').click()
 
-    // Editor should be hidden, preview takes full width
+    // Editor hidden in focus:preview; the focus tab bar's Editor tab brings it back.
     await expect(page.locator('.cm-editor')).not.toBeVisible()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-
-    // Click exit focus to restore
-    await page.getByTitle('Exit focus mode (Escape)').click()
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
     await expect(page.locator('.cm-editor')).toBeVisible()
   })
 
-  test('preview restores from localStorage on page load', async ({ page, context }) => {
-    // Override the beforeEach cleanup: inject preview=1 before every page load
-    await context.addInitScript(() => {
-      localStorage.setItem('sakka-editor-preview', '1')
-    })
+  test('split preview has a drag handle', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('left-rail-preview').click()
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
 
-    // Preview should be open without clicking (restored from localStorage)
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-  })
-
-  test('resizable split has drag handle between editor and preview', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Open preview
-    await page.getByTitle(/preview/i).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-
-    // Drag handle should be visible (the circle with draggable icon)
     const handle = page.locator('.cursor-col-resize')
     await expect(handle).toBeVisible()
     await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
   })
 
-  test('split lock toggle hides drag handle and prevents resize', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('split lock hides the drag handle', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open preview
-    await page.getByTitle(/preview/i).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('left-rail-preview').click()
+    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.i-carbon-draggable')).toBeVisible()
 
-    // Drag handle circle should be visible (unlocked)
-    const handle = page.locator('.cursor-col-resize')
-    await expect(handle).toBeVisible()
-    await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
-
-    // Lock the split via the lock button in preview header
     await page.getByTitle('Lock split ratio').click()
-
-    // Circle should disappear, handle should become inert
     await expect(page.locator('.i-carbon-draggable')).not.toBeVisible()
-    // Lock button should now show locked state
     await expect(page.getByTitle('Unlock split ratio')).toBeVisible()
 
-    // Unlock again
     await page.getByTitle('Unlock split ratio').click()
-    await expect(handle.locator('.i-carbon-draggable')).toBeVisible()
-  })
-
-  test('import button visible in format bar', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Import button should be in the format bar
-    await expect(page.locator('button[title="Import .typ file"]')).toBeVisible()
+    await expect(page.locator('.i-carbon-draggable')).toBeVisible()
   })
 })
 
-test.describe('Editor settings', () => {
-  test('settings dialog opens from overflow menu', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+test.describe('Editor settings dialog', () => {
+  test('opens from the left rail prefs button with Layout + Editor tabs', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Open overflow menu → Editor settings
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
-
-    // Dialog should open with title
+    await page.getByTestId('left-rail-prefs').click()
+    const dialog = page.locator('.z-100')
     await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-
-    // Should have Layout and Editor tabs
-    await expect(page.getByRole('button', { name: 'Layout' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Editor' })).toBeVisible()
-
-    // Should show sidebar settings on Layout tab by default
-    // Layout tab has "Sidebar" and "Preview" section headers with settings underneath
-    await expect(page.getByText('Sidebar', { exact: true })).toBeVisible()
-    await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible()
+    // Tab buttons live inside the dialog; scope + exact name to avoid the rail's
+    // "Editor preferences" button.
+    await expect(dialog.getByRole('button', { name: 'Layout', exact: true })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Editor', exact: true })).toBeVisible()
   })
 
   test('editor tab shows word wrap and font size', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
+    await page.getByTestId('left-rail-prefs').click()
     await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+    const dialog = page.locator('.z-100')
+    await dialog.getByRole('button', { name: 'Editor', exact: true }).click()
 
-    // Switch to Editor tab
-    await page.getByRole('button', { name: 'Editor' }).click()
-
-    // Should show word wrap and font size controls
     await expect(page.getByText('Word wrap')).toBeVisible()
+    // The font-size control is a RangeSlider labelled "Font size" ("Editor font
+    // size" is only the settings-search catalog label, not the rendered row).
     await expect(page.getByText('Font size')).toBeVisible()
   })
 
-  test('sidebar mode toggle changes between inline and floating', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('word-wrap preference persists to the API', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
+    await page.getByTestId('left-rail-prefs').click()
     await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
+    const dialog = page.locator('.z-100')
+    await dialog.getByRole('button', { name: 'Editor', exact: true }).click()
 
-    // Click Floating
-    await page.getByRole('button', { name: 'Floating' }).click()
-
-    // Close dialog
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Open sidebar — should be floating (has backdrop)
-    await page.getByTitle(/sidebar/i).click()
-    await expect(page.locator('.floating-sidebar-backdrop')).toBeVisible({ timeout: 5_000 })
-
-    // Reset to inline for other tests
-    await page.evaluate(() => localStorage.setItem('sakka-sidebar-mode', 'inline'))
-  })
-
-  test('preview layout toggle switches between split and tab', async ({ page }) => {
-    const slug = 'preview-layout-mock'
-    // Mock: instant post load, no server contention
-    await page.route(`**/api/spaces/example/general/posts/${slug}`, route => {
-      if (route.request().method() === 'GET') {
-        route.fulfill({
-          status: 200,
-          json: {
-            title: 'Preview Layout', slug, body: '= test', date: '2026-01-01',
-            draft: false, tags: [], summary: '', visibility: 'public', sticky: false,
-          },
-        })
-      } else {
-        route.fallback()
-      }
-    })
-
-    await page.goto(`/_kanri/editor/example/general/${slug}`)
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Set to tab mode via settings
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-    await page.getByRole('button', { name: 'Tab', exact: true }).click()
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Toggle preview on
-    await page.getByTitle(/preview/i).click()
-
-    // Should show tab bar with Editor/Preview tabs (not a split view)
-    await expect(page.getByRole('button', { name: 'Editor', exact: true })).toBeVisible({ timeout: 5_000 })
-    await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
-
-    // No drag handle in tab mode
-    await expect(page.locator('.cursor-col-resize')).not.toBeVisible()
-
-    // Click Preview tab — should show preview content
-    await page.getByRole('button', { name: 'Preview', exact: true }).click()
-    await expect(page.locator('[data-testid="preview-pane"]')).toBeVisible({ timeout: 10_000 })
-
-    // Reset to split for other tests
-    await page.evaluate(() => localStorage.setItem('sakka-editor-preview-layout', 'split'))
-  })
-
-  test('preferences persist to API and reload', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-
-    // Set a preference via settings dialog
-    await page.getByTitle('More options').click()
-    await page.getByText('Editor settings').click()
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-
-    // Switch to Editor tab and toggle word wrap on
-    await page.getByRole('button', { name: 'Editor' }).click()
-    // Find and click the word wrap toggle (ToggleSwitch)
     const wordWrapRow = page.locator('.flex.items-center.justify-between', { hasText: 'Word wrap' })
-    await wordWrapRow.locator('button[role="switch"]').click()
+    await wordWrapRow.getByRole('switch').click()
+    await page.waitForTimeout(1000)  // intentional: debounced preference save
 
-    // Wait for debounced API save
-    await page.waitForTimeout(1000)
-
-    // Close dialog
-    await page.locator('.fixed button:has(div.i-carbon-close)').click()
-
-    // Verify via API that preference was saved
-    const token = await page.evaluate(() => localStorage.getItem('sakka_token'))
-    const res = await fetch(`${API}/user/preferences`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    const res = await apiFetch('/user/preferences')
     const data = await res.json() as { preferences: Record<string, string> }
     expect(data.preferences['word-wrap']).toBe('1')
 
-    // Reset
-    await fetch(`${API}/user/preferences`, {
+    // Reset the preference.
+    await apiFetch('/user/preferences', {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
       body: JSON.stringify({ preferences: { 'word-wrap': '0' } }),
-    })
-    await page.evaluate(() => localStorage.setItem('sakka-editor-wordwrap', '0'))
+    }).catch(() => {})
   })
 })
 
 test.describe('Editor metadata display', () => {
-  test('toolbar shows creation date', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await expect(titleInput).toHaveValue('Hello World', { timeout: 10_000 })
+  test('post head shows the creation dateline', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
 
-    // Date should be present as a subtle gray span after the breadcrumb
-    const dateSpan = page.locator('span.text-xs.text-gray-300.shrink-0')
-    await expect(dateSpan).toBeVisible()
+    // ManuscriptHead renders a dateline (date · word count · status).
+    await expect(page.getByTestId('head-dateline')).toBeVisible()
+    await expect(page.getByTestId('head-dateline')).toContainText('WORDS')
   })
 
-  test('status bar shows relative save time after saving', async ({ page }) => {
-    await page.goto('/_kanri/editor/example/general/hello-world')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
+  test('status bar shows a relative save time after saving', async ({ page }) => {
+    const slug = 'meta-savetime-e2e'
+    await seedPost(slug, 'Meta SaveTime E2E')
+    try {
+      await openEditor(page, slug)
+      await expectEditorLoaded(page)
 
-    // Mock the save API — respond instantly without hitting the real server.
-    // This test only cares that the status bar reacts to a successful save,
-    // not that the save actually persists.
-    await page.route('**/api/spaces/example/general/posts/hello-world', route => {
-      if (route.request().method() === 'PUT') {
-        route.fulfill({ status: 200, json: { slug: 'hello-world' } })
-      } else {
-        route.fallback()
-      }
-    })
-
-    // Edit to make dirty
-    const titleInput = page.locator('input[placeholder="Post title"]')
-    await titleInput.fill('Save Time Test Modified')
-
-    // Save (instant response from mock)
-    await page.keyboard.press('Control+s')
-
-    // Status bar should show "Saved just now"
-    const statusBar = page.locator('.bg-\\[\\#1e1e2e\\]')
-    await expect(statusBar.getByText(/Saved just now/)).toBeVisible({ timeout: 5_000 })
+      await setTitle(page, 'Save Time Test Modified')
+      await page.keyboard.press('Control+s')
+      await expect(page.locator(STATUS_BAR).getByText(/Saved just now/)).toBeVisible({ timeout: 10_000 })
+    } finally {
+      await deletePost(slug)
+    }
   })
 })

@@ -87,8 +87,11 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           publish_at: opts.publishAt.value ?? '',
           visibility: opts.visibility.value,
           sticky: opts.sticky.value,
-          parent_category: opts.parentCategory.value ?? undefined,
-          parent_slug: opts.parentSlug.value ?? undefined,
+          // Send "" (not undefined) when cleared: the update endpoint treats an
+          // empty string as an explicit clear and an absent field as no-change,
+          // so omitting it left a removed parent silently un-cleared.
+          parent_category: opts.parentCategory.value ?? '',
+          parent_slug: opts.parentSlug.value ?? '',
           license: opts.license.value ?? undefined,
           cover: opts.cover.value ?? undefined,
         })

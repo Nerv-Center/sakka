@@ -12,17 +12,23 @@ import { ref, computed } from 'vue'
  */
 export function useFormSnapshot(getValues: () => unknown[]) {
   const snapshot = ref<unknown[]>([])
-  let hasSnapshot = false
+  const hasSnapshot = ref(false)
 
   function takeSnapshot() {
     snapshot.value = getValues().map(cloneShallow)
-    hasSnapshot = true
+    hasSnapshot.value = true
   }
 
   const isDirty = computed(() => {
-    if (!hasSnapshot) return false
+    // Read every reactive dependency BEFORE the early return so the computed
+    // re-evaluates after the first takeSnapshot() even when it was first
+    // accessed while hasSnapshot was still false — e.g. an always-rendered
+    // control (the editor's LeftAppRail) reading isDirty during the initial
+    // loading render. A guard-first version tracked no deps on that first read
+    // and stayed permanently cached false.
     const current = getValues()
     const snapped = snapshot.value
+    if (!hasSnapshot.value) return false
     if (current.length !== snapped.length) return true
     for (let i = 0; i < current.length; i++) {
       if (!shallowEqual(current[i], snapped[i])) return true

@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Layout', () => {
   test('changing max width enables save', async ({ page }) => {
-    await page.goto('/_kanri/layout')
+    await page.goto('/_kanri/admin/layout')
     await expect(page.getByText('Content Max Width')).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()

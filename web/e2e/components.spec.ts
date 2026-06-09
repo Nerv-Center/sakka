@@ -1,19 +1,31 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
+
+// The Components page + per-component editors moved under the theme workspace:
+//   list   -> /admin/themes/:slug/components
+//   editor -> /admin/themes/:slug/components/:name
+// They use the same UiEditor shell (.activity-bar / .ui-toolbar) as before. The
+// component config is theme-scoped; vanilla-base carries the built-in defaults.
+const THEME = 'vanilla-base'
+const COMPONENTS = `/_kanri/admin/themes/${THEME}/components`
+
+// Live-preview editor loads compile fixtures server-side; serialize so parallel
+// loads don't saturate the shared test server.
+test.describe.configure({ mode: 'serial' })
 
 test.describe('Components Page', () => {
   test('clicking component card navigates to editor', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/components')
+    await page.goto(COMPONENTS)
     await expect(page.getByRole('heading', { name: 'Components' })).toBeVisible()
 
     // Click the Compare card
     await page.getByRole('heading', { name: 'Compare' }).click()
-    await expect(page).toHaveURL(/\/_kanri\/components\/compare/)
+    await expect(page).toHaveURL(new RegExp(`/admin/themes/${THEME}/components/compare`))
   })
 })
 
 test.describe('Compare Editor', () => {
   test('loads with group tabs', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Should show Style and Labels group tabs
@@ -22,7 +34,7 @@ test.describe('Compare Editor', () => {
   })
 
   test('preview iframe loads fixture', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframe = page.locator('iframe')
@@ -32,7 +44,7 @@ test.describe('Compare Editor', () => {
   })
 
   test('Style group shows handle controls', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Style is the default group — handle controls should be visible
@@ -41,7 +53,7 @@ test.describe('Compare Editor', () => {
   })
 
   test('switching to Labels group shows label controls', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Labels' }).click()
@@ -52,7 +64,7 @@ test.describe('Compare Editor', () => {
   })
 
   test('changing handle width marks as unsaved', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
@@ -77,18 +89,18 @@ test.describe('Compare Editor', () => {
   })
 
   test('back button returns to components list', async ({ page }) => {
-    await page.goto('/_kanri/components/compare')
+    await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Components' }).click()
-    await expect(page).toHaveURL(/\/_kanri\/components$/)
+    await expect(page).toHaveURL(new RegExp(`/admin/themes/${THEME}/components$`))
   })
 
 })
 
 test.describe('Spoiler Editor', () => {
   test('loads with group tabs including Label', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Blur' })).toBeVisible()
@@ -98,7 +110,7 @@ test.describe('Spoiler Editor', () => {
   })
 
   test('Label tab shows preset chips', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
@@ -112,8 +124,8 @@ test.describe('Spoiler Editor', () => {
     await expect(page.getByRole('button', { name: 'Custom' })).toBeVisible()
   })
 
-  test('Label tab shows icon picker and preview', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+  test('Label tab shows icon picker and the fixture preview', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
@@ -121,28 +133,26 @@ test.describe('Spoiler Editor', () => {
     // Icon picker heading
     await expect(page.getByText('Button icon')).toBeVisible()
 
-    // Preview section (use label locator to avoid matching other "Preview" elements)
-    await expect(page.locator('label', { hasText: 'Preview' })).toBeVisible()
-
-    // Language selector in preview
-    await expect(page.locator('select')).toBeVisible()
+    // The live preview is the fixture iframe (the in-panel preview + language
+    // switcher were removed; the rendered spoiler is shown in the fixture).
+    const iframe = page.locator('iframe')
+    await expect(iframe).toBeVisible()
+    expect(await iframe.getAttribute('src')).toContain('/api/components/spoiler/fixture')
   })
 
-  test('selecting preset updates preview and marks unsaved', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+  test('selecting preset marks unsaved and persists after reload', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
 
-    // Select NSFW preset
-    await page.getByRole('button', { name: 'NSFW' }).click()
+    // Select NSFW preset — active chips use the admin accent classes now.
+    const nsfwBtn = page.getByRole('button', { name: 'NSFW', exact: true })
+    await nsfwBtn.click()
+    await expect(nsfwBtn).toHaveClass(/bg-admin-accent/)
 
     // Should show unsaved
     await expect(page.getByText('Unsaved changes')).toBeVisible()
-
-    // Preview should contain NSFW text
-    const preview = page.locator('.bg-gray-900')
-    await expect(preview).toContainText('NSFW')
 
     // Save and verify the preset persists after reload
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -151,17 +161,16 @@ test.describe('Spoiler Editor', () => {
     await page.reload()
     await expect(page.locator('.activity-bar')).toBeVisible()
     await page.getByRole('button', { name: 'Label' }).click()
-    const nsfwBtn = page.getByRole('button', { name: 'NSFW', exact: true })
-    await expect(nsfwBtn).toHaveClass(/bg-indigo-500/)
+    await expect(page.getByRole('button', { name: 'NSFW', exact: true })).toHaveClass(/bg-admin-accent/)
 
     // Restore default (Spoiler)
-    await page.getByRole('button', { name: 'Spoiler' }).click()
+    await page.getByRole('button', { name: 'Spoiler', exact: true }).click()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('i18n translations section is collapsible', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
@@ -178,7 +187,7 @@ test.describe('Spoiler Editor', () => {
   })
 
   test('editing translation switches to Custom preset', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
@@ -192,31 +201,42 @@ test.describe('Spoiler Editor', () => {
     await enInput.fill('My custom label')
 
     // The preset should switch to Custom (indicated by active state)
-    const customBtn = page.getByRole('button', { name: 'Custom' })
-    await expect(customBtn).toHaveClass(/bg-indigo-500/)
+    const customBtn = page.getByRole('button', { name: 'Custom', exact: true })
+    await expect(customBtn).toHaveClass(/bg-admin-accent/)
   })
 
-  test('preview language switcher changes displayed text', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+  test('a custom translation persists after save and reload', async ({ page }) => {
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     await page.getByRole('button', { name: 'Label' }).click()
+    await page.getByText(/Translations/).click()
 
-    // Default preview shows English
-    const preview = page.locator('.bg-gray-900')
-    await expect(preview).toContainText('Spoiler')
+    const label = 'E2E custom reveal'
+    const enInput = page.locator('input[placeholder="English"]')
+    await enInput.fill(label)
+    // Editing a translation switches to the Custom preset.
+    await expect(page.getByRole('button', { name: 'Custom', exact: true })).toHaveClass(/bg-admin-accent/)
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
 
-    // Switch to Japanese
-    await page.locator('select').selectOption('ja')
-    await expect(preview).toContainText('ネタバレ')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
 
-    // Switch to French
-    await page.locator('select').selectOption('fr')
-    await expect(preview).toContainText('révéler')
+    // Reload and confirm the custom label round-tripped through the backend.
+    await page.reload()
+    await expect(page.locator('.activity-bar')).toBeVisible()
+    await page.getByRole('button', { name: 'Label' }).click()
+    await page.getByText(/Translations/).click()
+    await expect(page.locator('input[placeholder="English"]')).toHaveValue(label)
+
+    // Restore the default preset.
+    await page.getByRole('button', { name: 'Spoiler', exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
   test('fixture iframe contains sakka-spoiler wrapper', async ({ page }) => {
-    await page.goto('/_kanri/components/spoiler')
+    await page.goto(`${COMPONENTS}/spoiler`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     const iframe = page.locator('iframe')

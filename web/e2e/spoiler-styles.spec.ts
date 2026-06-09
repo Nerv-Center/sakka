@@ -1,48 +1,22 @@
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect } from './fixtures'
+import { apiFetch, seedPost } from './_helpers'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
+// The post editor moved from /editor/:space/:cat/:slug to /write/... (the old
+// path still 301s there). It carries the bootstrap admin's session cookie via
+// the shared storage state, so seeding through _helpers (apiFetch/seedPost)
+// authenticates correctly — the editor itself reads/writes the same posts.
+//
+// These specs exercise the editor's live preview (PreviewPane) shadow DOM: the
+// Typst body compiles via POST /api/preview and the rendered spoiler / block
+// markup lands inside the preview's shadow root.
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+const EDIT = (slug: string) => `/_kanri/write/example/general/${slug}`
 
-function adminToken(): string {
-  const state = JSON.parse(
-    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
-  )
-  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
-  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
-  if (!entry) throw new Error('No sakka_token found in auth state')
-  return entry.value as string
-}
-
-async function createPost(slug: string, title: string, body: string) {
-  const headers = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${adminToken()}`,
-  }
-  // Clean both posts and trash to avoid 409 from prior failed runs
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE', headers }).catch(() => {})
-  await fetch(`${API}/trash/example/general/${slug}`, { method: 'DELETE', headers }).catch(() => {})
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ title, slug, body, draft: false }),
-    })
-    if (res.ok || res.status === 409) return
-    if (attempt < 2) await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
-    else throw new Error(`createPost(${slug}) failed: ${res.status}`)
-  }
-}
-
-async function deletePost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${adminToken()}` },
-  }).catch(() => {})
+/** Open the split preview and wait for the compilation response. */
+async function openPreview(page: import('@playwright/test').Page) {
+  const resp = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
+  await page.locator('button[title*="preview" i]').first().click()
+  return resp
 }
 
 test.describe.serial('Spoiler styles in editor preview', { tag: '@heavy' }, () => {
@@ -55,17 +29,23 @@ Text before #spoiler(style: "redacted")[secret text] text after.
 #spoiler[Blur content here.]
 `
 
-  // Fixture created in global-setup.ts — no beforeAll needed
+  test.beforeAll(async () => {
+    await seedPost(SLUG, 'Spoiler Preview Test', { body })
+  })
+
+  test.afterAll(async () => {
+    await apiFetch(`/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/trash/example/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+  })
 
   test('redacted spoiler renders in preview as inline span', async ({ page }) => {
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(EDIT(SLUG))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     // Wait for the post body to load into the editor before opening preview
     await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
 
     // Open preview and wait for the compilation API response
-    const previewResp = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
+    const previewResp = openPreview(page)
     const resp = await previewResp
     expect(resp.ok(), `Preview API returned ${resp.status()}`).toBe(true)
 
@@ -93,13 +73,11 @@ Text before #spoiler(style: "redacted")[secret text] text after.
   })
 
   test('block spoiler renders in preview with checkbox toggle', async ({ page }) => {
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(EDIT(SLUG))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
 
-    const previewResp2 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
-    await previewResp2
+    await openPreview(page)
 
     // Poll for .sakka-spoiler in shadow DOM
     await expect(async () => {
@@ -126,12 +104,10 @@ Text before #spoiler(style: "redacted")[secret text] text after.
     // Regression: mosaic/censored spoiler styles use url(#sp-pixelate) which
     // references SVG filter elements that only existed in base.html — not in
     // the editor preview's shadow DOM. Filters silently did nothing.
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(EDIT(SLUG))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('spoiler', { timeout: 10_000 })
-    const previewResp3 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
-    await previewResp3
+    await openPreview(page)
 
     // Poll for SVG filters in shadow DOM
     await expect(async () => {
@@ -181,16 +157,21 @@ Paragraph under first.
 Paragraph under second.
 `
 
-  // Fixture created in global-setup.ts — no beforeAll needed
+  test.beforeAll(async () => {
+    await seedPost(SLUG, 'Block Drag Test', { body })
+  })
+
+  test.afterAll(async () => {
+    await apiFetch(`/spaces/example/general/posts/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/trash/example/general/${SLUG}`, { method: 'DELETE' }).catch(() => {})
+  })
 
   test('preview injects data-src-block attributes on block elements', async ({ page }) => {
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(EDIT(SLUG))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('First Section', { timeout: 10_000 })
 
-    const previewResp4 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
-    await previewResp4
+    await openPreview(page)
 
     // Poll for data-src-block elements in shadow DOM
     await expect(async () => {
@@ -221,13 +202,11 @@ Paragraph under second.
   })
 
   test('block mode enables draggable attribute on block elements', async ({ page }) => {
-    await page.goto(`/_kanri/editor/example/general/${SLUG}`)
+    await page.goto(EDIT(SLUG))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('First Section', { timeout: 10_000 })
 
-    const previewResp5 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
-    await previewResp5
+    await openPreview(page)
 
     // Poll for block elements before enabling block mode
     await expect(async () => {
@@ -242,8 +221,9 @@ Paragraph under second.
       expect(count).toBeGreaterThanOrEqual(4)
     }).toPass({ timeout: 15_000 })
 
-    // Enable block mode
-    const blockBtn = page.locator('button[title*="Block" i], button[title*="block" i]')
+    // Enable block mode — target the preview's block-mode toggle specifically
+    // ("Code block" / "Math block" toolbar buttons also match title*=block).
+    const blockBtn = page.locator('button[title*="Block mode" i], button[title*="Exit block editing" i]')
     await blockBtn.first().click()
     await page.waitForTimeout(500)
 
@@ -264,32 +244,30 @@ Paragraph under second.
 
 test.describe('Preview mode buttons', { tag: '@heavy' }, () => {
   test('pan and block mode buttons exist and toggle', async ({ page }) => {
-    // UI behavior test — mode toggles are session-only, not persisted
-    // Regression: preview modes renamed hand→pan, edit→block.
-    // Verify the buttons exist with correct titles and toggle correctly.
-    await page.goto(`/_kanri/editor/example/general/hello-world`)
+    // UI behavior test — mode toggles are session-only, not persisted.
+    // Regression: preview modes renamed hand->pan, edit->block.
+    // hello-world is the scaffold's example post (always present).
+    await page.goto(EDIT('hello-world'))
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).not.toBeEmpty({ timeout: 10_000 })
 
     // Open split preview
-    const previewResp6 = page.waitForResponse(r => r.url().includes('/api/preview') && r.request().method() === 'POST')
-    await page.locator('button[title*="preview" i]').first().click()
-    await previewResp6
+    await openPreview(page)
 
-    // Pan button should exist
-    const panBtn = page.locator('button[title*="Pan" i], button[title*="pan" i]')
+    // Pan button should exist (title is unique to the preview toolbar)
+    const panBtn = page.locator('button[title*="Pan" i]')
     await expect(panBtn.first()).toBeVisible()
 
-    // Block button should exist
-    const blockBtn = page.locator('button[title*="Block" i], button[title*="block" i]')
+    // Block-mode button should exist (avoid the Code/Math block toolbar buttons)
+    const blockBtn = page.locator('button[title*="Block mode" i], button[title*="Exit block editing" i]')
     await expect(blockBtn.first()).toBeVisible()
 
-    // Click pan — should activate (get indigo color class)
+    // Click pan — should activate (gets the admin accent class)
     await panBtn.first().click()
-    await expect(panBtn.first()).toHaveClass(/text-indigo/)
+    await expect(panBtn.first()).toHaveClass(/text-admin-accent/)
 
     // Click pan again — should deactivate (toggle back to browse)
     await panBtn.first().click()
-    await expect(panBtn.first()).not.toHaveClass(/text-indigo/)
+    await expect(panBtn.first()).not.toHaveClass(/text-admin-accent/)
   })
 })

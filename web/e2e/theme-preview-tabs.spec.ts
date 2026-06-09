@@ -1,77 +1,54 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from './fixtures'
 
-/** Select a page scope from the SearchSelect dropdown in the theme editor toolbar. */
-async function selectScope(page: Page, label: string) {
-  // The scope picker is a SearchSelect button in the toolbar
-  const toolbar = page.locator('.ui-toolbar')
-  const trigger = toolbar.locator('.select-trigger')
-  await trigger.click()
-  // Click the option inside the SearchSelect dropdown (z-50 floating panel)
-  const dropdown = page.locator('.z-50.rounded-lg')
-  await dropdown.getByText(label, { exact: true }).click()
-}
+// The theme editor's preview is a double-buffered FixturePreview with a fixed
+// set of page tabs (Homepage / Blog / Wiki / Space / Login / Register /
+// Invitation). The earlier "scope dropdown filters the visible tabs" behaviour
+// was removed: the toolbar scope selector now chooses which token scope you edit
+// (Site-wide / Homepage / a space), and all preview tabs stay available
+// regardless. These tests verify the surviving behaviour — every tab is present
+// and the active tab follows the user's selection.
+test.describe('Theme Editor - Preview tabs', () => {
+  // Live-preview editor loads compile HTML server-side; run serially so we don't
+  // saturate the shared test server's preview pipeline.
+  test.describe.configure({ mode: 'serial' })
 
-// The scope dropdown is a live preview filter, not a persisted setting.
-// These tests verify the dynamic tab filtering behavior.
-test.describe('Theme Editor - Preview tabs filter by page scope', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/_kanri/themes/vanilla-base')
-    // Wait for editor to load
+    await page.goto('/_kanri/admin/themes/vanilla-base/edit')
     await expect(page.locator('.activity-bar')).toBeVisible()
   })
 
-  test('all tabs visible when page scope is site-wide (default)', async ({ page }) => {
-    // Default scope is "All pages" — all preview tabs should show
+  test('all seven page tabs are present', async ({ page }) => {
     const tabs = page.locator('.preview-tab')
     await expect(tabs).toHaveCount(7)
-    await expect(page.getByRole('button', { name: 'Homepage' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Blog Post' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Login' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Invitation' })).toBeVisible()
+    for (const label of ['Homepage', 'Blog Post', 'Wiki Page', 'Space Index', 'Login', 'Register', 'Invitation']) {
+      await expect(page.locator('.preview-tab', { hasText: label })).toBeVisible()
+    }
   })
 
-  test('homepage scope shows only Homepage tab', async ({ page }) => {
-    await selectScope(page, 'Homepage')
+  test('selecting a tab marks it active', async ({ page }) => {
+    // Blog Post is the default active tab.
+    await expect(page.locator('.preview-tab-active')).toHaveText('Blog Post')
 
-    const tabs = page.locator('.preview-tab')
-    await expect(tabs).toHaveCount(1)
-    await expect(page.locator('.preview-tab', { hasText: 'Homepage' })).toBeVisible()
+    await page.locator('.preview-tab', { hasText: 'Login' }).click()
+    await expect(page.locator('.preview-tab', { hasText: 'Login' })).toHaveClass(/preview-tab-active/)
+    await expect(page.locator('.preview-tab', { hasText: 'Blog Post' })).not.toHaveClass(/preview-tab-active/)
+
+    await page.locator('.preview-tab', { hasText: 'Homepage' }).click()
+    await expect(page.locator('.preview-tab', { hasText: 'Homepage' })).toHaveClass(/preview-tab-active/)
+    await expect(page.locator('.preview-tab', { hasText: 'Login' })).not.toHaveClass(/preview-tab-active/)
   })
 
-  test('login scope shows Login and Register tabs', async ({ page }) => {
-    await selectScope(page, 'Login / Register')
+  test('the toolbar scope selector offers token scopes, not page scopes', async ({ page }) => {
+    // The scope selector chooses which token scope is edited; it does not filter
+    // the preview tabs. It always offers Site-wide and any scope that renders
+    // with this theme (Homepage / a space).
+    const trigger = page.locator('.ui-toolbar .select-trigger')
+    await expect(trigger).toBeVisible()
+    await trigger.click()
+    const dropdown = page.locator('.z-50.rounded-lg')
+    await expect(dropdown.getByText('Site-wide', { exact: true })).toBeVisible()
 
-    const tabs = page.locator('.preview-tab')
-    await expect(tabs).toHaveCount(2)
-    await expect(page.locator('.preview-tab', { hasText: 'Login' })).toBeVisible()
-    await expect(page.locator('.preview-tab', { hasText: 'Register' })).toBeVisible()
-  })
-
-  test('posts scope shows Blog, Wiki, Space tabs', async ({ page }) => {
-    await selectScope(page, 'Posts')
-
-    const tabs = page.locator('.preview-tab')
-    await expect(tabs).toHaveCount(3)
-    await expect(page.locator('.preview-tab', { hasText: 'Blog Post' })).toBeVisible()
-    await expect(page.locator('.preview-tab', { hasText: 'Wiki Page' })).toBeVisible()
-    await expect(page.locator('.preview-tab', { hasText: 'Space Index' })).toBeVisible()
-  })
-
-  test('invitation scope shows only Invitation tab', async ({ page }) => {
-    await selectScope(page, 'Invitation landing')
-
-    const tabs = page.locator('.preview-tab')
-    await expect(tabs).toHaveCount(1)
-    await expect(page.locator('.preview-tab', { hasText: 'Invitation' })).toBeVisible()
-  })
-
-  test('switching back to site-wide restores all tabs', async ({ page }) => {
-    // Switch to homepage (1 tab)
-    await selectScope(page, 'Homepage')
-    await expect(page.locator('.preview-tab')).toHaveCount(1)
-
-    // Switch back to site-wide (all tabs)
-    await selectScope(page, 'All pages (site-wide)')
+    // Tabs remain unaffected by the scope selector being open.
     await expect(page.locator('.preview-tab')).toHaveCount(7)
   })
 })

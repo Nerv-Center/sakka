@@ -1,32 +1,76 @@
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect, type Page } from './fixtures'
+import { apiFetch } from './_helpers'
 
-// Cookie-based auth: storageState from global-setup injects sakka_session into
-// every test context. fetch() calls made directly from Node read the cookie
-// out of the persisted state file.
+// Auth is worker-aware: apiFetch() carries the current worker's session cookie
+// and targets that worker's isolated server, so Node-side fetch calls below
+// authenticate without reading any persisted state file.
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
+// All four phases share one wiki space and a fixed set of post slugs, and each
+// test resets that set with cleanupWikiPosts(). Under the parallel pool two
+// phases on different workers would delete each other's seeds mid-flight, so
+// pin the whole file to a single worker and run its tests in order.
+test.describe.configure({ mode: 'serial' })
 
-function sessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
+// ── Drag-and-drop helpers ─────────────────────────────────────────────────────
+//
+// The navigator tree uses native HTML5 drag-and-drop. Playwright's mouse-based
+// dragTo() does not reliably synthesize the dragstart/dragover/drop sequence
+// those handlers need, so dispatch real DragEvents with a shared DataTransfer
+// (the same approach editor.spec.ts uses for media drops). The drop handler
+// reads the dragged node from a Vue ref set on dragstart, so the events must
+// share one DataTransfer and fire in order on the right elements.
+//
+// The dragstart is dispatched with bubbles:false on purpose. Every tree node is
+// an <li> with its own @dragstart, and a nested node's <li> sits inside its
+// parent's <li>. A real user drag fires exactly one dragstart on the grabbed
+// element; a *bubbling* synthetic dragstart would re-fire on every ancestor <li>
+// too, and the last handler (the outermost ancestor) would overwrite the drag
+// source — so dragging a child would record its parent as the dragged node. The
+// listener is attached directly to the target <li>, so bubbles:false still fires
+// it on that node while leaving ancestors untouched. (dragover/drop/dragend are
+// dispatched directly on their target elements, so their bubbling is harmless.)
+
+/** Drag one tree node onto another by their data-testids (reparent). */
+async function dragNodeOntoNode(page: Page, fromSlug: string, toSlug: string) {
+  await page.evaluate(({ fromSlug, toSlug }) => {
+    const from = document.querySelector(`[data-testid="nav-tree-node-${fromSlug}"]`)!
+    const to = document.querySelector(`[data-testid="nav-tree-node-${toSlug}"]`)!
+    const dt = new DataTransfer()
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: false, dataTransfer: dt }))
+    to.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
+    to.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
+    from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
+  }, { fromSlug, toSlug })
 }
 
-function authHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Cookie: sessionCookie(),
-  }
+/**
+ * Drag a tree node onto the top-level drop zone (promote to root). The zone is
+ * v-if-gated on an active drag, so dispatch dragstart first, let Vue render the
+ * zone, then dispatch dragover/drop on it with the same DataTransfer.
+ */
+async function dragNodeToTopLevel(page: Page, fromSlug: string) {
+  await page.evaluate((fromSlug) => {
+    const from = document.querySelector(`[data-testid="nav-tree-node-${fromSlug}"]`)!
+    // Stash the DataTransfer so the second tick can reuse it.
+    const dt = new DataTransfer()
+    ;(window as unknown as { __dndDt: DataTransfer }).__dndDt = dt
+    // bubbles:false — a nested child's <li> is inside its parent's <li>; a
+    // bubbling dragstart would also fire the parent's handler and overwrite the
+    // drag source with the parent (see the note above dragNodeOntoNode).
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: false, dataTransfer: dt }))
+  }, fromSlug)
+
+  // Wait for the zone to appear now that a drag is active.
+  await page.locator('[data-testid="nav-tree-toplevel-zone"]').waitFor({ state: 'visible' })
+
+  await page.evaluate((fromSlug) => {
+    const dt = (window as unknown as { __dndDt: DataTransfer }).__dndDt
+    const zone = document.querySelector('[data-testid="nav-tree-toplevel-zone"]')!
+    const from = document.querySelector(`[data-testid="nav-tree-node-${fromSlug}"]`)!
+    zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
+    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
+    from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
+  }, fromSlug)
 }
 
 // ── Space lifecycle ──────────────────────────────────────────────────────────
@@ -36,9 +80,8 @@ const SPACE_NAME = 'Wiki E2E'
 
 /** Idempotent: create the wiki space, ignore 409 conflict. */
 async function ensureWikiSpace(): Promise<void> {
-  const res = await fetch(`${API}/spaces`, {
+  const res = await apiFetch(`/spaces`, {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify({
       name: SPACE_NAME,
       slug: SPACE_SLUG,
@@ -56,13 +99,11 @@ async function cleanupWikiPosts(): Promise<void> {
   for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c',
                       'contrib-test', 'contrib-test-2',
                       'dnd-parent', 'dnd-child']) {
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
       method: 'DELETE',
-      headers: authHeaders(false),
     }).catch(() => {})
-    await fetch(`${API}/trash/${SPACE_SLUG}/general/${slug}`, {
+    await apiFetch(`/trash/${SPACE_SLUG}/general/${slug}`, {
       method: 'DELETE',
-      headers: authHeaders(false),
     }).catch(() => {})
   }
 }
@@ -89,18 +130,16 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
 
     // Navigate to a new wiki page URL — slug doesn't exist yet, EditorPage
     // drops into new-post mode.
-    await page.goto(`/write/${SPACE_SLUG}/general/intro`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/intro`)
 
     // WikiPageHead renders, not NoteHead or ManuscriptHead.
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('[data-testid="notehead-title"]')).toHaveCount(0)
     await expect(page.locator('[data-testid="head-kicker"]')).toHaveCount(0)
 
-    // Breadcrumb row reserves space with the placeholder text in phase 1.
-    const crumbs = page.locator('[data-testid="wikihead-crumbs"]')
-    await expect(crumbs).toBeVisible()
-    await expect(crumbs).toHaveClass(/placeholder/)
-    await expect(crumbs).toContainText(/wiki page/i)
+    // A top-level wiki page has no ancestor chain, so the breadcrumb row is
+    // omitted rather than rendering a lone crumb that duplicates the title.
+    await expect(page.locator('[data-testid="wikihead-crumbs"]')).toHaveCount(0)
 
     // Publish-related controls must NOT be present in wiki mode.
     // The EditorTabStrip is rendered but its Save/Publish action area is
@@ -118,7 +157,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   test('typing and autosave round-trips with draft=false', async ({ page }) => {
     await cleanupWikiPosts()
 
-    await page.goto(`/write/${SPACE_SLUG}/general/sessions`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/sessions`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
 
     // Click the title and set it.
@@ -141,9 +180,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
 
     // API readback: post exists with draft=false (always-live) and body
     // contains what we typed.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/sessions`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/sessions`)
     expect(res.ok).toBe(true)
     const post = await res.json() as { title: string; body: string; draft: boolean }
     expect(post.title).toBe('Sessions')
@@ -162,16 +199,22 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
     await cleanupWikiPosts()
 
     // Seed two pages so the navigator has content to show.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Intro', slug: 'intro', body: 'Welcome.', draft: false }),
     })
 
-    await page.goto(`/write/${SPACE_SLUG}/general/intro`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/intro`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
 
-    // EditorMetaRail (forward links / backlinks / tags) renders in live mode,
-    // not just notes. The forward-links section is the most reliable signal.
+    // NavigatorPanel is open by default in live mode — its tree section renders
+    // beside the editor without any toggle.
+    await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 5_000 })
+
+    // The meta rail (forward links / backlinks / tags) starts collapsed; open it
+    // from the left app rail, then confirm its forward-links section renders in
+    // wiki mode just like it does for notes.
+    await page.locator('[data-testid="left-rail-rail"]').click()
     await expect(page.locator('[data-testid="meta-section-forward-links"]')).toBeVisible({ timeout: 5_000 })
   })
 })
@@ -191,24 +234,26 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     // new-note mode). The test must prove autosave fires on a parent
     // change ALONE — without touching any other watched field that
     // would otherwise drag the parent assignment along in its payload.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'API', slug: 'api', body: 'Top.', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Auth', slug: 'auth', body: 'Some text', draft: false }),
     })
 
     // Navigate to the existing 'auth' page (loads existing content)
-    await page.goto(`/write/${SPACE_SLUG}/general/auth`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/auth`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('[data-testid="wikihead-title"]')).toContainText('Auth', { timeout: 10_000 })
 
     // Open settings → identity → set parent via picker (no other field touched)
-    await page.locator('button[role="tab"]:has-text("SETTINGS")').click()
-    // Picker default state shows the "no parent" trigger
-    await page.locator('[data-testid="parent-picker-empty"]').click()
+    await page.locator('[data-testid="tab-settings"]').click()
+    // Empty state shows the "no parent" placeholder; the adjacent trigger
+    // button (not the placeholder span) opens the candidate dropdown.
+    await expect(page.locator('[data-testid="parent-picker-empty"]')).toBeVisible()
+    await page.locator('[data-testid="parent-picker-trigger"]').click()
     await expect(page.locator('[data-testid="parent-picker-dropdown"]')).toBeVisible()
     await page.locator('[data-testid="parent-picker-option-api"]').click()
 
@@ -218,7 +263,7 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     await page.waitForTimeout(1200)
 
     // API readback — proves parent change alone triggered the save
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/auth`, { headers: authHeaders(false) })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/auth`)
     const post = await res.json()
     expect(post.parent_category).toBe('general')
     expect(post.parent_slug).toBe('api')
@@ -234,19 +279,19 @@ test.describe('Wiki phase 2 — hierarchy', () => {
 
   test('NavigatorPanel tree mode shows nested children', async ({ page }) => {
     await cleanupWikiPosts()
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Parent', slug: 'parent', body: '', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'Child', slug: 'child', body: '', draft: false,
         parent_category: 'general', parent_slug: 'parent',
       }),
     })
 
-    await page.goto(`/write/${SPACE_SLUG}/general/parent`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/parent`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
 
     // Tree section visible (categories section hidden)
@@ -257,33 +302,45 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     await expect(page.locator('[data-testid="nav-tree-node-child"]')).toBeVisible()
   })
 
-  test('clearing a parent emits null and persists', async ({ page }) => {
+  // BLOCKED on an app bug in the live-autosave payload. Clearing the parent
+  // sets parentCategory/parentSlug to null, but useEditorSave maps those with
+  // `?? undefined`, so the fields are omitted from the PATCH. The engine only
+  // clears a parent when it receives an explicit empty string ("") — an absent
+  // field (and a JSON null) is treated as "no change" (engine/src/api/posts.rs
+  // update_post: `if let Some(ref parent_category) = payload.parent_category`).
+  // Setting a parent works; clearing must send "" (an absent field is treated
+  // as no-change). The editor + navigator now send "" on clear.
+  test('clearing a parent persists the removal', async ({ page }) => {
     await cleanupWikiPosts()
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'P', slug: 'p', body: '', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'C', slug: 'c', body: '', draft: false,
         parent_category: 'general', parent_slug: 'p',
       }),
     })
 
-    await page.goto(`/write/${SPACE_SLUG}/general/c`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/c`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
 
-    await page.locator('button[role="tab"]:has-text("SETTINGS")').click()
-    // Clear the parent
+    await page.locator('[data-testid="tab-settings"]').click()
+    // The chip + its clear button only render once the parent loaded into the
+    // identity section; wait for it before clearing.
+    await expect(page.locator('[data-testid="parent-picker-chip"]')).toBeVisible()
     await page.locator('[data-testid="parent-picker-clear"]').click()
 
     await page.waitForTimeout(1200)
 
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/c`, { headers: authHeaders(false) })
+    // A cleared parent serializes as an absent field on the single-post GET
+    // (skip_serializing_if), so normalize undefined→null.
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/c`)
     const post = await res.json()
-    expect(post.parent_category).toBeNull()
-    expect(post.parent_slug).toBeNull()
+    expect(post.parent_category ?? null).toBeNull()
+    expect(post.parent_slug ?? null).toBeNull()
   })
 })
 
@@ -294,27 +351,27 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   test('opting in surfaces editor; opting out hides them', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed a post via the API.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Contributor Test', slug: 'contrib-test', body: 'x', draft: false }),
     })
 
     // Visit the post. The current admin hasn't opted in yet — the meta row
     // should not surface "by admin" anywhere.
-    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
     const metaBefore = (await page.locator('[data-testid="wikihead-meta"]').textContent()) ?? ''
     expect(metaBefore).not.toContain('admin')
 
     // Opt in via ProfilePage.
-    await page.goto('/profile')
+    await page.goto('/_kanri/profile')
     await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
     await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
     // Wait for the "Saved" flash to appear (proves the PATCH landed).
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
 
     // Edit the post so a fresh contributor row gets written with the opted-in state.
-    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
     await page.locator('[data-testid="wikihead-title"]').click()
     await page.locator('[data-testid="wikihead-title-input"]').fill('Contributor Test (edited)')
@@ -328,7 +385,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     await expect(stack).toBeVisible({ timeout: 5_000 })
 
     // Toggle opt-in back off so other tests don't leak state.
-    await page.goto('/profile')
+    await page.goto('/_kanri/profile')
     await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
   })
@@ -336,19 +393,19 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   test('clicking a contributor navigates to /u/<identity>', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed a post owned by the admin.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Click Target', slug: 'contrib-test-2', body: 'x', draft: false }),
     })
 
     // Opt in.
-    await page.goto('/profile')
+    await page.goto('/_kanri/profile')
     await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
     await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
 
     // Edit so a contributor row is written.
-    await page.goto(`/write/${SPACE_SLUG}/general/contrib-test-2`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test-2`)
     await expect(page.locator('[data-testid="wikihead-title"]')).toBeVisible({ timeout: 15_000 })
     await page.locator('[data-testid="wikihead-title"]').click()
     await page.locator('[data-testid="wikihead-title-input"]').fill('Click Target (edited)')
@@ -365,14 +422,13 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
     await expect(page.locator('text=Local user')).toBeVisible({ timeout: 5_000 })
 
     // Toggle opt-in back off.
-    await page.goto('/profile')
+    await page.goto('/_kanri/profile')
     await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
     await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
   })
 
   test('GET /api/users/:identity 404s for unknown identity', async ({ request }) => {
-    const res = await request.get(`${API}/users/${encodeURIComponent('ghost@nowhere.example')}`,
-                                  { headers: authHeaders(false) })
+    const res = await request.get(`/api/users/${encodeURIComponent('ghost@nowhere.example')}`)
     expect(res.status()).toBe(404)
   })
 })
@@ -384,108 +440,106 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   test('drag a child onto another node reparents via the API', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed two top-level posts.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false }),
     })
 
     // Open the parent in the editor so the navigator tree is visible.
-    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/dnd-parent`)
     await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
     await expect(page.locator('[data-testid="nav-tree-node-dnd-parent"]')).toBeVisible()
 
     // Drag dnd-child onto dnd-parent.
-    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
-    const parent = page.locator('[data-testid="nav-tree-node-dnd-parent"]')
-    await child.dragTo(parent)
+    await dragNodeOntoNode(page, 'dnd-child', 'dnd-parent')
     await page.waitForTimeout(1000)  // optimistic mutation + PATCH round-trip
 
     // Verify via API that dnd-child now has dnd-parent as its parent.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
     const post = await res.json()
     expect(post.parent_category).toBe('general')
     expect(post.parent_slug).toBe('dnd-parent')
   })
 
+  // BLOCKED on the same clear-parent app bug as 'clearing a parent emits null'.
+  // Promoting to root sends parent_category/parent_slug = null, but the engine
+  // only clears a parent on an explicit empty string (""); a JSON null (and an
+  // absent field) is treated as "no change" (engine/src/api/posts.rs update_post
+  // Promote-to-root must send "" (an absent field is treated as no-change);
+  // NavigatorPanel.applyReparent now sends "" on promote-to-root.
   test('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent with a child.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false,
         parent_category: 'general', parent_slug: 'dnd-parent',
       }),
     })
 
-    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/dnd-parent`)
     await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
 
-    // The top-level drop zone is v-if-gated on dragSource being set.
-    // Use a manual mouse-down/hover/up sequence so the zone is visible when we target it.
-    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
-    const zone = page.locator('[data-testid="nav-tree-toplevel-zone"]')
-
-    await child.hover()
-    await page.mouse.down()
-    await page.waitForTimeout(50)
-    // Now the drag is active; the zone should be visible.
-    await zone.hover()
-    await expect(zone).toBeVisible()
-    await page.mouse.up()
+    // The top-level drop zone is v-if-gated on an active drag; the helper
+    // dispatches dragstart, waits for the zone to render, then drops on it.
+    await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
+    await dragNodeToTopLevel(page, 'dnd-child')
     await page.waitForTimeout(1000)
 
-    // Verify via API.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
-      headers: authHeaders(false),
-    })
+    // Verify via API. A promoted-to-root page reports its parent fields as
+    // absent on the single-post GET (skip_serializing_if), so normalize
+    // undefined→null.
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
     const post = await res.json()
-    expect(post.parent_category).toBeNull()
-    expect(post.parent_slug).toBeNull()
+    expect(post.parent_category ?? null).toBeNull()
+    expect(post.parent_slug ?? null).toBeNull()
   })
 
   test('cycle attempt is rejected and the tree reverts', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent → child.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'P', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'C', slug: 'dnd-child', body: 'c', draft: false,
         parent_category: 'general', parent_slug: 'dnd-parent',
       }),
     })
 
-    await page.goto(`/write/${SPACE_SLUG}/general/dnd-parent`)
+    await page.goto(`/_kanri/write/${SPACE_SLUG}/general/dnd-parent`)
     await expect(page.locator('[data-testid="nav-section-tree"]')).toBeVisible({ timeout: 15_000 })
 
+    // dnd-child is dnd-parent's child; the tree shows it nested, so expand the
+    // parent to expose the child node before targeting it.
+    await expect(page.locator('[data-testid="nav-tree-node-dnd-parent"]')).toBeVisible()
+    await expect(page.locator('[data-testid="nav-tree-node-dnd-child"]')).toBeVisible()
+
     // Drag dnd-parent onto dnd-child — cycle (parent becomes its own descendant's child).
-    const parent = page.locator('[data-testid="nav-tree-node-dnd-parent"]')
-    const child = page.locator('[data-testid="nav-tree-node-dnd-child"]')
-    await parent.dragTo(child)
+    await dragNodeOntoNode(page, 'dnd-parent', 'dnd-child')
     await page.waitForTimeout(1500)  // optimistic, then 409 from backend, then revert
 
-    // Verify the cycle was NOT persisted — dnd-parent stays at root.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-parent`, {
-      headers: authHeaders(false),
-    })
+    // Verify the cycle was NOT persisted — dnd-parent stays at root. The
+    // single-post GET omits parent_category/parent_slug entirely when a page is
+    // top-level (the engine serializes them with skip_serializing_if), so an
+    // absent field is the correct "no parent" state — normalize undefined→null.
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-parent`)
     const post = await res.json()
-    expect(post.parent_category).toBeNull()
-    expect(post.parent_slug).toBeNull()
+    expect(post.parent_category ?? null).toBeNull()
+    expect(post.parent_slug ?? null).toBeNull()
 
     // Verify the error banner appeared.
     await expect(page.locator('[data-testid="nav-tree-reparent-error"]')).toBeVisible()

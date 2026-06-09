@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Space Editor', () => {
   // smoke test
   test('changing name marks as unsaved', async ({ page }) => {
-    await page.goto('/_kanri/spaces/example')
+    await page.goto('/_kanri/admin/spaces/example')
     await expect(page.getByText('Info')).toBeVisible()
 
     const nameInput = page.locator('input').first()
@@ -15,7 +15,7 @@ test.describe('Space Editor', () => {
   })
 
   test('space description change saves and persists after reload', async ({ page }) => {
-    await page.goto('/_kanri/spaces/example')
+    await page.goto('/_kanri/admin/spaces/example')
     await expect(page.getByText('Info')).toBeVisible()
 
     // Find the description/slug field — use the second input after the name field

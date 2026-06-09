@@ -1,27 +1,26 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const THEME_NAME = 'e2e-font-test'
 
 test.describe('Theme Fonts - Custom theme', () => {
   test.beforeAll(async ({ request }) => {
-    await request.post(`${API}/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME_NAME, from: 'vanilla-base' },
     })
   })
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`${API}/themes/${THEME_NAME}`)
+    await request.delete(`/api/themes/${THEME_NAME}`)
   })
 
   test('font list in theme editor UI', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME_NAME}`)
+    await page.goto(`/_kanri/admin/themes/${THEME_NAME}/edit`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
     // Switch to Typography group tab (labeled "Type")
     await page.getByRole('button', { name: 'Type' }).click()
 
-    // Font management section should be visible
-    await expect(page.getByText('Font Family')).toBeVisible({ timeout: 5_000 })
+    // Font management section should be visible (Select tab shows the picker)
+    await expect(page.getByText('Font family')).toBeVisible({ timeout: 5_000 })
   })
 })

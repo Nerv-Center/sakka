@@ -1,26 +1,30 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 const THEME = 'e2e-save-test'
-const PORT = process.env.TEST_PORT || '4445'
-const API = `http://localhost:${PORT}/api`
 
 test.describe('Theme Editor - Save Persistence', () => {
   test.beforeAll(async ({ request }) => {
-    await request.post(`${API}/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME, from: 'vanilla-base' },
     })
   })
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`${API}/themes/${THEME}`)
+    await request.delete(`/api/themes/${THEME}`)
   })
 
   test('reset discards unsaved changes', async ({ page }) => {
-    await page.goto(`/_kanri/themes/${THEME}`)
+    await page.goto(`/_kanri/admin/themes/${THEME}/edit`)
     await expect(page.locator('.ui-editor')).toBeVisible()
 
-    // Read the current saved color (fg is in the default Colors group)
-    const hexInput = page.locator('input[data-var="fg"]')
+    // Colors is the default group. Drill into the Site scope, whose detail
+    // exposes the site palette as hex text inputs (no data-var hooks anymore).
+    const siteCard = page.locator('.color-scope-card', { hasText: 'Site' })
+    await expect(siteCard).toBeVisible({ timeout: 10_000 })
+    await siteCard.click()
+
+    // First palette field (foreground). The detail wraps each hex input in .pl-9.
+    const hexInput = page.locator('.pl-9 input[type="text"]').first()
     await expect(hexInput).toBeVisible({ timeout: 10_000 })
     const savedColor = await hexInput.inputValue()
 

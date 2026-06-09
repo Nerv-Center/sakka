@@ -1,11 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Auth is cookie-based (sakka_session) — the storageState from global-setup
 // injects it automatically into every test context. We don't need to read the
 // auth state manually; all request fixture calls are already authenticated.
-
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
 
 test.describe('Editor Phase 3 — new chrome', () => {
   // Unique slug per test run to avoid cross-run contamination in the test DB.
@@ -14,8 +11,8 @@ test.describe('Editor Phase 3 — new chrome', () => {
   test.afterAll(async ({ request }) => {
     // Soft-delete then permanently remove the test post, ignoring errors so
     // cleanup never causes a secondary failure.
-    await request.delete(`${API}/spaces/example/general/posts/${slug}`).catch(() => {})
-    await request.delete(`${API}/trash/example/general/${slug}`).catch(() => {})
+    await request.delete(`/api/spaces/example/general/posts/${slug}`).catch(() => {})
+    await request.delete(`/api/trash/example/general/${slug}`).catch(() => {})
   })
 
   test('full workflow: write -> tabs -> settings -> publish via confirmation modal', async ({ page, request }) => {
@@ -37,7 +34,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
       'culpa qui officia deserunt mollit anim id est laborum.',
     ].join('\n')
 
-    const createRes = await request.post(`${API}/spaces/example/general/posts`, {
+    const createRes = await request.post(`/api/spaces/example/general/posts`, {
       data: {
         title: 'Initial title',
         body: longBody,
@@ -125,7 +122,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
     // Poll the API until the title change reaches the server
     await expect.poll(
       async () => {
-        const res = await request.get(`${API}/spaces/example/general/posts/${slug}`)
+        const res = await request.get(`/api/spaces/example/general/posts/${slug}`)
         if (!res.ok()) return null
         const data = await res.json()
         return data.title
@@ -134,7 +131,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
     ).toBe('Phase 3 E2E Test Post')
 
     // Confirm the tag was persisted and the post is still a draft
-    const draftRes = await request.get(`${API}/spaces/example/general/posts/${slug}`)
+    const draftRes = await request.get(`/api/spaces/example/general/posts/${slug}`)
     expect(draftRes.ok()).toBe(true)
     const draftData = await draftRes.json()
     expect(draftData.tags).toContain('e2e-phase-3')
@@ -156,7 +153,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
     // ── Verify publish via API ────────────────────────────────────────────────
     await expect.poll(
       async () => {
-        const res = await request.get(`${API}/spaces/example/general/posts/${slug}`)
+        const res = await request.get(`/api/spaces/example/general/posts/${slug}`)
         if (!res.ok()) return null
         const data = await res.json()
         return data.draft
@@ -164,7 +161,7 @@ test.describe('Editor Phase 3 — new chrome', () => {
       { timeout: 10000, intervals: [500, 1000, 1000, 2000] },
     ).toBe(false)
 
-    const publishedRes = await request.get(`${API}/spaces/example/general/posts/${slug}`)
+    const publishedRes = await request.get(`/api/spaces/example/general/posts/${slug}`)
     expect(publishedRes.ok()).toBe(true)
     const published = await publishedRes.json()
     expect(published.draft).toBe(false)

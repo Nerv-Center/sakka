@@ -1,37 +1,15 @@
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect } from './fixtures'
+import { apiFetch } from './_helpers'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const MODULE_NAME = 'e2e-test-module'
-
-function adminToken(): string {
-  const state = JSON.parse(
-    readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'),
-  )
-  const origin = state.origins?.find((o: { origin: string }) => o.origin.includes('localhost'))
-  const entry = origin?.localStorage?.find((e: { name: string }) => e.name === 'sakka_token')
-  if (!entry) throw new Error('No sakka_token found in auth state')
-  return entry.value as string
-}
-
-async function adminDelete(path: string) {
-  await fetch(`${API}${path}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${adminToken()}` },
-  }).catch(() => {})
-}
 
 test.describe('Library', () => {
   // Tests share the same module — must run serially to avoid overwrites
   test.describe.configure({ mode: 'serial' })
   test.afterAll(async () => {
-    // Clean up test module if it exists (use Node.js fetch to avoid disposed context)
-    await adminDelete(`/lib/${MODULE_NAME}`)
+    // Clean up test module if it exists (cookie-authed fetch via _helpers,
+    // so it works outside a Playwright request context).
+    await apiFetch(`/lib/${MODULE_NAME}`, { method: 'DELETE' }).catch(() => {})
   })
 
   test('create a new module via UI', async ({ page }) => {
@@ -49,11 +27,11 @@ test.describe('Library', () => {
 
   test('open module editor and verify content loads', async ({ page }) => {
     // Ensure module exists
-    await page.request.put(`${API}/lib/${MODULE_NAME}`, {
+    await page.request.put(`/api/lib/${MODULE_NAME}`, {
       data: { content: '#let test-fn() = [Test output]' },
     })
 
-    await page.goto(`/_kanri/library/${MODULE_NAME}`)
+    await page.goto(`/_kanri/admin/library/${MODULE_NAME}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.cm-content')).toContainText('test-fn')
 
@@ -62,11 +40,11 @@ test.describe('Library', () => {
   })
 
   test('edit and save module content', async ({ page }) => {
-    await page.request.put(`${API}/lib/${MODULE_NAME}`, {
+    await page.request.put(`/api/lib/${MODULE_NAME}`, {
       data: { content: '#let old-func() = [old]' },
     })
 
-    await page.goto(`/_kanri/library/${MODULE_NAME}`)
+    await page.goto(`/_kanri/admin/library/${MODULE_NAME}`)
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 
     // Clear and type new content
@@ -87,7 +65,7 @@ test.describe('Library', () => {
 
   test('delete module from library page', async ({ page }) => {
     // Create a module to delete
-    await page.request.put(`${API}/lib/to-delete`, {
+    await page.request.put(`/api/lib/to-delete`, {
       data: { content: '#let temp() = [temp]' },
     })
 
@@ -124,7 +102,7 @@ test.describe('Library', () => {
 
   test('install bundle through Browse tab UI', async ({ page }) => {
     // Ensure datify is not installed
-    await page.request.delete(`${API}/lib/datify`).catch(() => {})
+    await page.request.delete(`/api/lib/datify`).catch(() => {})
 
     await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
@@ -145,6 +123,6 @@ test.describe('Library', () => {
     await expect(page.getByText('datify.typ')).toBeVisible()
 
     // Cleanup
-    await page.request.delete(`${API}/lib/datify`)
+    await page.request.delete(`/api/lib/datify`)
   })
 })

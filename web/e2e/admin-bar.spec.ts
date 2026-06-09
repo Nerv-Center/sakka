@@ -1,10 +1,8 @@
-import { test, expect } from '@playwright/test'
-
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+import { test, expect } from './fixtures'
 
 async function triggerBuild(request: any) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const res = await request.post(`${API}/build`)
+    const res = await request.post('/api/build')
     if (res.ok()) return
     if (attempt < 4) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)))
     else {
@@ -49,7 +47,7 @@ test.describe('Admin controls — authenticated', () => {
     await expect(editLink).toBeVisible({ timeout: 5000 })
     await expect(editLink).toContainText('Edit this page')
     await editLink.click()
-    await expect(page).toHaveURL(/\/_kanri\/editor\//)
+    await expect(page).toHaveURL(/\/_kanri\/write\//)
   })
 
   test('dashboard link on homepage', async ({ page }) => {

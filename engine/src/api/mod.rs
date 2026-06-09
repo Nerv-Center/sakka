@@ -52,6 +52,36 @@ const AUTH_BURST: u32 = 100_000;
 #[cfg(test)]
 const WRITE_BURST: u32 = 100_000;
 
+/// Burst budget for local development / e2e (`[server] dev_mode`). Mirrors the
+/// `cfg(test)` inflation above, which only reaches the `cargo test` binary — the
+/// e2e suite runs the release binary, where the production burst would otherwise
+/// throttle its write-heavy flows (all workers share one loopback bucket).
+/// Production keeps the base budget; dev_mode is off in production.
+const DEV_MODE_BURST: u32 = 100_000;
+
+/// The rate-limit burst to actually use: `DEV_MODE_BURST` under `dev_mode`,
+/// otherwise `base`.
+fn effective_burst(dev_mode: bool, base: u32) -> u32 {
+    if dev_mode { DEV_MODE_BURST } else { base }
+}
+
+#[cfg(test)]
+mod rate_limit_burst_tests {
+    use super::{effective_burst, DEV_MODE_BURST};
+
+    #[test]
+    fn effective_burst_inflates_only_under_dev_mode() {
+        // Production (dev_mode off) keeps the base budget unchanged.
+        assert_eq!(effective_burst(false, 60), 60);
+        assert_eq!(effective_burst(false, 600), 600);
+        // dev_mode inflates to the relaxed budget so the e2e suite (one shared
+        // loopback bucket) isn't throttled on write-heavy flows.
+        assert_eq!(effective_burst(true, 60), DEV_MODE_BURST);
+        assert_eq!(effective_burst(true, 600), DEV_MODE_BURST);
+        assert!(DEV_MODE_BURST > 60);
+    }
+}
+
 pub mod access;
 pub mod addons;
 pub mod api_tokens_handler;
@@ -393,11 +423,15 @@ pub fn router(state: ApiState) -> Router {
     // it's under a megabyte. Periodic eviction is not wired up — if memory
     // becomes a concern in long-running deployments, call
     // `config.limiter().retain_recent()` from a background task.
+    // Local-dev / e2e (dev_mode) runs the release binary but shares one loopback
+    // bucket across all workers; inflate the burst so legitimate write-heavy
+    // flows aren't throttled. Production (dev_mode off) keeps the base budget.
+    let dev_mode = state.dev_mode;
     let general_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
             .key_extractor(PeerIpOrLoopback)
             .per_millisecond(100)   // 10 tokens/sec replenish
-            .burst_size(GENERAL_BURST)
+            .burst_size(effective_burst(dev_mode, GENERAL_BURST))
             .finish()
             .expect("governor general config: non-zero quota"),
     );
@@ -405,7 +439,7 @@ pub fn router(state: ApiState) -> Router {
         GovernorConfigBuilder::default()
             .key_extractor(PeerIpOrLoopback)
             .per_second(90)         // 1 token / 90s = ~10 / 15min sustained
-            .burst_size(AUTH_BURST)
+            .burst_size(effective_burst(dev_mode, AUTH_BURST))
             .finish()
             .expect("governor auth config: non-zero quota"),
     );
@@ -413,7 +447,7 @@ pub fn router(state: ApiState) -> Router {
         GovernorConfigBuilder::default()
             .key_extractor(PeerIpOrLoopback)
             .per_second(1)          // 60/min sustained
-            .burst_size(WRITE_BURST)
+            .burst_size(effective_burst(dev_mode, WRITE_BURST))
             .methods(vec![Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
             .finish()
             .expect("governor write config: non-zero quota"),

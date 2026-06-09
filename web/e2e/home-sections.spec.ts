@@ -1,20 +1,39 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
-/** Wait for a home-sections PUT to complete. */
+// The home-sections editor is now the "Portal" tab of the theme workspace at
+// /admin/themes/:slug/portal. Its Content tab still renders the same section
+// cards (.section-card / .section-type-badge / .add-section-btn) and Move/Remove
+// controls. Saving persists via PUT /portal/config (then triggers a rebuild).
+// vanilla-base is the default theme, so its portal config is the home page.
+const PORTAL = '/_kanri/admin/themes/vanilla-base/portal'
+
+/**
+ * Wait for the portal editor to finish its async load. The section cards and the
+ * add-section buttons only render once getHomeSections/getPortalConfig resolve
+ * (inside v-else after the loading state), so counting cards before this settles
+ * races the load and reads a stale (often empty) count.
+ */
+async function waitForPortalLoaded(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Portal' })).toBeVisible()
+  // The add-section toolbar is part of the loaded Content tab.
+  await expect(page.locator('.add-section-btn', { hasText: 'Text Block' })).toBeVisible({ timeout: 10_000 })
+}
+
+/** Wait for a portal-config PUT to complete, then for the Save button to settle. */
 async function clickSaveAndWait(page: Page) {
-  const resp = page.waitForResponse(r => r.url().includes('/home-sections') && r.request().method() === 'PUT')
+  const resp = page.waitForResponse(r => r.url().includes('/portal/config') && r.request().method() === 'PUT')
   await page.getByRole('button', { name: 'Save' }).click()
   await resp
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled({ timeout: 10_000 })
 }
 
 test.describe('Home Sections', { tag: '@heavy' }, () => {
-  // All tests modify the same shared home-sections config — must run serially
+  // All tests modify the same shared portal config — must run serially
   test.describe.configure({ mode: 'serial' })
 
   test('add section creates a new card', async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await page.goto(PORTAL)
+    await waitForPortalLoaded(page)
 
     const cardsBefore = await page.locator('.section-card').count()
 
@@ -27,6 +46,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await clickSaveAndWait(page)
 
     await page.reload()
+    await waitForPortalLoaded(page)
     await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
 
     // Cleanup: remove and save
@@ -36,30 +56,32 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
   })
 
   test('remove section removes the card', async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await page.goto(PORTAL)
+    await waitForPortalLoaded(page)
+
+    const countBaseline = await page.locator('.section-card').count()
 
     // Add a section first and persist it
     await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
-    const countAfterAdd = await page.locator('.section-card').count()
-    expect(countAfterAdd).toBeGreaterThan(0)
+    await expect(page.locator('.section-card')).toHaveCount(countBaseline + 1)
     await clickSaveAndWait(page)
 
     // Remove the last section
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
 
-    await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
+    await expect(page.locator('.section-card')).toHaveCount(countBaseline)
 
     await clickSaveAndWait(page)
 
     await page.reload()
-    await expect(page.locator('.section-card')).toHaveCount(countAfterAdd - 1)
+    await waitForPortalLoaded(page)
+    await expect(page.locator('.section-card')).toHaveCount(countBaseline)
   })
 
   test('add section and save persists', async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await page.goto(PORTAL)
+    await waitForPortalLoaded(page)
 
     const countBefore = await page.locator('.section-card').count()
 
@@ -70,7 +92,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await clickSaveAndWait(page)
 
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await waitForPortalLoaded(page)
     await expect(page.locator('.section-card')).toHaveCount(countBefore + 1)
     await expect(page.locator('.section-type-badge', { hasText: 'Text Block' }).last()).toBeVisible()
 
@@ -82,8 +104,8 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
   })
 
   test('reorder sections with move buttons', async ({ page }) => {
-    await page.goto('/_kanri/home-sections')
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await page.goto(PORTAL)
+    await waitForPortalLoaded(page)
 
     const countBefore = await page.locator('.section-card').count()
 
@@ -107,7 +129,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await clickSaveAndWait(page)
 
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Home Page' })).toBeVisible()
+    await waitForPortalLoaded(page)
     const reloadedBadges = page.locator('.section-type-badge')
     await expect(reloadedBadges.nth(firstIdx)).toHaveText('Text Block')
     await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero Banner')

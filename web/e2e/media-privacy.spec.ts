@@ -3,26 +3,31 @@
  * is_private correctly for both authenticated and anonymous access, and
  * that the PUT /api/media/visibility/{path} toggle makes the change live.
  *
- * Auth pattern: sakka_session cookie from globalSetup (.auth/state.json).
- * All Node-side fetch() calls inject the cookie explicitly; anonymous fetch
- * calls deliberately omit it to verify the 404 gate.
+ * Auth pattern: the current worker's admin sakka_session cookie, carried by
+ * apiFetch()/cookie() (from ./_helpers) against that worker's isolated server.
+ * Authenticated media reads inject the cookie explicitly; anonymous fetch calls
+ * deliberately omit it to verify the 404 gate.
  *
  * Media is served at /media/{path}, not /api/media/.
  * Visibility toggle: PUT /api/media/visibility/{path}  (static-segment first).
  */
 
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect, workerServer } from './fixtures'
+import { apiBase, apiFetch, cookie } from './_helpers'
 import { deflateSync } from 'zlib'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
+/** Bare site origin for the current worker (media is served at /media/{path},
+ *  not under /api). */
+function siteBase(): string {
+  return workerServer().baseURL
+}
 
 // Unique suffix so parallel runs don't collide on space names or filenames.
-const SUFFIX = Date.now()
+// Two playwright workers are separate processes; Date.now() alone can collide
+// when both import this module in the same millisecond, producing identical
+// space slugs and a UNIQUE-constraint 500 on the second create. Mixing in the
+// process id makes each worker's slugs distinct.
+const SUFFIX = `${Date.now()}-${process.pid}`
 
 // Space slugs are auto-derived from names via slug::slugify on the server.
 // "Media Privacy Private NNN" → "media-privacy-private-nnn"
@@ -67,32 +72,11 @@ const PNG_BYTES: Buffer = Buffer.concat([
   pngChunk('IEND', Buffer.alloc(0)),
 ])
 
-// ── Auth helpers ──────────────────────────────────────────────────────────────
-
-function sessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
-}
-
-function authHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Cookie: sessionCookie(),
-  }
-}
-
 // ── Space lifecycle ───────────────────────────────────────────────────────────
 
 async function ensureSpace(name: string, visibility: 'public' | 'private'): Promise<void> {
-  const res = await fetch(`${API}/spaces`, {
+  const res = await apiFetch('/spaces', {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify({ name, space_type: 'blog', visibility }),
   })
   // 409 = already exists from a prior run — that's fine.
@@ -112,9 +96,11 @@ async function uploadToSpace(spaceSlug: string, filename: string): Promise<strin
   form.append('space', spaceSlug)
   form.append('file', new Blob([PNG_BYTES], { type: 'image/png' }), filename)
 
-  const res = await fetch(`${API}/media`, {
+  // Raw fetch (not apiFetch): multipart must set its own boundary, so we can't
+  // force a JSON Content-Type. Carry the worker admin cookie explicitly.
+  const res = await fetch(`${apiBase()}/media`, {
     method: 'POST',
-    headers: { Cookie: sessionCookie() },  // no Content-Type — let fetch set multipart boundary
+    headers: { Cookie: cookie() },  // no Content-Type — let fetch set multipart boundary
     body: form,
   })
   if (!res.ok) {
@@ -124,10 +110,7 @@ async function uploadToSpace(spaceSlug: string, filename: string): Promise<strin
 }
 
 async function deleteMedia(storedPath: string): Promise<void> {
-  await fetch(`${API}/media/${encodeURIComponent(storedPath)}`, {
-    method: 'DELETE',
-    headers: authHeaders(false),
-  }).catch(() => {})
+  await apiFetch(`/media/${encodeURIComponent(storedPath)}`, { method: 'DELETE' }).catch(() => {})
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -146,15 +129,15 @@ test.describe('Media privacy gate', () => {
 
     try {
       // Authenticated member can fetch the file.
-      const authedRes = await fetch(`${BASE_URL}/media/${storedPath}`, {
-        headers: { Cookie: sessionCookie() },
+      const authedRes = await fetch(`${siteBase()}/media/${storedPath}`, {
+        headers: { Cookie: cookie() },
       })
       expect(authedRes.status).toBe(200)
       const body = await authedRes.arrayBuffer()
       expect(body.byteLength).toBeGreaterThan(0)
 
       // Anonymous fetch (no cookie) is blocked — 404 (no existence oracle).
-      const anonRes = await fetch(`${BASE_URL}/media/${storedPath}`)
+      const anonRes = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonRes.status).toBe(404)
     } finally {
       await deleteMedia(storedPath)
@@ -169,7 +152,7 @@ test.describe('Media privacy gate', () => {
 
     try {
       // Anonymous fetch must succeed for public files.
-      const anonRes = await fetch(`${BASE_URL}/media/${storedPath}`)
+      const anonRes = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonRes.status).toBe(200)
       const body = await anonRes.arrayBuffer()
       expect(body.byteLength).toBeGreaterThan(0)
@@ -186,13 +169,12 @@ test.describe('Media privacy gate', () => {
 
     try {
       // Starting state: private space → is_private=true → 404 for anon.
-      const anonBefore = await fetch(`${BASE_URL}/media/${storedPath}`)
+      const anonBefore = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonBefore.status).toBe(404)
 
       // Toggle to public.
-      const togglePublic = await fetch(`${API}/media/visibility/${storedPath}`, {
+      const togglePublic = await apiFetch(`/media/visibility/${storedPath}`, {
         method: 'PUT',
-        headers: authHeaders(),
         body: JSON.stringify({ is_private: false }),
       })
       expect(togglePublic.status).toBe(200)
@@ -200,13 +182,12 @@ test.describe('Media privacy gate', () => {
       expect(togglePublicBody.is_private).toBe(false)
 
       // Now the file is reachable anonymously.
-      const anonAfterPublic = await fetch(`${BASE_URL}/media/${storedPath}`)
+      const anonAfterPublic = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonAfterPublic.status).toBe(200)
 
       // Toggle back to private.
-      const togglePrivate = await fetch(`${API}/media/visibility/${storedPath}`, {
+      const togglePrivate = await apiFetch(`/media/visibility/${storedPath}`, {
         method: 'PUT',
-        headers: authHeaders(),
         body: JSON.stringify({ is_private: true }),
       })
       expect(togglePrivate.status).toBe(200)
@@ -214,12 +195,12 @@ test.describe('Media privacy gate', () => {
       expect(togglePrivateBody.is_private).toBe(true)
 
       // Anonymous is blocked again.
-      const anonAfterPrivate = await fetch(`${BASE_URL}/media/${storedPath}`)
+      const anonAfterPrivate = await fetch(`${siteBase()}/media/${storedPath}`)
       expect(anonAfterPrivate.status).toBe(404)
 
       // Authenticated member can still reach it.
-      const authedFinal = await fetch(`${BASE_URL}/media/${storedPath}`, {
-        headers: { Cookie: sessionCookie() },
+      const authedFinal = await fetch(`${siteBase()}/media/${storedPath}`, {
+        headers: { Cookie: cookie() },
       })
       expect(authedFinal.status).toBe(200)
     } finally {

@@ -1,7 +1,21 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page, type Locator } from './fixtures'
 import { pickSearchSelect } from './helpers'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+// NewPostModal auto-selects the space only when the user has exactly one
+// writable space (NewPostModal.vue: `spaces.length === 1`). An admin sees every
+// space, and a concurrent spec (e.g. notes-editor) can create another in the
+// shared test DB — then the modal shows the space picker instead of
+// auto-selecting. Select Example explicitly in that case so these
+// dashboard-launched tests stay robust under the parallel suite.
+async function ensureExampleSpace(page: Page, modal: Locator) {
+  const picker = modal.getByRole('button', { name: 'Select space...' })
+  const selected = modal.locator('button', { hasText: 'Example' }).first()
+  await expect(picker.or(selected)).toBeVisible({ timeout: 5_000 })
+  if (await picker.isVisible()) {
+    await pickSearchSelect(page, 'Select space...', 'Example')
+  }
+  await expect(selected).toBeVisible()
+}
 
 test.describe('New Post Modal', () => {
   test('dashboard: select space + category then navigate to editor', async ({ page }) => {
@@ -16,10 +30,11 @@ test.describe('New Post Modal', () => {
     const createBtn = modal.getByRole('button', { name: 'Create' })
     await expect(createBtn).toBeDisabled()
 
-    // Scaffold has only one space — auto-selected, so space shows "Example"
-    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+    // Ensure the Example space is selected (auto-selected when it is the only
+    // writable space; otherwise pick it from the modal's space picker).
+    await ensureExampleSpace(page, modal)
 
-    // Wait for categories to load after auto-selection
+    // Wait for categories to load after selection
     await page.waitForTimeout(500)
 
     // Pick category — scaffold has "general"
@@ -29,14 +44,18 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled()
     await createBtn.click()
 
-    // Should navigate to editor with space/category in URL
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/general$/, { timeout: 5000 })
+    // Should navigate to the editor with space/category in the URL. The modal
+    // pushes /editor/<space>/<cat>, which 301-redirects to the /write room.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/general$/, { timeout: 5000 })
 
     // Verify editor opened with correct space/category context
     await expect(page.locator('[data-testid="editor"], .cm-editor, textarea')).toBeVisible({ timeout: 5000 })
   })
 
   test('content page: pre-selects filtered space', { tag: '@smoke' }, async ({ page }) => {
+    // /_kanri/posts 301-redirects to /admin/posts (the scope-aware PostsPanel
+    // with no space scope). Its "New post" launcher carries a stable testid and
+    // only renders once a writable space is picked in the filter bar.
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
@@ -44,8 +63,8 @@ test.describe('New Post Modal', () => {
     await pickSearchSelect(page, 'All spaces', 'example')
     await page.waitForTimeout(300)
 
-    // Open the New Post modal
-    await page.getByRole('button', { name: 'New Post' }).click()
+    // Open the New Post modal from the panel's launcher.
+    await page.getByTestId('kanri-posts-new').click()
     const modal = page.locator('.fixed.inset-0')
     await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
@@ -90,10 +109,11 @@ test.describe('New Post Modal', () => {
     const modal = page.locator('.fixed.inset-0')
     await expect(modal.getByRole('heading', { name: 'New Post' })).toBeVisible()
 
-    // Scaffold has only one space — auto-selected, so space shows "Example"
-    await expect(modal.locator('button', { hasText: 'Example' }).first()).toBeVisible()
+    // Ensure the Example space is selected (auto-selected when it is the only
+    // writable space; otherwise pick it from the modal's space picker).
+    await ensureExampleSpace(page, modal)
 
-    // Wait for categories to load after auto-selection
+    // Wait for categories to load after selection
     await expect(modal.locator('button[title="New category"]')).toBeVisible({ timeout: 5_000 })
 
     // Click the "+" button to show new category input
@@ -110,14 +130,15 @@ test.describe('New Post Modal', () => {
     await expect(createBtn).toBeEnabled({ timeout: 3000 })
     await createBtn.click()
 
-    await expect(page).toHaveURL(/\/_kanri\/editor\/example\/e2e-modal-cat$/, { timeout: 5000 })
+    // /editor/<space>/<cat> 301-redirects to the /write room.
+    await expect(page).toHaveURL(/\/_kanri\/write\/example\/e2e-modal-cat$/, { timeout: 5000 })
 
     // Verify category was persisted to the backend
-    const catRes = await page.request.get(`${API}/spaces/example/categories`)
+    const catRes = await page.request.get(`/api/spaces/example/categories`)
     const cats = await catRes.json()
     expect(cats.some((c: { slug: string }) => c.slug === 'e2e-modal-cat')).toBe(true)
 
     // Cleanup: delete the category via authenticated request
-    await page.request.delete(`${API}/spaces/example/categories/e2e-modal-cat`)
+    await page.request.delete(`/api/spaces/example/categories/e2e-modal-cat`)
   })
 })

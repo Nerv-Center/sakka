@@ -1,229 +1,196 @@
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect } from './fixtures'
+import { seedPost, deletePost } from './_helpers'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
-const __dirname = dirname(fileURLToPath(import.meta.url))
-
-// Authoring a post needs a per-space write role; the bootstrap admin session
-// (granted space-admin on `example` in global-setup) supplies it. Dev-mode's
-// unauthenticated __dev__ admin is a system admin and is NOT a space writer.
-function authCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const c = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return c ? `sakka_session=${c.value}` : ''
-  } catch { return '' }
-}
-const COOKIE = authCookie()
-
-function api(path: string, init: RequestInit = {}) {
-  return fetch(`${API}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', Cookie: COOKIE, ...(init.headers as Record<string, string> ?? {}) },
-  })
-}
-
-async function createPost(slug: string, title: string) {
-  await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
-  // Retry up to 3 times (SQLite busy under parallel workers)
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
-    const res = await api(`/spaces/example/general/posts`, {
-      method: 'POST',
-      body: JSON.stringify({ title, slug, body: `= ${title}\n\nContent.\n`, draft: false }),
-    })
-    if (res.ok) return
-    if (res.status === 409) {
-      await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
-      continue
-    }
-    if (attempt === 2) throw new Error(`createPost(${slug}) failed: ${res.status}`)
-  }
-}
-
-async function deletePost(slug: string) {
-  await api(`/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
-}
+// The post editor moved to /_kanri/write/<space>/<cat>/<slug>. Its top chrome is
+// TopBar (workspace-path crumbs) + LeftAppRail (back/preview/outline buttons).
+// The address-bar path-seg buttons are now testid-tagged crumbs in TopBar; the
+// space/category crumbs navigate into the scope-primary shell's Posts panel for
+// that space (/s/<space>/posts). Slug rename moved out of the toolbar into the
+// editor's Settings tab (PostIdentitySection). New-post space/category selection
+// is the NewPostModal opened from a Posts/Write surface. These specs target the
+// current components, not the retired toolbar.
 
 async function openEditor(page: import('@playwright/test').Page, slug: string) {
-  await page.goto(`/_kanri/editor/example/general/${slug}`)
+  await page.goto(`/_kanri/write/example/general/${slug}`)
   await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
 }
 
-// --- Address bar navigation ---
+// --- TopBar workspace-path crumbs ---
 
 test.describe.serial('Editor toolbar address bar', () => {
   const SLUG = 'pathbar-e2e'
 
-  test.beforeAll(async () => { await createPost(SLUG, 'Pathbar E2E') })
+  test.beforeAll(async () => { await seedPost(SLUG, 'Pathbar E2E') })
   test.afterAll(async () => { await deletePost(SLUG) })
 
   test('shows space, category, and slug in toolbar', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
-    // Use title attributes to verify path-seg buttons exist
-    await expect(page.locator(`button[title="All posts in example"]`)).toBeVisible()
-    await expect(page.locator(`button[title*="general posts"]`)).toBeVisible()
-    // Slug text (not a button)
-    await expect(page.getByText(SLUG).first()).toBeVisible()
+    // TopBar crumbs carry stable testids; blog mode shows the space slug.
+    await expect(page.getByTestId('top-bar-crumb-space')).toHaveText('example')
+    await expect(page.getByTestId('top-bar-crumb-category')).toHaveText('general')
+    await expect(page.getByTestId('top-bar-crumb-slug')).toHaveText(SLUG)
   })
 
-  test('clicking space navigates to filtered posts', async ({ page }) => {
+  test('clicking space navigates to that space\'s posts', async ({ page }) => {
     await openEditor(page, SLUG)
-    await page.locator('button[title="All posts in example"]').click()
-    await expect(page).toHaveURL(/\/posts\?space=example/, { timeout: 5_000 })
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
-    // Verify the filter is active — the space dropdown should reflect the selected space
-    await expect(page.locator('button', { hasText: 'example' })).toBeVisible()
+    await page.getByTestId('top-bar-crumb-space').click()
+    // The crumb routes into the scope-primary shell's Posts panel for the space.
+    await expect(page).toHaveURL(/\/s\/example\/posts/, { timeout: 5_000 })
+    // The PostsPanel renders its count line and the scaffold post.
+    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('button', { name: 'Hello World' })).toBeVisible({ timeout: 5_000 })
   })
 
-  test('clicking category navigates to filtered posts', async ({ page }) => {
+  test('clicking category navigates to that space\'s posts (category filter in query)', async ({ page }) => {
     await openEditor(page, SLUG)
-    await page.locator('button[title*="general posts"]').click()
-    await expect(page).toHaveURL(/\/posts\?space=example&category=general/, { timeout: 5_000 })
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+    await page.getByTestId('top-bar-crumb-category').click()
+    await expect(page).toHaveURL(/\/s\/example\/posts\?.*category=general/, { timeout: 5_000 })
+    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
   })
 
-  test('back button navigates to unfiltered posts', { tag: '@smoke' }, async ({ page }) => {
+  test('back button navigates to the space posts panel', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
-    await page.locator('button[title="Back to posts"]').click()
-    await expect(page).toHaveURL(/\/posts$/, { timeout: 5_000 })
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
+    // Back lives on the LeftAppRail now (no "Back to posts" crumb). For a post in
+    // a space it returns to that space's Posts panel.
+    await page.getByTestId('left-rail-back').click()
+    await expect(page).toHaveURL(/\/s\/example\/posts$/, { timeout: 5_000 })
+    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
   })
 })
 
-// --- Content page query param filters ---
+// --- Posts panel content ---
 
-test.describe('Content page query param filters', () => {
-  test('space query param pre-filters', async ({ page }) => {
-    await page.goto('/_kanri/posts?space=example')
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
-    await expect(page.getByText('Hello World')).toBeVisible({ timeout: 5_000 })
+test.describe('Posts panel', () => {
+  test('house posts surface lists the scaffold post', async ({ page }) => {
+    // /_kanri/posts 301-redirects to /admin/posts, which renders the scope-aware
+    // PostsPanel with no space scope (the cross-space readable set).
+    await page.goto('/_kanri/posts')
+    await expect(page).toHaveURL(/\/admin\/posts/, { timeout: 5_000 })
+    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('button', { name: 'Hello World' })).toBeVisible({ timeout: 5_000 })
   })
 
-  test('space+category query params pre-filter', async ({ page }) => {
-    await page.goto('/_kanri/posts?space=example&category=general')
-    await expect(page.getByRole('heading', { name: 'Posts' })).toBeVisible()
-    await expect(page.getByText('Hello World')).toBeVisible({ timeout: 5_000 })
+  test('space posts panel lists the scaffold post', async ({ page }) => {
+    await page.goto('/_kanri/s/example/posts')
+    await expect(page.getByTestId('kanri-posts-count')).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByRole('button', { name: 'Hello World' })).toBeVisible({ timeout: 5_000 })
   })
 })
 
-// --- Inline slug editing (uses the toolbar's Rename slug button) ---
+// --- Slug editing (editor Settings tab → Identity section) ---
 
-test.describe.serial('Inline slug editing', () => {
+test.describe.serial('Slug editing', () => {
   const SLUG = 'slug-edit-e2e'
 
-  test.beforeAll(async () => { await createPost(SLUG, 'Slug Edit E2E') })
+  async function openIdentity(page: import('@playwright/test').Page) {
+    await openEditor(page, SLUG)
+    await page.getByTestId('tab-settings').click()
+    // Blog mode opens Settings on Publishing; switch to Identity.
+    await page.getByTestId('settings-nav-identity').click()
+  }
+
+  test.beforeAll(async () => { await seedPost(SLUG, 'Slug Edit E2E') })
   test.afterAll(async () => {
     await deletePost(SLUG)
     await deletePost('slug-edit-renamed')
   })
 
   test('rename button appears and opens inline input', { tag: '@smoke' }, async ({ page }) => {
-    await openEditor(page, SLUG)
+    await openIdentity(page)
 
-    // Click "Rename slug" button (there should only be one in the toolbar now
-    // since LocationBlock is hidden for existing posts)
-    const pencil = page.locator('button[title="Rename slug"]').first()
-    await expect(pencil).toBeVisible()
-    await pencil.click()
+    // Identity shows the slug as a code chip + a "rename" action.
+    await expect(page.getByRole('code').filter({ hasText: SLUG })).toBeVisible()
+    await page.getByRole('button', { name: 'rename', exact: true }).click()
 
-    // The slug input should appear — find by placeholder
-    const slugInput = page.getByPlaceholder('slug')
+    // The slug input appears, pre-filled with the current slug.
+    const slugInput = page.locator('.slug-input')
     await expect(slugInput).toBeVisible({ timeout: 3_000 })
     await expect(slugInput).toHaveValue(SLUG)
   })
 
   test('cancel button reverts to display mode', { tag: '@smoke' }, async ({ page }) => {
-    await openEditor(page, SLUG)
-    await page.locator('button[title="Rename slug"]').first().click()
-    await expect(page.getByPlaceholder('slug')).toBeVisible({ timeout: 3_000 })
+    await openIdentity(page)
+    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    await expect(page.locator('.slug-input')).toBeVisible({ timeout: 3_000 })
 
-    // Cancel — could be toolbar's or LocationBlock's
-    await page.locator('button[title="Cancel"]').first().click()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
-    await expect(page.getByPlaceholder('slug')).not.toBeVisible()
+    await expect(page.locator('.slug-input')).not.toBeVisible()
+    await expect(page.getByRole('code').filter({ hasText: SLUG })).toBeVisible()
   })
 
   test('escape key cancels slug edit', { tag: '@smoke' }, async ({ page }) => {
-    await openEditor(page, SLUG)
-    await page.locator('button[title="Rename slug"]').first().click()
+    await openIdentity(page)
+    await page.getByRole('button', { name: 'rename', exact: true }).click()
 
-    const slugInput = page.getByPlaceholder('slug')
+    const slugInput = page.locator('.slug-input')
     await expect(slugInput).toBeVisible({ timeout: 3_000 })
     await slugInput.press('Escape')
 
     await expect(slugInput).not.toBeVisible()
   })
 
-  test('slug rename persists after save', async ({ page }) => {
-    await openEditor(page, SLUG)
+  test('slug rename persists after confirming', async ({ page }) => {
+    await openIdentity(page)
 
-    await page.locator('button[title="Rename slug"]').first().click()
-    const input = page.getByPlaceholder('slug')
+    await page.getByRole('button', { name: 'rename', exact: true }).click()
+    const input = page.locator('.slug-input')
     await expect(input).toBeVisible({ timeout: 3_000 })
     await input.fill('slug-edit-renamed')
-    await page.locator('button[title="Confirm"]').first().click()
+    // Enter (or the Confirm button) opens the "this changes the URL" modal.
+    await input.press('Enter')
+    await page.getByRole('button', { name: 'Yes, rename' }).click()
 
-    await page.getByRole('button', { name: 'Save' }).click()
+    // The editor reloads at the new slug.
     await expect(page).toHaveURL(/slug-edit-renamed/, { timeout: 10_000 })
-
-    // Verify after reload
-    await page.reload()
     await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText('slug-edit-renamed')).toBeVisible()
+
+    // Verify the rename persisted via the API (round-trip, not just the URL).
+    const res = await (await import('./_helpers')).apiFetch('/spaces/example/general/posts/slug-edit-renamed')
+    expect(res.ok).toBeTruthy()
   })
 })
 
-// --- LocationBlock visibility ---
+// --- New-post space selection (NewPostModal) ---
 
-test.describe('LocationBlock visibility', () => {
-  test('LocationBlock visible for new posts with space selector', { tag: '@smoke' }, async ({ page }) => {
-    await page.goto('/_kanri/editor')
-    await expect(page.locator('.cm-editor')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('button:has-text("Space...")')).toBeVisible({ timeout: 5_000 })
+test.describe('New-post space selection', () => {
+  test('new post modal exposes a space selector', { tag: '@smoke' }, async ({ page }) => {
+    // The new-post flow picks space + category in a modal before routing to the
+    // editor. The space's Write panel is the dedicated launchpad; its "New post"
+    // button opens the modal with the space pre-scoped.
+    await page.goto('/_kanri/s/example/write')
+    await page.getByTestId('kanri-write-new').click()
+    // BaseModal has no dialog role; key off its heading + standard footer button.
+    await expect(page.getByRole('heading', { name: 'New Post' })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByText('Space', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()
   })
 })
 
-// --- Metadata toggle ---
+// --- Metadata head (title / summary / tags) ---
 
-test.describe.serial('Metadata fields toggle', () => {
-  const SLUG = 'metadata-toggle-e2e'
+test.describe.serial('Metadata head', () => {
+  const SLUG = 'metadata-head-e2e'
 
-  test.beforeAll(async () => { await createPost(SLUG, 'Metadata Toggle Test') })
+  test.beforeAll(async () => { await seedPost(SLUG, 'Metadata Head Test') })
   test.afterAll(async () => { await deletePost(SLUG) })
 
-  test('metadata fields visible by default', { tag: '@smoke' }, async ({ page }) => {
+  test('title is shown in the post head by default', { tag: '@smoke' }, async ({ page }) => {
     await openEditor(page, SLUG)
-    // Title input should be visible in the header zone
-    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 5_000 })
+    // Blog mode renders ManuscriptHead with the title as an editable heading.
+    await expect(page.getByTestId('head-title')).toHaveText('Metadata Head Test')
+    await expect(page.getByTestId('head-dek')).toBeVisible()
+    await expect(page.getByTestId('head-chips')).toBeVisible()
   })
 
-  test('clicking metadata toggle hides the fields', async ({ page }) => {
+  test('clicking the title opens an inline editor', async ({ page }) => {
     await openEditor(page, SLUG)
-    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 5_000 })
-
-    // Click the metadata toggle button
-    const metaBtn = page.locator('button[title*="metadata" i]')
-    await expect(metaBtn.first()).toBeVisible()
-    await metaBtn.first().click()
-
-    // Title input should now be hidden
-    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).not.toBeVisible({ timeout: 3_000 })
-  })
-
-  test('clicking metadata toggle again shows the fields', async ({ page }) => {
-    await openEditor(page, SLUG)
-
-    // Hide first
-    const metaBtn = page.locator('button[title*="metadata" i]')
-    await metaBtn.first().click()
-    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).not.toBeVisible({ timeout: 3_000 })
-
-    // Show again
-    await metaBtn.first().click()
-    await expect(page.locator('input[placeholder*="title" i], input[aria-label*="title" i]').first()).toBeVisible({ timeout: 3_000 })
+    await page.getByTestId('head-title').click()
+    const titleInput = page.getByTestId('head-title-input')
+    await expect(titleInput).toBeVisible({ timeout: 3_000 })
+    await expect(titleInput).toHaveValue('Metadata Head Test')
+    // Escape reverts to display mode.
+    await titleInput.press('Escape')
+    await expect(page.getByTestId('head-title')).toBeVisible()
   })
 })

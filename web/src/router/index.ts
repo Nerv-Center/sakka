@@ -237,6 +237,17 @@ const legacyRedirects: RouteRecordRaw[] = [
   // Legacy redirects from /home-sections, /components, etc. -> /admin/themes
   { path: '/home-sections', redirect: '/admin/themes' },
   { path: '/components', redirect: '/admin/themes' },
+  // Sub-paths too: /pages/:slug and /library/:name -> /admin/... so the page
+  // editor links (PagesPage rows + create flow) and the module editor links
+  // (LibraryPage cards) resolve, mirroring the /themes/* catch-all above.
+  {
+    path: '/pages/:pathMatch(.*)*',
+    redirect: (to) => `/admin/pages/${(to.params.pathMatch as string[]).join('/')}`,
+  },
+  {
+    path: '/library/:pathMatch(.*)*',
+    redirect: (to) => `/admin/library/${(to.params.pathMatch as string[]).join('/')}`,
+  },
 ]
 
 const router = createRouter({

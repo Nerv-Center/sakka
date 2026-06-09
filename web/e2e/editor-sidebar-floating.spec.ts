@@ -1,28 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
+import { seedPost, deletePost } from './_helpers'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const SLUG = 'sidebar-float-test'
 
-async function createPost(slug: string, title: string) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
-    await new Promise(r => setTimeout(r, 200 * (attempt + 1)))
-    const res = await fetch(`${API}/spaces/example/general/posts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, slug, body: `= ${title}\n\nContent.\n`, draft: false }),
-    })
-    if (res.ok) return
-    if (attempt === 2) throw new Error(`createPost(${slug}) failed: ${res.status}`)
-  }
-}
-
-async function deletePost(slug: string) {
-  await fetch(`${API}/spaces/example/general/posts/${slug}`, { method: 'DELETE' }).catch(() => {})
-}
-
 test.describe.serial('Floating sidebar', () => {
-  test.beforeAll(async () => { await createPost(SLUG, 'Sidebar Float Test') })
+  test.beforeAll(async () => { await seedPost(SLUG, 'Sidebar Float Test') })
   test.afterAll(async () => { await deletePost(SLUG) })
 
   test('floating sidebar does not cover the toolbar', async ({ page }) => {
@@ -40,7 +22,7 @@ test.describe.serial('Floating sidebar', () => {
     await railToggle.click()
 
     // The floating sidebar should be visible (Teleported to body).
-    const sidebar = page.locator('.floating-sidebar')
+    const sidebar = page.locator('.editor-sidebar-floating')
     await expect(sidebar).toBeVisible({ timeout: 3_000 })
 
     // The top bar's search input is always rendered and lives in the top bar
@@ -63,7 +45,7 @@ test.describe.serial('Floating sidebar', () => {
     expect(topBarBox!.y).toBeLessThan(sidebarBox!.y)
 
     // Click the backdrop to close.
-    await page.locator('.floating-sidebar-backdrop').click({ position: { x: 5, y: 5 } })
+    await page.locator('.editor-sidebar-floating-backdrop').click({ position: { x: 5, y: 5 } })
     await expect(sidebar).not.toBeVisible()
   })
 })
