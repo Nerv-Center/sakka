@@ -43,6 +43,16 @@ function authHeaders(json = true): Record<string, string> {
 // (the same approach editor.spec.ts uses for media drops). The drop handler
 // reads the dragged node from a Vue ref set on dragstart, so the events must
 // share one DataTransfer and fire in order on the right elements.
+//
+// The dragstart is dispatched with bubbles:false on purpose. Every tree node is
+// an <li> with its own @dragstart, and a nested node's <li> sits inside its
+// parent's <li>. A real user drag fires exactly one dragstart on the grabbed
+// element; a *bubbling* synthetic dragstart would re-fire on every ancestor <li>
+// too, and the last handler (the outermost ancestor) would overwrite the drag
+// source — so dragging a child would record its parent as the dragged node. The
+// listener is attached directly to the target <li>, so bubbles:false still fires
+// it on that node while leaving ancestors untouched. (dragover/drop/dragend are
+// dispatched directly on their target elements, so their bubbling is harmless.)
 
 /** Drag one tree node onto another by their data-testids (reparent). */
 async function dragNodeOntoNode(page: Page, fromSlug: string, toSlug: string) {
@@ -50,7 +60,7 @@ async function dragNodeOntoNode(page: Page, fromSlug: string, toSlug: string) {
     const from = document.querySelector(`[data-testid="nav-tree-node-${fromSlug}"]`)!
     const to = document.querySelector(`[data-testid="nav-tree-node-${toSlug}"]`)!
     const dt = new DataTransfer()
-    from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }))
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: false, dataTransfer: dt }))
     to.dispatchEvent(new DragEvent('dragover', { bubbles: true, dataTransfer: dt }))
     to.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt }))
     from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
@@ -68,7 +78,10 @@ async function dragNodeToTopLevel(page: Page, fromSlug: string) {
     // Stash the DataTransfer so the second tick can reuse it.
     const dt = new DataTransfer()
     ;(window as unknown as { __dndDt: DataTransfer }).__dndDt = dt
-    from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }))
+    // bubbles:false — a nested child's <li> is inside its parent's <li>; a
+    // bubbling dragstart would also fire the parent's handler and overwrite the
+    // drag source with the parent (see the note above dragNodeOntoNode).
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: false, dataTransfer: dt }))
   }, fromSlug)
 
   // Wait for the zone to appear now that a drag is active.
@@ -324,9 +337,9 @@ test.describe('Wiki phase 2 — hierarchy', () => {
   // clears a parent when it receives an explicit empty string ("") — an absent
   // field (and a JSON null) is treated as "no change" (engine/src/api/posts.rs
   // update_post: `if let Some(ref parent_category) = payload.parent_category`).
-  // So the clear never persists. Setting a parent works (a non-null value is
-  // sent), only clearing is broken. Un-fixme once the editor sends "" on clear.
-  test.fixme('clearing a parent emits null and persists', async ({ page }) => {
+  // Setting a parent works; clearing must send "" (an absent field is treated
+  // as no-change). The editor + navigator now send "" on clear.
+  test('clearing a parent persists the removal', async ({ page }) => {
     await cleanupWikiPosts()
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
       method: 'POST', headers: authHeaders(),
@@ -489,10 +502,9 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   // Promoting to root sends parent_category/parent_slug = null, but the engine
   // only clears a parent on an explicit empty string (""); a JSON null (and an
   // absent field) is treated as "no change" (engine/src/api/posts.rs update_post
-  // `if let Some(ref parent_category) = payload.parent_category`). So the child
-  // stays parented. Reparenting onto another node (a non-null value) works — the
-  // cycle + reparent tests prove that path. Un-fixme once clear sends "".
-  test.fixme('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
+  // Promote-to-root must send "" (an absent field is treated as no-change);
+  // NavigatorPanel.applyReparent now sends "" on promote-to-root.
+  test('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent with a child.
     await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
