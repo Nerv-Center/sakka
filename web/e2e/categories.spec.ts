@@ -6,7 +6,12 @@ import { apiFetch, seedPost, deletePost } from './_helpers'
 // bootstrap admin, so the admin-gated page loads. Category endpoints are under
 // /api/spaces/<space>/categories; per-space posts under
 // /api/spaces/<space>/<category>/posts.
-test.describe('Categories in Space Editor', () => {
+//
+// Serial: both tests + the afterAll mutate categories on the shared `example`
+// space. Under fullyParallel the two tests would otherwise land on different
+// workers, and the file's afterAll (run per worker) could delete the
+// `has-posts` category while the other worker's test was still using it.
+test.describe.serial('Categories in Space Editor', () => {
   test('delete empty category with confirm modal', async ({ page }) => {
     await page.goto('/_kanri/admin/spaces/example')
     // Scope to the Categories SectionCard (now bg-admin-surface after the
