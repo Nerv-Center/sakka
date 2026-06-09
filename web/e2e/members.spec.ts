@@ -53,10 +53,13 @@ test.describe('Members surface', () => {
   test.beforeAll(async () => {
     // Create a member via the invitation system (register is rate-limited but
     // a single create is well within the window).
+    // The instance invite carries a system role (admin|user) — per-space roles
+    // are not valid here; the member's 'author' role on the space is the
+    // separate permission grant below.
     const email = `member-test-${Date.now()}@example.com`
     const invRes = await adminFetch('/admin/invitations', {
       method: 'POST',
-      body: JSON.stringify({ email, role: 'author' }),
+      body: JSON.stringify({ email, role: 'user' }),
     })
     if (!invRes.ok) throw new Error(`Invitation failed: ${invRes.status} ${await invRes.text()}`)
     const { token } = await invRes.json() as { token: string }

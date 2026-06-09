@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test.describe('Settings', () => {
   test('tabs navigate between sections', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
+    await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Versions tab
@@ -17,7 +17,7 @@ test.describe('Settings', () => {
   })
 
   test('tabs include media section', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
+    await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
     // Switch to Media tab (scoped to main to avoid sidebar nav link)
@@ -27,7 +27,7 @@ test.describe('Settings', () => {
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
-    await page.goto('/_kanri/settings/general')
+    await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()
 
     // Site Language field should be visible with "Auto" placeholder
@@ -36,7 +36,7 @@ test.describe('Settings', () => {
   })
 
   test('security tab shows WAN MFA warning for default config', async ({ page }) => {
-    await page.goto('/_kanri/settings/security')
+    await page.goto('/_kanri/admin/settings/security')
     await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
 
     // Default config has Editor + Author on WAN without MFA required
@@ -48,7 +48,7 @@ test.describe('Settings', () => {
   })
 
   test('security tab shows role disclosure sections', async ({ page }) => {
-    await page.goto('/_kanri/settings/security')
+    await page.goto('/_kanri/admin/settings/security')
     await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
 
     // Three role sections
@@ -58,5 +58,25 @@ test.describe('Settings', () => {
 
     // Admin defaults to 1/3 zones (only local)
     await expect(page.getByRole('button', { name: /Admin.*1\/3/ })).toBeVisible()
+  })
+
+  test('content tab exposes the site default post visibility control', async ({ page }) => {
+    await page.goto('/_kanri/admin/settings/content')
+
+    // Regression: the site-wide default post visibility had no console control —
+    // it existed in the data model (and an unmounted cascade surface) but an
+    // instance admin had no live UI to set it. Confirm it now renders, reachable
+    // on the Content tab, with the correct option set.
+    await expect(page.getByText('Default Visibility')).toBeVisible()
+    const control = page.getByTestId('default-visibility')
+    await expect(control).toBeVisible()
+    // Renders with a concrete value (Public by default; a space/instance may
+    // override it). Assert on the trigger only — the custom SearchSelect
+    // duplicates the value text between its trigger and the open dropdown.
+    await expect(control.locator('button.select-trigger')).toContainText(/Public|Unlisted/)
+
+    // The full load -> change -> dirty -> save -> persist round-trip is covered
+    // deterministically in ContentSettings.test.ts; driving the custom
+    // SearchSelect dropdown plus the teleported SaveFooter is unreliable headless.
   })
 })
