@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator } from './fixtures'
 import { pickSearchSelect } from './helpers'
 import { apiFetch, seedPost, deletePost } from './_helpers'
 

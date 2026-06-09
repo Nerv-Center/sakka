@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { API, apiFetch, seedPost, deletePost } from './_helpers'
+import { test, expect } from './fixtures'
+import { apiBase, apiFetch, seedPost, deletePost } from './_helpers'
 
 // Auth is cookie-based (sakka_session) — the storageState from global-setup
 // injects it automatically into every test context. Node-side seeding uses the
@@ -203,7 +203,7 @@ test.describe.serial('Notes editor — full graph workflow', () => {
     )
 
     // The backlinks endpoint scans live content — call it for topic-b.
-    const res = await request.get(`${API}/spaces/${SPACE_SLUG}/posts/topic-b/backlinks`)
+    const res = await request.get(`${apiBase()}/spaces/${SPACE_SLUG}/posts/topic-b/backlinks`)
     expect(res.ok()).toBe(true)
 
     const backlinks = await res.json()

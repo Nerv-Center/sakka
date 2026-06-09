@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Layout', () => {
   test('changing max width enables save', async ({ page }) => {

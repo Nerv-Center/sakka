@@ -1,7 +1,6 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { apiFetch } from './_helpers'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const MODULE_NAME = 'e2e-test-module'
 
 test.describe('Library', () => {
@@ -28,7 +27,7 @@ test.describe('Library', () => {
 
   test('open module editor and verify content loads', async ({ page }) => {
     // Ensure module exists
-    await page.request.put(`${API}/lib/${MODULE_NAME}`, {
+    await page.request.put(`/api/lib/${MODULE_NAME}`, {
       data: { content: '#let test-fn() = [Test output]' },
     })
 
@@ -41,7 +40,7 @@ test.describe('Library', () => {
   })
 
   test('edit and save module content', async ({ page }) => {
-    await page.request.put(`${API}/lib/${MODULE_NAME}`, {
+    await page.request.put(`/api/lib/${MODULE_NAME}`, {
       data: { content: '#let old-func() = [old]' },
     })
 
@@ -66,7 +65,7 @@ test.describe('Library', () => {
 
   test('delete module from library page', async ({ page }) => {
     // Create a module to delete
-    await page.request.put(`${API}/lib/to-delete`, {
+    await page.request.put(`/api/lib/to-delete`, {
       data: { content: '#let temp() = [temp]' },
     })
 
@@ -103,7 +102,7 @@ test.describe('Library', () => {
 
   test('install bundle through Browse tab UI', async ({ page }) => {
     // Ensure datify is not installed
-    await page.request.delete(`${API}/lib/datify`).catch(() => {})
+    await page.request.delete(`/api/lib/datify`).catch(() => {})
 
     await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
@@ -124,6 +123,6 @@ test.describe('Library', () => {
     await expect(page.getByText('datify.typ')).toBeVisible()
 
     // Cleanup
-    await page.request.delete(`${API}/lib/datify`)
+    await page.request.delete(`/api/lib/datify`)
   })
 })

@@ -1,15 +1,30 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 /** The E2E scaffold serves the reader (blog) on the root and the admin on /_kanri/.
  *  The reader search is a vanilla-JS modal triggered by Ctrl+K or the search button.
  *  It fetches /search-index.json lazily and filters client-side. */
 
-async function openSearch(page: Page) {
+/** Dispatch a single Ctrl+K (toggles the search modal). */
+async function pressSearchHotkey(page: Page) {
   await page.evaluate(() =>
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true }),
     ),
   )
+}
+
+/** Open the search modal reliably. search.js (static theme) attaches the Ctrl+K
+ *  listener when it executes, and builds #search-overlay lazily on first open;
+ *  under a freshly-built per-worker server the first keydown can land a tick
+ *  before the listener attaches, so retry until the overlay appears — pressing
+ *  only while it is closed, so we never toggle it shut. */
+async function openSearch(page: Page) {
+  await expect(async () => {
+    if (!(await page.locator('#search-overlay').isVisible())) {
+      await pressSearchHotkey(page)
+    }
+    await expect(page.locator('#search-overlay')).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
 }
 
 /** Poll /search-index.json until it lists `title`. Under the full concurrent
@@ -123,7 +138,8 @@ test.describe('Reader Search', () => {
     await openSearch(page)
     await expect(page.locator('#search-overlay')).toBeVisible()
 
-    await openSearch(page)
+    // Second Ctrl+K toggles it shut (raw press, not the open-retry helper).
+    await pressSearchHotkey(page)
     await expect(page.locator('#search-overlay')).not.toBeVisible()
   })
 

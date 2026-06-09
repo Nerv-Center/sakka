@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // The Components page + per-component editors moved under the theme workspace:
 //   list   -> /admin/themes/:slug/components

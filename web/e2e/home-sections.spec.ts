@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 // The home-sections editor is now the "Portal" tab of the theme workspace at
 // /admin/themes/:slug/portal. Its Content tab still renders the same section

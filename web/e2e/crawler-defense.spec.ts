@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Bot Protection Settings', () => {
   test('navigates to bot protection page', async ({ page }) => {

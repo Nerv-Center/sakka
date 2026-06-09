@@ -1,39 +1,15 @@
-import { test, expect, type Page } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { test, expect, type Page } from './fixtures'
+import { apiFetch } from './_helpers'
 
-// Cookie-based auth: storageState from global-setup injects sakka_session into
-// every test context. fetch() calls made directly from Node read the cookie
-// out of the persisted state file.
+// Auth is worker-aware: apiFetch() carries the current worker's session cookie
+// and targets that worker's isolated server, so Node-side fetch calls below
+// authenticate without reading any persisted state file.
 
 // All four phases share one wiki space and a fixed set of post slugs, and each
 // test resets that set with cleanupWikiPosts(). Under the parallel pool two
 // phases on different workers would delete each other's seeds mid-flight, so
 // pin the whole file to a single worker and run its tests in order.
 test.describe.configure({ mode: 'serial' })
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE_URL = `http://localhost:${process.env.TEST_PORT || 4445}`
-const API = `${BASE_URL}/api`
-
-function sessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
-}
-
-function authHeaders(json = true): Record<string, string> {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    Cookie: sessionCookie(),
-  }
-}
 
 // ── Drag-and-drop helpers ─────────────────────────────────────────────────────
 //
@@ -104,9 +80,8 @@ const SPACE_NAME = 'Wiki E2E'
 
 /** Idempotent: create the wiki space, ignore 409 conflict. */
 async function ensureWikiSpace(): Promise<void> {
-  const res = await fetch(`${API}/spaces`, {
+  const res = await apiFetch(`/spaces`, {
     method: 'POST',
-    headers: authHeaders(),
     body: JSON.stringify({
       name: SPACE_NAME,
       slug: SPACE_SLUG,
@@ -124,13 +99,11 @@ async function cleanupWikiPosts(): Promise<void> {
   for (const slug of ['intro', 'sessions', 'api', 'auth', 'parent', 'child', 'p', 'c',
                       'contrib-test', 'contrib-test-2',
                       'dnd-parent', 'dnd-child']) {
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/${slug}`, {
       method: 'DELETE',
-      headers: authHeaders(false),
     }).catch(() => {})
-    await fetch(`${API}/trash/${SPACE_SLUG}/general/${slug}`, {
+    await apiFetch(`/trash/${SPACE_SLUG}/general/${slug}`, {
       method: 'DELETE',
-      headers: authHeaders(false),
     }).catch(() => {})
   }
 }
@@ -207,9 +180,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
 
     // API readback: post exists with draft=false (always-live) and body
     // contains what we typed.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/sessions`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/sessions`)
     expect(res.ok).toBe(true)
     const post = await res.json() as { title: string; body: string; draft: boolean }
     expect(post.title).toBe('Sessions')
@@ -228,8 +199,8 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
     await cleanupWikiPosts()
 
     // Seed two pages so the navigator has content to show.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Intro', slug: 'intro', body: 'Welcome.', draft: false }),
     })
 
@@ -263,12 +234,12 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     // new-note mode). The test must prove autosave fires on a parent
     // change ALONE — without touching any other watched field that
     // would otherwise drag the parent assignment along in its payload.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'API', slug: 'api', body: 'Top.', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Auth', slug: 'auth', body: 'Some text', draft: false }),
     })
 
@@ -292,7 +263,7 @@ test.describe('Wiki phase 2 — hierarchy', () => {
     await page.waitForTimeout(1200)
 
     // API readback — proves parent change alone triggered the save
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/auth`, { headers: authHeaders(false) })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/auth`)
     const post = await res.json()
     expect(post.parent_category).toBe('general')
     expect(post.parent_slug).toBe('api')
@@ -308,12 +279,12 @@ test.describe('Wiki phase 2 — hierarchy', () => {
 
   test('NavigatorPanel tree mode shows nested children', async ({ page }) => {
     await cleanupWikiPosts()
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Parent', slug: 'parent', body: '', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'Child', slug: 'child', body: '', draft: false,
         parent_category: 'general', parent_slug: 'parent',
@@ -341,12 +312,12 @@ test.describe('Wiki phase 2 — hierarchy', () => {
   // as no-change). The editor + navigator now send "" on clear.
   test('clearing a parent persists the removal', async ({ page }) => {
     await cleanupWikiPosts()
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'P', slug: 'p', body: '', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'C', slug: 'c', body: '', draft: false,
         parent_category: 'general', parent_slug: 'p',
@@ -366,7 +337,7 @@ test.describe('Wiki phase 2 — hierarchy', () => {
 
     // A cleared parent serializes as an absent field on the single-post GET
     // (skip_serializing_if), so normalize undefined→null.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/c`, { headers: authHeaders(false) })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/c`)
     const post = await res.json()
     expect(post.parent_category ?? null).toBeNull()
     expect(post.parent_slug ?? null).toBeNull()
@@ -380,8 +351,8 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   test('opting in surfaces editor; opting out hides them', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed a post via the API.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Contributor Test', slug: 'contrib-test', body: 'x', draft: false }),
     })
 
@@ -422,8 +393,8 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   test('clicking a contributor navigates to /u/<identity>', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed a post owned by the admin.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'Click Target', slug: 'contrib-test-2', body: 'x', draft: false }),
     })
 
@@ -457,8 +428,7 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
   })
 
   test('GET /api/users/:identity 404s for unknown identity', async ({ request }) => {
-    const res = await request.get(`${API}/users/${encodeURIComponent('ghost@nowhere.example')}`,
-                                  { headers: authHeaders(false) })
+    const res = await request.get(`/api/users/${encodeURIComponent('ghost@nowhere.example')}`)
     expect(res.status()).toBe(404)
   })
 })
@@ -470,12 +440,12 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   test('drag a child onto another node reparents via the API', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed two top-level posts.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false }),
     })
 
@@ -490,9 +460,7 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     await page.waitForTimeout(1000)  // optimistic mutation + PATCH round-trip
 
     // Verify via API that dnd-child now has dnd-parent as its parent.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
     const post = await res.json()
     expect(post.parent_category).toBe('general')
     expect(post.parent_slug).toBe('dnd-parent')
@@ -507,12 +475,12 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   test('drag a child onto the top-level zone promotes it to root', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent with a child.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'DnD Parent', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'DnD Child', slug: 'dnd-child', body: 'c', draft: false,
         parent_category: 'general', parent_slug: 'dnd-parent',
@@ -531,9 +499,7 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     // Verify via API. A promoted-to-root page reports its parent fields as
     // absent on the single-post GET (skip_serializing_if), so normalize
     // undefined→null.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-child`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-child`)
     const post = await res.json()
     expect(post.parent_category ?? null).toBeNull()
     expect(post.parent_slug ?? null).toBeNull()
@@ -542,12 +508,12 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
   test('cycle attempt is rejected and the tree reverts', async ({ page }) => {
     await cleanupWikiPosts()
     // Seed parent → child.
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({ title: 'P', slug: 'dnd-parent', body: 'p', draft: false }),
     })
-    await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
-      method: 'POST', headers: authHeaders(),
+    await apiFetch(`/spaces/${SPACE_SLUG}/general/posts`, {
+      method: 'POST',
       body: JSON.stringify({
         title: 'C', slug: 'dnd-child', body: 'c', draft: false,
         parent_category: 'general', parent_slug: 'dnd-parent',
@@ -570,9 +536,7 @@ test.describe('Wiki phase 4 — drag-and-drop reparenting', () => {
     // single-post GET omits parent_category/parent_slug entirely when a page is
     // top-level (the engine serializes them with skip_serializing_if), so an
     // absent field is the correct "no parent" state — normalize undefined→null.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts/dnd-parent`, {
-      headers: authHeaders(false),
-    })
+    const res = await apiFetch(`/spaces/${SPACE_SLUG}/general/posts/dnd-parent`)
     const post = await res.json()
     expect(post.parent_category ?? null).toBeNull()
     expect(post.parent_slug ?? null).toBeNull()

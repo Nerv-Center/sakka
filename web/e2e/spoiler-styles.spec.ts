@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { apiFetch, seedPost } from './_helpers'
 
 // The post editor moved from /editor/:space/:cat/:slug to /write/... (the old

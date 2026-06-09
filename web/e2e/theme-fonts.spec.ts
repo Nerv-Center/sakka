@@ -1,17 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 const THEME_NAME = 'e2e-font-test'
 
 test.describe('Theme Fonts - Custom theme', () => {
   test.beforeAll(async ({ request }) => {
-    await request.post(`${API}/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME_NAME, from: 'vanilla-base' },
     })
   })
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`${API}/themes/${THEME_NAME}`)
+    await request.delete(`/api/themes/${THEME_NAME}`)
   })
 
   test('font list in theme editor UI', async ({ page }) => {

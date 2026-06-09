@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Editor Settings', () => {
   test('content tab exposes the Tinymist LSP toggle and detection status', async ({ page }) => {

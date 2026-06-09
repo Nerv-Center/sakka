@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { API, apiFetch } from './_helpers'
+import { test, expect } from './fixtures'
+import { apiBase, apiFetch } from './_helpers'
 
 // The E2E scaffold always has an "example" space. Permissions + categories for a
 // space are managed on the instance-admin space console at /admin/spaces/:slug
@@ -25,7 +25,7 @@ test.describe('Space Permissions', () => {
     if (!createInvRes.ok) throw new Error(`Failed to create invitation: ${createInvRes.status} ${await createInvRes.text()}`)
     const { token } = await createInvRes.json() as { token: string }
 
-    const registerRes = await fetch(`${API}/auth/register`, {
+    const registerRes = await fetch(`${apiBase()}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: testUsername, password: 'test_password_123', invitation_token: token }),

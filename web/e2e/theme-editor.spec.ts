@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // The theme editor lives at /admin/themes/:slug/edit (the rich UiEditor with
 // the activity bar). /admin/themes/:slug is the theme *detail* page.
@@ -79,17 +79,16 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   test.describe.configure({ mode: 'serial' })
 
   const THEME_NAME = 'test-editable'
-  const port = process.env.TEST_PORT || '4445'
   const editUrl = `/_kanri/admin/themes/${THEME_NAME}/edit`
 
   test.beforeAll(async ({ request }) => {
-    await request.post(`http://localhost:${port}/api/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME_NAME, from: 'vanilla-base' },
     })
   })
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`http://localhost:${port}/api/themes/${THEME_NAME}`)
+    await request.delete(`/api/themes/${THEME_NAME}`)
   })
 
   /** Open the Site colour detail and return the first swatch / hex input. */
@@ -169,8 +168,8 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
   // when many tests contend for the same theme's load endpoints.
   test('typing a hex in the Site detail marks as unsaved', async ({ page, request }) => {
     const theme = 'e2e-edit-dirty-hex'
-    await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
-    await request.post(`http://localhost:${port}/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    await request.delete(`/api/themes/${theme}`).catch(() => {})
+    await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
     try {
       await page.goto(`/_kanri/admin/themes/${theme}/edit`)
       await expect(page.locator('.activity-bar')).toBeVisible()
@@ -185,14 +184,14 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
       await expect(page.getByText('Unsaved changes')).toBeVisible()
     } finally {
-      await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+      await request.delete(`/api/themes/${theme}`).catch(() => {})
     }
   })
 
   test('selecting a background effect marks as unsaved', async ({ page, request }) => {
     const theme = 'e2e-edit-dirty-fx'
-    await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
-    await request.post(`http://localhost:${port}/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
+    await request.delete(`/api/themes/${theme}`).catch(() => {})
+    await request.post(`/api/themes`, { data: { name: theme, from: 'vanilla-base' } })
     try {
       await page.goto(`/_kanri/admin/themes/${theme}/edit`)
       await expect(page.locator('.activity-bar')).toBeVisible()
@@ -204,7 +203,7 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
       await page.locator('.bgfx-select').selectOption('starfield')
       await expect(page.getByText('Unsaved changes')).toBeVisible()
     } finally {
-      await request.delete(`http://localhost:${port}/api/themes/${theme}`).catch(() => {})
+      await request.delete(`/api/themes/${theme}`).catch(() => {})
     }
   })
 
@@ -300,11 +299,10 @@ test.describe('Theme Editor - Custom theme (editable)', () => {
 
 test.describe('Theme CRUD', () => {
   const THEME = 'e2e-crud-theme'
-  const port = process.env.TEST_PORT || '4445'
 
   test.afterAll(async ({ request }) => {
     // Ensure cleanup even if create test passes but delete test fails
-    await request.delete(`http://localhost:${port}/api/themes/${THEME}`)
+    await request.delete(`/api/themes/${THEME}`)
   })
 
   test('create a new theme via UI', async ({ page }) => {
@@ -329,7 +327,7 @@ test.describe('Theme CRUD', () => {
 
   test('delete a theme via UI', async ({ page, request }) => {
     // Ensure theme exists (request fixture carries auth from storageState)
-    await request.post(`http://localhost:${port}/api/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME, from: 'vanilla-base' },
     })
 

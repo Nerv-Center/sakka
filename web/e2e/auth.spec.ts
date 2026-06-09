@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Tests that verify unauthenticated behaviour must run without the default
 // storageState (which pre-injects the admin token). Override per describe block.

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { seedPost, deletePost } from './_helpers'
 
 // The post editor moved to /_kanri/write/<space>/<cat>/<slug>. Its top chrome is

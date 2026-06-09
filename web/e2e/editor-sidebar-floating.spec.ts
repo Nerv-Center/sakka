@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { seedPost, deletePost } from './_helpers'
 
 const SLUG = 'sidebar-float-test'

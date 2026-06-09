@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // The theme editor's preview is a double-buffered FixturePreview with a fixed
 // set of page tabs (Homepage / Blog / Wiki / Space / Login / Register /

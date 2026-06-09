@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 // The global command palette (notes/posts/spaces search + nav) is mounted on
 // the writing surface, NOT the admin shell. On shell routes (/admin/*, /s/*,

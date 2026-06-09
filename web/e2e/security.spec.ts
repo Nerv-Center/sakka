@@ -9,7 +9,7 @@
  * uses Shadow DOM (no iframe). HTML sanitization (ammonia) is tested
  * in Rust fuzz targets and unit tests.
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Security', () => {
   test('admin pages require authentication', async ({ browser }) => {

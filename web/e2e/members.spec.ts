@@ -7,44 +7,15 @@
  * (session-cookie auth helpers, the `example` scaffold space) and rbac.spec.ts
  * (invited-user creation + per-space grant).
  *
- * Auth note: the E2E harness uses sakka_session cookies (set in state.json by
- * global-setup.ts), not localStorage Bearer tokens. adminFetch() reads the
- * session cookie from state.json and passes it as a Cookie header — exactly
- * as rbac.spec.ts does.
+ * Auth note: the E2E harness uses sakka_session cookies, not localStorage
+ * Bearer tokens. apiFetch() (from ./_helpers) carries the current worker's
+ * admin session cookie against that worker's isolated server.
  */
-import { test, expect } from '@playwright/test'
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
+import { test, expect } from './fixtures'
+import { apiFetch } from './_helpers'
 
 // The E2E scaffold always has an "example" space.
 const SPACE_SLUG = 'example'
-
-function adminSessionCookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const cookie = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return cookie ? `sakka_session=${cookie.value}` : ''
-  } catch {
-    return ''
-  }
-}
-
-async function adminFetch(path: string, options: RequestInit = {}) {
-  return fetch(`${API}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Cookie: adminSessionCookie(),
-      ...((options.headers ?? {}) as Record<string, string>),
-    },
-  })
-}
 
 test.describe('Members surface', () => {
   let memberUserId = -1
@@ -57,16 +28,15 @@ test.describe('Members surface', () => {
     // are not valid here; the member's 'author' role on the space is the
     // separate permission grant below.
     const email = `member-test-${Date.now()}@example.com`
-    const invRes = await adminFetch('/admin/invitations', {
+    const invRes = await apiFetch('/admin/invitations', {
       method: 'POST',
       body: JSON.stringify({ email, role: 'user' }),
     })
     if (!invRes.ok) throw new Error(`Invitation failed: ${invRes.status} ${await invRes.text()}`)
     const { token } = await invRes.json() as { token: string }
 
-    const regRes = await fetch(`${API}/auth/register`, {
+    const regRes = await apiFetch('/auth/register', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: memberUsername, password: 'test_password_123', invitation_token: token }),
     })
     if (!regRes.ok) throw new Error(`Registration failed: ${regRes.status} ${await regRes.text()}`)
@@ -76,7 +46,7 @@ test.describe('Members surface', () => {
     // Grant the member an "author" per-space role on the example space so they
     // appear in the roster. The admin (global session) is a space-admin via
     // the dev-mode admin bypass and can manage roles here.
-    const grantRes = await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${memberUserId}`, {
+    const grantRes = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${memberUserId}`, {
       method: 'PUT',
       body: JSON.stringify({ role: 'author' }),
     })
@@ -84,9 +54,9 @@ test.describe('Members surface', () => {
   })
 
   test.afterAll(async () => {
-    await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${memberUserId}`, { method: 'DELETE' }).catch(() => {})
+    await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${memberUserId}`, { method: 'DELETE' }).catch(() => {})
     if (memberUserId !== -1) {
-      await adminFetch(`/admin/users/${memberUserId}`, { method: 'DELETE' }).catch(() => {})
+      await apiFetch(`/admin/users/${memberUserId}`, { method: 'DELETE' }).catch(() => {})
     }
   })
 
@@ -109,7 +79,7 @@ test.describe('Members surface', () => {
 
     // Persistence: read the role back via the admin permissions endpoint.
     await expect.poll(async () => {
-      const res = await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
+      const res = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
       if (!res.ok) return 'fetch-failed'
       const perms = await res.json() as Array<{ user_id: number; role: string }>
       return perms.find(p => p.user_id === memberUserId)?.role ?? 'absent'
@@ -127,7 +97,7 @@ test.describe('Members surface', () => {
     await expect(page.getByTestId(`role-select-${memberUserId}`)).toHaveCount(0, { timeout: 5_000 })
 
     await expect.poll(async () => {
-      const res = await adminFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
+      const res = await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions`)
       const perms = await res.json() as Array<{ user_id: number }>
       return perms.some(p => p.user_id === memberUserId)
     }, { timeout: 5_000 }).toBe(false)

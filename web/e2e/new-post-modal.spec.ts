@@ -1,7 +1,5 @@
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator } from './fixtures'
 import { pickSearchSelect } from './helpers'
-
-const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
 
 // NewPostModal auto-selects the space only when the user has exactly one
 // writable space (NewPostModal.vue: `spaces.length === 1`). An admin sees every
@@ -136,11 +134,11 @@ test.describe('New Post Modal', () => {
     await expect(page).toHaveURL(/\/_kanri\/write\/example\/e2e-modal-cat$/, { timeout: 5000 })
 
     // Verify category was persisted to the backend
-    const catRes = await page.request.get(`${API}/spaces/example/categories`)
+    const catRes = await page.request.get(`/api/spaces/example/categories`)
     const cats = await catRes.json()
     expect(cats.some((c: { slug: string }) => c.slug === 'e2e-modal-cat')).toBe(true)
 
     // Cleanup: delete the category via authenticated request
-    await page.request.delete(`${API}/spaces/example/categories/e2e-modal-cat`)
+    await page.request.delete(`/api/spaces/example/categories/e2e-modal-cat`)
   })
 })

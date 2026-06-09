@@ -1,45 +1,28 @@
 // Shared helpers for the Playwright e2e suite.
 //
-// The bootstrap admin (created in global-setup) is a SYSTEM admin and is
-// granted `space-admin` on the `example` scaffold space, so it can author
-// posts there. Authoring needs a per-space write role — a system admin does
-// NOT auto-author (require_space_write is per-space). Seeding through these
-// helpers carries that session cookie so writes succeed.
-//
-// Use these instead of re-declaring a local `createPost`/`api`/`authCookie`
-// in each spec. They use node `fetch` (not Playwright's `request` fixture) so
-// they work in module scope and in before/afterAll hooks.
+// Worker-aware: every value is read lazily from the current worker's isolated
+// server (fixtures.ts `workerServer()`), so the same helper works on any worker
+// and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
+// `space-admin` on the `example` scaffold space, so it can author there.
+import { workerServer } from './fixtures'
 
-import { readFileSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-
-/** Base URL of the test server's API (port comes from global-setup). */
-export const API = `http://localhost:${process.env.TEST_PORT || 4445}/api`
-
-/** The bootstrap admin's session cookie, read from Playwright's stored auth state. */
-export function cookie(): string {
-  try {
-    const state = JSON.parse(readFileSync(join(__dirname, '.auth', 'state.json'), 'utf-8'))
-    const c = (state.cookies as Array<{ name: string; value: string }>)
-      .find(c => c.name === 'sakka_session')
-    return c ? `sakka_session=${c.value}` : ''
-  } catch {
-    return ''
-  }
+/** Base API URL for the current worker's server (e.g. http://localhost:4703/api). */
+export function apiBase(): string {
+  return `${workerServer().baseURL}/api`
 }
 
-const COOKIE = cookie()
+/** The current worker's admin session cookie. */
+export function cookie(): string {
+  return `sakka_session=${workerServer().sessionValue}`
+}
 
-/** Authenticated fetch against the API — carries the admin session cookie. */
+/** Authenticated fetch against the current worker's API — carries the session cookie. */
 export function apiFetch(path: string, init: RequestInit = {}) {
-  return fetch(`${API}${path}`, {
+  return fetch(`${apiBase()}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      Cookie: COOKIE,
+      Cookie: cookie(),
       ...(init.headers as Record<string, string> ?? {}),
     },
   })
@@ -54,8 +37,7 @@ export interface SeedPostOptions {
 
 /**
  * Create a post, deleting any pre-existing row first. Retries on SQLite-busy
- * and on a 409 (re-delete + retry) so it is safe under the 2-worker pool.
- * Defaults to `example/general`.
+ * and on a 409 (re-delete + retry). Defaults to `example/general`.
  */
 export async function seedPost(slug: string, title: string, opts: SeedPostOptions = {}) {
   const space = opts.space ?? 'example'

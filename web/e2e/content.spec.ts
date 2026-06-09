@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Content', () => {
   test('search filters posts by title', async ({ page }) => {

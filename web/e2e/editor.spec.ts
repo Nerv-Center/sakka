@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
-import { API, apiFetch, seedPost, deletePost } from './_helpers'
+import { test, expect, type Page } from './fixtures'
+import { apiBase, apiFetch, seedPost, deletePost } from './_helpers'
 
 // The post editor was rebuilt as the full-viewport "write" room
 // (/_kanri/write/<space>/<cat>/<slug>). Auth is cookie-session (the _helpers
@@ -784,7 +784,7 @@ test.describe('Drag-and-drop media', () => {
 test.describe('Snippet toolbar', () => {
   test('GET /api/snippets returns built-in snippets', async () => {
     // The endpoint is public; no auth header needed.
-    const res = await fetch(`${API}/snippets`)
+    const res = await fetch(`${apiBase()}/snippets`)
     expect(res.ok).toBe(true)
     const snippets = await res.json()
     expect(Array.isArray(snippets)).toBe(true)

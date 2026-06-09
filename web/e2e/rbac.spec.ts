@@ -16,8 +16,8 @@
  * other parallel E2E suites.
  */
 
-import { test, expect } from '@playwright/test'
-import { API, apiFetch, seedSpaceRole } from './_helpers'
+import { test, expect } from './fixtures'
+import { apiBase, apiFetch, seedSpaceRole } from './_helpers'
 
 // Unique suffix so parallel runs don't stomp on each other (pid distinguishes
 // the two workers even when they start in the same millisecond).
@@ -42,7 +42,7 @@ const DRAFT_POST_SLUG = `rbac-draft-${SUFFIX}`
 
 /** Log in as a test user and return their session cookie header value. */
 async function loginAs(username: string, password: string): Promise<string> {
-  const res = await fetch(`${API}/auth/login`, {
+  const res = await fetch(`${apiBase()}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -92,7 +92,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
       if (!invRes.ok) throw new Error(`Invitation for ${username} failed: ${invRes.status} ${await invRes.text()}`)
       const { token } = await invRes.json() as { token: string }
 
-      const regRes = await fetch(`${API}/auth/register`, {
+      const regRes = await fetch(`${apiBase()}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password: TEST_PASSWORD, invitation_token: token }),
@@ -124,7 +124,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     }).catch(() => {}) // ignore if already exists
 
     const createPost = async (slug: string, draft: boolean) => {
-      const res = await fetch(`${API}/spaces/${SPACE_SLUG}/general/posts`, {
+      const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/general/posts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: authorSession },
         body: JSON.stringify({ title: slug, slug, body: `= ${slug}\n\nRBAC test post.\n`, draft }),
@@ -176,7 +176,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     // Either response correctly prevents enumeration. Accept both. The cargo
     // HTTP-layer tests (engine/src/api/rbac_http_test.rs) pin the 401 path
     // explicitly for production-mode configs.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/posts/light`)
+    const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`)
     expect([401, 404]).toContain(res.status)
   })
 
@@ -184,7 +184,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   test('reader-user with no per-space role cannot enumerate private space posts', async ({ page }) => {
     // reader-user has no space_permissions row for SPACE_SLUG
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/posts/light`, {
+    const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: readerSession },
     })
     // Per model: private space → 404 (not 403, to avoid revealing space exists)
@@ -194,7 +194,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
   // ── Test 3: author-user sees own posts ────────────────────────────────────
 
   test('author-user sees own posts in list_lightweight', async ({ page }) => {
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/posts/light`, {
+    const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: authorSession },
     })
     expect(res.status).toBe(200)
@@ -217,7 +217,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
     // No re-login needed — `can_read_post` and `require_space_read` query the
     // space_permissions table per-request, not via the cached AuthUser.
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/posts/light`, {
+    const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: readerSession },
     })
     expect(res.status).toBe(200)
@@ -260,7 +260,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
     }
 
     // reader-user is authenticated but has NO per-space role on freshSlug.
-    const gateRes = await fetch(`${API}/spaces/${freshSlug}/posts/light`, {
+    const gateRes = await fetch(`${apiBase()}/spaces/${freshSlug}/posts/light`, {
       headers: { Cookie: readerSession },
     })
     expect(gateRes.status).toBe(404)
@@ -291,7 +291,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   test('list_lightweight response has correct PostLight shape (no field leaks)', async () => {
     // author-user has access to the space — use their session
-    const res = await fetch(`${API}/spaces/${SPACE_SLUG}/posts/light`, {
+    const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: authorSession },
     })
     expect(res.status).toBe(200)

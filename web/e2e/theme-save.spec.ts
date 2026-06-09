@@ -1,18 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 const THEME = 'e2e-save-test'
-const PORT = process.env.TEST_PORT || '4445'
-const API = `http://localhost:${PORT}/api`
 
 test.describe('Theme Editor - Save Persistence', () => {
   test.beforeAll(async ({ request }) => {
-    await request.post(`${API}/themes`, {
+    await request.post(`/api/themes`, {
       data: { name: THEME, from: 'vanilla-base' },
     })
   })
 
   test.afterAll(async ({ request }) => {
-    await request.delete(`${API}/themes/${THEME}`)
+    await request.delete(`/api/themes/${THEME}`)
   })
 
   test('reset discards unsaved changes', async ({ page }) => {

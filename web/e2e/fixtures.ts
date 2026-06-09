@@ -1,17 +1,19 @@
 // Per-worker server isolation for the e2e suite.
 //
-// Mirrors what the Rust integration tests already do (a fresh in-memory DB +
-// router per test, via tower::oneshot) — but at the WORKER level, since a real
-// browser needs a real HTTP server + built site, too heavy to spin per test.
+// Mirrors what the Rust integration tests already do (a fresh migrated DB +
+// router per test) — lifted to the WORKER level, since a real browser needs a
+// real HTTP server + built site, too heavy to spin per test.
 //
 // Each Playwright worker gets its OWN sakka.exe on its own port, with its own
 // temp project (DB + content + built static site) and its own admin session.
 // No two workers share a database or a built site, so one worker's `/api/build`
-// can never corrupt another worker's search-index read — the root cause of the
-// shared-server rotating flakes.
+// can never corrupt another worker's read — the root cause of the shared-server
+// rotating flakes. Every spec imports `test`/`expect` from here instead of
+// `@playwright/test`; `_helpers` reads the current worker's server via
+// `workerServer()`.
 import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'fs'
+import { cpSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, createWriteStream } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -25,6 +27,20 @@ export interface WorkerServer {
   baseURL: string
   sessionValue: string
   adminId: number
+}
+
+// Set by the auto worker fixture at worker start, before any test or beforeAll.
+// Each Playwright worker is its own Node process, so this module-level value is
+// per-worker — that's what lets `_helpers` (and beforeAll hooks) reach the
+// right server without threading context through every call.
+let _server: WorkerServer | null = null
+
+/** The current worker's isolated server. Valid in tests and in
+ *  beforeAll/afterAll/beforeEach (the fixture is `auto`, so it is set up before
+ *  any of them run on the worker). */
+export function workerServer(): WorkerServer {
+  if (!_server) throw new Error('workerServer() called before the per-worker fixture initialized')
+  return _server
 }
 
 function findBinary(): string {
@@ -65,6 +81,11 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
   execSync(`"${binary}" build`, { cwd: tempDir, stdio: 'pipe' })
 
   const proc = spawn(binary, ['serve', '-p', String(port)], { cwd: tempDir, stdio: 'pipe' })
+  // Mirror server logs to a per-worker file for 500 tracing.
+  const log = createWriteStream(join(tmpdir(), `sakka-e2e-w${workerIndex}.log`))
+  proc.stdout?.pipe(log)
+  proc.stderr?.pipe(log)
+
   const baseURL = `http://localhost:${port}`
   await waitForServer(`${baseURL}/api/settings`, 30_000)
 
@@ -91,23 +112,25 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
   return { server: { port, baseURL, sessionValue, adminId }, proc, tempDir }
 }
 
-export const test = base.extend<object, { workerServer: WorkerServer }>({
-  workerServer: [async ({}, use, workerInfo) => {
+export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
+  perWorkerServer: [async ({}, use, workerInfo) => {
     const { server, proc, tempDir } = await startWorkerServer(workerInfo.workerIndex)
+    _server = server
     await use(server)
+    _server = null
     try { proc.kill() } catch { /* already gone */ }
     try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best effort */ }
-  }, { scope: 'worker' }],
+  }, { scope: 'worker', auto: true }],
 
   // Each test's page + request target this worker's own server, authenticated as
   // this worker's own admin session.
-  baseURL: async ({ workerServer }, use) => {
-    await use(workerServer.baseURL)
+  baseURL: async ({ perWorkerServer }, use) => {
+    await use(perWorkerServer.baseURL)
   },
-  storageState: async ({ workerServer }, use) => {
+  storageState: async ({ perWorkerServer }, use) => {
     await use({
       cookies: [{
-        name: 'sakka_session', value: workerServer.sessionValue,
+        name: 'sakka_session', value: perWorkerServer.sessionValue,
         domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Strict', expires: -1,
       }],
       origins: [],
@@ -116,3 +139,6 @@ export const test = base.extend<object, { workerServer: WorkerServer }>({
 })
 
 export { expect }
+// Re-export the common Playwright types so specs can swap the whole
+// `from '@playwright/test'` import to `from './fixtures'` in one line.
+export type { Page, Locator, APIRequestContext, BrowserContext, Request, Route } from '@playwright/test'

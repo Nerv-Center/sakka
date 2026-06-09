@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import { apiFetch, seedPost, deletePost } from './_helpers'
 
 // Category CRUD lives on the instance-admin space console at
