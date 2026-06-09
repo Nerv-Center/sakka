@@ -15,7 +15,7 @@ import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
 import { HOUSE_DOMAINS, spaceViewPath } from './shell-nav-map'
 
-const { user } = useAuth()
+const { user, logout } = useAuth()
 const router = useRouter()
 
 const launcherOpen = ref(false)
@@ -41,6 +41,11 @@ const roleChip = computed(() => {
 function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }
 function goSpace(slug: string) { router.push(spaceViewPath(slug, 'overview')) }
 function goSettings() { router.push('/admin/settings') }
+
+// Account menu (profile + sign out), anchored to the rail account button.
+const acctMenuOpen = ref(false)
+function goProfile() { acctMenuOpen.value = false; router.push('/profile') }
+async function signOut() { acctMenuOpen.value = false; await logout() }
 
 function spaceInitial(s: SpaceInfo) { return (s.name || s.slug).trim().charAt(0).toUpperCase() }
 const accountInitial = computed(() =>
@@ -136,11 +141,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           title="Site settings" data-testid="kanri-rail-settings"
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
-        <button
-          class="kanri-rail-acct" :class="{ on: shell.level === 'account' }"
-          :title="`${user?.username || 'Account'} — profile & sign out`"
-          data-testid="kanri-rail-account" @click="router.push('/profile')"
-        >{{ accountInitial }}</button>
+        <div class="kanri-rail-acct-wrap">
+          <button
+            class="kanri-rail-acct" :class="{ on: shell.level === 'account' || acctMenuOpen }"
+            :title="user?.username || 'Account'"
+            data-testid="kanri-rail-account" @click="acctMenuOpen = !acctMenuOpen"
+          >{{ accountInitial }}</button>
+          <div v-if="acctMenuOpen" class="kanri-acct-menu" data-testid="kanri-account-menu">
+            <div class="kanri-acct-name">{{ user?.username || 'Account' }}</div>
+            <button class="kanri-acct-item" data-testid="kanri-account-profile" @click="goProfile">
+              <span class="i-carbon-user-avatar"></span> Profile
+            </button>
+            <button class="kanri-acct-item" data-testid="kanri-account-signout" @click="signOut">
+              <span class="i-carbon-logout"></span> Sign out
+            </button>
+          </div>
+        </div>
       </div>
     </nav>
 
@@ -211,6 +227,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll }"><RouterView /></main>
       </div>
     </div>
+
+    <!-- account-menu click-away scrim -->
+    <div v-if="acctMenuOpen" class="kanri-acct-scrim" @click="acctMenuOpen = false"></div>
 
     <!-- ⌘K launcher -->
     <div v-if="launcherOpen" class="kanri-launcher-scrim" @click="closeLauncher">
@@ -385,4 +404,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-launcher-label { flex: 1; font-size: 14.5px; }
 .kanri-launcher-hint { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; color: var(--admin-muted); }
 .kanri-launcher-empty { padding: 28px; text-align: center; color: var(--admin-muted); }
+
+/* ---- account menu ---- */
+.kanri-rail-acct-wrap { position: relative; }
+.kanri-acct-scrim { position: fixed; inset: 0; z-index: 55; }
+.kanri-acct-menu {
+  position: absolute; bottom: 0; left: calc(100% + 10px); z-index: 56;
+  min-width: 170px; padding: 5px;
+  background: var(--admin-surface); border: 1px solid var(--admin-border);
+  border-radius: 10px; box-shadow: 0 18px 50px rgba(13,34,64,.28);
+}
+.kanri-acct-name {
+  font-size: 11px; color: var(--admin-muted); padding: 6px 9px 8px;
+  border-bottom: 1px solid var(--admin-border); margin-bottom: 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px;
+}
+.kanri-acct-item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 8px 9px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left;
+}
+.kanri-acct-item:hover { background: var(--admin-accent-soft); }
 </style>
