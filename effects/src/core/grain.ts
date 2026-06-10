@@ -11,9 +11,9 @@ export function applyGrain(
   const strength = intensity / 100
   for (let i = 0; i < data.length; i += 4) {
     const noise = (Math.random() - 0.5) * 80 * strength
-    data[i] += noise
-    data[i + 1] += noise
-    data[i + 2] += noise
+    data[i]! += noise
+    data[i + 1]! += noise
+    data[i + 2]! += noise
   }
   ctx.putImageData(imageData, 0, 0)
 }

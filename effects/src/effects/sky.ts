@@ -311,7 +311,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     const longIdx = cloudStamps.map((s, i) => s.kind === 'long' ? i : -1).filter(i => i >= 0)
     const tinyIdx = cloudStamps.map((s, i) => s.kind === 'tiny' ? i : -1).filter(i => i >= 0)
 
-    function pick(arr: number[]): number { return arr[Math.floor(rng() * arr.length)] }
+    function pick(arr: number[]): number { return arr[Math.floor(rng() * arr.length)]! }
 
     for (let i = 0; i < cloudCount; i++) {
       const depth = 0.05 + rng() * 0.9
@@ -412,7 +412,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
 
   function initPuffStamps(): void {
     if (puffStampTime === timeOfDay) return
-    const p = PALETTES[timeOfDay]
+    const p = PALETTES[timeOfDay]!
     const [cr, cg, cb] = p.cloud
     const [sr, sg, sb] = p.shadow
     const isNight = timeOfDay === 'night'
@@ -481,9 +481,9 @@ export function createSky(opts: SkyOptions): EffectInstance {
   function drawSky(): void {
     const W = screen.width, H = screen.height
     if (!cachedSkyGrad || cachedSkyTime !== timeOfDay || cachedSkyH !== H) {
-      const stops = PALETTES[timeOfDay].sky
+      const stops = PALETTES[timeOfDay]!.sky
       cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, H)
-      for (let i = 0; i < stops.length; i++) cachedSkyGrad.addColorStop(i / (stops.length - 1), stops[i])
+      for (let i = 0; i < stops.length; i++) cachedSkyGrad.addColorStop(i / (stops.length - 1), stops[i]!)
       cachedSkyTime = timeOfDay
       cachedSkyH = H
     }
@@ -505,7 +505,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
 
   function drawCelestial(): void {
     const W = screen.width, H = screen.height
-    const s = PALETTES[timeOfDay].sun
+    const s = PALETTES[timeOfDay]!.sun
     const px = parallaxEnabled ? (smoothMX - 0.5) * -6 : 0
     const py = parallaxEnabled ? (smoothMY - 0.5) * -3 : 0
     const x = W * s.x + px
@@ -525,7 +525,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     ctx.fill()
 
     if (timeOfDay === 'night') {
-      ctx.fillStyle = PALETTES.night.sky[2]
+      ctx.fillStyle = PALETTES.night!.sky[2]!
       ctx.beginPath()
       ctx.arc(x + s.r * 0.35, y - s.r * 0.1, s.r * 0.82, 0, Math.PI * 2)
       ctx.fill()
@@ -541,7 +541,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     const cached = nightStampCache.get(stampIdx)
     if (cached) return cached
 
-    const stamp = cloudStamps[stampIdx]
+    const stamp = cloudStamps[stampIdx]!
     const sw = stamp.canvas.width, sh = stamp.canvas.height
     const cvs = document.createElement('canvas')
     cvs.width = sw; cvs.height = sh
@@ -623,7 +623,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
 
   function drawCloudFloor(): void {
     const W = screen.width, H = screen.height
-    const p = PALETTES[timeOfDay]
+    const p = PALETTES[timeOfDay]!
     const [cr, cg, cb] = p.cloud
     const isNight = timeOfDay === 'night'
 
@@ -666,7 +666,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
   // ------------------------------------------------------------------
 
   function drawZeppelin(x: number, y: number, s: number, t: number, ship: Ship): void {
-    const [r, g, b] = PALETTES[timeOfDay].ship
+    const [r, g, b] = PALETTES[timeOfDay]!.ship
 
     ctx.save()
     ctx.translate(x, y)
@@ -737,7 +737,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
   }
 
   function drawGalleon(x: number, y: number, s: number, t: number, _ship: Ship): void {
-    const [r, g, b] = PALETTES[timeOfDay].ship
+    const [r, g, b] = PALETTES[timeOfDay]!.ship
     const wc = timeOfDay === 'night' ? 'rgba(255,200,100,1)' : timeOfDay === 'sunset' ? 'rgba(255,220,150,1)' : rgba(r + 35, g + 40, b + 50, 0.5)
 
     ctx.save()
@@ -871,7 +871,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
   function drawCastle(t: number): void {
     if (!showCastle) return
     const W = screen.width, H = screen.height
-    const p = PALETTES[timeOfDay]
+    const p = PALETTES[timeOfDay]!
     const px = parallaxEnabled ? (smoothMX - 0.5) * -10 : 0
     const py = parallaxEnabled ? (smoothMY - 0.5) * -5 : 0
     const screenX = W * 0.82 + px
@@ -879,7 +879,7 @@ export function createSky(opts: SkyOptions): EffectInstance {
     const [cr, cg, cb] = p.castle
 
     // Atmospheric perspective: blend castle color toward sky color
-    const skyMid = PALETTES[timeOfDay].sky[Math.floor(PALETTES[timeOfDay].sky.length / 2)]
+    const skyMid = PALETTES[timeOfDay]!.sky[Math.floor(PALETTES[timeOfDay]!.sky.length / 2)]!
     const sr = parseInt(skyMid.slice(1, 3), 16)
     const sg = parseInt(skyMid.slice(3, 5), 16)
     const sb = parseInt(skyMid.slice(5, 7), 16)

@@ -51,9 +51,9 @@ function buildTriangle(cx: number, cy: number, triW: number): Point[] {
 function buildFaces(verts: Point[]): Face[] {
   const faces: Face[] = []
   for (let f = 0; f < 3; f++) {
-    const p0 = verts[f]
-    const p1 = verts[(f + 1) % 3]
-    const opp = verts[(f + 2) % 3]
+    const p0 = verts[f]!
+    const p1 = verts[(f + 1) % 3]!
+    const opp = verts[(f + 2) % 3]!
     const dx = p1.x - p0.x
     const dy = p1.y - p0.y
     const len = Math.sqrt(dx * dx + dy * dy)
@@ -98,7 +98,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
   function spawnBeam(now: number, faces: Face[]) {
     for (let attempt = 0; attempt < 30; attempt++) {
       const faceIdx = Math.floor(Math.random() * 3)
-      const face = faces[faceIdx]
+      const face = faces[faceIdx]!
       const entryT = 0.2 + Math.random() * 0.6
       const towardFace = face.normalAngle + Math.PI
       const beamAngle = towardFace + (Math.random() - 0.5) * 0.8
@@ -119,7 +119,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
       let valid = false
       for (let f2 = 0; f2 < 3; f2++) {
         if (f2 === faceIdx) continue
-        const ef = faces[f2]
+        const ef = faces[f2]!
         const den = intDx2 * ef.dy - intDy2 * ef.dx
         if (Math.abs(den) < 0.001) continue
         const tH = ((ef.p0.x - ep.x) * ef.dy - (ef.p0.y - ep.y) * ef.dx) / den
@@ -161,9 +161,9 @@ export function createPrism(opts: PrismOptions): EffectInstance {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)'
     ctx.lineWidth = 1.5
     ctx.beginPath()
-    ctx.moveTo(verts[0].x, verts[0].y)
-    ctx.lineTo(verts[1].x, verts[1].y)
-    ctx.lineTo(verts[2].x, verts[2].y)
+    ctx.moveTo(verts[0]!.x, verts[0]!.y)
+    ctx.lineTo(verts[1]!.x, verts[1]!.y)
+    ctx.lineTo(verts[2]!.x, verts[2]!.y)
     ctx.closePath()
     ctx.stroke()
     ctx.fillStyle = 'rgba(255, 255, 255, 0.02)'
@@ -174,7 +174,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
 
     for (const beam of beams) {
       const elapsed = now - beam.startTime
-      const entryFace = faces[beam.faceIdx]
+      const entryFace = faces[beam.faceIdx]!
 
       const entryPoint = {
         x: entryFace.p0.x + entryFace.dx * beam.entryT,
@@ -233,7 +233,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
       while (incidentAngle < -Math.PI) incidentAngle += 2 * Math.PI
 
       for (let i = 0; i < RAINBOW_COLORS.length; i++) {
-        const n_glass = RAINBOW_IOR[i]
+        const n_glass = RAINBOW_IOR[i]!
         const refEntry = snellRefract(incidentAngle, 1.0, n_glass)
         if (refEntry === null) continue
 
@@ -247,7 +247,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
 
         for (let f = 0; f < 3; f++) {
           if (f === beam.faceIdx) continue
-          const face = faces[f]
+          const face = faces[f]!
           const denom = intDxR * face.dy - intDyR * face.dx
           if (Math.abs(denom) < 0.001) continue
           const tHit = ((face.p0.x - entryPoint.x) * face.dy - (face.p0.y - entryPoint.y) * face.dx) / denom
@@ -290,7 +290,7 @@ export function createPrism(opts: PrismOptions): EffectInstance {
         for (let g = 3; g >= 0; g--) {
           const alpha = (g === 0 ? 0.8 : 0.07 * (4 - g) * (glow / 10)) * opacity
           const width = 12 + g * 10 * (glow / 10)
-          ctx.strokeStyle = g === 0 ? RAINBOW_COLORS[i] : RAINBOW_COLORS[i] + '25'
+          ctx.strokeStyle = g === 0 ? RAINBOW_COLORS[i]! : RAINBOW_COLORS[i]! + '25'
           ctx.globalAlpha = alpha
           ctx.lineWidth = width
           ctx.beginPath()

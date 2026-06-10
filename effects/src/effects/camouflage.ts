@@ -102,7 +102,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string): We
 }
 
 function lerp3(a: number[], b: number[], t: number): number[] {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+  return [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t]
 }
 
 export function createCamouflage(opts: CamouflageOptions): EffectInstance {
@@ -155,8 +155,8 @@ export function createCamouflage(opts: CamouflageOptions): EffectInstance {
     const t = (performance.now() - startT) / 1000
 
     schemeBlend = Math.min(1.0, schemeBlend + 0.015)
-    const from = SCHEMES[currentScheme] ?? SCHEMES[0]
-    const to = SCHEMES[targetScheme] ?? SCHEMES[0]
+    const from = SCHEMES[currentScheme] ?? SCHEMES[0]!
+    const to = SCHEMES[targetScheme] ?? SCHEMES[0]!
     const c1 = lerp3(from[0], to[0], schemeBlend)
     const c2 = lerp3(from[1], to[1], schemeBlend)
     const c3 = lerp3(from[2], to[2], schemeBlend)
@@ -164,10 +164,10 @@ export function createCamouflage(opts: CamouflageOptions): EffectInstance {
 
     gl!.uniform1f(uTime, t)
     gl!.uniform2f(uRes, canvas.width, canvas.height)
-    gl!.uniform3f(uCol1, c1[0], c1[1], c1[2])
-    gl!.uniform3f(uCol2, c2[0], c2[1], c2[2])
-    gl!.uniform3f(uCol3, c3[0], c3[1], c3[2])
-    gl!.uniform3f(uBg, bg[0], bg[1], bg[2])
+    gl!.uniform3f(uCol1, c1[0]!, c1[1]!, c1[2]!)
+    gl!.uniform3f(uCol2, c2[0]!, c2[1]!, c2[2]!)
+    gl!.uniform3f(uCol3, c3[0]!, c3[1]!, c3[2]!)
+    gl!.uniform3f(uBg, bg[0]!, bg[1]!, bg[2]!)
 
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4)
     animId = requestAnimationFrame(render)

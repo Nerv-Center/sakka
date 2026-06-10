@@ -137,8 +137,8 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
 
     frame++
 
-    const dv = DRIFT_VECTORS[drift] || DRIFT_VECTORS.left
-    const sp = SPEED_SCALE[speedPreset] || 1
+    const dv = DRIFT_VECTORS[drift] ?? DRIFT_VECTORS.left!
+    const sp = SPEED_SCALE[speedPreset] ?? 1
 
     for (const s of stars) {
       if (!reducedMotion) {
@@ -171,7 +171,7 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
 
     maybeSpawnShootingStar()
     for (let i = shootingStars.length - 1; i >= 0; i--) {
-      const ss = shootingStars[i]
+      const ss = shootingStars[i]!
       ss.x += ss.vx
       ss.y += ss.vy
       ss.life -= ss.decay
@@ -219,8 +219,8 @@ export function createStarfield(opts: StarfieldOptions): EffectInstance {
     },
     update(o) {
       if (o.stars != null) starCount = o.stars as number
-      if (o.drift != null) drift = o.drift as string
-      if (o.speed != null) speedPreset = o.speed as string
+      if (o.drift != null) drift = o.drift as typeof drift
+      if (o.speed != null) speedPreset = o.speed as typeof speedPreset
       if (o.shooting != null) showShooting = o.shooting as boolean
       if (o.parallax != null) mouseParallax = o.parallax as boolean
       if (o.invertColors != null) invertColors = o.invertColors as boolean
