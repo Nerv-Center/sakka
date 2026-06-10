@@ -99,8 +99,12 @@ class TestSmoke(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("just"), "just not on PATH")
     def test_justfile_parses(self):
+        # Decode as UTF-8 explicitly: `just --list` emits UTF-8 (recipe comments
+        # may contain non-ASCII), but text=True would otherwise decode with the
+        # system locale (e.g. cp932 on a JP-locale Windows box) and crash.
         result = subprocess.run(
             ["just", "--list"], cwd=REPO_ROOT, capture_output=True, text=True,
+            encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         for recipe in ("dev", "release", "static", "kill", "test", "prod-serve"):
