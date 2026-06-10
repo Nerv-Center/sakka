@@ -83,6 +83,13 @@ describe('PostFull (flattened PostInfo + nested Contributor)', () => {
     const editor = { identity: 'u', user_id: 1, display_name: 'U', edit_count: 2, last_seen: 9, is_local: true }
     expect(Value.Check(PostFull, { ...base, last_editor: editor })).toBe(true)
   })
+  it('rejects when body is missing (a PostInfo is not a PostFull)', () => {
+    const { body: _b, ...noBody } = base
+    expect(Value.Check(PostFull, noBody)).toBe(false)
+  })
+  it('rejects when tags drifts from string[]', () => {
+    expect(Value.Check(PostFull, { ...base, tags: 'a' })).toBe(false)
+  })
 })
 
 describe('UserEntry + UserListResponse (/admin/users)', () => {
@@ -113,6 +120,10 @@ describe('UserProfileResponse (/users/:identity)', () => {
   })
   it('rejects a malformed contributions row', () => {
     expect(Value.Check(UserProfileResponse, { ...valid, posts_contributed: [{ space: 's' }] })).toBe(false)
+  })
+  it('rejects the blank-profile drift (missing display_name)', () => {
+    const { display_name: _d, ...drifted } = valid
+    expect(Value.Check(UserProfileResponse, drifted)).toBe(false)
   })
 })
 
