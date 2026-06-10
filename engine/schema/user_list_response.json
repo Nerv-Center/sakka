@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserListResponse",
+  "type": "object",
+  "properties": {
+    "total": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/UserEntry"
+      }
+    }
+  },
+  "required": [
+    "users",
+    "total"
+  ],
+  "$defs": {
+    "UserEntry": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "providers": {
+          "description": "OIDC provider names linked to this user (empty = local-only).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "role": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "role",
+        "created_at",
+        "updated_at",
+        "providers"
+      ]
+    }
+  }
+}

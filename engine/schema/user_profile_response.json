@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserProfileResponse",
+  "type": "object",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "identity": {
+      "type": "string"
+    },
+    "is_local": {
+      "type": "boolean"
+    },
+    "member_since": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "posts_contributed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PostContribRef"
+      }
+    },
+    "user_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    }
+  },
+  "required": [
+    "identity",
+    "display_name",
+    "is_local",
+    "posts_contributed"
+  ],
+  "$defs": {
+    "PostContribRef": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "edit_count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "space",
+        "category",
+        "slug",
+        "title",
+        "last_seen",
+        "edit_count"
+      ]
+    }
+  }
+}

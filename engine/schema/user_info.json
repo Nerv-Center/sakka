@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserInfo",
+  "description": "Public-facing user info (subset of the full DB row).",
+  "type": "object",
+  "properties": {
+    "default_bundle": {
+      "description": "Persona-bundle the user lands in after login.\n`None` when the user has no admin access (viewer role).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "public_contributions": {
+      "description": "Opt-in to surface the user's name in public contributor stacks.\nDefaults to `false` (privacy-by-default). Toggled via\n`PATCH /api/profile`. `#[serde(default)]` ensures backwards\ncompatibility with older clients/serialized payloads.",
+      "type": "boolean",
+      "default": false
+    },
+    "role": {
+      "type": "string"
+    },
+    "username": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "username",
+    "role"
+  ]
+}
