@@ -16,6 +16,7 @@ sakka-auth    = { path = "../sakka-auth" }
 sakka-content = { path = "../sakka-content" }
 sakka-git     = { path = "../sakka-git" }
 
+schemars = "1"
 sqlx    = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "macros", "migrate"] }
 tokio   = { version = "1", features = ["rt"] }
 chrono  = "0.4"

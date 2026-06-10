@@ -50,7 +50,7 @@ fn is_valid_theme(id: &str) -> bool {
     THEMES.iter().any(|t| t.id == id)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct InvitationEntry {
     pub token_hash:     String,
     pub email:          Option<String>,
@@ -94,7 +94,7 @@ impl From<sakka_db::invitations::InvitationRow> for InvitationEntry {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct InvitationListResponse {
     pub invitations: Vec<InvitationEntry>,
     pub counts:      sakka_db::invitations::StatusCounts,

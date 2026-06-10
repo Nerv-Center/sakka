@@ -21,7 +21,7 @@ use super::{require_content_creator, require_owner_or_editor, require_space_writ
 /// Public-facing contributor projection used by `PostInfo.last_editor`
 /// and the contributors endpoint.  Mirrors the TypeScript `Contributor`
 /// interface in `web/src/api/types.ts`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Contributor {
     pub identity:     String,
     pub user_id:      Option<i64>,
@@ -48,7 +48,7 @@ impl Contributor {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PostInfo {
     slug: String,
     title: String,
@@ -80,7 +80,7 @@ pub struct PostInfo {
     pub last_editor: Option<Contributor>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PostFull {
     #[serde(flatten)]
     info: PostInfo,
@@ -1447,7 +1447,7 @@ pub async fn list_backlinks(
 /// Slim representation of a post for autocomplete and navigation UIs.
 /// Contains only the fields needed; deliberately excludes body, cover,
 /// tags, summary, draft, and other publishing metadata.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PostLight {
     pub slug: String,
     pub title: String,

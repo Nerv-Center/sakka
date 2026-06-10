@@ -10,7 +10,7 @@ use crate::serve::AppState;
 
 use super::{require_admin, ApiError};
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct UserEntry {
     pub id:           i64,
     pub username:     String,
@@ -44,7 +44,7 @@ pub struct PaginationQuery {
     pub offset: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct UserListResponse {
     pub users: Vec<UserEntry>,
     pub total: i64,
