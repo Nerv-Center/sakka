@@ -322,6 +322,8 @@ export interface UpdateSettings {
   geoip_path?: string
   geoip_blocked_countries?: string
   geoip_allowed_countries?: string
+  /** getipintel.net contact email (required by their API terms when enabled). */
+  getipintel_email?: string
   mac_config?: string
 }
 

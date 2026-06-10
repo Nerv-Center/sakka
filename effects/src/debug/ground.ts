@@ -31,7 +31,7 @@ export function debugGround(
     const gaps: number[] = []
 
     for (let j = 0; j < elements.length; j++) {
-      const h = elements[j]
+      const h = elements[j]!
       const cx = h._centerX
       if (cx == null) continue
 

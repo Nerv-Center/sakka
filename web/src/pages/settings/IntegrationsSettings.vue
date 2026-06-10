@@ -2,9 +2,6 @@
 import { ref } from 'vue'
 import { getSettings, updateSettings } from '@/api/client'
 import type { UpdateSettings } from '@/api/types'
-
-// getipintel_email is pending addition to UpdateSettings — extend locally.
-type IntegrationsSettings = UpdateSettings & { getipintel_email?: string }
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
@@ -41,7 +38,7 @@ useSettingsSave(isDirty, saveSettings, loadSettings)
 const { loading } = usePageLoad(loadSettings)
 
 async function saveSettings() {
-  const payload: IntegrationsSettings = {
+  const payload: UpdateSettings = {
     abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
     crowdsec_key: crowdsecKey.value || undefined,
