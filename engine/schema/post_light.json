@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostLight",
+  "description": "Slim representation of a post for autocomplete and navigation UIs.\nContains only the fields needed; deliberately excludes body, cover,\ntags, summary, draft, and other publishing metadata.",
+  "type": "object",
+  "properties": {
+    "category_slug": {
+      "type": "string"
+    },
+    "parent_category": {
+      "description": "Wiki hierarchy: parent's category within this space.\n`None` = top-level page.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_slug": {
+      "description": "Wiki hierarchy: parent's slug.\n`None` = top-level page.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "slug": {
+      "type": "string"
+    },
+    "tags": {
+      "description": "Tags from frontmatter. Kept in PostLight so the navigator can derive\nper-space tag counts client-side without a separate endpoint. Tag\nnamespace itself is global; this is just the per-post projection.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "updated_at": {
+      "description": "Unix timestamp (seconds) of last file modification.\nDerived from filesystem mtime when available; falls back to parsing\nthe frontmatter `date` field (date-only -> midnight UTC), so it is an\napproximation when only the frontmatter date is available.",
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "slug",
+    "title",
+    "category_slug",
+    "updated_at",
+    "tags"
+  ]
+}

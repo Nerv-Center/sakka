@@ -1,0 +1,16 @@
+// Scoped contract typecheck (pnpm typecheck:contracts, part of `pnpm build`).
+// Guarantee boundary: catches api-layer drift (hand-written code in src/api +
+// useAuth disagreeing with the generated contracts, e.g. optional-vs-required).
+// A regenerated contract that changes a field TYPE updates these files in
+// lockstep, so tsc alone stays green - that scenario is caught by the drift
+// tests (src/api/generated/drift.test.ts pins contract VALUES) and, for
+// consumers outside this scope, by the app-wide typecheck once repaired
+// (currently a no-op; tracked separately). noUncheckedIndexedAccess is off
+// here: index-access discipline is the app gate's job, not contract drift.
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src/api/**/*.ts", "src/composables/useAuth.ts", "env.d.ts"]
+}

@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
-import { UserInfoSchema } from '@/api/schemas'
+import { Value } from '@sinclair/typebox/value'
+import { UserInfo as UserInfoSchema } from '@/api/generated'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
@@ -17,14 +18,19 @@ export function useAuth() {
         credentials: 'include',
       })
       if (res.ok) {
-        const parsed = UserInfoSchema.safeParse(await res.json())
-        if (!parsed.success) {
+        const json: unknown = await res.json()
+        const valid = Value.Check(UserInfoSchema, json)
+        if (!valid) {
           // A 200 with the wrong shape (backend drift) — fail loudly rather
           // than rendering a blank identity. Not transient, so still cache it
           // below; a retry would hit the same drift.
-          console.error('[auth] /api/auth/me failed validation — backend shape drift?', parsed.error.issues)
+          console.error('[auth] /api/auth/me failed validation — backend shape drift?', [...Value.Errors(UserInfoSchema, json)])
         }
-        user.value = parsed.success ? parsed.data : null
+        // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
+        // from a buggy/hostile backend never reach reactive state. Clean mutates
+        // the freshly-parsed json in place (it is unaliased here).
+        if (valid) Value.Clean(UserInfoSchema, json)
+        user.value = valid ? json : null
       } else {
         user.value = null
       }

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpaceInfo",
+  "type": "object",
+  "properties": {
+    "backend_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cover": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cover_display": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cover_remix_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "default_license": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default_visibility": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "git_remote": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "layout": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "space_type": {
+      "type": "string"
+    },
+    "theme": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "visibility": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "name",
+    "space_type",
+    "visibility"
+  ]
+}

@@ -309,7 +309,7 @@ pub async fn count_by_status(pool: &Pool) -> Result<StatusCounts> {
     Ok(row)
 }
 
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct StatusCounts {
     pub active:  i64,
     pub used:    i64,
@@ -360,7 +360,7 @@ pub async fn list_redemptions(pool: &Pool, token_hash: &str) -> Result<Vec<Redem
     Ok(rows)
 }
 
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct RedeemerRow {
     pub user_id:     i64,
     pub username:    String,

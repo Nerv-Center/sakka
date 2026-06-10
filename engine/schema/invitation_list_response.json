@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InvitationListResponse",
+  "type": "object",
+  "properties": {
+    "counts": {
+      "$ref": "#/$defs/StatusCounts"
+    },
+    "invitations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InvitationEntry"
+      }
+    }
+  },
+  "required": [
+    "invitations",
+    "counts"
+  ],
+  "$defs": {
+    "InvitationEntry": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "identity_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "invited_by": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "max_uses": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "redeemers": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RedeemerRow"
+          }
+        },
+        "role": {
+          "type": "string"
+        },
+        "scope_type": {
+          "type": "string"
+        },
+        "scope_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "theme": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token_hash": {
+          "type": "string"
+        },
+        "use_count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "used_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "token_hash",
+        "role",
+        "created_at",
+        "expires_at",
+        "scope_type",
+        "max_uses",
+        "use_count"
+      ]
+    },
+    "RedeemerRow": {
+      "type": "object",
+      "properties": {
+        "redeemed_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id",
+        "username",
+        "redeemed_at"
+      ]
+    },
+    "StatusCounts": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "expired": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "used": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "active",
+        "used",
+        "expired"
+      ]
+    }
+  }
+}

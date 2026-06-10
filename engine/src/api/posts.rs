@@ -21,7 +21,7 @@ use super::{require_content_creator, require_owner_or_editor, require_space_writ
 /// Public-facing contributor projection used by `PostInfo.last_editor`
 /// and the contributors endpoint.  Mirrors the TypeScript `Contributor`
 /// interface in `web/src/api/types.ts`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Contributor {
     pub identity:     String,
     pub user_id:      Option<i64>,
@@ -48,7 +48,7 @@ impl Contributor {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PostInfo {
     slug: String,
     title: String,
@@ -80,7 +80,7 @@ pub struct PostInfo {
     pub last_editor: Option<Contributor>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PostFull {
     #[serde(flatten)]
     info: PostInfo,
@@ -1447,25 +1447,24 @@ pub async fn list_backlinks(
 /// Slim representation of a post for autocomplete and navigation UIs.
 /// Contains only the fields needed; deliberately excludes body, cover,
 /// tags, summary, draft, and other publishing metadata.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PostLight {
     pub slug: String,
     pub title: String,
     pub category_slug: String,
     /// Unix timestamp (seconds) of last file modification.
     /// Derived from filesystem mtime when available; falls back to parsing
-    /// the frontmatter `date` field (date-only → midnight UTC).
-    /// TODO: wire a proper `updated_at` column in the DB so this is always
-    /// authoritative rather than a filesystem/frontmatter approximation.
+    /// the frontmatter `date` field (date-only -> midnight UTC), so it is an
+    /// approximation when only the frontmatter date is available.
     pub updated_at: i64,
     /// Tags from frontmatter. Kept in PostLight so the navigator can derive
     /// per-space tag counts client-side without a separate endpoint. Tag
     /// namespace itself is global; this is just the per-post projection.
     pub tags: Vec<String>,
-    /// Phase-2 wiki hierarchy: parent's category within this space.
+    /// Wiki hierarchy: parent's category within this space.
     /// `None` = top-level page.
     pub parent_category: Option<String>,
-    /// Phase-2 wiki hierarchy: parent's slug.
+    /// Wiki hierarchy: parent's slug.
     /// `None` = top-level page.
     pub parent_slug: Option<String>,
 }

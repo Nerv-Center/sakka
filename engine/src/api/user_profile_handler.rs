@@ -24,7 +24,7 @@ use super::access::{can_read_space, readable_post_keys_in_space};
 use super::posts::try_extract_auth;
 use super::ApiError;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PostContribRef {
     pub space:      String,
     pub category:   String,
@@ -34,7 +34,7 @@ pub struct PostContribRef {
     pub edit_count: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct UserProfileResponse {
     pub identity:          String,
     pub user_id:           Option<i64>,

@@ -14,7 +14,7 @@ use sakka_db::spaces::SpaceRow;
 
 use super::{require_admin, require_space_admin, validate_media_filename, validate_slug, ApiError};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceInfo {
     slug: String,
     name: String,
@@ -23,6 +23,7 @@ pub struct SpaceInfo {
     space_type: String,
     layout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)] // Section flattens HashMap<String, toml::Value> (no JsonSchema impl) — free-form fields opt out of the generated contract
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,

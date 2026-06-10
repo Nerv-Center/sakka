@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PostFull",
+  "type": "object",
+  "properties": {
+    "body": {
+      "type": "string"
+    },
+    "content_type": {
+      "type": "string"
+    },
+    "cover": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "date": {
+      "type": "string"
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "last_editor": {
+      "description": "Most recent contributor whose `public_contributions` is true (or a\ngit-only contributor).  `None` when the post has no visible editors\n(no contributors yet, or all opted out).  Populated by `get_one`\nvia `populate_last_editor`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Contributor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "license": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modified": {
+      "description": "Unix timestamp (seconds) of the last file modification. 0 = unknown.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "parent_category": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_slug": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "publish_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "slug": {
+      "type": "string"
+    },
+    "sticky": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "visibility": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "title",
+    "date",
+    "tags",
+    "draft",
+    "content_type",
+    "visibility",
+    "sticky",
+    "body"
+  ],
+  "$defs": {
+    "Contributor": {
+      "description": "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.  Mirrors the TypeScript `Contributor`\ninterface in `web/src/api/types.ts`.",
+      "type": "object",
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "edit_count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "is_local": {
+          "type": "boolean"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "identity",
+        "display_name",
+        "edit_count",
+        "last_seen",
+        "is_local"
+      ]
+    }
+  }
+}

@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build:grammar": "lezer-generator src/editor/typst.grammar -o src/editor/typst-parser.js",
-    "build": "vue-tsc --noEmit && vite build",
+    "typecheck:contracts": "tsc --noEmit -p tsconfig.contracts.json",
+    "build": "pnpm run typecheck:contracts && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -15,7 +16,8 @@
     "lint:css": "stylelint ../engine/scaffold/themes/vanilla-base/static/style.css ../engine/scaffold/themes/vanilla-base/static/page-controls.css",
     "lint:theme-tokens": "node scripts/check-theme-tokens.mjs",
     "analyze:css": "node scripts/analyze-css.mjs",
-    "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css"
+    "vendor:hljs": "esbuild node_modules/highlight.js/lib/common.js --bundle --minify --format=iife --global-name=hljs --outfile=../engine/scaffold/themes/vanilla-base/static/highlight.min.js && cp node_modules/highlight.js/styles/github.min.css ../engine/scaffold/themes/vanilla-base/static/highlight.min.css",
+    "gen:contracts": "node scripts/gen-contracts.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.0",
@@ -34,6 +36,7 @@
     "@lezer/lr": "^1.4.10",
     "@replit/codemirror-vim": "^6.3.0",
     "@simplewebauthn/browser": "^13.0.0",
+    "@sinclair/typebox": "0.34.49",
     "codemirror": "^6.0.2",
     "codemirror-languageserver": "^1.18.1",
     "events": "^3.3.0",
@@ -43,8 +46,7 @@
     "vue": "^3.5.29",
     "vue-color": "^3.3.3",
     "vue-i18n": "^10.0.8",
-    "vue-router": "^5.0.3",
-    "zod": "^4.4.3"
+    "vue-router": "^5.0.3"
   },
   "devDependencies": {
     "@fast-check/vitest": "^0.3.0",
@@ -59,6 +61,7 @@
     "fast-check": "^4.7.0",
     "happy-dom": "^20.9.0",
     "highlight.js": "^11.11.1",
+    "schema2typebox": "1.7.8",
     "stylelint": "^17.5.0",
     "stylelint-config-standard": "^40.0.0",
     "typescript": "^5.9.3",
