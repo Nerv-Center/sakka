@@ -40,7 +40,11 @@ def main() -> None:
 
     if scope in ("all", "web"):
         print("Running frontend tests (pnpm test)...")
-        result = subprocess.run(["pnpm", "test"], cwd=WEB_DIR, shell=True)
+        # String form + shell=True works on BOTH platforms. A list with
+        # shell=True is broken on POSIX: sh -c receives only "pnpm" and the
+        # rest become the shell's positional params, so pnpm runs bare,
+        # exits 0, and the suite false-greens without testing anything.
+        result = subprocess.run("pnpm test", cwd=WEB_DIR, shell=True)
         if result.returncode != 0:
             failed.append("web")
         else:

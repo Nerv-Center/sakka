@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dev
 import _prod_serve
+import _tests
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,6 +89,32 @@ class TestProdServe(unittest.TestCase):
         # provision_arm64 verifies against this exact file; if it moves the
         # arm64 path silently loses its trust anchor.
         self.assertTrue((REPO_ROOT / "minisign.pub").is_file())
+
+
+class TestTestsRunner(unittest.TestCase):
+    def test_web_suite_uses_string_command_with_shell(self):
+        # Regression: a LIST + shell=True is broken on POSIX — sh -c receives
+        # only "pnpm" (the remaining items become the shell's positional
+        # params), so pnpm runs bare, exits 0, and `just test web` would
+        # false-green on Linux without running a single test. Whenever
+        # shell=True is used the command must be a single string, which
+        # behaves correctly on both Windows (pnpm.cmd) and POSIX.
+        calls: list[tuple] = []
+
+        def record(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            return mock.Mock(returncode=0)
+
+        import contextlib, io
+        with mock.patch.object(_tests.subprocess, "run", side_effect=record), \
+             mock.patch.object(_tests.sys, "argv", ["_tests.py", "web"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            _tests.main()
+
+        shell_calls = [(c, k) for c, k in calls if k.get("shell")]
+        self.assertTrue(shell_calls, "expected a shell=True pnpm invocation")
+        for cmd, _kwargs in shell_calls:
+            self.assertIsInstance(cmd, str)
 
 
 class TestSmoke(unittest.TestCase):
