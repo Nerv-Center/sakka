@@ -39,10 +39,12 @@ mod export {
     #[test]
     #[ignore = "schema emitter, not a test - run via just gen-api-schema"]
     fn export_api_schemas() {
-        std::fs::create_dir_all("schema").expect("mkdir engine/schema");
+        let schema_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("schema");
+        std::fs::create_dir_all(&schema_dir).expect("mkdir engine/schema");
         for (name, schema) in roots() {
             let json = serde_json::to_string_pretty(&schema).expect("serialize schema");
-            std::fs::write(format!("schema/{name}.json"), json + "\n").expect("write schema");
+            std::fs::write(schema_dir.join(format!("{name}.json")), json + "\n")
+                .unwrap_or_else(|e| panic!("write schema/{name}.json: {e}"));
         }
     }
 }

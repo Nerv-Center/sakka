@@ -1454,18 +1454,17 @@ pub struct PostLight {
     pub category_slug: String,
     /// Unix timestamp (seconds) of last file modification.
     /// Derived from filesystem mtime when available; falls back to parsing
-    /// the frontmatter `date` field (date-only → midnight UTC).
-    /// TODO: wire a proper `updated_at` column in the DB so this is always
-    /// authoritative rather than a filesystem/frontmatter approximation.
+    /// the frontmatter `date` field (date-only -> midnight UTC), so it is an
+    /// approximation when only the frontmatter date is available.
     pub updated_at: i64,
     /// Tags from frontmatter. Kept in PostLight so the navigator can derive
     /// per-space tag counts client-side without a separate endpoint. Tag
     /// namespace itself is global; this is just the per-post projection.
     pub tags: Vec<String>,
-    /// Phase-2 wiki hierarchy: parent's category within this space.
+    /// Wiki hierarchy: parent's category within this space.
     /// `None` = top-level page.
     pub parent_category: Option<String>,
-    /// Phase-2 wiki hierarchy: parent's slug.
+    /// Wiki hierarchy: parent's slug.
     /// `None` = top-level page.
     pub parent_slug: Option<String>,
 }
