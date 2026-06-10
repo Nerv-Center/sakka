@@ -1,8 +1,8 @@
 import type {
-  SpaceInfo, CreateSpace, UpdateSpace, SpaceSettingsUpdate,
+  CreateSpace, UpdateSpace, SpaceSettingsUpdate,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
-  PostEntry, PostInfo, PostFull, CreatePost, UpdatePost, BacklinkRef, PostLight,
-  ContributorsResponse, UserProfileResponse,
+  PostEntry, PostInfo, CreatePost, UpdatePost, BacklinkRef,
+  ContributorsResponse,
   TrashedPost,
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
@@ -29,7 +29,6 @@ import type {
   CanaryVerifyRequest,
   CanaryVerifyResponse,
   StatsResponse,
-  UserEntry,
   PermissionEntry,
   MySpacePermission,
   AuditEntry,
@@ -42,6 +41,9 @@ import type {
   CreateRemixRequest,
   UpdateRemixRequest,
   RemixUsage,
+} from './types'
+import type {
+  SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
 } from './types'
 import { removeToken } from '@/utils/auth'
 import { Type, type TSchema, type Static } from '@sinclair/typebox'
@@ -108,7 +110,10 @@ async function request(
     )
     throw new Error(`Unexpected response shape from ${path}`)
   }
-  return json
+  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
+  // from a buggy/hostile backend never reach reactive state. Clean mutates
+  // the freshly-parsed json in place (it is unaliased here).
+  return schema ? Value.Clean(schema, json) : json
 }
 
 // --- Spaces ---
@@ -280,6 +285,10 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
     console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, [...Value.Errors(UserProfileResponseSchema, json)])
     throw new Error(`Unexpected response shape from /users/${e(identity)}`)
   }
+  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
+  // from a buggy/hostile backend never reach reactive state. Clean mutates
+  // the freshly-parsed json in place (it is unaliased here).
+  Value.Clean(UserProfileResponseSchema, json)
   return json
 }
 

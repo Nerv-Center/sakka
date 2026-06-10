@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { importTheme, exportTheme, listPostsLight } from './client'
+import { importTheme, exportTheme, listPostsLight, getSpace } from './client'
 
 // ── Regression tests for API client helper logic ──
 
@@ -185,5 +185,19 @@ describe('request() schema validation', () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([{ ...lightItem, tags: 'x' }]) })
     await expect(listPostsLight('space')).rejects.toThrow(/Unexpected response shape/)
     expect(errorSpy).toHaveBeenCalled()
+  })
+
+  it('strips unknown keys from validated responses (sanitize-on-read)', async () => {
+    // Extra keys from a buggy/hostile backend must never reach reactive state.
+    // Value.Clean is called after a successful Value.Check, mutating in place.
+    const spaceWithExtra = {
+      slug: 'tech', name: 'Tech', space_type: 'blog', visibility: 'public',
+      evil_extra: 'x',
+    }
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(spaceWithExtra) })
+    const result = await getSpace('tech')
+    expect((result as Record<string, unknown>).evil_extra).toBeUndefined()
+    expect(result.slug).toBe('tech')
+    expect(result.name).toBe('Tech')
   })
 })

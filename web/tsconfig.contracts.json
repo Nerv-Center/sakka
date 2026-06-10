@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src/api/**/*.ts", "src/composables/useAuth.ts", "env.d.ts"]
+}

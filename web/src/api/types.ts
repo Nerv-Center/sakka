@@ -1,23 +1,23 @@
 // Mirrors the Rust API structs in engine/src/api/
 
-// --- Spaces ---
-
-export interface SpaceInfo {
-  slug: string
-  name: string
-  description: string | null
-  theme: string | null
-  space_type: string
-  layout: string | null
-  cover: string | null
-  cover_display: string | null
-  cover_remix_id: number | null
-  visibility: string
-  default_visibility: string | null
-  default_license: string | null
-  backend_name: string | null
-  git_remote: string | null
-}
+// --- Generated contracts ------------------------------------------------
+// These types are re-exported from ./generated (Static<> of the TypeBox
+// schemas produced by `just gen-api-schema`). The Rust struct is the source
+// of truth - do not re-declare these shapes by hand. Nested shapes that have
+// no standalone schema root are derived structurally from their parent.
+export type {
+  UserInfo, PostLight, SpaceInfo, PostFull, UserEntry,
+  UserListResponse, UserProfileResponse, InvitationListResponse,
+} from './generated'
+import type {
+  UserInfo,
+  InvitationListResponse as GenInvitationList,
+  UserProfileResponse as GenUserProfile,
+} from './generated'
+export type InvitationEntry = GenInvitationList['invitations'][number]
+export type InviteRedeemer = NonNullable<InvitationEntry['redeemers']>[number]
+export type StatusCounts = GenInvitationList['counts']
+export type PostContribRef = GenUserProfile['posts_contributed'][number]
 
 export interface CreateSpace {
   name: string
@@ -125,32 +125,14 @@ export interface ContributorsResponse {
   last_editor:  Contributor | null
 }
 
-export interface PostContribRef {
-  space:      string
-  category:   string
-  slug:       string
-  title:      string
-  last_seen:  number
-  edit_count: number
-}
-
-export interface UserProfileResponse {
-  identity:          string
-  user_id:           number | null
-  display_name:      string
-  is_local:          boolean
-  member_since:      number | null   // unix seconds, null for non-local
-  posts_contributed: PostContribRef[]
-}
-
 export interface PostEntry extends PostInfo {
   space: string
   category: string
 }
 
-export interface PostFull extends PostInfo {
-  body: string
-}
+// NOTE: PostFull is re-exported from ./generated (the flat generated type).
+// It is structurally equivalent to PostInfo + body; `interface PostFull extends PostInfo`
+// is removed in favour of the generated Static<> type.
 
 /** One incoming wikilink edge to a post, with a snippet of where it appears. */
 export interface BacklinkRef {
@@ -160,21 +142,9 @@ export interface BacklinkRef {
   context_snippet: string | null
 }
 
-/** Lightweight post record for [[ autocomplete and navigator cache.
- *  `tags` lets the navigator derive per-space tag counts without a separate
- *  endpoint; the tag namespace itself is global (a #rust tag is the same tag
- *  across spaces), this is just the per-post projection. */
-export interface PostLight {
-  slug: string
-  title: string
-  category_slug: string
-  updated_at: number
-  tags: string[]
-  /** Wiki hierarchy: parent's category within this space. null = top-level. */
-  parent_category: string | null
-  /** Wiki hierarchy: parent's slug. null = top-level. */
-  parent_slug: string | null
-}
+// NOTE: PostLight is re-exported from ./generated. List endpoints that return
+// PostLight are validated; PostInfo (used by unvalidated list endpoints) stays
+// hand-written until those endpoints are covered.
 
 export interface CreatePost {
   title: string
@@ -707,16 +677,7 @@ export interface ApiError {
 
 // --- Auth ---
 
-export interface UserInfo {
-  id: number
-  username: string
-  role: string
-  display_name: string | null
-  /** Persona bundle the user lands in after login. Null when no admin access. */
-  default_bundle: string | null
-  /** When true, the user's name appears in public contributor stacks. */
-  public_contributions: boolean
-}
+// NOTE: UserInfo is re-exported from ./generated.
 
 export interface AuthResponse {
   token: string
@@ -730,41 +691,8 @@ export interface PasskeyInfo {
   last_used_at: number | null
 }
 
-export interface InviteRedeemer {
-  user_id: number
-  username: string
-  redeemed_at: number
-}
-
-export interface InvitationEntry {
-  token_hash: string
-  email: string | null
-  role: string
-  invited_by: number | null
-  created_at: number
-  expires_at: number
-  used_at: number | null
-  identity_type: string | null
-  identity_value: string | null
-  scope_type: string
-  scope_value: string | null
-  max_uses: number
-  use_count: number
-  theme: string | null
-  message: string | null
-  redeemers?: InviteRedeemer[]
-}
-
-export interface StatusCounts {
-  active: number
-  used: number
-  expired: number
-}
-
-export interface InvitationListResponse {
-  invitations: InvitationEntry[]
-  counts: StatusCounts
-}
+// NOTE: InviteRedeemer, InvitationEntry, StatusCounts, InvitationListResponse
+// are re-exported/derived from ./generated (see top of file).
 
 export interface CreateInvitationPayload {
   email?: string
@@ -872,16 +800,7 @@ export interface StatsResponse {
 
 // --- Users ---
 
-export interface UserEntry {
-  id: number
-  username: string
-  role: string
-  display_name: string | null
-  email: string | null
-  created_at: number
-  updated_at: number
-  providers: string[]
-}
+// NOTE: UserEntry and UserListResponse are re-exported from ./generated.
 
 // --- Permissions ---
 

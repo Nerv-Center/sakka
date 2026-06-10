@@ -26,6 +26,10 @@ export function useAuth() {
           // below; a retry would hit the same drift.
           console.error('[auth] /api/auth/me failed validation — backend shape drift?', [...Value.Errors(UserInfoSchema, json)])
         }
+        // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
+        // from a buggy/hostile backend never reach reactive state. Clean mutates
+        // the freshly-parsed json in place (it is unaliased here).
+        if (valid) Value.Clean(UserInfoSchema, json)
         user.value = valid ? json : null
       } else {
         user.value = null
