@@ -315,16 +315,16 @@ async function runMigration() {
         <div class="space-y-3.5">
           <FormField label="Type">
             <SearchSelect
-              v-model="editing[b.name].type"
+              v-model="editing[b.name]!.type"
               :options="backendTypeOptions"
               placeholder="Select type..."
             />
           </FormField>
 
-          <template v-if="editing[b.name].type === 's3'">
+          <template v-if="editing[b.name]!.type === 's3'">
             <FormField label="Endpoint" hint="S3-compatible endpoint URL">
               <input
-                v-model="editing[b.name].endpoint"
+                v-model="editing[b.name]!.endpoint"
                 type="text"
                 placeholder="https://s3.amazonaws.com"
                 class="input-base font-mono"
@@ -333,7 +333,7 @@ async function runMigration() {
 
             <FormField label="Bucket">
               <input
-                v-model="editing[b.name].bucket"
+                v-model="editing[b.name]!.bucket"
                 type="text"
                 placeholder="my-media"
                 class="input-base font-mono"
@@ -342,7 +342,7 @@ async function runMigration() {
 
             <FormField label="Region" hint="Leave empty for us-east-1">
               <input
-                v-model="editing[b.name].region"
+                v-model="editing[b.name]!.region"
                 type="text"
                 placeholder="us-east-1"
                 class="input-base font-mono"
@@ -351,7 +351,7 @@ async function runMigration() {
 
             <FormField label="Public URL" hint="Base URL for accessing files (e.g. CDN URL)">
               <input
-                v-model="editing[b.name].publicUrl"
+                v-model="editing[b.name]!.publicUrl"
                 type="text"
                 placeholder="https://cdn.example.com"
                 class="input-base font-mono"
@@ -363,7 +363,7 @@ async function runMigration() {
               :hint="b.has_access_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
             >
               <input
-                v-model="editing[b.name].accessKey"
+                v-model="editing[b.name]!.accessKey"
                 type="password"
                 :placeholder="b.has_access_key ? '********' : 'AKIA...'"
                 class="input-base font-mono"
@@ -375,7 +375,7 @@ async function runMigration() {
               :hint="b.has_secret_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
             >
               <input
-                v-model="editing[b.name].secretKey"
+                v-model="editing[b.name]!.secretKey"
                 type="password"
                 :placeholder="b.has_secret_key ? '********' : 'wJal...'"
                 class="input-base font-mono"
@@ -384,7 +384,7 @@ async function runMigration() {
 
             <label class="flex items-center gap-3 cursor-pointer">
               <input
-                v-model="editing[b.name].pathStyle"
+                v-model="editing[b.name]!.pathStyle"
                 type="checkbox"
                 class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >

@@ -222,7 +222,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
   try {
     const updated = await updatePost(post.space, post.category, post.slug, data)
     const idx = posts.value.findIndex(p => postKey(p) === postKey(post))
-    if (idx !== -1) posts.value[idx] = { ...posts.value[idx], ...updated }
+    if (idx !== -1) posts.value[idx] = { ...posts.value[idx]!, ...updated }
   } catch (e) { error.value = toErrorMessage(e, 'Update failed') }
   finally { quickEditSaving.value = false }
 }
@@ -300,7 +300,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       v-if="deleteAction.pending.value"
       :title="deleteAction.pending.value.length === 1 ? 'Move to Trash' : `Trash ${deleteAction.pending.value.length} posts`"
       :message="deleteAction.pending.value.length === 1
-        ? `Move '${deleteAction.pending.value[0].title}' to trash? You can restore it later.`
+        ? `Move '${deleteAction.pending.value[0]!.title}' to trash? You can restore it later.`
         : `Move ${deleteAction.pending.value.length} posts to trash? You can restore them later.`"
       confirm-label="Move to Trash"
       :loading="deleteAction.loading.value"

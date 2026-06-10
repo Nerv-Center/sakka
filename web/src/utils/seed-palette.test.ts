@@ -79,23 +79,23 @@ describe('generatePalette', () => {
 
   it('light bg is lighter than dark bg', () => {
     const palette = generatePalette('#3366cc')
-    const lightBgLightness = hexToHsl(palette.light.bg)[2]
-    const darkBgLightness = hexToHsl(palette.dark.bg)[2]
+    const lightBgLightness = hexToHsl(palette.light['bg']!)[2]
+    const darkBgLightness = hexToHsl(palette.dark['bg']!)[2]
     expect(lightBgLightness).toBeGreaterThan(darkBgLightness)
   })
 
   it('light fg is darker than dark fg', () => {
     const palette = generatePalette('#3366cc')
-    const lightFgLightness = hexToHsl(palette.light.fg)[2]
-    const darkFgLightness = hexToHsl(palette.dark.fg)[2]
+    const lightFgLightness = hexToHsl(palette.light['fg']!)[2]
+    const darkFgLightness = hexToHsl(palette.dark['fg']!)[2]
     expect(lightFgLightness).toBeLessThan(darkFgLightness)
   })
 
   it('preserves the seed hue in accent colors', () => {
     const seedHue = hexToHsl('#3366cc')[0]
     const palette = generatePalette('#3366cc')
-    const lightAccentHue = hexToHsl(palette.light.accent)[0]
-    const darkAccentHue = hexToHsl(palette.dark.accent)[0]
+    const lightAccentHue = hexToHsl(palette.light['accent']!)[0]
+    const darkAccentHue = hexToHsl(palette.dark['accent']!)[0]
 
     // Hues should be within a few degrees (rounding)
     expect(Math.abs(lightAccentHue - seedHue)).toBeLessThan(3)
@@ -105,7 +105,7 @@ describe('generatePalette', () => {
   it('produces a mostly desaturated palette from a gray seed', () => {
     const palette = generatePalette('#808080')
     // Gray seed (s=0) should produce desaturated surfaces
-    const bgSat = hexToHsl(palette.light.bg)[1]
+    const bgSat = hexToHsl(palette.light['bg']!)[1]
     expect(bgSat).toBeLessThan(1)
   })
 })
@@ -200,8 +200,8 @@ describe('property tests', () => {
   it('prop: light bg is always lighter than dark bg', () => {
     fc.assert(fc.property(hexArb, (hex) => {
       const palette = generatePalette(hex)
-      const lightL = hexToHsl(palette.light.bg)[2]
-      const darkL = hexToHsl(palette.dark.bg)[2]
+      const lightL = hexToHsl(palette.light['bg']!)[2]
+      const darkL = hexToHsl(palette.dark['bg']!)[2]
       expect(lightL).toBeGreaterThan(darkL)
     }))
   })

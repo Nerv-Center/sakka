@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, watch, defineComponent, h } from 'vue'
+import { ref, reactive, computed, watch, defineComponent, h, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
@@ -320,7 +320,7 @@ function onTreeNodeSelect(node: WikiTreeNode) {
 
 // Local recursive component for tree rendering. Defined via h() so it can
 // reference itself recursively without a SFC file or registration boilerplate.
-const TreeNode = defineComponent({
+const TreeNode: Component = defineComponent({
   name: 'TreeNode',
   props: {
     node:        { type: Object as () => WikiTreeNode, required: true },

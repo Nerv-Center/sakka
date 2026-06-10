@@ -414,7 +414,7 @@ const groupedResults = computed((): GroupedResult[] => {
         .join(' ').toLowerCase()
       if (!matchText.includes(qLower)) continue
       const spaceType = spaceTypeMap.get(p.space) || 'blog'
-      const cfg = typeConfig[spaceType] || typeConfig.blog
+      const cfg = typeConfig[spaceType] ?? typeConfig.blog!
       const item: PaletteItem = {
         id: `post-${p.space}-${p.category}-${p.slug}`,
         label: p.title || p.slug,
@@ -429,7 +429,7 @@ const groupedResults = computed((): GroupedResult[] => {
     for (const type of ['blog', 'wiki']) {
       const items = byType.get(type)
       if (items?.length) {
-        const cfg = typeConfig[type] || typeConfig.blog
+        const cfg = typeConfig[type] ?? typeConfig.blog!
         results.push({ label: cfg.label, startIndex: idx, items })
         idx += items.length
       }

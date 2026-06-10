@@ -199,7 +199,7 @@ function typstCompletionSource(context: CompletionContext) {
 export function matchParamContext(textBefore: string): { funcName: string; paramName: string; partial: string } | null {
   const m = textBefore.match(/#([\w-]+)\(.*?(\w+)\s*:\s*"([^"]*)$/)
   if (!m) return null
-  return { funcName: m[1], paramName: m[2], partial: m[3] }
+  return { funcName: m[1]!, paramName: m[2]!, partial: m[3]! }
 }
 
 /**
@@ -227,7 +227,7 @@ function sakkaParamValueSource(context: CompletionContext) {
   const values = lookupParamValues(funcName, paramName)
   if (!values) return null
 
-  const paramDef = sakkaParamValues[funcName][paramName]
+  const paramDef = sakkaParamValues[funcName]?.[paramName]
 
   // Calculate replacement range: from the opening quote to the closing quote
   // (or end of partial if no closing quote yet)
@@ -242,7 +242,7 @@ function sakkaParamValueSource(context: CompletionContext) {
     options: values.map(v => ({
       label: v,
       type: 'enum' as const,
-      detail: paramDef.detail,
+      detail: paramDef?.detail,
     })),
     filter: true,
   }

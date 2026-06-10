@@ -181,7 +181,7 @@ const { loading } = usePageLoad(loadSettings, error)
 function buildMacConfig(): MacConfig {
   const roles: Record<string, ZonePolicies> = {}
   for (const role of ROLES) {
-    roles[role] = cloneZonePolicies(rolePolicies[role])
+    roles[role] = cloneZonePolicies(rolePolicies[role]!)
   }
   const users: Record<string, ZonePolicies> = {}
   for (const override of userOverrides.value) {
@@ -283,7 +283,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           >
             <template #header-right>
               <span class="text-[10px] text-admin-muted font-normal">
-                {{ zoneStatusText(rolePolicies[role]) }}
+                {{ zoneStatusText(rolePolicies[role]!) }}
               </span>
             </template>
 
@@ -292,7 +292,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 v-for="zone in ZONES"
                 :key="zone.key"
                 class="rounded-lg p-3 transition-colors"
-                :class="rolePolicies[role][zone.key].allowed
+                :class="rolePolicies[role]![zone.key]!.allowed
                   ? 'bg-admin-surface border border-admin-border'
                   : 'bg-admin-surface border border-admin-border opacity-60'"
               >
@@ -302,14 +302,14 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                     {{ zone.label }}
                   </span>
                   <ToggleSwitch
-                    :model-value="rolePolicies[role][zone.key].allowed"
-                    @update:model-value="rolePolicies[role][zone.key].allowed = $event"
+                    :model-value="rolePolicies[role]![zone.key]!.allowed"
+                    @update:model-value="rolePolicies[role]![zone.key]!.allowed = $event"
                   />
                 </div>
                 <div class="text-[10px] text-admin-muted mb-3">{{ zone.desc }}</div>
 
                 <div
-                  v-if="rolePolicies[role][zone.key].allowed"
+                  v-if="rolePolicies[role]![zone.key]!.allowed"
                   class="space-y-1.5"
                 >
                   <div class="text-[10px] text-admin-muted uppercase tracking-wider">MFA</div>
@@ -319,10 +319,10 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                       :key="opt.value"
                       type="button"
                       class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
-                      :class="rolePolicies[role][zone.key].mfa === opt.value
+                      :class="rolePolicies[role]![zone.key]!.mfa === opt.value
                         ? 'bg-admin-accent text-admin-accent-fg font-medium'
                         : 'bg-admin-surface text-admin-muted hover:bg-admin-surface'"
-                      @click="rolePolicies[role][zone.key].mfa = opt.value"
+                      @click="rolePolicies[role]![zone.key]!.mfa = opt.value"
                     >
                       {{ opt.label }}
                     </button>

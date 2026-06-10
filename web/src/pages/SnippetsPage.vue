@@ -113,9 +113,9 @@ function onDragStart(idx: number, e: DragEvent) {
 function onDragOver(idx: number, e: DragEvent) {
   e.preventDefault()
   if (dragIdx.value === null || dragIdx.value === idx) return
-  const item = filteredSnippets.value[dragIdx.value]
+  const item = filteredSnippets.value[dragIdx.value]!
   const fromReal = snippets.value.indexOf(item)
-  const toItem = filteredSnippets.value[idx]
+  const toItem = filteredSnippets.value[idx]!
   const toReal = snippets.value.indexOf(toItem)
   if (fromReal < 0 || toReal < 0) return
   snippets.value.splice(fromReal, 1)
@@ -220,7 +220,7 @@ function save() {
                 >{{ s.type }}</span>
               </div>
               <div v-if="s.code" class="text-xs text-admin-muted truncate mt-0.5 font-mono">
-                {{ s.code.split('\n')[0].slice(0, 60) }}
+                {{ s.code.split('\n')[0]!.slice(0, 60) }}
               </div>
             </div>
 

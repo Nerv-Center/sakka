@@ -120,7 +120,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
           <label class="text-xs font-medium text-admin-muted">Tags</label>
           <SearchSelect
             v-model="editTags"
-            :options="allTags"
+            :options="(allTags as unknown as Record<string, string | number | boolean | null | undefined>[])"
             label-key="name"
             value-key="name"
             secondary-key="count"

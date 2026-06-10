@@ -71,7 +71,7 @@ describe('SettingsSurface — save payload correctness', () => {
     await flushPromises()
 
     expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
-    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
     // '' MUST be present — not undefined — so JSON.stringify serialises the field
     // and the backend receives Some(""), which clears the DB override.
     expect(payload.theme).toBe('')
@@ -95,7 +95,7 @@ describe('SettingsSurface — save payload correctness', () => {
     await flushPromises()
 
     expect(vi.mocked(updateSettings)).toHaveBeenCalledOnce()
-    const [payload] = vi.mocked(updateSettings).mock.calls[0]
+    const [payload] = vi.mocked(updateSettings).mock.calls[0]!
     // '' MUST be present so the backend's `if let Some(v)` branch fires and
     // stores "" (which is read back as None / cleared).
     expect((payload as Record<string, unknown>).default_license).toBe('')

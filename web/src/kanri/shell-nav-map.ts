@@ -120,7 +120,7 @@ export function resolveNav(path: string, atom: string | undefined): Nav | null {
   if (path.startsWith('/admin/themes')) {
     return { level: 'global', domain: 'admin', view: 'themes', group: 'appearance' }
   }
-  const id = atom ?? path.replace(/^\/admin\//, '').split('/')[0]
+  const id = atom ?? (path.replace(/^\/admin\//, '').split('/')[0] ?? '')
   const hit = HOUSE_INDEX.get(id)
   if (!hit) return null
   return { level: 'global', domain: hit.domain, view: id, group: hit.group }

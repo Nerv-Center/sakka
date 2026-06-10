@@ -132,7 +132,9 @@ export function useDiffMode(fields: DiffFields) {
     if (idx < 0) return
     const next = idx + direction
     if (next < 0 || next >= fields.historyEntries.value.length) return
-    enterDiffMode(fields.historyEntries.value[next])
+    const nextEntry = fields.historyEntries.value[next]
+    if (!nextEntry) return
+    enterDiffMode(nextEntry)
   }
 
   async function handleRestore() {

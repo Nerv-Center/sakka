@@ -123,17 +123,17 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
       <div class="flex flex-col gap-2 mb-3">
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.shooting" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="(bgEffect.shooting as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, shooting: ($event.target as HTMLInputElement).checked })"
           > Shooting stars
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.parallax" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="(bgEffect.parallax as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
           > Mouse parallax
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.invertColors" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="(bgEffect.invertColors as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, invertColors: ($event.target as HTMLInputElement).checked })"
           > Light mode (dark dots)
         </label>
@@ -300,22 +300,22 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
       <div class="flex flex-col gap-2 mb-3">
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.showZeppelins ?? true" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="((bgEffect.showZeppelins ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showZeppelins: ($event.target as HTMLInputElement).checked })"
           > Zeppelins
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.showGalleons ?? true" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="((bgEffect.showGalleons ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showGalleons: ($event.target as HTMLInputElement).checked })"
           > Galleons
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.castle ?? true" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="((bgEffect.castle ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, castle: ($event.target as HTMLInputElement).checked })"
           > Castle
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
-          <input type="checkbox" :checked="bgEffect.parallax ?? true" :disabled="readOnly" class="accent-admin-accent"
+          <input type="checkbox" :checked="((bgEffect.parallax ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
           > Mouse parallax
         </label>

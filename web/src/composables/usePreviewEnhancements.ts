@@ -15,14 +15,15 @@ export function enhanceComponents(
   containerRef: Ref<HTMLDivElement | null>,
 ) {
   // Spoiler: resolve i18n labels
-  const lang = (navigator.language || 'en').split('-')[0].toLowerCase()
+  const lang = (navigator.language || 'en').split('-')[0]!.toLowerCase()
   root.querySelectorAll('.sakka-spoiler:not([data-label-set])').forEach((spoiler) => {
     (spoiler as HTMLElement).dataset.labelSet = '1'
     const raw = spoiler.getAttribute('data-labels')
     if (!raw) return
     try {
       const labels = JSON.parse(raw)
-      const text = labels[lang] || labels['en'] || labels[Object.keys(labels)[0]] || ''
+      const firstKey = Object.keys(labels)[0] ?? ''
+      const text = labels[lang] || labels['en'] || (firstKey ? labels[firstKey] : '') || ''
       if (text) {
         spoiler.querySelectorAll('.sp-btn-label').forEach((el) => { el.textContent = text })
       }
@@ -91,9 +92,9 @@ export function enhanceComponents(
         if (!tbody) return
         const rows = Array.from(tbody.querySelectorAll('tr'))
         const asc = th.dataset.sort !== 'asc'
-        ths.forEach((h, i) => { h.dataset.sort = ''; h.textContent = baseText[i] })
+        ths.forEach((h, i) => { h.dataset.sort = ''; h.textContent = baseText[i] ?? '' })
         th.dataset.sort = asc ? 'asc' : 'desc'
-        th.textContent = baseText[colIdx] + (asc ? ' ▲' : ' ▼')
+        th.textContent = (baseText[colIdx] ?? '') + (asc ? ' ▲' : ' ▼')
         rows.sort((a, b) => {
           const aText = (a.children[colIdx]?.textContent || '').trim()
           const bText = (b.children[colIdx]?.textContent || '').trim()
@@ -126,12 +127,12 @@ export function enhanceComponents(
 
     // Clone first and last slides for seamless infinite loop
     if (loop) {
-      const firstClone = slides[0].cloneNode(true) as HTMLElement
-      const lastClone = slides[total - 1].cloneNode(true) as HTMLElement
+      const firstClone = slides[0]!.cloneNode(true) as HTMLElement
+      const lastClone = slides[total - 1]!.cloneNode(true) as HTMLElement
       firstClone.classList.add('carousel-clone')
       lastClone.classList.add('carousel-clone')
       track.appendChild(firstClone)
-      track.insertBefore(lastClone, slides[0])
+      track.insertBefore(lastClone, slides[0]!)
     }
 
     // Position: in loop mode, offset by 1 to account for prepended clone
@@ -221,9 +222,9 @@ export function enhanceComponents(
     })
 
     let startX = 0
-    el.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX }, { passive: true })
+    el.addEventListener('touchstart', (e) => { startX = e.touches[0]!.clientX }, { passive: true })
     el.addEventListener('touchend', (e) => {
-      const dx = e.changedTouches[0].clientX - startX
+      const dx = e.changedTouches[0]!.clientX - startX
       if (Math.abs(dx) > 40) { dx < 0 ? next() : prev() }
     }, { passive: true })
 
@@ -258,7 +259,7 @@ export function enhanceComponents(
     }
 
     function pctFromEvent(e: MouseEvent | TouchEvent) {
-      const x = 'touches' in e ? e.touches[0].clientX : e.clientX
+      const x = 'touches' in e ? e.touches[0]!.clientX : e.clientX
       const rect = el.getBoundingClientRect()
       return ((x - rect.left) / rect.width) * 100
     }

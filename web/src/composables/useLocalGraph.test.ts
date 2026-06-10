@@ -46,8 +46,8 @@ describe('useLocalGraph — incoming only', () => {
       slugMap: ref(new Map()),
     })
     expect(data.value.incoming).toHaveLength(2)
-    expect(data.value.incoming[0].slug).toBe('note-a')
-    expect(data.value.incoming[1].slug).toBe('note-b')
+    expect(data.value.incoming[0]!.slug).toBe('note-a')
+    expect(data.value.incoming[1]!.slug).toBe('note-b')
     expect(data.value.outgoing).toHaveLength(0)
     expect(data.value.mutual.size).toBe(0)
   })
@@ -67,9 +67,9 @@ describe('useLocalGraph — outgoing only', () => {
       slugMap: ref(slugMap),
     })
     expect(data.value.outgoing).toHaveLength(1)
-    expect(data.value.outgoing[0].slug).toBe('note-x')
-    expect(data.value.outgoing[0].title).toBe('Note X')
-    expect(data.value.outgoing[0].resolved).toBe(true)
+    expect(data.value.outgoing[0]!.slug).toBe('note-x')
+    expect(data.value.outgoing[0]!.title).toBe('Note X')
+    expect(data.value.outgoing[0]!.resolved).toBe(true)
     expect(data.value.incoming).toHaveLength(0)
     expect(data.value.mutual.size).toBe(0)
   })
@@ -109,9 +109,9 @@ describe('useLocalGraph — unresolved forward links', () => {
       slugMap: ref(new Map()),
     })
     expect(data.value.outgoing).toHaveLength(1)
-    expect(data.value.outgoing[0].resolved).toBe(false)
-    expect(data.value.outgoing[0].title).toBe('unknown-slug')
-    expect(data.value.outgoing[0].category_slug).toBe('')
+    expect(data.value.outgoing[0]!.resolved).toBe(false)
+    expect(data.value.outgoing[0]!.title).toBe('unknown-slug')
+    expect(data.value.outgoing[0]!.category_slug).toBe('')
   })
 })
 
@@ -144,6 +144,6 @@ describe('useLocalGraph — reactivity', () => {
     expect(data.value.outgoing).toHaveLength(0)
     forwardSlugs.value = ['note-new']
     expect(data.value.outgoing).toHaveLength(1)
-    expect(data.value.outgoing[0].resolved).toBe(false)
+    expect(data.value.outgoing[0]!.resolved).toBe(false)
   })
 })

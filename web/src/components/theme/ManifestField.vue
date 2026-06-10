@@ -39,7 +39,7 @@ const rangeNum = computed(() => num(props.value))
 // the fallback chain intact. Plain selects (weight, density) match verbatim. ---
 const isStack = computed(() => props.value.includes(','))
 const leadingFamily = computed(() =>
-  props.value.split(',')[0].trim().replace(/^["']|["']$/g, ''),
+  props.value.split(',')[0]!.trim().replace(/^["']|["']$/g, ''),
 )
 const selectedOption = computed(() => {
   const opts = props.field.spec.options ?? []

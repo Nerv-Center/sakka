@@ -73,7 +73,7 @@ export async function typstLspExtension(
     // Ticket endpoint unreachable — wsToken stays empty, WS will likely fail
   }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsUrl = `${proto}//${location.host}/api/lsp?token=${encodeURIComponent(wsToken)}`
+  const wsUrl = `${proto}//${location.host}/api/lsp?token=${encodeURIComponent(wsToken)}` as `wss://${string}` | `ws://${string}`
 
   // Construct the documentUri that points to the actual .typ file on disk.
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
@@ -83,9 +83,9 @@ export async function typstLspExtension(
     languageServer({
       serverUri: wsUrl,
       rootUri: projectRootUri,
+      workspaceFolders: null,
       documentUri,
       languageId: 'typst',
-      allowHTMLContent: true,
     }),
     stripSnippets,
   ]

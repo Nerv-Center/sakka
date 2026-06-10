@@ -15,7 +15,9 @@ export function useForwardLinks(
     const seen = new Set<string>()
     const out: ForwardLink[] = []
     for (const m of body.value.matchAll(WIKILINK_RE)) {
-      const slug = m[1].trim()
+      const rawSlug = m[1]
+      if (rawSlug === undefined) continue
+      const slug = rawSlug.trim()
       if (!slug || seen.has(slug)) continue
       seen.add(slug)
       out.push({ slug, resolved: knownSlugs.value.has(slug) })

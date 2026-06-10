@@ -175,6 +175,7 @@ describe('loadPost', () => {
     license: 'MIT',
     cover: '/media/cover.webp',
     body: '# Hello\n\nBody text',
+    content_type: 'post',
   }
 
   it('populates all fields from PostFull', () => {
@@ -213,6 +214,7 @@ describe('loadPost', () => {
       visibility: 'public',
       sticky: false,
       body: '',
+      content_type: 'post',
     }
     state.loadPost(minimalPost, 'minimal')
     expect(state.summary.value).toBe('')

@@ -156,7 +156,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   <ConfirmModal
     v-if="deleteAction.pending.value"
     title="Delete Page"
-    :message="`Permanently delete /${deleteAction.item.value?.slug}? This cannot be undone.`"
+    :message="`Permanently delete /${deleteAction.pending.value?.slug}? This cannot be undone.`"
     confirm-label="Delete"
     variant="danger"
     @confirm="executeDelete"

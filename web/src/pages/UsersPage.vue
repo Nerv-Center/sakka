@@ -95,7 +95,7 @@ const columns: ColumnDef[] = [
 const table = useDataTable<UserEntry>({
   rows: filteredUsers,
   columns,
-  keyFn: r => r.id,
+  keyFn: r => String(r.id),
   searchFields: ['username', 'display_name', 'email', 'role'],
   defaultSort: { column: 'created_at', direction: 'desc' },
   pageSize: 25,

@@ -126,9 +126,9 @@ function computeChanges(
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
       if (oldLines[i - 1] === newLines[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1
+        dp[i]![j] = dp[i - 1]![j - 1]! + 1
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
+        dp[i]![j] = Math.max(dp[i - 1]![j]!, dp[i]![j - 1]!)
       }
     }
   }
@@ -143,7 +143,7 @@ function computeChanges(
       matchedNew.add(j - 1)
       matchedOld.add(i - 1)
       i--; j--
-    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+    } else if (dp[i - 1]![j]! >= dp[i]![j - 1]!) {
       i--
     } else {
       j--

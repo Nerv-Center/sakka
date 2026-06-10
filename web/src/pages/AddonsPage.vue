@@ -149,8 +149,9 @@ async function loadAll() {
     error.value = e instanceof Error ? e.message : 'Failed to load addons'
   } finally { loading.value = false }
 }
-async function onScopeChange(v: string) {
-  scope.value = v; expanded.value = null; pickerRegion.value = ''
+async function onScopeChange(v: string | string[]) {
+  scope.value = Array.isArray(v) ? (v[0] ?? '') : v
+  expanded.value = null; pickerRegion.value = ''
   try { await loadPlacements() } catch (e) { error.value = String(e) }
 }
 async function addAddon(t: AddonType) {
@@ -266,7 +267,7 @@ onUnmounted(() => { tileStyleNode?.remove(); clearTimeout(previewTimer) })
                 :model-value="pickerRegion" :options="regionOptions"
                 label-key="label" value-key="value" icon-key="icon"
                 :searchable="false" class="region-sel"
-                @update:model-value="(v: string) => (pickerRegion = v)"
+                @update:model-value="(v: string | string[]) => (pickerRegion = Array.isArray(v) ? (v[0] ?? '') : v)"
               />
               <span class="picker-count">{{ pickerTiles.length }} effect{{ pickerTiles.length === 1 ? '' : 's' }}</span>
             </div>

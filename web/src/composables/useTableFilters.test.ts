@@ -32,7 +32,7 @@ describe('useTableFilters', () => {
       { key: 'name', value: ref('carol'), predicate: (r, v) => !v || r.name === v },
     ])
     expect(filtered.value).toHaveLength(1)
-    expect(filtered.value[0].name).toBe('carol')
+    expect(filtered.value[0]!.name).toBe('carol')
   })
 
   it('counts only filters with truthy values as active', () => {
@@ -51,7 +51,7 @@ describe('useTableFilters', () => {
     expect(filtered.value).toHaveLength(3)
     roleFilter.value = 'editor'
     expect(filtered.value).toHaveLength(1)
-    expect(filtered.value[0].name).toBe('bob')
+    expect(filtered.value[0]!.name).toBe('bob')
     expect(activeCount.value).toBe(1)
   })
 
@@ -59,7 +59,7 @@ describe('useTableFilters', () => {
     const source = ref<Row[]>([...rows.value])
     const { filtered } = useTableFilters<Row>(source, [])
     expect(filtered.value).toHaveLength(3)
-    source.value = [source.value[0]]
+    source.value = [source.value[0]!]
     expect(filtered.value).toHaveLength(1)
   })
 

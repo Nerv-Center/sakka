@@ -36,7 +36,7 @@ describe('every admin-bundle atom has a shell nav home', () => {
     HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views.map(v => v.id))),
   )
   // bundles.admin.atoms is a string[] of atom ids (see web/src/bundles.ts)
-  const adminAtoms = bundles.admin.atoms
+  const adminAtoms = bundles.admin!.atoms
 
   for (const id of adminAtoms) {
     it(`atom "${id}" is in the nav map or explicitly excluded`, () => {

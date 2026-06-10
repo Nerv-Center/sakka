@@ -45,7 +45,7 @@ const themeTitle = computed(() => {
 })
 function cycleTheme() {
   const i = THEME_CYCLE.indexOf(mode.value)
-  setMode(THEME_CYCLE[(i + 1) % THEME_CYCLE.length])
+  setMode(THEME_CYCLE[(i + 1) % THEME_CYCLE.length]!)
 }
 </script>
 

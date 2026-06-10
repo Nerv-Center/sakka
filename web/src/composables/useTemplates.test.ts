@@ -18,7 +18,7 @@ function makePostInfo(slug: string, title: string) {
   }
 }
 function makePostFull(slug: string, title: string, body: string) {
-  return { ...makePostInfo(slug, title), body }
+  return { ...makePostInfo(slug, title), body, content_type: 'post' as const }
 }
 
 describe('useTemplates', () => {

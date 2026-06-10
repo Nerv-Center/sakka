@@ -47,6 +47,10 @@ const headerTitle = computed(() => props.scope ? `Invitations — ${props.scope.
 function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
   rawSelectInvitation(inv, () => { editing.value = false })
 }
+
+function copyLink(url: string) {
+  navigator.clipboard.writeText(url)
+}
 </script>
 
 <template>
@@ -287,7 +291,7 @@ function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
               <button
                 class="p-1.5 text-admin-muted hover:text-admin-accent transition-colors shrink-0"
                 title="Copy link"
-                @click="navigator.clipboard.writeText(createdUrls.get(selectedInvitation.token_hash)!)"
+                @click="copyLink(createdUrls.get(selectedInvitation.token_hash)!)"
               >
                 <div class="i-carbon-copy text-sm" />
               </button>

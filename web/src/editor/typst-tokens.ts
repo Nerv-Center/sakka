@@ -46,13 +46,17 @@ export const typstTokens = new ExternalTokenizer((input) => {
   // --- Block comment: /* ... */ (multi-line) ---
   if (input.next === SLASH) {
     input.advance()
-    if (input.next !== STAR) return  // not /*
+    const afterSlash: number = input.next
+    if (afterSlash !== STAR) return  // not /*
     input.advance()
+    // Use a local to shed the narrowed '47' on input.next throughout this block
     for (;;) {
-      if (input.next < 0) { input.acceptToken(BlockComment); return }
-      if (input.next === STAR) {
+      const ch: number = input.next
+      if (ch < 0) { input.acceptToken(BlockComment); return }
+      if (ch === STAR) {
         input.advance()
-        if (input.next === SLASH) {
+        const ch2: number = input.next
+        if (ch2 === SLASH) {
           input.advance()
           input.acceptToken(BlockComment)
           return
@@ -95,21 +99,23 @@ export const typstTokens = new ExternalTokenizer((input) => {
   // that #setting does NOT match as #set keyword.
   if (input.next === HASH) {
     input.advance()
-    // Read the full identifier
-    if ((input.next < 97 || input.next > 122) &&
-        (input.next < 65  || input.next > 90)  &&
-        input.next !== 95) return  // not a letter or _
+    // Read the full identifier — read into a local to shed the '35' narrowing
+    let cur: number = input.next
+    if ((cur < 97 || cur > 122) &&
+        (cur < 65  || cur > 90)  &&
+        cur !== 95) return  // not a letter or _
     let word = ''
     while (
-      (input.next >= 97 && input.next <= 122) ||
-      (input.next >= 65 && input.next <= 90)  ||
-      input.next === 95
+      (cur >= 97 && cur <= 122) ||
+      (cur >= 65 && cur <= 90)  ||
+      cur === 95
     ) {
-      word += String.fromCharCode(input.next)
+      word += String.fromCharCode(cur)
       input.advance()
+      cur = input.next
     }
     // Must end at a non-identifier character (word boundary)
-    if (isIdentCont(input.next)) return  // continues → not a keyword
+    if (isIdentCont(cur)) return  // continues → not a keyword
     if (KEYWORDS.has(word)) {
       input.acceptToken(CodeKeyword)
     }

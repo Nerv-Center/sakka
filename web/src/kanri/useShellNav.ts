@@ -58,11 +58,11 @@ export function deriveShell(
         ...g,
         views: g.views.map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
       }))
-      const firstPath = resolvedGroups[0].views[0].path
+      const firstPath = resolvedGroups[0]!.views[0]!.path
       return { ...d, groups: resolvedGroups, to: firstPath }
     })
     tabs = resolvedTabs
-    activeDomain = tabs.find(d => d.id === nav.domain) ?? tabs[0]
+    activeDomain = (tabs.find(d => d.id === nav.domain) ?? tabs[0])!
     subnav = activeDomain.groups.map(g => ({
       ...g,
       views: g.views.map(v => ({ ...v })),  // paths already resolved above
@@ -75,8 +75,8 @@ export function deriveShell(
     if (!rawTabs.length) {
       return { ...nav, tabs: [] as TabDef[], subnav: [] as ResolvedGroupDef[] }
     }
-    tabs = rawTabs.map(d => ({ ...d, to: d.groups[0].views[0].path }))
-    activeDomain = tabs.find(d => d.id === nav.domain) ?? tabs[0]
+    tabs = rawTabs.map(d => ({ ...d, to: d.groups[0]!.views[0]!.path }))
+    activeDomain = (tabs.find(d => d.id === nav.domain) ?? tabs[0])!
     subnav = activeDomain.groups.map(g => ({
       ...g,
       views: g.views.map(v => ({ ...v })),  // path is already absolute, pass through

@@ -207,7 +207,7 @@ const filtered = computed(() => {
   // Inline multi: hide already-selected from dropdown
   if (props.multiple && !isDropdownMulti.value) {
     const selected = props.modelValue as string[]
-    result = result.filter(o => !selected.includes(o[props.valueKey]))
+    result = result.filter(o => !selected.includes(o[props.valueKey] as string))
   }
 
   // Inline multi: show nothing until user types (TagInput behavior)
@@ -235,14 +235,14 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
-      selectOption(filtered.value[highlightIndex.value])
+      selectOption(filtered.value[highlightIndex.value]!)
     } else if (props.multiple && !isDropdownMulti.value && props.creatable && query.value.trim()) {
       addTag(query.value)
     }
   } else if (e.key === ',' && props.multiple && !isDropdownMulti.value) {
     e.preventDefault()
     if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
-      selectOption(filtered.value[highlightIndex.value])
+      selectOption(filtered.value[highlightIndex.value]!)
     } else if (props.creatable && query.value.trim()) {
       addTag(query.value)
     }
@@ -379,7 +379,7 @@ const sz = computed(() => {
           <div class="max-h-48 overflow-y-auto p-1">
             <div
               v-for="(opt, i) in filtered"
-              :key="opt[valueKey]"
+              :key="String(opt[valueKey])"
               class="rounded-md cursor-pointer transition-colors"
               :class="[
                 secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
@@ -451,7 +451,7 @@ const sz = computed(() => {
             >
               <div
                 v-for="(opt, i) in filtered"
-                :key="opt[valueKey]"
+                :key="String(opt[valueKey])"
                 class="rounded-md cursor-pointer transition-colors"
                 :class="[
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,

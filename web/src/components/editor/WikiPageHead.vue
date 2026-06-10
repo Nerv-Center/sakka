@@ -28,7 +28,7 @@ const props = withDefaults(defineProps<{
   /** Avatar stack data; phase-1 ships empty until backend exposes per-post contributors. */
   contributors?: Contributor[]
 }>(), {
-  editedBy: () => null,
+  editedBy: null,
   breadcrumbs: () => [],
   contributors: () => [],
 })

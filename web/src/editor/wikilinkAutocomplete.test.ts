@@ -86,7 +86,7 @@ describe('makeWikilinkSource — ranking', () => {
     const result = source(ctx)!
     expect(result.options.length).toBe(4)
     // recency order: rust-syntax first (updated_at 1000)
-    expect(result.options[0].label).toContain('rust-syntax')
+    expect(result.options[0]!.label).toContain('rust-syntax')
   })
 
   it('query "r" returns slug-prefix match rust-syntax ranked above title-prefix random-thoughts', () => {
@@ -104,7 +104,7 @@ describe('makeWikilinkSource — ranking', () => {
     const ctx = fakeContext(text, 4)
     const result = source(ctx)!
     expect(result.options.length).toBeGreaterThan(0)
-    expect(result.options[0].label).toContain('ownership')
+    expect(result.options[0]!.label).toContain('ownership')
   })
 
   it('query "syntax" matches rust-syntax as substring', () => {
@@ -181,7 +181,7 @@ describe('makeWikilinkSource — apply()', () => {
     const result = source(ctx)!
     expect(result.options.length).toBeGreaterThan(0)
 
-    const completion = result.options[0]
+    const completion = result.options[0]!
     const dispatchMock = vi.fn()
     const fakeView = { dispatch: dispatchMock } as any
 
@@ -189,7 +189,7 @@ describe('makeWikilinkSource — apply()', () => {
     ;(completion.apply as Function)(fakeView, completion, 2, 4)
 
     expect(dispatchMock).toHaveBeenCalledOnce()
-    const call = dispatchMock.mock.calls[0][0]
+    const call = dispatchMock.mock.calls[0]![0]
     expect(call.changes).toEqual({ from: 2, to: 4, insert: 'rust-syntax]]' })
     expect(call.selection).toEqual({ anchor: 2 + 'rust-syntax'.length + 2 })
   })
@@ -256,7 +256,7 @@ describe('makeWikilinkSource — Create new note row', () => {
 
     expect(onCreateNew).toHaveBeenCalledWith('myquery')
     expect(dispatchMock).toHaveBeenCalledOnce()
-    const call = dispatchMock.mock.calls[0][0]
+    const call = dispatchMock.mock.calls[0]![0]
     expect(call.changes.insert).toBe('new-note-slug]]')
   })
 
@@ -295,7 +295,7 @@ describe('rankNotes', () => {
 
   it('query "rus" gives slug-prefix match score 3 to rust-syntax', () => {
     const result = rankNotes(notes, 'rus')
-    expect(result[0].slug).toBe('rust-syntax')
+    expect(result[0]!.slug).toBe('rust-syntax')
   })
 
   it('query "syntax" gives substring match to rust-syntax', () => {
@@ -321,7 +321,7 @@ describe('rankNotes', () => {
       note('own-ideas', 'My ideas', 900),     // slug starts with "own" → score 3
     ]
     const result = rankNotes(mixed, 'own')
-    expect(result[0].slug).toBe('own-ideas')    // slug-prefix wins
+    expect(result[0]!.slug).toBe('own-ideas')    // slug-prefix wins
   })
 
   it('title-prefix (score 2) ranks above slug-substring (score 1)', () => {
@@ -330,6 +330,6 @@ describe('rankNotes', () => {
       note('something', 'Rust Syntax', 900),            // title starts with "rust" → score 2
     ]
     const result = rankNotes(mixed, 'rust')
-    expect(result[0].slug).toBe('something')  // title-prefix wins
+    expect(result[0]!.slug).toBe('something')  // title-prefix wins
   })
 })

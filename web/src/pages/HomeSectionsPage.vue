@@ -667,7 +667,7 @@ function renderText(sec: Section): string {
                 v-for="field in layoutFields"
                 :key="field.name"
                 class="section-field"
-                v-show="field.name !== 'sticky_height' || !!sections[i]['sticky']"
+                v-show="field.name !== 'sticky_height' || !!sec['sticky']"
               >
                 <template v-if="field.name === 'bg_color'"><!-- hidden: moving to Style editor --></template>
                 <template v-else-if="field.field_type === 'boolean'">

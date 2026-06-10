@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch, type Ref } from 'vue'
+import type { EditorView } from '@codemirror/view'
 import { useI18n } from 'vue-i18n'
 import HistoryPanel from './HistoryPanel.vue'
 import DiffBanner from './DiffBanner.vue'
@@ -11,7 +12,7 @@ import type { VersionEntry } from '@/api/types'
 const props = defineProps<{
   entries: VersionEntry[]
   loading: boolean
-  editorView: import('@codemirror/view').EditorView | null
+  editorView: EditorView | null
   error: import('vue').Ref<string>
 }>()
 
@@ -24,8 +25,8 @@ const historyEntriesRef = ref<VersionEntry[]>(props.entries)
 watch(() => props.entries, (v) => { historyEntriesRef.value = v })
 
 // Wrap editorView prop as a reactive ref so useDiffMode can dispatch to it
-const editorViewRef = ref<import('@codemirror/view').EditorView | null>(props.editorView)
-watch(() => props.editorView, (v) => { editorViewRef.value = v })
+const editorViewRef = shallowRef<EditorView | null>(props.editorView)
+watch(() => props.editorView, (v: EditorView | null) => { editorViewRef.value = v })
 
 const {
   diffMode, diffVersionId, diffVersionLabel, diffLoading,

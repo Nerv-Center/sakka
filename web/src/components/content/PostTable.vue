@@ -128,7 +128,7 @@ function flattenTree(
 ): FlatRow[] {
   const result: FlatRow[] = []
   for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i]
+    const node = nodes[i]!
     const isLast = i === nodes.length - 1
     const hasChildren = node.children.length > 0
     const key = postKey(node.post)
@@ -488,7 +488,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             <div class="font-mono text-xs text-admin-muted">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</div>
             <Badge
               v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
-              :variant="spaceTypeMap[post.space]"
+              :variant="spaceTypeMap[post.space]!"
               size="xs"
               class="mt-0.5"
             >{{ spaceTypeMap[post.space] }}</Badge>

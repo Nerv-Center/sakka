@@ -151,7 +151,7 @@ const themeOptions = computed(() => [
                   :model-value="sb.theme ?? ''"
                   :options="themeOptions"
                   placeholder="Site default"
-                  @update:model-value="(val: string) => handleSpaceThemeChange(sb.slug, val)"
+                  @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
                 />
                 <div class="w-20 text-right text-xs text-admin-muted">
                   {{ (spaceCategories[sb.slug]?.length ?? 0) === 1 ? '1 category' : `${spaceCategories[sb.slug]?.length ?? 0} categories` }}

@@ -24,17 +24,17 @@ const emit = defineEmits<{
 function parseGradient(css: string): { direction: string; stops: GradientStop[] } | null {
   const match = css.match(/^linear-gradient\((.+)\)$/)
   if (!match) return null
-  const inner = match[1]
+  const inner = match[1]!
   // Split on commas, but the first segment is direction if it doesn't contain #/rgb
   const parts = inner.split(/,\s*/)
   if (parts.length < 2) return null
   // Check if first part is a direction (not a color stop)
-  const firstIsDirection = /^(to\s|[\d.]+deg)/.test(parts[0].trim())
-  const direction = firstIsDirection ? parts[0].trim() : 'to bottom'
+  const firstIsDirection = /^(to\s|[\d.]+deg)/.test(parts[0]!.trim())
+  const direction = firstIsDirection ? parts[0]!.trim() : 'to bottom'
   const stopParts = firstIsDirection ? parts.slice(1) : parts
   const stops: GradientStop[] = stopParts.map(s => {
     const m = s.trim().match(/^(.+?)\s+([\d.]+)%$/)
-    if (m) return { color: m[1].trim(), position: parseFloat(m[2]) }
+    if (m) return { color: m[1]!.trim(), position: parseFloat(m[2]!) }
     return { color: s.trim(), position: 0 }
   })
   // Assign even positions to stops without explicit position
@@ -106,7 +106,7 @@ function onStopMouseDown(index: number, e: MouseEvent) {
   function onMove(e: MouseEvent) {
     const pos = getPositionFromEvent(e)
     const newStops = [...props.stops]
-    newStops[draggingIndex.value] = { ...newStops[draggingIndex.value], position: pos }
+    newStops[draggingIndex.value] = { ...newStops[draggingIndex.value]!, position: pos }
     emit('update:stops', newStops)
   }
 
@@ -130,10 +130,10 @@ function onBarClick(e: MouseEvent) {
   const sorted = [...props.stops].sort((a, b) => a.position - b.position)
   let color = sorted[0]?.color ?? '#000000'
   for (let i = 0; i < sorted.length - 1; i++) {
-    if (pos >= sorted[i].position && pos <= sorted[i + 1].position) {
+    if (pos >= sorted[i]!.position && pos <= sorted[i + 1]!.position) {
       // Simple: pick the closer stop's color
-      const mid = (sorted[i].position + sorted[i + 1].position) / 2
-      color = pos < mid ? sorted[i].color : sorted[i + 1].color
+      const mid = (sorted[i]!.position + sorted[i + 1]!.position) / 2
+      color = pos < mid ? sorted[i]!.color : sorted[i + 1]!.color
       break
     }
   }
@@ -153,14 +153,14 @@ function removeStop(index: number) {
 
 function updateStopColor(index: number, color: string) {
   const newStops = [...props.stops]
-  newStops[index] = { ...newStops[index], color }
+  newStops[index] = { ...newStops[index]!, color }
   emit('update:stops', newStops)
 }
 
 function updateStopPosition(index: number, position: number) {
   const clamped = Math.min(100, Math.max(0, position))
   const newStops = [...props.stops]
-  newStops[index] = { ...newStops[index], position: clamped }
+  newStops[index] = { ...newStops[index]!, position: clamped }
   emit('update:stops', newStops)
 }
 </script>
@@ -192,21 +192,21 @@ function updateStopPosition(index: number, position: number) {
       <div class="ge-detail-row">
         <input
           type="color"
-          :value="stops[selectedIndex].color"
+          :value="stops[selectedIndex]!.color"
           :disabled="readOnly"
           class="ge-color-input"
           @input="updateStopColor(selectedIndex, ($event.target as HTMLInputElement).value)"
         >
         <input
           type="text"
-          :value="stops[selectedIndex].color"
+          :value="stops[selectedIndex]!.color"
           :disabled="readOnly"
           class="ge-hex-input"
           @change="updateStopColor(selectedIndex, ($event.target as HTMLInputElement).value)"
         >
         <input
           type="number"
-          :value="stops[selectedIndex].position"
+          :value="stops[selectedIndex]!.position"
           :disabled="readOnly"
           min="0" max="100"
           class="ge-pos-input"

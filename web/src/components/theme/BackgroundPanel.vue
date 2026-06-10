@@ -1,12 +1,3 @@
-<script lang="ts">
-// Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
-// resolving BgEffect from BackgroundPanel after the effect controls were split out.
-// Lives in a plain <script> block because <script setup> may not contain exports.
-export type { BgEffect } from './BgEffectControls.vue'
-
-export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
-</script>
-
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { ChromePicker } from 'vue-color'
@@ -18,6 +9,11 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
+
+// Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
+// resolving BgEffect and BgMode from BackgroundPanel after the effect controls were split out.
+export type { BgEffect }
+export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
 
 const CSS_BG_PRESETS = [
   { name: 'Night Sky', value: 'linear-gradient(to bottom, #010308 0%, #020510 20%, #06101e 65%, #0a1e30 92%, #0c2538 100%)' },

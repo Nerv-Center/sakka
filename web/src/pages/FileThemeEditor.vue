@@ -11,7 +11,7 @@ import {
 import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
-import { colorToHex } from '@/utils/css-vars'
+import { colorToHex, varLabel } from '@/utils/css-vars'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -30,6 +30,9 @@ import DecorationPanel from '@/components/theme/DecorationPanel.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
+
+// Local alias matching SearchSelect's internal OptionRecord type.
+type OptionRecord = Record<string, string | number | boolean | null | undefined>
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 
@@ -223,7 +226,7 @@ const dimensionFields = computed(() => manifestFields(['dimension.']))
 // Token mode appends a Layout group when the theme declares dimension tokens,
 // and a Structure group when it declares structural variants.
 const editorGroups = computed<UiEditorGroup[]>(() => {
-  const groups = [...ps.visibleGroups.value]
+  const groups: UiEditorGroup[] = [...ps.visibleGroups.value]
   if (dimensionFields.value.length) groups.push(LAYOUT_GROUP)
   if (hasStructure.value) groups.push(STRUCTURE_GROUP)
   return groups
@@ -263,7 +266,7 @@ const colorGroups = computed<ColorGroup[]>(() => {
   // Site colors — from CSS variables
   const siteColors = activeGroupVars.value
     .filter(v => v.kind === 'color')
-    .map(v => ({ name: v.name, label: v.label || v.name, value: v.value }))
+    .map(v => ({ name: v.name, label: varLabel(v.name), value: v.value }))
   if (siteColors.length) {
     groups.push({ name: 'site', label: 'Site', colors: siteColors })
   }
@@ -569,7 +572,7 @@ function resetAll() {
         <SearchSelect
           v-if="tokenMode"
           v-model="tscope.scope.value"
-          :options="tscope.options.value"
+          :options="(tscope.options.value as unknown as OptionRecord[])"
           label-key="label"
           value-key="value"
           icon-key="icon"
@@ -620,7 +623,7 @@ function resetAll() {
             <label class="text-xs text-admin-muted block mb-1.5">Font family</label>
             <SearchSelect
               :model-value="fonts.currentFontValue.value"
-              :options="fonts.fontOptions.value"
+              :options="(fonts.fontOptions.value as unknown as OptionRecord[])"
               :disabled="isReadOnly"
               placeholder="Select font..."
               @update:model-value="fonts.selectFont($event as string)"

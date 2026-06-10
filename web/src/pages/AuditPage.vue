@@ -26,7 +26,7 @@ const { loading } = usePageLoad(async () => {
 
 const filterCategory = ref('')
 const categoryOptions = computed(() => {
-  const prefixes = new Set(entries.value.map(e => e.action.split('.')[0]))
+  const prefixes = new Set(entries.value.map(e => e.action.split('.')[0]!))
   return [...prefixes].sort().map(p => ({ value: p, label: p }))
 })
 

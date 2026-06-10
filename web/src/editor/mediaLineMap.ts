@@ -13,8 +13,8 @@ export function buildMediaLineMap(source: string): Map<string, number> {
   for (let i = 0; i < lines.length; i++) {
     let match: RegExpExecArray | null
     re.lastIndex = 0
-    while ((match = re.exec(lines[i])) !== null) {
-      map.set(match[1], i + 1) // 1-based line number
+    while ((match = re.exec(lines[i]!)) !== null) {
+      map.set(match[1]!, i + 1) // 1-based line number
     }
   }
   return map

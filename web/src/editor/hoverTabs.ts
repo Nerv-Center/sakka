@@ -135,7 +135,7 @@ export function parseSections(html: string): Sections | null {
   let section: 'desc' | 'examples' | 'params' = 'desc'
 
   for (let i = 0; i < children.length; i++) {
-    const el = children[i]
+    const el = children[i]!
     const tag = el.tagName.toLowerCase()
 
     // First <pre> is the signature

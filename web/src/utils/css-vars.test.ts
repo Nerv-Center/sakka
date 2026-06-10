@@ -212,7 +212,7 @@ describe('colorToHex', () => {
 })
 
 describe('parseRangeValue', () => {
-  const meta = RANGE_META['deco-x']
+  const meta = RANGE_META['deco-x']!
 
   it('parses numeric value from string with unit', () => {
     expect(parseRangeValue('50%', meta)).toBe(50)
@@ -235,14 +235,14 @@ describe('parseRangeValue', () => {
 
 describe('formatRangeValue', () => {
   it('appends unit when unit is non-empty', () => {
-    expect(formatRangeValue(50, RANGE_META['deco-x'])).toBe('50%')
-    expect(formatRangeValue(100, RANGE_META['deco-width'])).toBe('100px')
-    expect(formatRangeValue(90, RANGE_META['deco-rotate'])).toBe('90deg')
+    expect(formatRangeValue(50, RANGE_META['deco-x']!)).toBe('50%')
+    expect(formatRangeValue(100, RANGE_META['deco-width']!)).toBe('100px')
+    expect(formatRangeValue(90, RANGE_META['deco-rotate']!)).toBe('90deg')
   })
 
   it('omits unit when unit is empty', () => {
-    expect(formatRangeValue(0.5, RANGE_META['deco-scale'])).toBe('0.5')
-    expect(formatRangeValue(1, RANGE_META['deco-opacity'])).toBe('1')
+    expect(formatRangeValue(0.5, RANGE_META['deco-scale']!)).toBe('0.5')
+    expect(formatRangeValue(1, RANGE_META['deco-opacity']!)).toBe('1')
   })
 })
 

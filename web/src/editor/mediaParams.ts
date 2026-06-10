@@ -21,8 +21,8 @@ export function parseMediaCall(line: string): MediaParams | null {
   const match = line.match(/#media\(\s*"([^"]+)"(.*)\)/)
   if (!match) return null
 
-  const filename = match[1]
-  const rest = match[2]
+  const filename = match[1]!
+  const rest = match[2]!
 
   const params: MediaParams = { filename }
 
@@ -30,8 +30,8 @@ export function parseMediaCall(line: string): MediaParams | null {
   const paramRe = /(\w[\w-]*)\s*:\s*(?:"([^"]*)"|(\S+?))\s*(?:,|$)/g
   let pm: RegExpExecArray | null
   while ((pm = paramRe.exec(rest)) !== null) {
-    const key = pm[1]
-    const value = pm[2] ?? pm[3]
+    const key = pm[1]!
+    const value = pm[2] ?? pm[3]!
     switch (key) {
       case 'width': params.width = value; break
       case 'height': params.height = value; break

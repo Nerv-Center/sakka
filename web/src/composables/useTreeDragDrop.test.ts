@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ref } from 'vue'
-import { useTreeDragDrop } from './useTreeDragDrop'
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest'
+import { ref, type Ref } from 'vue'
+import { useTreeDragDrop, type DragKey } from './useTreeDragDrop'
 import type { PostLight } from '@/api/types'
 
 function makePost(slug: string, category = 'general', parent: [string, string] | null = null): PostLight {
@@ -27,8 +27,8 @@ function makeDragEvent(): DragEvent {
 }
 
 describe('useTreeDragDrop', () => {
-  let notes: ReturnType<typeof ref<PostLight[]>>
-  let applyReparent: ReturnType<typeof vi.fn>
+  let notes: Ref<PostLight[]>
+  let applyReparent: Mock<(target: DragKey | null, dragged: DragKey) => Promise<void>>
 
   beforeEach(() => {
     notes = ref<PostLight[]>([])

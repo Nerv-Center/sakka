@@ -29,7 +29,7 @@ describe('useForwardLinks', () => {
     const known = ref(new Set<string>(['a']))
     const { links } = useForwardLinks(body, known)
     expect(links.value).toHaveLength(1)
-    expect(links.value[0].slug).toBe('a')
+    expect(links.value[0]!.slug).toBe('a')
   })
 
   it('extracts the slug part of [[slug|Display text]]', () => {
@@ -59,11 +59,11 @@ describe('useForwardLinks', () => {
     const { links } = useForwardLinks(body, known)
 
     // Initially unresolved
-    expect(links.value[0].resolved).toBe(false)
+    expect(links.value[0]!.resolved).toBe(false)
 
     // After knownSlugs is updated
     known.value = new Set(['rust-syntax'])
-    expect(links.value[0].resolved).toBe(true)
+    expect(links.value[0]!.resolved).toBe(true)
   })
 
   it('recomputes when body ref changes', () => {
@@ -72,11 +72,11 @@ describe('useForwardLinks', () => {
     const { links } = useForwardLinks(body, known)
 
     expect(links.value).toHaveLength(1)
-    expect(links.value[0].slug).toBe('note-a')
+    expect(links.value[0]!.slug).toBe('note-a')
 
     body.value = '[[note-a]] and [[note-b]]'
     expect(links.value).toHaveLength(2)
-    expect(links.value[1].slug).toBe('note-b')
+    expect(links.value[1]!.slug).toBe('note-b')
   })
 
   it('handles multiple distinct slugs in order of first appearance', () => {

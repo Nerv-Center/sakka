@@ -23,7 +23,7 @@ content
     const body = '```\n= not a heading\n```\n= real heading'
     const items = deriveOutline(body)
     expect(items).toHaveLength(1)
-    expect(items[0].text).toBe('real heading')
+    expect(items[0]!.text).toBe('real heading')
   })
 
   it('returns empty array for body without headings', () => {

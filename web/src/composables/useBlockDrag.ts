@@ -31,7 +31,8 @@ export function useBlockDrag(
     const blockLines = lines.slice(fromStart, fromEnd + 1)
 
     // Include trailing blank line if it exists (visual spacing)
-    const hasTrailingBlank = fromEnd + 1 < lines.length && lines[fromEnd + 1].trim() === ''
+    const lineAfterBlock = lines[fromEnd + 1]
+    const hasTrailingBlank = fromEnd + 1 < lines.length && lineAfterBlock !== undefined && lineAfterBlock.trim() === ''
 
     // Remove the block from the array
     const removeCount = (fromEnd - fromStart + 1) + (hasTrailingBlank ? 1 : 0)
@@ -78,13 +79,17 @@ export function useBlockDrag(
     // start/end of that block so we insert outside it.
     if (position === 'before') {
       // Scan backwards to find the block start (line starting at column 0)
-      while (toIdx > 0 && lines[toIdx].match(/^\s/) && !lines[toIdx].match(/^\S/)) {
+      while (toIdx > 0) {
+        const line = lines[toIdx]
+        if (line === undefined || (!line.match(/^\s/) || line.match(/^\S/))) break
         toIdx--
       }
     } else {
       // Scan forwards to find the block end
       let endIdx = toIdx
-      while (endIdx + 1 < lines.length && lines[endIdx + 1].match(/^\s+\S/)) {
+      while (endIdx + 1 < lines.length) {
+        const nextLine = lines[endIdx + 1]
+        if (nextLine === undefined || !nextLine.match(/^\s+\S/)) break
         endIdx++
       }
       toIdx = endIdx
@@ -101,7 +106,7 @@ export function useBlockDrag(
     if (fromIdx < toIdx) insertIdx--
     if (position === 'after') insertIdx++
 
-    lines.splice(insertIdx, 0, movedLine)
+    lines.splice(insertIdx, 0, movedLine!)
 
     const newDoc = lines.join('\n')
     view.dispatch({

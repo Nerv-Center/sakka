@@ -92,6 +92,7 @@ export async function getWritableSpaceSlugs(slugs: string[]): Promise<Set<string
   for (let i = 0; i < results.length; i++) {
     const slug = toFetch[i]
     const r = results[i]
+    if (!slug || !r) continue
     if (r.status === 'fulfilled') {
       cache.set(slug, { fetchedAt: Date.now(), perm: r.value })
       if (r.value.can_write) writable.add(slug)

@@ -324,7 +324,7 @@ async function executeDestroy() {
     v-if="destroyAction.pending.value"
     :title="destroyAction.pending.value.length === 1 ? 'Delete permanently' : `Delete ${destroyAction.pending.value.length} posts permanently`"
     :message="destroyAction.pending.value.length === 1
-      ? `Permanently delete '${destroyAction.pending.value[0].title}'? This cannot be undone.`
+      ? `Permanently delete '${destroyAction.pending.value[0]!.title}'? This cannot be undone.`
       : `Permanently delete ${destroyAction.pending.value.length} posts? This cannot be undone.`"
     confirm-label="Delete permanently"
     :loading="destroyAction.loading.value"

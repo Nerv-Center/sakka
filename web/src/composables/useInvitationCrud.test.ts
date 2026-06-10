@@ -5,10 +5,10 @@ import type { SpaceInfo } from '@/api/types'
 
 // Mock the client so we can assert which list fn the composable calls.
 const listInvitations = vi.fn(async () => ({ invitations: [], counts: { active: 0, used: 0, expired: 0 } }))
-const listSpaceInvitations = vi.fn(async () => ({ invitations: [], counts: { active: 0, used: 0, expired: 0 } }))
+const listSpaceInvitations = vi.fn(async (_space?: string) => ({ invitations: [], counts: { active: 0, used: 0, expired: 0 } }))
 vi.mock('@/api/client', () => ({
-  listInvitations: (...a: any[]) => listInvitations(...a),
-  listSpaceInvitations: (...a: any[]) => listSpaceInvitations(...a),
+  listInvitations: () => listInvitations(),
+  listSpaceInvitations: (space: string) => listSpaceInvitations(space),
   revokeInvitation: vi.fn(async () => {}),
   revokeSpaceInvitation: vi.fn(async () => {}),
   purgeExpiredInvitations: vi.fn(async () => {}),

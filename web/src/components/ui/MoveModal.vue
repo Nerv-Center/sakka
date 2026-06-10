@@ -22,7 +22,7 @@ const selectedCategory = ref('')
 
 const title = computed(() =>
   props.posts.length === 1
-    ? `Move "${props.posts[0].title}"`
+    ? `Move "${props.posts[0]!.title}"`
     : `Move ${props.posts.length} posts`
 )
 
@@ -35,7 +35,7 @@ onMounted(async () => {
 
   // Pre-select current space/category if moving a single post
   if (props.posts.length === 1) {
-    selectedSpace.value = props.posts[0].space
+    selectedSpace.value = props.posts[0]!.space
   }
 })
 

@@ -12,7 +12,7 @@ const items = computed(() => deriveOutline(props.body))
 const activeIdx = computed(() => {
   let active = -1
   for (let i = 0; i < items.value.length; i++) {
-    if (items.value[i].line <= props.cursorLine) active = i
+    if (items.value[i]!.line <= props.cursorLine) active = i
     else break
   }
   return active
@@ -21,7 +21,7 @@ const activeIdx = computed(() => {
 // Reference to the active item itself (rather than an index) so the
 // active marker travels with the item when the list is filtered.
 const activeItem = computed<OutlineItem | null>(
-  () => activeIdx.value >= 0 ? items.value[activeIdx.value] : null,
+  () => activeIdx.value >= 0 ? items.value[activeIdx.value]! : null,
 )
 
 // Set of ancestor items (by reference, for the same reason). Walks
@@ -31,11 +31,11 @@ const activePathItems = computed(() => {
   const set = new Set<OutlineItem>()
   const idx = activeIdx.value
   if (idx < 0) return set
-  let minLevel = items.value[idx].level
+  let minLevel = items.value[idx]!.level
   for (let i = idx - 1; i >= 0; i--) {
-    if (items.value[i].level < minLevel) {
-      set.add(items.value[i])
-      minLevel = items.value[i].level
+    if (items.value[i]!.level < minLevel) {
+      set.add(items.value[i]!)
+      minLevel = items.value[i]!.level
       if (minLevel === 1) break
     }
   }
@@ -70,8 +70,8 @@ const hasChildren = computed<Set<number>>(() => {
   const set = new Set<number>()
   for (let i = 0; i < items.value.length; i++) {
     const next = items.value[i + 1]
-    if (next && next.level > items.value[i].level) {
-      set.add(items.value[i].line)
+    if (next && next.level > items.value[i]!.level) {
+      set.add(items.value[i]!.line)
     }
   }
   return set

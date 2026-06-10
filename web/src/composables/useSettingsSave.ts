@@ -25,7 +25,7 @@ export const settingsSaveKey: InjectionKey<SettingsSaveContext> = Symbol('settin
 // ── Provider (used by SettingsPage.vue) ──
 
 export function provideSettingsSave(): SettingsSaveContext {
-  const childDirty = ref<Ref<boolean> | null>(null)
+  let childDirty: Ref<boolean> | null = null
   const childSave = ref<(() => Promise<void>) | null>(null)
   const childDiscard = ref<(() => Promise<void>) | null>(null)
 
@@ -35,10 +35,10 @@ export function provideSettingsSave(): SettingsSaveContext {
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const isDirty = computed(() => childDirty.value?.value ?? false)
+  const isDirty = computed(() => childDirty?.value ?? false)
 
   function register(dirty: Ref<boolean>, saveFn: () => Promise<void>, discardFn?: () => Promise<void>) {
-    childDirty.value = dirty
+    childDirty = dirty
     childSave.value = saveFn
     childDiscard.value = discardFn ?? null
     // Reset status when switching tabs
@@ -47,7 +47,7 @@ export function provideSettingsSave(): SettingsSaveContext {
   }
 
   function unregister() {
-    childDirty.value = null
+    childDirty = null
     childSave.value = null
     childDiscard.value = null
   }
