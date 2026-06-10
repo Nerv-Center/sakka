@@ -6,6 +6,10 @@
 // Note: plain Option<T> fields are optional in the generated contract
 // (schemars models serde's deserialization laxity), so missing-field
 // rejection is only asserted for non-Option fields.
+//
+// These fixtures also serve as the value-level drift gate: a regenerated
+// contract with a changed field type fails Check here even though the scoped
+// tsc gate updates in lockstep (single source of truth) and stays green.
 import { describe, it, expect } from 'vitest'
 import { Value } from '@sinclair/typebox/value'
 import {
