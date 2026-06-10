@@ -153,7 +153,7 @@ describe('exportTheme', () => {
   })
 })
 
-// ── request() boundary validation (opt-in zod schema) ──
+// ── request() boundary validation (opt-in TypeBox schema) ──
 
 describe('request() schema validation', () => {
   let fetchMock: ReturnType<typeof vi.fn>
