@@ -69,6 +69,11 @@ clean:
 tinymist:
     {{python}} scripts/_tinymist.py
 
+# Regenerate API contracts (Rust structs -> JSON Schema -> TypeBox).
+# `just gen-api-schema --check` = CI staleness gate (fails if outputs are stale).
+gen-api-schema *args:
+    {{python}} scripts/_gen_api_schema.py {{args}}
+
 # Tags as `sakka:dev` unless SAKKA_IMAGE env var is set.
 
 # Build the dev podman image from Containerfile.
