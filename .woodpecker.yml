@@ -37,6 +37,11 @@ steps:
       - event: [push, tag]
     commands:
       - cargo test --workspace --locked
+      # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
+      # fail if a response struct changed without regenerating (just gen-api-schema).
+      - cargo test -p sakka export_api_schemas --locked -- --ignored
+      - git diff --exit-code -- engine/schema
+      - test -z "$(git status --porcelain -- engine/schema)"
 
   test-web:
     image: node:22
@@ -48,6 +53,12 @@ steps:
       - pnpm install --frozen-lockfile
       - pnpm audit --audit-level moderate
       - pnpm test
+      # API-contract staleness gate (TS half): regenerate the TypeBox contracts
+      # from the committed JSON Schemas and fail if they drifted (the generated
+      # dir includes index.ts; untracked files count as stale too).
+      - pnpm run gen:contracts
+      - git -C .. diff --exit-code -- web/src/api/generated
+      - test -z "$(git -C .. status --porcelain -- web/src/api/generated)"
       # CSS health metrics for the project's theme CSS (Project Wallace).
       # Report-only — surfaces specificity/complexity/size, never fails the build.
       - pnpm analyze:css
