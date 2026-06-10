@@ -90,6 +90,12 @@ podman *args:
 prod-serve *args:
     {{python}} scripts/_prod_serve.py --port {{port}} {{args}}
 
+# Capacity load test (oha) against a server you already started (`just static`).
+# `just loadtest`, `just loadtest --scenario dbapi --duration 20 --connections 100`.
+# Numbers are lower bounds (the load generator shares the box with the server).
+loadtest *args:
+    {{python}} scripts/_loadtest.py --port {{port}} {{args}}
+
 # ─── cocogitto ──────────────────────────────────────────────────────────
 # Sakka uses plain X.Y.Z tags (no `v` prefix); the quadrupled braces in
 # recipes are just-syntax for emitting literal `{{` and `}}`.

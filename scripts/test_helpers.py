@@ -93,7 +93,7 @@ class TestProdServe(unittest.TestCase):
 class TestSmoke(unittest.TestCase):
     def test_helpers_import_cleanly(self) -> None:
         for name in ("_dev", "_processes", "_clean", "_tinymist", "_tests",
-                     "_podman", "_prod_serve"):
+                     "_podman", "_prod_serve", "_loadtest"):
             mod = importlib.import_module(name)
             self.assertIsNotNone(mod)
 
@@ -107,7 +107,7 @@ class TestSmoke(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for recipe in ("dev", "release", "static", "kill", "test", "prod-serve"):
+        for recipe in ("dev", "release", "static", "kill", "test", "prod-serve", "loadtest"):
             self.assertIn(recipe, result.stdout)
 
 
