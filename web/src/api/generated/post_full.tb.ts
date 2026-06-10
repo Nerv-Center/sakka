@@ -44,14 +44,14 @@ export const PostFull = Type.Object(
             },
             {
               description:
-                "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.  Mirrors the TypeScript `Contributor`\ninterface in `web/src/api/types.ts`.",
+                "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.",
             }
           ),
           Type.Null(),
         ],
         {
           description:
-            "Most recent contributor whose `public_contributions` is true (or a\ngit-only contributor).  `None` when the post has no visible editors\n(no contributors yet, or all opted out).  Populated by `get_one`\nvia `populate_last_editor`.",
+            "Most recent contributor whose `public_contributions` is true (or a\ngit-only contributor).  `None` when the post has no visible editors\n(no contributors yet, or all opted out).  Present on single-post\nreads; list endpoints omit it.",
         }
       )
     ),
@@ -85,7 +85,7 @@ export const PostFull = Type.Object(
     $defs: {
       Contributor: {
         description:
-          "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.  Mirrors the TypeScript `Contributor`\ninterface in `web/src/api/types.ts`.",
+          "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.",
         type: "object",
         properties: {
           display_name: { type: "string" },

@@ -19,8 +19,7 @@ use crate::serve::AppState;
 use super::{require_content_creator, require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
 /// Public-facing contributor projection used by `PostInfo.last_editor`
-/// and the contributors endpoint.  Mirrors the TypeScript `Contributor`
-/// interface in `web/src/api/types.ts`.
+/// and the contributors endpoint.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Contributor {
     pub identity:     String,
@@ -74,8 +73,8 @@ pub struct PostInfo {
     modified: Option<i64>,
     /// Most recent contributor whose `public_contributions` is true (or a
     /// git-only contributor).  `None` when the post has no visible editors
-    /// (no contributors yet, or all opted out).  Populated by `get_one`
-    /// via `populate_last_editor`.
+    /// (no contributors yet, or all opted out).  Present on single-post
+    /// reads; list endpoints omit it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_editor: Option<Contributor>,
 }
