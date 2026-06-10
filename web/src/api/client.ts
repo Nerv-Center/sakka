@@ -44,24 +44,38 @@ import type {
   RemixUsage,
 } from './types'
 import { removeToken } from '@/utils/auth'
-import { z } from 'zod'
+import { Type, type TSchema, type Static } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
 import {
-  PostLightSchema, InvitationListResponseSchema, SpaceInfoSchema,
-  PostFullSchema, UserProfileResponseSchema, UsersListResponseSchema,
-} from './schemas'
+  PostLight as PostLightSchema,
+  InvitationListResponse as InvitationListResponseSchema,
+  SpaceInfo as SpaceInfoSchema,
+  PostFull as PostFullSchema,
+  UserProfileResponse as UserProfileResponseSchema,
+  UserListResponse as UserListResponseSchema,
+} from './generated'
 
 const API_BASE = '/api'
 
 const e = encodeURIComponent
 
-async function request<T>(
+// Overloads: with a schema the return type flows from the schema itself
+// (Static<S>), so a contract change in Rust propagates to call sites as a
+// compile error after regeneration - the schema cannot drift from the type.
+async function request<T>(path: string, options?: RequestInit): Promise<T>
+async function request<S extends TSchema>(
+  path: string,
+  options: RequestInit | undefined,
+  // Runtime validator for the response body (a generated TypeBox schema -
+  // see ./generated). On shape mismatch (backend drift) it throws loudly
+  // instead of returning malformed data that the UI renders blank.
+  schema: S,
+): Promise<Static<S>>
+async function request(
   path: string,
   options: RequestInit = {},
-  // Optional runtime validator for the response body. When supplied, a shape
-  // mismatch (backend drift) throws loudly instead of returning malformed data
-  // that the UI then renders blank. Opt-in per endpoint — see ./schemas.ts.
-  schema?: z.ZodType<T>,
-): Promise<T> {
+  schema?: TSchema,
+): Promise<unknown> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
@@ -84,24 +98,23 @@ async function request<T>(
     throw new Error(body.error)
   }
 
-  if (res.status === 204) return undefined as T
+  if (res.status === 204) return undefined
 
   const json = await res.json()
-  if (schema) {
-    const parsed = schema.safeParse(json)
-    if (!parsed.success) {
-      console.error(`[api] ${path} response failed validation — backend shape drift?`, parsed.error.issues)
-      throw new Error(`Unexpected response shape from ${path}`)
-    }
-    return parsed.data
+  if (schema && !Value.Check(schema, json)) {
+    console.error(
+      `[api] ${path} response failed validation — backend shape drift?`,
+      [...Value.Errors(schema, json)],
+    )
+    throw new Error(`Unexpected response shape from ${path}`)
   }
-  return json as T
+  return json
 }
 
 // --- Spaces ---
 
 export function listSpaces(): Promise<SpaceInfo[]> {
-  return request('/spaces', {}, z.array(SpaceInfoSchema))
+  return request('/spaces', {}, Type.Array(SpaceInfoSchema))
 }
 
 export function getSpace(slug: string): Promise<SpaceInfo> {
@@ -226,7 +239,7 @@ export function listPostsLight(
   opts: { limit?: number } = {},
 ): Promise<PostLight[]> {
   const q = opts.limit ? `?limit=${encodeURIComponent(opts.limit)}` : ''
-  return request(`/spaces/${e(space)}/posts/light${q}`, {}, z.array(PostLightSchema))
+  return request(`/spaces/${e(space)}/posts/light${q}`, {}, Type.Array(PostLightSchema))
 }
 
 export function createPost(
@@ -263,12 +276,11 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
   if (res.status === 404) throw new Error('not-found')
   if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
   const json = await res.json()
-  const parsed = UserProfileResponseSchema.safeParse(json)
-  if (!parsed.success) {
-    console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, parsed.error.issues)
+  if (!Value.Check(UserProfileResponseSchema, json)) {
+    console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, [...Value.Errors(UserProfileResponseSchema, json)])
     throw new Error(`Unexpected response shape from /users/${e(identity)}`)
   }
-  return parsed.data
+  return json
 }
 
 /** Toggle the caller's public_contributions flag on their own profile. */
@@ -900,7 +912,7 @@ export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
 // --- Users ---
 
 export async function listUsers(): Promise<UserEntry[]> {
-  const res = await request('/admin/users', {}, UsersListResponseSchema)
+  const res = await request('/admin/users', {}, UserListResponseSchema)
   return res.users
 }
 
