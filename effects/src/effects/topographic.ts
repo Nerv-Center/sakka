@@ -85,10 +85,10 @@ export function createTopographic(opts: TopographicOptions): EffectInstance {
 
       for (let gy = 0; gy < gridRows - 1; gy++) {
         for (let gx = 0; gx < gridCols - 1; gx++) {
-          const h00 = grid[gy * gridCols + gx]
-          const h10 = grid[gy * gridCols + gx + 1]
-          const h01 = grid[(gy + 1) * gridCols + gx]
-          const h11 = grid[(gy + 1) * gridCols + gx + 1]
+          const h00 = grid[gy * gridCols + gx]!
+          const h10 = grid[gy * gridCols + gx + 1]!
+          const h01 = grid[(gy + 1) * gridCols + gx]!
+          const h11 = grid[(gy + 1) * gridCols + gx + 1]!
 
           const caseIdx = (h00 > threshold ? 1 : 0)
             | (h10 > threshold ? 2 : 0)

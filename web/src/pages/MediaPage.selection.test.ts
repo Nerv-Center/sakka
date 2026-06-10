@@ -31,7 +31,7 @@ function selectFile(
     const start = Math.min(state.lastClickedIndex, idx)
     const end = Math.max(state.lastClickedIndex, idx)
     for (let i = start; i <= end; i++) {
-      state.bulkSelected.add(files[i].filename)
+      state.bulkSelected.add(files[i]!.filename)
     }
     state.selected = null
   } else if (state.selectMode) {

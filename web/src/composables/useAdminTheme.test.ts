@@ -158,7 +158,7 @@ describe('useAdminTheme — backend persistence', () => {
     expect(updateUserPreferencesMock).not.toHaveBeenCalled()
     vi.advanceTimersByTime(500)
     expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    expect(updateUserPreferencesMock.mock.calls[0][0]).toMatchObject({
+    expect(updateUserPreferencesMock.mock.calls[0]![0]).toMatchObject({
       'admin-theme-seed': '#a04848',
     })
   })
@@ -172,7 +172,7 @@ describe('useAdminTheme — backend persistence', () => {
 
     vi.advanceTimersByTime(500)
     expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    const payload = updateUserPreferencesMock.mock.calls[0][0]
+    const payload = updateUserPreferencesMock.mock.calls[0]![0]
     // The batch reads from localStorage at write time, so the latest
     // value of each key wins.
     expect(payload['admin-theme-seed']).toBe('#888888')

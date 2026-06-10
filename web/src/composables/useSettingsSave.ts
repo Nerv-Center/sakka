@@ -1,4 +1,4 @@
-import { ref, computed, type Ref, type InjectionKey, inject, provide, onBeforeUnmount, onMounted } from 'vue'
+import { ref, shallowRef, computed, type Ref, type ShallowRef, type InjectionKey, inject, provide, onBeforeUnmount, onMounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { toErrorMessage } from '@/utils/error'
 
@@ -25,7 +25,12 @@ export const settingsSaveKey: InjectionKey<SettingsSaveContext> = Symbol('settin
 // ── Provider (used by SettingsPage.vue) ──
 
 export function provideSettingsSave(): SettingsSaveContext {
-  const childDirty = ref<Ref<boolean> | null>(null)
+  // shallowRef keeps the inner Ref un-unwrapped at runtime; the cast is needed
+  // because the conditional in shallowRef's overload distributes over unions,
+  // incorrectly inferring Ref<boolean>|ShallowRef<null> instead of the intended
+  // ShallowRef<Ref<boolean>|null>. The cast is safe: shallowRef(null) creates a
+  // reactive container whose .value we immediately assign in register().
+  const childDirty = shallowRef(null) as ShallowRef<Ref<boolean> | null>
   const childSave = ref<(() => Promise<void>) | null>(null)
   const childDiscard = ref<(() => Promise<void>) | null>(null)
 

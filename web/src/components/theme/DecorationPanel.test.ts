@@ -36,7 +36,7 @@ function reorderLayers(
   toIdx: number,
 ): DecorationLayer[] {
   const result = [...layers]
-  const [moved] = result.splice(fromIdx, 1)
+  const [moved] = result.splice(fromIdx, 1) as [DecorationLayer]
   result.splice(toIdx, 0, moved)
   return result
 }
@@ -47,7 +47,7 @@ describe('DecorationPanel layer management', () => {
     const newLayer = createWallpaperLayer('l1', '/media/bg.jpg', 'bg.jpg')
     const updated = [...layers, newLayer]
     expect(updated).toHaveLength(1)
-    expect(updated[0].placement).toBe('wallpaper')
+    expect(updated[0]!.placement).toBe('wallpaper')
   })
 
   it('removes a layer by id', () => {
@@ -57,7 +57,7 @@ describe('DecorationPanel layer management', () => {
     ]
     const updated = layers.filter(l => l.id !== 'l1')
     expect(updated).toHaveLength(1)
-    expect(updated[0].id).toBe('l2')
+    expect(updated[0]!.id).toBe('l2')
   })
 
   it('toggles layer visibility', () => {
@@ -112,8 +112,8 @@ describe('DecorationPanel placement switching', () => {
       createWallpaperLayer('l2', '/b.jpg', 'b.jpg'),
     ]
     const updated = switchPlacement(layers, 'l1', 'floating')
-    expect(updated[0].placement).toBe('floating')
-    expect(updated[1].placement).toBe('wallpaper')
+    expect(updated[0]!.placement).toBe('floating')
+    expect(updated[1]!.placement).toBe('wallpaper')
   })
 })
 
@@ -148,8 +148,8 @@ describe('DecorationPanel layer updates', () => {
     const updated = layers.map(l =>
       l.id === 'l1' ? { ...l, opacity: 50 } : l,
     ) as DecorationLayer[]
-    expect(updated[0].opacity).toBe(50)
-    expect(updated[0].placement).toBe('wallpaper')
+    expect(updated[0]!.opacity).toBe(50)
+    expect(updated[0]!.placement).toBe('wallpaper')
   })
 
   it('updates floating-specific properties', () => {

@@ -32,7 +32,8 @@ export function tokenize(code: string): string {
   let i = 0
 
   while (i < code.length) {
-    if (code[i] === '/' && code[i + 1] === '/') {
+    const ci = code[i]!
+    if (ci === '/' && code[i + 1] === '/') {
       let end = code.indexOf('\n', i)
       if (end === -1) end = code.length
       out += sp('comment', code.slice(i, end))
@@ -40,7 +41,7 @@ export function tokenize(code: string): string {
       continue
     }
 
-    if (code[i] === '"') {
+    if (ci === '"') {
       let j = i + 1
       while (j < code.length && code[j] !== '"') {
         if (code[j] === '\\') j++
@@ -52,26 +53,26 @@ export function tokenize(code: string): string {
       continue
     }
 
-    if (/[0-9]/.test(code[i]) && (i === 0 || /[\s,(:=+\-*/|]/.test(code[i - 1]))) {
+    if (/[0-9]/.test(ci) && (i === 0 || /[\s,(:=+\-*/|]/.test(code[i - 1]!))) {
       let j = i
-      while (j < code.length && /[0-9._a-z%]/.test(code[j])) j++
+      while (j < code.length && /[0-9._a-z%]/.test(code[j]!)) j++
       out += sp('number', code.slice(i, j))
       i = j
       continue
     }
 
-    if (code[i] === '#') {
+    if (ci === '#') {
       let j = i + 1
-      while (j < code.length && /[\w-]/.test(code[j])) j++
+      while (j < code.length && /[\w-]/.test(code[j]!)) j++
       const word = code.slice(i + 1, j)
       out += sp(KEYWORDS.has(word) ? 'keyword' : 'func', code.slice(i, j))
       i = j
       continue
     }
 
-    if (/[a-zA-Z_]/.test(code[i])) {
+    if (/[a-zA-Z_]/.test(ci)) {
       let j = i
-      while (j < code.length && /[\w-]/.test(code[j])) j++
+      while (j < code.length && /[\w-]/.test(code[j]!)) j++
       const word = code.slice(i, j)
       const nx = code.slice(j).match(/^\s*(.)/)?.[1]
       if (KEYWORDS.has(word)) out += sp('keyword', word)
@@ -83,19 +84,19 @@ export function tokenize(code: string): string {
       continue
     }
 
-    if ('=<>!+-*/|&'.includes(code[i])) {
-      out += sp('operator', code[i])
+    if ('=<>!+-*/|&'.includes(ci)) {
+      out += sp('operator', ci)
       i++
       continue
     }
 
-    if ('(){}[]:;,.'.includes(code[i])) {
-      out += sp('punct', code[i])
+    if ('(){}[]:;,.'.includes(ci)) {
+      out += sp('punct', ci)
       i++
       continue
     }
 
-    out += esc(code[i])
+    out += esc(ci)
     i++
   }
 

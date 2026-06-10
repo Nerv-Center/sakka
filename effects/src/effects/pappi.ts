@@ -100,25 +100,25 @@ function wavyBodyPath(cx: number, halfW: number, top: number, bottom: number, to
     rightPts.push({ x: cx + halfW + wobbleR, y })
   }
 
-  let d = `M ${leftPts[segments].x} ${bottom}`
+  let d = `M ${leftPts[segments]!.x} ${bottom}`
 
   for (let i = segments - 1; i >= 0; i--) {
-    const prev = leftPts[i + 1]
-    const cur = leftPts[i]
+    const prev = leftPts[i + 1]!
+    const cur = leftPts[i]!
     const cpY = (prev.y + cur.y) / 2
     d += ` C ${prev.x} ${cpY}, ${cur.x} ${cpY}, ${cur.x} ${cur.y}`
   }
 
-  d += ` A ${topR} ${topR} 0 0 1 ${rightPts[0].x} ${rightPts[0].y}`
+  d += ` A ${topR} ${topR} 0 0 1 ${rightPts[0]!.x} ${rightPts[0]!.y}`
 
   for (let i = 1; i <= segments; i++) {
-    const prev = rightPts[i - 1]
-    const cur = rightPts[i]
+    const prev = rightPts[i - 1]!
+    const cur = rightPts[i]!
     const cpY = (prev.y + cur.y) / 2
     d += ` C ${prev.x} ${cpY}, ${cur.x} ${cpY}, ${cur.x} ${cur.y}`
   }
 
-  d += ` L ${rightPts[segments].x} ${bottom} Z`
+  d += ` L ${rightPts[segments]!.x} ${bottom} Z`
   return d
 }
 
@@ -370,15 +370,15 @@ export function createPappi(opts: PappiOptions): EffectInstance {
 
     let naturalW = 0
     for (let j = 0; j < count; j++) {
-      naturalW += CONFIGS[j].w
-      if (j > 0) naturalW += (CONFIGS[j].mx > 0 ? groupGap : clusterGap)
+      naturalW += CONFIGS[j]!.w
+      if (j > 0) naturalW += (CONFIGS[j]!.mx > 0 ? groupGap : clusterGap)
     }
     const gScale = Math.min(1, availW / naturalW)
 
     let curX = edgeMargin
     for (let j = 0; j < count; j++) {
-      const h = hattis[j]
-      const cfg = CONFIGS[j]
+      const h = hattis[j]!
+      const cfg = CONFIGS[j]!
       const bodyW = cfg.w * gScale
       const padSide = 20
 
@@ -401,10 +401,10 @@ export function createPappi(opts: PappiOptions): EffectInstance {
     const totalUsed = curX - edgeMargin
     const gOffset = (availW - totalUsed) / 2
     for (let j = 0; j < count; j++) {
-      hattis[j].el.style.left = (parseFloat(hattis[j].el.style.left) + gOffset) + 'px'
-      hattis[j]._centerX += gOffset
-      const groundOffset = groundYAt(hattis[j]._centerX)
-      hattis[j].el.style.bottom = (groundOffset - 2) + 'px'
+      hattis[j]!.el.style.left = (parseFloat(hattis[j]!.el.style.left) + gOffset) + 'px'
+      hattis[j]!._centerX += gOffset
+      const groundOffset = groundYAt(hattis[j]!._centerX)
+      hattis[j]!.el.style.bottom = (groundOffset - 2) + 'px'
     }
   }
 
@@ -447,7 +447,7 @@ export function createPappi(opts: PappiOptions): EffectInstance {
 
   function updateEyes() {
     for (let i = 0; i < hattis.length; i++) {
-      const h = hattis[i]
+      const h = hattis[i]!
       const rect = h.el.getBoundingClientRect()
       if (rect.width === 0) continue
 
@@ -464,7 +464,7 @@ export function createPappi(opts: PappiOptions): EffectInstance {
       const targetX = Math.cos(angle) * h.maxTravel * factor
       const targetY = Math.sin(angle) * h.maxTravel * factor
 
-      const st = pupilState[i]
+      const st = pupilState[i]!
       st.x += (targetX - st.x) * 0.12
       st.y += (targetY - st.y) * 0.12
 

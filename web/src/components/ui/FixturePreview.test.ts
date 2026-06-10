@@ -64,12 +64,12 @@ describe('FixturePreview double-buffer', () => {
     })
 
     it('removing a layer DOES change fingerprint (structural → rebuild)', () => {
-      const removed = [base[0]]
+      const removed = [base[0]!]
       expect(decoFingerprint(removed)).not.toBe(decoFingerprint(base))
     })
 
     it('reordering layers DOES change fingerprint (structural → rebuild)', () => {
-      const reordered = [base[1], base[0]]
+      const reordered = [base[1]!, base[0]!]
       expect(decoFingerprint(reordered)).not.toBe(decoFingerprint(base))
     })
 

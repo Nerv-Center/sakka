@@ -23,7 +23,7 @@ function isChanged(v: BaseCssVar): boolean {
 
 function resetVar(v: BaseCssVar) {
   if (props.originals && v.name in props.originals) {
-    emit('update', v.name, props.originals[v.name])
+    emit('update', v.name, props.originals[v.name]!)
   }
 }
 </script>
@@ -118,12 +118,12 @@ function resetVar(v: BaseCssVar) {
             <div class="flex items-center gap-2">
               <input
                 type="range"
-                :min="RANGE_META[v.name].min"
-                :max="RANGE_META[v.name].max"
-                :step="RANGE_META[v.name].step"
-                :value="parseRangeValue(v.value, RANGE_META[v.name])"
+                :min="RANGE_META[v.name]!.min"
+                :max="RANGE_META[v.name]!.max"
+                :step="RANGE_META[v.name]!.step"
+                :value="parseRangeValue(v.value, RANGE_META[v.name]!)"
                 :disabled="readOnly"
-                @input="emit('update', v.name, formatRangeValue(+($event.target as HTMLInputElement).value, RANGE_META[v.name]))"
+                @input="emit('update', v.name, formatRangeValue(+($event.target as HTMLInputElement).value, RANGE_META[v.name]!))"
                 class="w-28 h-1.5 accent-admin-accent"
               >
               <input

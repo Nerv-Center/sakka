@@ -51,7 +51,7 @@ async function toggle(scope: string) {
 </script>
 
 <template>
-  <BaseModal :title="`Assign: ${theme}`" :width="440" @close="emit('close')">
+  <BaseModal :title="`Assign: ${theme}`" width="440px" @close="emit('close')">
     <div class="px-5 py-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
       <p class="text-xs text-admin-muted mb-3">

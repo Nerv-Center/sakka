@@ -20,12 +20,12 @@ describe('OutlinePanel — heading levels', () => {
     const w = makeWrapper(body)
     const items = w.findAll('.item')
     expect(items).toHaveLength(6)
-    expect(items[0].classes()).toContain('level-1')
-    expect(items[1].classes()).toContain('level-2')
-    expect(items[2].classes()).toContain('level-3')
-    expect(items[3].classes()).toContain('level-4')
-    expect(items[4].classes()).toContain('level-5')
-    expect(items[5].classes()).toContain('level-6')
+    expect(items[0]!.classes()).toContain('level-1')
+    expect(items[1]!.classes()).toContain('level-2')
+    expect(items[2]!.classes()).toContain('level-3')
+    expect(items[3]!.classes()).toContain('level-4')
+    expect(items[4]!.classes()).toContain('level-5')
+    expect(items[5]!.classes()).toContain('level-6')
   })
 })
 
@@ -37,13 +37,13 @@ describe('OutlinePanel — active path emphasis', () => {
     const items = w.findAll('.item')
 
     // Leaf is active.
-    expect(items[2].classes()).toContain('active')
-    expect(items[2].classes()).not.toContain('in-path')
+    expect(items[2]!.classes()).toContain('active')
+    expect(items[2]!.classes()).not.toContain('in-path')
     // Ancestors carry the in-path marker but NOT active.
-    expect(items[0].classes()).toContain('in-path')
-    expect(items[0].classes()).not.toContain('active')
-    expect(items[1].classes()).toContain('in-path')
-    expect(items[1].classes()).not.toContain('active')
+    expect(items[0]!.classes()).toContain('in-path')
+    expect(items[0]!.classes()).not.toContain('active')
+    expect(items[1]!.classes()).toContain('in-path')
+    expect(items[1]!.classes()).not.toContain('active')
   })
 
   it('only marks strictly-shallower ancestors, not sibling headings at the same level', () => {
@@ -52,9 +52,9 @@ describe('OutlinePanel — active path emphasis', () => {
     const body = '= Top\n== First sibling\n== Second sibling'
     const w = makeWrapper(body, 3)
     const items = w.findAll('.item')
-    expect(items[2].classes()).toContain('active')
-    expect(items[0].classes()).toContain('in-path') // h1 ancestor
-    expect(items[1].classes()).not.toContain('in-path') // sibling, not ancestor
+    expect(items[2]!.classes()).toContain('active')
+    expect(items[0]!.classes()).toContain('in-path') // h1 ancestor
+    expect(items[1]!.classes()).not.toContain('in-path') // sibling, not ancestor
   })
 
   it('produces no in-path when nothing is active (cursor before first heading)', () => {
@@ -92,7 +92,7 @@ describe('OutlinePanel — search/filter', () => {
     await w.find('input[type="search"]').setValue('banana')
     const items = w.findAll('.item')
     expect(items).toHaveLength(1)
-    expect(items[0].text()).toBe('Bananas')
+    expect(items[0]!.text()).toBe('Bananas')
   })
 
   it('shows the no-matches empty state when filter has zero hits', async () => {
@@ -111,7 +111,7 @@ describe('OutlinePanel — search/filter', () => {
     await w.find('input[type="search"]').setValue('banana')
     const items = w.findAll('.item')
     expect(items).toHaveLength(1)
-    expect(items[0].classes()).toContain('active')
+    expect(items[0]!.classes()).toContain('active')
   })
 
   it('Esc key clears the filter', async () => {
@@ -132,38 +132,38 @@ describe('OutlinePanel — collapse/expand', () => {
     // Apples (line 1) and Bananas (line 4) have h2 children; the h2s don't.
     const items = w.findAll('.item')
     expect(items).toHaveLength(6)
-    expect(items[0].find('.item-chevron').exists()).toBe(true)  // Apples
-    expect(items[1].find('.item-chevron').exists()).toBe(false) // Sliced
-    expect(items[2].find('.item-chevron').exists()).toBe(false) // Whole
-    expect(items[3].find('.item-chevron').exists()).toBe(true)  // Bananas
-    expect(items[4].find('.item-chevron').exists()).toBe(false) // Yellow
-    expect(items[5].find('.item-chevron').exists()).toBe(false) // Green
+    expect(items[0]!.find('.item-chevron').exists()).toBe(true)  // Apples
+    expect(items[1]!.find('.item-chevron').exists()).toBe(false) // Sliced
+    expect(items[2]!.find('.item-chevron').exists()).toBe(false) // Whole
+    expect(items[3]!.find('.item-chevron').exists()).toBe(true)  // Bananas
+    expect(items[4]!.find('.item-chevron').exists()).toBe(false) // Yellow
+    expect(items[5]!.find('.item-chevron').exists()).toBe(false) // Green
   })
 
   it('clicking a parent chevron hides its children', async () => {
     const w = makeWrapper(body)
     expect(w.findAll('.item')).toHaveLength(6)
     // Collapse Apples.
-    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    await w.findAll('.item')[0]!.find('.item-chevron').trigger('click')
     const after = w.findAll('.item').map(i => i.text())
     expect(after).toEqual(['Apples', 'Bananas', 'Yellow', 'Green'])
   })
 
   it('clicking the chevron does not jump-to-line (stopPropagation)', async () => {
     const w = makeWrapper(body)
-    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    await w.findAll('.item')[0]!.find('.item-chevron').trigger('click')
     expect(w.emitted('jump-to-line')).toBeUndefined()
   })
 
   it('clicking elsewhere on a parent item still jumps to its line', async () => {
     const w = makeWrapper(body)
-    await w.findAll('.item')[0].find('.item-text').trigger('click')
+    await w.findAll('.item')[0]!.find('.item-text').trigger('click')
     expect(w.emitted('jump-to-line')?.[0]).toEqual([1])
   })
 
   it('search ignores collapse state — collapsed children show when matched', async () => {
     const w = makeWrapper(body)
-    await w.findAll('.item')[0].find('.item-chevron').trigger('click')
+    await w.findAll('.item')[0]!.find('.item-chevron').trigger('click')
     // Apples collapsed: Sliced/Whole hidden.
     expect(w.findAll('.item').map(i => i.text())).toEqual(['Apples', 'Bananas', 'Yellow', 'Green'])
     // Search for sliced — should reveal it despite collapse.
@@ -185,9 +185,9 @@ describe('OutlinePanel — keyboard navigation', () => {
     const w = makeWrapper(body)
     const items = w.findAll('[role="treeitem"]')
     // Apples is a parent — aria-expanded="true" by default.
-    expect(items[0].attributes('aria-expanded')).toBe('true')
+    expect(items[0]!.attributes('aria-expanded')).toBe('true')
     // Sliced is a leaf — no aria-expanded.
-    expect(items[1].attributes('aria-expanded')).toBeUndefined()
+    expect(items[1]!.attributes('aria-expanded')).toBeUndefined()
   })
 
   it('ArrowDown advances focus through the visible items (first press moves to idx 0)', async () => {

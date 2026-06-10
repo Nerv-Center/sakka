@@ -29,7 +29,10 @@ const MONTH_NAMES = [
  */
 export function formatDateTitle(slug: string): string | null {
   if (!isDailyNoteSlug(slug)) return null
-  const [yearStr, monthStr, dayStr] = slug.split('-')
+  const parts = slug.split('-')
+  const yearStr = parts[0]!
+  const monthStr = parts[1]!
+  const dayStr = parts[2]!
   const year = parseInt(yearStr, 10)
   const month = parseInt(monthStr, 10)  // 1-based
   const day = parseInt(dayStr, 10)

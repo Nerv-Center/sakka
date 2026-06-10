@@ -52,7 +52,7 @@ export function buildBlockMap(source: string): SourceBlock[] {
 
   // Skip preamble at the top
   while (i < lines.length) {
-    const trimmed = lines[i].trimStart()
+    const trimmed = lines[i]!.trimStart()
     if (trimmed === '' || PREAMBLE_RE.test(trimmed)) {
       i++
     } else {
@@ -61,7 +61,7 @@ export function buildBlockMap(source: string): SourceBlock[] {
   }
 
   while (i < lines.length) {
-    const line = lines[i]
+    const line = lines[i]!
     const trimmed = line.trimStart()
 
     // Skip blank lines between blocks
@@ -94,7 +94,7 @@ export function buildBlockMap(source: string): SourceBlock[] {
     if (RAW_BLOCK_RE.test(trimmed)) {
       const start = i
       i++ // skip opening fence
-      while (i < lines.length && !RAW_BLOCK_RE.test(lines[i].trimStart())) {
+      while (i < lines.length && !RAW_BLOCK_RE.test(lines[i]!.trimStart())) {
         i++
       }
       if (i < lines.length) i++ // skip closing fence
@@ -117,7 +117,7 @@ export function buildBlockMap(source: string): SourceBlock[] {
       const start = i
       i++
       while (i < lines.length) {
-        const nextLine = lines[i]
+        const nextLine = lines[i]!
         // Continue list: another list item, or indented continuation line
         if (LIST_RE.test(nextLine) || (nextLine.match(/^\s/) && nextLine.trim() !== '')) {
           i++
@@ -133,13 +133,13 @@ export function buildBlockMap(source: string): SourceBlock[] {
     const start = i
     i++
     while (i < lines.length) {
-      const nextTrimmed = lines[i].trimStart()
+      const nextTrimmed = lines[i]!.trimStart()
       if (
         nextTrimmed === '' ||
         HEADING_RE.test(nextTrimmed) ||
         FUNC_CALL_RE.test(nextTrimmed) ||
         RAW_BLOCK_RE.test(nextTrimmed) ||
-        LIST_RE.test(lines[i]) ||
+        LIST_RE.test(lines[i]!) ||
         HR_RE.test(nextTrimmed) ||
         PREAMBLE_RE.test(nextTrimmed)
       ) {
@@ -164,10 +164,10 @@ function scanFunctionCall(lines: string[], startIdx: number): number {
   let stringChar = ''
 
   for (let i = startIdx; i < lines.length; i++) {
-    const line = lines[i]
+    const line = lines[i]!
     for (let j = 0; j < line.length; j++) {
-      const ch = line[j]
-      const prev = j > 0 ? line[j - 1] : ''
+      const ch = line[j]!
+      const prev = j > 0 ? line[j - 1]! : ''
 
       // Track string boundaries
       if (inString) {
@@ -239,7 +239,7 @@ function elementMatchesBlock(el: HTMLElement, block: SourceBlock): boolean {
   // Class-qualified match: "div.sakka-spoiler"
   if (expected.includes('.')) {
     const [expTag, expClass] = expected.split('.')
-    return tag === expTag && el.classList.contains(expClass)
+    return tag === expTag && expClass !== undefined && el.classList.contains(expClass)
   }
 
   // img: could be img or video
@@ -276,8 +276,8 @@ export function injectBlockAttrs(container: HTMLElement, blocks: SourceBlock[]):
     // Look ahead up to 3 positions to handle minor ordering differences
     let matched = false
     for (let lookahead = 0; lookahead < 3 && ei + lookahead < elements.length; lookahead++) {
-      if (elementMatchesBlock(elements[ei + lookahead], block)) {
-        elements[ei + lookahead].setAttribute('data-src-block', String(block.index))
+      if (elementMatchesBlock(elements[ei + lookahead]!, block)) {
+        elements[ei + lookahead]!.setAttribute('data-src-block', String(block.index))
         ei = ei + lookahead + 1
         matched = true
         break

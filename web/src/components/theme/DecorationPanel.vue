@@ -114,7 +114,7 @@ function onDrop(idx: number) {
     return
   }
   const layers = [...props.layers]
-  const [moved] = layers.splice(dragIdx.value, 1)
+  const [moved] = layers.splice(dragIdx.value, 1) as [DecorationLayer]
   layers.splice(idx, 0, moved)
   emit('update:layers', layers)
   dragIdx.value = null

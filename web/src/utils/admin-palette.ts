@@ -46,7 +46,7 @@ export function generateAdminPalette(seedHex: string): AdminPalettePair {
  */
 function normalizeSeed(hex: string): string {
   let h = hex.slice(1)
-  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
+  if (h.length === 3) h = h[0]! + h[0]! + h[1]! + h[1]! + h[2]! + h[2]!
   return '#' + h.toLowerCase()
 }
 
@@ -63,7 +63,7 @@ function mapToAdminTokens(
   // of the clamped value from generatePalette(), which forces L into
   // [35, 55]. This preserves the "accent matches seed" contract while
   // still using the brightened variant in dark mode for legibility.
-  const accent = mode === 'light' ? seedHex : generic.accent
+  const accent = mode === 'light' ? seedHex : generic['accent']!
 
   // accent-soft: a very light tint of the accent for use as a hover or
   // selection background. In light mode we lighten significantly; in dark
@@ -71,7 +71,7 @@ function mapToAdminTokens(
   const accentSoft =
     mode === 'light'
       ? adjustLightness(accent, 92)
-      : (generic['card-bg'] ?? generic.bg)
+      : (generic['card-bg'] ?? generic['bg']!)
 
   // accent-fg: pick the foreground color (black or white) with better
   // contrast against the accent swatch.
@@ -79,21 +79,21 @@ function mapToAdminTokens(
 
   // surface: one step above bg — in light mode the card-bg serves well;
   // in dark mode we use card-bg (slightly lighter than bg).
-  const surface = generic['card-bg'] ?? generic.bg
+  const surface = generic['card-bg'] ?? generic['bg']!
 
   // muted: the generic muted is derived at L=40 in light and L=53 in dark,
   // which should comfortably clear AA-large (3:1) against bg in both modes.
   // Use it directly; the fallback to fg is a last-resort only.
-  const muted = generic.muted ?? generic.fg
+  const muted = generic['muted'] ?? generic['fg']!
 
   return {
-    'admin-bg':          generic.bg,
+    'admin-bg':          generic['bg']!,
     'admin-surface':     surface,
     'admin-rail-bg':     RAIL_BG_DARK,
     'admin-rail-fg':     RAIL_FG_LIGHT,
-    'admin-fg':          generic.fg,
+    'admin-fg':          generic['fg']!,
     'admin-muted':       muted,
-    'admin-border':      generic.border ?? muted,
+    'admin-border':      generic['border'] ?? muted,
     'admin-accent':      accent,
     'admin-accent-soft': accentSoft,
     'admin-accent-fg':   accentFg,
@@ -119,7 +119,7 @@ function contrastingFg(bgHex: string): string {
  */
 function adjustLightness(hex: string, targetL: number): string {
   hex = hex.replace('#', '')
-  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  if (hex.length === 3) hex = hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!
   const n = parseInt(hex, 16)
   const r = (n >> 16) & 255
   const g = (n >> 8) & 255
@@ -166,17 +166,18 @@ function adjustLightness(hex: string, targetL: number): string {
 
 function hexToRgb(hex: string): [number, number, number] {
   hex = hex.replace('#', '')
-  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  if (hex.length === 3) hex = hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!
   const n = parseInt(hex, 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
 function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map(v => {
+  const linearize = (v: number) => {
     const s = v / 255
     return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [rv, gv, bv] = hexToRgb(hex)
+  return 0.2126 * linearize(rv) + 0.7152 * linearize(gv) + 0.0722 * linearize(bv)
 }
 
 /** WCAG 2.1 contrast ratio (1 to 21). Order-independent. */

@@ -78,8 +78,8 @@ export function useLocale() {
 
   /** Get a translated UI label. */
   function t(key: string): string {
-    const lang = (locale.value || navigator.language || 'en').split('-')[0]
-    return LABELS[lang]?.[key] ?? LABELS.en[key] ?? key
+    const lang = (locale.value || navigator.language || 'en').split('-')[0] ?? 'en'
+    return LABELS[lang]?.[key] ?? LABELS['en']![key] ?? key
   }
 
   /** Format a YYYY-MM-DD or ISO date string using the chosen format + locale. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { getSettings, updateSettings } from '@/api/client'
+import type { UpdateSettings } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
@@ -37,12 +38,13 @@ useSettingsSave(isDirty, saveSettings, loadSettings)
 const { loading } = usePageLoad(loadSettings)
 
 async function saveSettings() {
-  await updateSettings({
+  const payload: UpdateSettings = {
     abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
     crowdsec_key: crowdsecKey.value || undefined,
     getipintel_email: getipintelEmail.value || undefined,
-  })
+  }
+  await updateSettings(payload)
   takeSnapshot()
 }
 </script>

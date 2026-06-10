@@ -212,7 +212,7 @@ describe('useSpaceNotesCache', () => {
     // Next refresh must re-fetch (cache was cleared)
     await cache.refresh()
     expect(mockListPostsLight).toHaveBeenCalledTimes(2)
-    expect(cache.notes.value[0].slug).toBe('user-b-note')
+    expect(cache.notes.value[0]!.slug).toBe('user-b-note')
   })
 
   it('cross-user isolation: user B data replaces user A after logout event', async () => {
@@ -235,7 +235,7 @@ describe('useSpaceNotesCache', () => {
     const cacheB = useSpaceNotesCache(spaceSlug)
     await cacheB.refresh()
     expect(cacheB.notes.value).toEqual(userBNotes)
-    expect(cacheB.notes.value[0].slug).toBe('user-b-note')
+    expect(cacheB.notes.value[0]!.slug).toBe('user-b-note')
     // User A's slug must not be present
     expect(cacheB.notes.value.some(n => n.slug === 'user-a-private')).toBe(false)
   })

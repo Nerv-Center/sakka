@@ -42,7 +42,7 @@ describe('useContributors', () => {
     await refresh()
     expect(mockFetch).toHaveBeenCalledWith('docs', 'general', 'intro')
     expect(contributors.value.length).toBe(2)
-    expect(contributors.value[0].identity).toBe('alice@localhost')
+    expect(contributors.value[0]!.identity).toBe('alice@localhost')
     expect(lastEditor.value?.identity).toBe('alice@localhost')
   })
 

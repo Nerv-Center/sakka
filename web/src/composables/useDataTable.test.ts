@@ -18,7 +18,7 @@ describe('useTableFilter', () => {
     const { search, filtered } = useTableFilter(rows, ['name'])
     search.value = 'ali'
     expect(filtered.value).toHaveLength(1)
-    expect(filtered.value[0].name).toBe('Alice')
+    expect(filtered.value[0]!.name).toBe('Alice')
   })
 
   it('matches across multiple fields', () => {
@@ -140,7 +140,7 @@ describe('useTableSort', () => {
         const { toggleSort, sorted } = useTableSort(rows)
         toggleSort('val')
         for (let i = 1; i < sorted.value.length; i++) {
-          expect(sorted.value[i].val).toBeGreaterThanOrEqual(sorted.value[i - 1].val)
+          expect(sorted.value[i]!.val).toBeGreaterThanOrEqual(sorted.value[i - 1]!.val)
         }
       },
     ))

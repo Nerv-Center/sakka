@@ -8,7 +8,7 @@ export function ensureSakkaImport(view: EditorView, symbol: string) {
   const match = doc.match(importRe)
 
   if (match) {
-    const imports = match[1].split(',').map(s => s.trim())
+    const imports = match[1]!.split(',').map(s => s.trim())
     if (imports.includes(symbol)) return // already imported
     const newLine = match[0] + ', ' + symbol
     const lineStart = doc.indexOf(match[0])

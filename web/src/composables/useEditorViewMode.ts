@@ -34,7 +34,7 @@ export function useEditorViewMode(opts: UseEditorViewModeOptions) {
   function cyclePreviewMode() {
     const modes: PreviewMode[] = ['browse', 'pan', 'block']
     const idx = modes.indexOf(previewMode.value)
-    previewMode.value = modes[(idx + 1) % modes.length]
+    previewMode.value = modes[(idx + 1) % modes.length] ?? 'browse'
   }
 
   function setPreviewMode(m: PreviewMode) {

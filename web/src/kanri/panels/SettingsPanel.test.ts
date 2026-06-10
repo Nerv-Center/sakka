@@ -51,7 +51,7 @@ describe('SettingsPanel', () => {
   it('does NOT render the surface for a non-manager (read-only message)', () => {
     const w = mountPanel(false)
     expect(w.find('.surface').exists()).toBe(false)
-    expect(w.get('[data-testid="kanri-settings-readonly"]').exists()).toBe(true)
+    expect(w.find('[data-testid="kanri-settings-readonly"]').exists()).toBe(true)
   })
 
   it('shows the system-admin console cross-link when canManage=true and user is system admin', () => {

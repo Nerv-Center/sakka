@@ -7,8 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build:grammar": "lezer-generator src/editor/typst.grammar -o src/editor/typst-parser.js",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
     "typecheck:contracts": "tsc --noEmit -p tsconfig.contracts.json",
-    "build": "pnpm run typecheck:contracts && vite build",
+    "build": "pnpm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -28,22 +28,22 @@ describe('RangeSlider reference bars', () => {
 
   it('calculates percentages correctly', () => {
     const bars = calcRefBars(768, screens)
-    expect(bars[0].percent).toBe(205)  // 768/375 = 204.8 → 205
-    expect(bars[1].percent).toBe(100)  // 768/768 = 100
-    expect(bars[2].percent).toBe(40)   // 768/1920 = 40
+    expect(bars[0]!.percent).toBe(205)  // 768/375 = 204.8 → 205
+    expect(bars[1]!.percent).toBe(100)  // 768/768 = 100
+    expect(bars[2]!.percent).toBe(40)   // 768/1920 = 40
   })
 
   it('marks overflow when value exceeds reference', () => {
     const bars = calcRefBars(768, screens)
-    expect(bars[0].overflow).toBe(true)   // 768 > 375
-    expect(bars[1].overflow).toBe(false)  // 768 = 768, not >
-    expect(bars[2].overflow).toBe(false)  // 768 < 1920
+    expect(bars[0]!.overflow).toBe(true)   // 768 > 375
+    expect(bars[1]!.overflow).toBe(false)  // 768 = 768, not >
+    expect(bars[2]!.overflow).toBe(false)  // 768 < 1920
   })
 
   it('applies toPx conversion', () => {
     // 48rem → 768px at 16px/rem
     const bars = calcRefBars(48, screens, v => v * 16)
-    expect(bars[1].percent).toBe(100) // 768px / 768 = 100%
+    expect(bars[1]!.percent).toBe(100) // 768px / 768 = 100%
   })
 
   it('works with non-screen references', () => {
@@ -52,8 +52,8 @@ describe('RangeSlider reference bars', () => {
       { label: 'Smooth', value: 400 },
     ]
     const bars = calcRefBars(300, timing)
-    expect(bars[0].percent).toBe(300)  // 300/100
-    expect(bars[1].percent).toBe(75)   // 300/400
+    expect(bars[0]!.percent).toBe(300)  // 300/100
+    expect(bars[1]!.percent).toBe(75)   // 300/400
   })
 
   it('returns empty for empty references', () => {

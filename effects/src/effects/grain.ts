@@ -103,7 +103,7 @@ export function createGrain(opts: GrainOptions): EffectInstance {
 
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) continue // skip fully transparent
-      const lum = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255
+      const lum = (data[i]! * 0.299 + data[i + 1]! * 0.587 + data[i + 2]! * 0.114) / 255
       let scale: number
       if (brightnessGrain === 'shadows') {
         scale = (1 - lum) * 2
@@ -113,9 +113,9 @@ export function createGrain(opts: GrainOptions): EffectInstance {
       if (scale < 0.1) continue
 
       const noise = (Math.random() - 0.5) * 50 * strength * scale
-      data[i] = Math.max(0, Math.min(255, data[i] + noise))
-      data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + noise))
-      data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + noise))
+      data[i]! = Math.max(0, Math.min(255, data[i]! + noise))
+      data[i + 1]! = Math.max(0, Math.min(255, data[i + 1]! + noise))
+      data[i + 2]! = Math.max(0, Math.min(255, data[i + 2]! + noise))
     }
     ctx.putImageData(imageData, 0, 0)
   }

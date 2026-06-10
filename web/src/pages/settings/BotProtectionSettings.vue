@@ -77,8 +77,17 @@ const PRESET_ORDER: (keyof typeof PRESET_TIERS)[] = ['open', 'standard', 'restri
 
 // ── Custom flag definitions ──
 
+type CustomFlagsValue = {
+  seoIndex: boolean
+  aiRobots: boolean
+  ai403: boolean
+  aiXRobots: boolean
+  honeypot: boolean
+  tarpit: boolean
+}
+
 interface FlagDef {
-  key: keyof typeof customFlags
+  key: keyof CustomFlagsValue
   label: string
   desc: string
   warnClass?: string
@@ -100,7 +109,7 @@ const policy = ref<TierName>('standard')
 const advancedOpen = ref(false)
 const honeypotEntries = ref<HoneypotEntry[]>([])
 
-const customFlags = ref({
+const customFlags = ref<CustomFlagsValue>({
   seoIndex: true,
   aiRobots: true,
   ai403: true,

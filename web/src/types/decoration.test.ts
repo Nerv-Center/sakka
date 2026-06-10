@@ -54,7 +54,7 @@ describe('BG_POSITIONS', () => {
 
 describe('BLEND_MODES', () => {
   it('has normal as first option', () => {
-    expect(BLEND_MODES[0].value).toBe('normal')
+    expect(BLEND_MODES[0]!.value).toBe('normal')
   })
 
   it('includes common blend modes', () => {
@@ -105,7 +105,7 @@ describe('layer serialization round-trip', () => {
     ]
     const parsed = JSON.parse(JSON.stringify(layers)) as DecorationLayer[]
     expect(parsed).toHaveLength(2)
-    expect(parsed[0].placement).toBe('wallpaper')
-    expect(parsed[1].placement).toBe('floating')
+    expect(parsed[0]!.placement).toBe('wallpaper')
+    expect(parsed[1]!.placement).toBe('floating')
   })
 })

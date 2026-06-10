@@ -134,20 +134,20 @@ describe('filterBlocks (live)', () => {
   it('filters to tor only', () => {
     const result = filterBlocks(blocks, 'tor')
     expect(result).toHaveLength(1)
-    expect(result[0].ip).toBe('2.2.2.2')
+    expect(result[0]!.ip).toBe('2.2.2.2')
   })
 
   it('filters to vpn only', () => {
     const result = filterBlocks(blocks, 'vpn')
     expect(result).toHaveLength(1)
-    expect(result[0].ip).toBe('4.4.4.4')
+    expect(result[0]!.ip).toBe('4.4.4.4')
   })
 
   it('filters to geo only', () => {
     const result = filterBlocks(blocks, 'geo')
     expect(result).toHaveLength(1)
-    expect(result[0].ip).toBe('5.5.5.5')
-    expect(result[0].country).toBe('CN')
+    expect(result[0]!.ip).toBe('5.5.5.5')
+    expect(result[0]!.country).toBe('CN')
   })
 
   it('returns empty array when no matches', () => {
@@ -268,8 +268,8 @@ describe('FirewallStatus type', () => {
     expect(status.enabled).toBe(true)
     expect(status.recent_blocks).toHaveLength(3)
     expect(status.counters.reputation + status.counters.tor + status.counters.geo).toBe(64)
-    expect(status.recent_blocks[0].country).toBe('DE')
-    expect(status.recent_blocks[2].reason).toBe('geo')
+    expect(status.recent_blocks[0]!.country).toBe('DE')
+    expect(status.recent_blocks[2]!.reason).toBe('geo')
   })
 })
 

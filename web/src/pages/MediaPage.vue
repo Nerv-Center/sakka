@@ -235,8 +235,8 @@ const backendCounts = computed(() => {
   const counts: Record<string, { count: number; size: number }> = {}
   for (const f of files.value) {
     if (!counts[f.backend]) counts[f.backend] = { count: 0, size: 0 }
-    counts[f.backend].count++
-    counts[f.backend].size += f.size
+    counts[f.backend]!.count++
+    counts[f.backend]!.size += f.size
   }
   return counts
 })
@@ -395,7 +395,7 @@ function selectFile(file: AdminMediaEntry, e: MouseEvent) {
     const end = Math.max(lastClickedIndex.value, idx)
     const next = new Set(bulkSelected.value)
     for (let i = start; i <= end; i++) {
-      next.add(filteredFiles.value[i].filename)
+      next.add(filteredFiles.value[i]!.filename)
     }
     bulkSelected.value = next
     selected.value = null
@@ -557,7 +557,7 @@ async function executeBulkDelete() {
     selectMode.value = false
     confirmBulkDelete.value = false
     if (result.failed.length > 0) {
-      error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0].error}`
+      error.value = `${result.deleted.length} deleted, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Bulk delete failed')
@@ -581,7 +581,7 @@ async function executeBulkMove() {
       // sync. Surface this distinctly; it needs a resync, not a retry.
       error.value = result.db_sync_error
     } else if (result.failed.length > 0) {
-      error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0].error}`
+      error.value = `${result.moved.length} moved, ${result.failed.length} failed: ${result.failed[0]!.error}`
     }
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Move failed')

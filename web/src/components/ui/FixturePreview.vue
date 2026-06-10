@@ -206,8 +206,8 @@ function injectDecoStyles() {
     const visibleLayers = props.decoLayers.filter(l => l.visible)
 
     for (let i = 0; i < layerEls.length && i < visibleLayers.length; i++) {
-      const el = layerEls[i]
-      const layer = visibleLayers[i]
+      const el = layerEls[i]!
+      const layer = visibleLayers[i]!
 
       el.style.zIndex = String(i)
       el.style.opacity = String((layer.opacity ?? 100) / 100)
@@ -219,7 +219,7 @@ function injectDecoStyles() {
         el.style.backgroundPosition = layer.position || 'center center'
         el.style.backgroundRepeat = layer.repeat || 'no-repeat'
         el.style.backgroundAttachment = layer.attachment || 'scroll'
-      } else {
+      } else if (layer.placement === 'floating') {
         el.style.left = `${layer.x ?? 50}%`
         el.style.top = `${layer.y ?? 50}%`
         el.style.width = `${layer.width || 300}px`
@@ -415,7 +415,7 @@ function buildDecoLayersHTML(): string {
           `mix-blend-mode:${layer.blend || 'normal'}`,
         ].join(';')
         return `<div class="sakka-deco-wallpaper" ${vis} style="${style}"></div>`
-      } else {
+      } else if (layer.placement === 'floating') {
         const style = [
           `z-index:${i}`,
           `left:${layer.x ?? 50}%`,
@@ -426,6 +426,8 @@ function buildDecoLayersHTML(): string {
           `mix-blend-mode:${layer.blend || 'normal'}`,
         ].join(';')
         return `<div class="sakka-deco-floating" ${vis} style="${style}"><img src="${url}" alt="" style="width:100%;height:auto" draggable="false"></div>`
+      } else {
+        return ''
       }
     })
     .join('\n')

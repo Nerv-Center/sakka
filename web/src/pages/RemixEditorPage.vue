@@ -31,7 +31,7 @@ onMounted(async () => {
   try {
     remixes.value = await listRemixesForFile(filename)
     if (remixes.value.length > 0) {
-      selectRemix(remixes.value[0])
+      selectRemix(remixes.value[0]!)
     }
     // Load usage for all remixes
     for (const r of remixes.value) {
@@ -105,7 +105,7 @@ async function executeDelete() {
     delete usageMap.value[remix.id]
     if (selectedId.value === remix.id) {
       selectedId.value = remixes.value[0]?.id ?? null
-      if (selectedId.value) selectRemix(remixes.value[0])
+      if (selectedId.value) selectRemix(remixes.value[0]!)
     }
   })
 }
@@ -113,11 +113,11 @@ async function executeDelete() {
 // Parse focal point for crosshair positioning
 const focalX = computed(() => {
   const match = editFocal.value.match(/^(\d+)%/)
-  return match ? parseInt(match[1]) : 50
+  return match ? parseInt(match[1]!) : 50
 })
 const focalY = computed(() => {
   const match = editFocal.value.match(/\s(\d+)%/)
-  return match ? parseInt(match[1]) : 50
+  return match ? parseInt(match[1]!) : 50
 })
 
 const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Saved' : 'Save')
@@ -223,11 +223,11 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
         </SectionCard>
 
         <SectionCard v-if="selectedId && usageMap[selectedId]" title="Used by">
-          <div v-if="usageMap[selectedId].spaces.length === 0" class="text-xs text-white/40">
+          <div v-if="usageMap[selectedId]!.spaces.length === 0" class="text-xs text-white/40">
             Not used by any space.
           </div>
           <div v-else class="space-y-1">
-            <div v-for="slug in usageMap[selectedId].spaces" :key="slug" class="text-xs text-white/60">
+            <div v-for="slug in usageMap[selectedId]!.spaces" :key="slug" class="text-xs text-white/60">
               <span class="i-carbon-folder text-white/30 mr-1" />
               <router-link :to="`/spaces/${slug}`" class="hover:text-white">{{ slug }}</router-link>
             </div>

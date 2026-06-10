@@ -20,5 +20,5 @@ export function reconstructCoverUrl(cover: string | null | undefined): string | 
 export function coverBasename(cover: string | null | undefined): string {
   if (!cover) return ''
   const parts = cover.split('/')
-  return parts[parts.length - 1]
+  return parts[parts.length - 1] ?? ''
 }

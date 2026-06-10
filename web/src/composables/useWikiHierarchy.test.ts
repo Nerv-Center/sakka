@@ -104,11 +104,11 @@ describe('useWikiHierarchy.tree', () => {
     const { tree } = useWikiHierarchy(ref('docs'))
     const t = tree.value
     expect(t.length).toBe(1)               // one root: api
-    expect(t[0].post.slug).toBe('api')
-    expect(t[0].children.length).toBe(2)   // auth + users
-    const auth = t[0].children.find(c => c.post.slug === 'auth')!
+    expect(t[0]!.post.slug).toBe('api')
+    expect(t[0]!.children.length).toBe(2)   // auth + users
+    const auth = t[0]!.children.find(c => c.post.slug === 'auth')!
     expect(auth.children.length).toBe(1)   // login
-    expect(auth.children[0].post.slug).toBe('login')
+    expect(auth.children[0]!.post.slug).toBe('login')
   })
 
   it('returns empty array for an empty space', () => {

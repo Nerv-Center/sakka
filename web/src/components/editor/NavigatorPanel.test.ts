@@ -759,7 +759,7 @@ describe('NavigatorPanel — tree mode', () => {
   })
 
   it('defaults to flat mode (current behavior unchanged for notes)', async () => {
-    mockListCategories.mockResolvedValue([{ slug: 'reference', name: 'Reference' }])
+    mockListCategories.mockResolvedValue([{ slug: 'reference', name: 'Reference', description: '', icon: '', color: '', post_count: 0 }])
     const w = mount(NavigatorPanel, {
       props: { spaceSlug: 'docs' /* no mode prop = flat */ },
       global: globalPlugins,

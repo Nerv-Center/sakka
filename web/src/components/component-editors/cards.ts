@@ -25,16 +25,16 @@ const BORDER_MAP: Record<string, string> = {
 }
 
 function applyAll(config: Record<string, string>, inject: InjectVarFn) {
-  const [r, rs, rl] = SHAPE_MAP[config.shape ?? 'soft'] ?? SHAPE_MAP.soft
+  const [r, rs, rl] = SHAPE_MAP[config.shape ?? 'soft'] ?? SHAPE_MAP.soft!
   inject('--radius', r)
   inject('--radius-sm', rs)
   inject('--radius-lg', rl)
 
-  const [s, sl] = DEPTH_MAP[config.depth ?? 'subtle'] ?? DEPTH_MAP.subtle
+  const [s, sl] = DEPTH_MAP[config.depth ?? 'subtle'] ?? DEPTH_MAP.subtle!
   inject('--shadow', s)
   inject('--shadow-lg', sl)
 
-  inject('--card-border', BORDER_MAP[config.borders ?? 'hairline'] ?? BORDER_MAP.hairline)
+  inject('--card-border', BORDER_MAP[config.borders ?? 'hairline'] ?? BORDER_MAP.hairline!)
 }
 
 export function onConfigChange(

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 
 // provideSettingsSave registers an onBeforeRouteLeave guard; there's no router
@@ -52,8 +52,8 @@ describe('ContentSettings — site default post visibility', () => {
   it('falls back to public when the instance default is unset', async () => {
     const wrapper = mountTab()
     await flushPromises()
-    const vis = wrapper.findComponent('[data-testid="default-visibility"]')
-    expect(vis.props('modelValue')).toBe('public')
+    const vis = wrapper.findComponent('[data-testid="default-visibility"]') as VueWrapper
+    expect((vis.props() as Record<string, unknown>)['modelValue']).toBe('public')
   })
 
   it('changing it marks the form dirty and carries it in the save payload', async () => {
@@ -62,7 +62,7 @@ describe('ContentSettings — site default post visibility', () => {
     expect(ctx.isDirty.value).toBe(false)
 
     // Selecting an option emits update:modelValue, exactly as the SearchSelect does.
-    wrapper.findComponent('[data-testid="default-visibility"]').vm.$emit('update:modelValue', 'unlisted')
+    ;(wrapper.findComponent('[data-testid="default-visibility"]') as VueWrapper).vm.$emit('update:modelValue', 'unlisted')
     await flushPromises()
     // The change must surface as dirty — this is what makes the Save footer appear.
     expect(ctx.isDirty.value).toBe(true)
@@ -77,8 +77,8 @@ describe('ContentSettings — site default post visibility', () => {
     vi.mocked(getSettings).mockResolvedValue(makeSettings({ default_visibility: 'unlisted' }) as never)
     const wrapper = mountTab()
     await flushPromises()
-    const vis = wrapper.findComponent('[data-testid="default-visibility"]')
-    expect(vis.props('modelValue')).toBe('unlisted')
+    const vis = wrapper.findComponent('[data-testid="default-visibility"]') as VueWrapper
+    expect((vis.props() as Record<string, unknown>)['modelValue']).toBe('unlisted')
     expect(ctx.isDirty.value).toBe(false)
   })
 })

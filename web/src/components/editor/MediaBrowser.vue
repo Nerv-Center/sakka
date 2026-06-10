@@ -48,7 +48,7 @@ const postMediaRefs = computed(() => {
   const patterns = [/media\("([^"]+)"\)/g, /web-img\("([^"]+)"\)/g, /image\("([^"]+)"\)/g]
   const refs = new Set<string>()
   for (const pattern of patterns) {
-    for (const match of props.body.matchAll(pattern)) refs.add(match[1])
+    for (const match of props.body.matchAll(pattern)) refs.add(match[1]!)
   }
   return refs
 })
@@ -110,7 +110,7 @@ async function handleUpload(event: Event) {
   try {
     const entries = await uploadMedia(input.files)
     if (entries.length > 0 && !props.multiSelect) {
-      emit('select', entries[0].url)
+      emit('select', entries[0]!.url)
     }
     emit('media-changed')
   } catch { /* ignore */ }

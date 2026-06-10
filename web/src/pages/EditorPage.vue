@@ -251,6 +251,9 @@ if (isNew.value) body.value = defaultBody
 // --- UI state ---
 const loading = ref(!isNew.value)
 const error = ref('')
+// Non-reactive container so the template passes the Ref itself rather than the
+// auto-unwrapped string (VersionsTab's useDiffMode binding needs the Ref).
+const errorRef = { error } as const
 const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
 const previewLayout = ref<'split' | 'tab'>(
   (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
@@ -476,7 +479,7 @@ function handleBlockDrag(fromIndex: number, toIndex: number, position: 'before' 
   const blockLines = lines.slice(fromStart, fromEnd + 1)
 
   // Include trailing blank line if it exists (visual spacing)
-  const hasTrailingBlank = fromEnd + 1 < lines.length && lines[fromEnd + 1].trim() === ''
+  const hasTrailingBlank = fromEnd + 1 < lines.length && lines[fromEnd + 1]!.trim() === ''
 
   // Remove the block from the array
   const removeCount = (fromEnd - fromStart + 1) + (hasTrailingBlank ? 1 : 0)
@@ -523,13 +526,13 @@ function handleMediaDrag(fromLine: number, toLine: number, position: 'before' | 
   // start/end of that block so we insert outside it.
   if (position === 'before') {
     // Scan backwards to find the block start (line starting at column 0)
-    while (toIdx > 0 && lines[toIdx].match(/^\s/) && !lines[toIdx].match(/^\S/)) {
+    while (toIdx > 0 && lines[toIdx]!.match(/^\s/) && !lines[toIdx]!.match(/^\S/)) {
       toIdx--
     }
   } else {
     // Scan forwards to find the block end
     let endIdx = toIdx
-    while (endIdx + 1 < lines.length && lines[endIdx + 1].match(/^\s+\S/)) {
+    while (endIdx + 1 < lines.length && lines[endIdx + 1]!.match(/^\s+\S/)) {
       endIdx++
     }
     toIdx = endIdx
@@ -546,7 +549,7 @@ function handleMediaDrag(fromLine: number, toLine: number, position: 'before' | 
   if (fromIdx < toIdx) insertIdx--
   if (position === 'after') insertIdx++
 
-  lines.splice(insertIdx, 0, movedLine)
+  lines.splice(insertIdx, 0, movedLine!)
 
   const newDoc = lines.join('\n')
   view.dispatch({
@@ -691,7 +694,7 @@ const attachmentsCount = computed(() => {
   const refs = new Set<string>()
   const re = /#media\("([^"]+)"\)/g
   let m
-  while ((m = re.exec(body.value || '')) !== null) refs.add(m[1])
+  while ((m = re.exec(body.value || '')) !== null) refs.add(m[1]!)
   return refs.size
 })
 
@@ -1528,7 +1531,7 @@ async function loadHistory() {
       :entries="historyEntries"
       :loading="historyLoading"
       :editor-view="editorView"
-      :error="error"
+      :error="errorRef.error"
     />
     <SettingsTab
       v-if="activeTab === 'settings'"

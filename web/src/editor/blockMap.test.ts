@@ -181,7 +181,7 @@ describe('injectBlockAttrs', () => {
     expect(container.querySelector('h1')?.getAttribute('data-src-block')).toBe('0')
     // Extra p's should have no attribute
     const ps = container.querySelectorAll('p')
-    expect(ps[0].getAttribute('data-src-block')).toBeNull()
+    expect(ps[0]!.getAttribute('data-src-block')).toBeNull()
   })
 
   it('skips non-block inline children', () => {

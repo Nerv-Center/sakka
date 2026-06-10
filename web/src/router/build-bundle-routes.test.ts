@@ -54,7 +54,7 @@ describe('buildBundleRoutes', () => {
     const editorPosts = routes.find(r => r.path === '/editor/posts')
     expect(editorPosts).toBeDefined()
     // Component should be the editor view, not the admin view
-    expect(editorPosts!.component).toBe(mockAtoms[0].views.editor)
+    expect(editorPosts!.component).toBe(mockAtoms[0]!.views.editor)
   })
 
   it('falls back to admin view when atom lacks the preferred view', () => {
@@ -62,7 +62,7 @@ describe('buildBundleRoutes', () => {
     const editorFirewall = routes.find(r => r.path === '/editor/firewall')
     expect(editorFirewall).toBeDefined()
     // Firewall has no editor view, so it falls back to admin
-    expect(editorFirewall!.component).toBe(mockAtoms[1].views.admin)
+    expect(editorFirewall!.component).toBe(mockAtoms[1]!.views.admin)
   })
 
   it('sets route meta with bundle, atom, and requiredRole', () => {
@@ -93,7 +93,7 @@ describe('buildBundleRoutes', () => {
     }
     const routes = buildBundleRoutes(mockAtoms, bundleWithBadAtom)
     expect(routes).toHaveLength(1)
-    expect(routes[0].path).toBe('/admin/posts')
+    expect(routes[0]!.path).toBe('/admin/posts')
   })
 
   it('assigns deterministic route names', () => {

@@ -47,7 +47,7 @@ onMounted(async () => {
   }
 
   if (spaces.value.length === 1) {
-    selectedSpace.value = spaces.value[0].slug
+    selectedSpace.value = spaces.value[0]!.slug
   } else if (props.initialSpace) {
     const match = spaces.value.find(s => s.slug === props.initialSpace)
     if (match) selectedSpace.value = match.slug

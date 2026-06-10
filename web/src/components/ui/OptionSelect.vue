@@ -100,7 +100,7 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     if (highlightIndex.value >= 0) {
-      select(props.options[highlightIndex.value])
+      select(props.options[highlightIndex.value]!)
     }
   } else if (e.key === 'Escape') {
     close()

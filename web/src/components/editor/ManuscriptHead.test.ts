@@ -136,8 +136,8 @@ describe('ManuscriptHead — chips', () => {
       return t === 'head-chip-rust' || t === 'head-chip-craft'
     })
     expect(chips).toHaveLength(2)
-    expect(chips[0].text()).toContain('rust')
-    expect(chips[1].text()).toContain('craft')
+    expect(chips[0]!.text()).toContain('rust')
+    expect(chips[1]!.text()).toContain('craft')
   })
 
   it('clicking × on a chip emits update:tags without that tag', async () => {

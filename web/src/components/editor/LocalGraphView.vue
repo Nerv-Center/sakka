@@ -80,7 +80,7 @@ const positioned = computed<PositionedNode[]>(() => {
     cy.value,
   )
   mutualNodes.forEach((n, i) => {
-    nodes.push({ ...n, x: mutualPoints[i].x, y: mutualPoints[i].y, isMutual: true, isCenter: false })
+    nodes.push({ ...n, x: mutualPoints[i]!.x, y: mutualPoints[i]!.y, isMutual: true, isCenter: false })
   })
 
   // Incoming-only: left half (π/2 → 3π/2, i.e. 90° → 270°, going through 180°)
@@ -94,7 +94,7 @@ const positioned = computed<PositionedNode[]>(() => {
     cy.value,
   )
   incomingOnly.forEach((n, i) => {
-    nodes.push({ ...n, x: inPoints[i].x, y: inPoints[i].y, isMutual: false, isCenter: false })
+    nodes.push({ ...n, x: inPoints[i]!.x, y: inPoints[i]!.y, isMutual: false, isCenter: false })
   })
 
   // Outgoing-only: right half (-π/2 → π/2, i.e. 270° → 90°, going through 0°)
@@ -108,7 +108,7 @@ const positioned = computed<PositionedNode[]>(() => {
     cy.value,
   )
   outgoingOnly.forEach((n, i) => {
-    nodes.push({ ...n, x: outPoints[i].x, y: outPoints[i].y, isMutual: false, isCenter: false })
+    nodes.push({ ...n, x: outPoints[i]!.x, y: outPoints[i]!.y, isMutual: false, isCenter: false })
   })
 
   return nodes

@@ -254,7 +254,7 @@ function onSearchKeydown(e: KeyboardEvent) {
       break
     case 'Enter':
       e.preventDefault()
-      selectSearchResult(results[highlightedResultIdx.value])
+      selectSearchResult(results[highlightedResultIdx.value]!)
       break
   }
 }

@@ -70,6 +70,6 @@ export function extractSlugAt(source: string, pos: number): string | null {
   if (!inside) return null
 
   // Split on pipe for `[[slug|Display]]` — take the slug part only
-  const slug = inside.split('|')[0].trim()
+  const slug = inside.split('|')[0]!.trim()
   return slug || null
 }

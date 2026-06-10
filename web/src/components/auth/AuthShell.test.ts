@@ -7,7 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 const destroySpy = vi.fn()
 const applyCardStyleMock = vi.fn(() => ({ destroy: destroySpy }))
 vi.mock('sakka-cards', () => ({
-  applyCardStyle: (...args: unknown[]) => applyCardStyleMock(...args),
+  applyCardStyle: (...args: unknown[]) => Reflect.apply(applyCardStyleMock, null, args),
 }))
 
 // Avoid the real canvas/effect path (no WebGL in happy-dom).

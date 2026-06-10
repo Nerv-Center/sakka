@@ -323,7 +323,7 @@ function isDarkTheme(slug: string): boolean {
   <BaseModal
     v-if="showNewTheme"
     title="Create new theme"
-    :width="400"
+    width="400"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">

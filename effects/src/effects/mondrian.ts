@@ -133,16 +133,16 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
 
     for (const child of [a, b]) {
       node.children = [a, b]
-      const allColored = getLeaves(nodes[0]).filter(n => n.color)
+      const allColored = getLeaves(nodes[0]!).filter(n => n.color)
       if (allColored.length >= maxTotal) { node.children = null; break }
 
       const sizeRatio = (child.w * child.h) / totalArea
       if (Math.random() < 0.06 + sizeRatio * 0.15) {
         const counts: Record<string, number> = {}
         for (const c of COLORS) counts[c] = allColored.filter(n => n.color === c).length
-        const minCount = Math.min(...COLORS.map(c => counts[c]))
+        const minCount = Math.min(...COLORS.map(c => counts[c] ?? 0))
         const candidates = COLORS.filter(c => {
-          if (counts[c] > minCount + 1 || counts[c] >= maxPerColor) return false
+          if ((counts[c] ?? 0) > minCount + 1 || (counts[c] ?? 0) >= maxPerColor) return false
           const sameColor = allColored.filter(n => n.color === c)
           for (const other of sameColor) {
             const dist = rectDist(child, other)
@@ -153,7 +153,7 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
           return true
         })
         if (candidates.length > 0) {
-          child.color = candidates[Math.floor(Math.random() * candidates.length)]
+          child.color = candidates[Math.floor(Math.random() * candidates.length)]!
         }
       }
       node.children = null
@@ -179,11 +179,11 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
       let bestIdx = 0
       let bestArea = 0
       for (let i = 0; i < splitQueue.length; i++) {
-        const area = splitQueue[i].w * splitQueue[i].h
+        const area = splitQueue[i]!.w * splitQueue[i]!.h
         const score = area * (0.5 + Math.random())
         if (score > bestArea) { bestArea = score; bestIdx = i }
       }
-      const node = splitQueue.splice(bestIdx, 1)[0]
+      const node = splitQueue.splice(bestIdx, 1)[0]!
       if (canSplit(node)) {
         splitNode(node, elapsed)
       }
@@ -192,7 +192,7 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
     // Guarantee each color at least once
     if ((splitQueue.length === 0 || currentSplits >= maxSplits) && !colorsGuaranteed) {
       colorsGuaranteed = true
-      const leaves = getLeaves(nodes[0])
+      const leaves = getLeaves(nodes[0]!)
       for (const color of COLORS) {
         if (leaves.some(n => n.color === color)) continue
         const uncolored = leaves.filter(n => !n.color)
@@ -207,7 +207,7 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
     ctx.fillRect(0, 0, W, H)
 
     // Draw leaf colors
-    const allLeaves = getLeaves(nodes[0])
+    const allLeaves = getLeaves(nodes[0]!)
     for (const leaf of allLeaves) {
       if (leaf.color) {
         ctx.fillStyle = leaf.color
@@ -221,8 +221,8 @@ export function createMondrian(opts: MondrianOptions): EffectInstance {
       if (node.children && node.splitTime !== null) {
         const lineElapsed = elapsed - node.splitTime
         const lineProgress = Math.min(1, lineElapsed * speed * 1.5)
-        const a = node.children[0]
-        const b = node.children[1]
+        const a = node.children[0]!
+        const b = node.children[1]!
         const isHorizontal = a.x === b.x
 
         ctx.strokeStyle = LINE_COLOR

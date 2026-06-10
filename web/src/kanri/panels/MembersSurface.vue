@@ -83,7 +83,7 @@ async function changeRole(m: SpaceMember, newRole: string) {
   try {
     const updated = await setSpacePermission(props.scope.slug, m.user_id, newRole)
     const idx = members.value.findIndex(x => x.user_id === m.user_id)
-    if (idx !== -1) members.value[idx] = { ...members.value[idx], role: updated.role }
+    if (idx !== -1) members.value[idx] = { ...members.value[idx]!, role: updated.role }
   } catch (e) {
     error.value = toErrorMessage(e, `Couldn't update ${m.username}'s role`)
   }

@@ -51,7 +51,7 @@ function insertExport(mod: LibModule, exportName: string) {
 
   if (match) {
     // Module already imported — check if export is already in the list
-    const existing = match[1].split(',').map(s => s.trim())
+    const existing = match[1]!.split(',').map(s => s.trim())
     if (!existing.includes(exportName)) {
       // Merge into existing import line
       const lineStart = match.index!
@@ -64,7 +64,7 @@ function insertExport(mod: LibModule, exportName: string) {
     const lines = doc.split('\n')
     let insertLine = 0
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].startsWith('#import ')) {
+      if (lines[i]!.startsWith('#import ')) {
         insertLine = i + 1
       } else if (insertLine > 0) {
         break

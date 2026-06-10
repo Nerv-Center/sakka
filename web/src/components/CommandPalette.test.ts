@@ -39,8 +39,8 @@ const mockGetMySpacePermission = vi.fn(() =>
   Promise.resolve({ space_visibility: 'public', role: 'author', can_read: true, can_write: true }),
 )
 vi.mock('@/api/client', () => ({
-  listPostsLight: (...args: unknown[]) => mockListPostsLight(...args),
-  getMySpacePermission: (...args: unknown[]) => mockGetMySpacePermission(...args),
+  listPostsLight: (...args: unknown[]) => Reflect.apply(mockListPostsLight, null, args),
+  getMySpacePermission: (...args: unknown[]) => Reflect.apply(mockGetMySpacePermission, null, args),
 }))
 
 // ── Fixture helpers ──────────────────────────────────────────────────────────
@@ -138,7 +138,7 @@ describe('CommandPalette', () => {
 
     const noteItems = wrapper.findAll('button').filter(b => b.text().includes('New note in Journal'))
     expect(noteItems.length).toBeGreaterThan(0)
-    await noteItems[0].trigger('mousedown')
+    await noteItems[0]!.trigger('mousedown')
     expect(mockPush).toHaveBeenCalledWith('/write/journal')
   })
 

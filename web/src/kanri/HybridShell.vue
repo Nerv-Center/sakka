@@ -62,7 +62,7 @@ const themeTitle = computed(() =>
   themeMode.value === 'auto' ? `Theme: Auto (currently ${resolvedMode.value})` : `Theme: ${themeMode.value}`)
 function cycleMode() {
   const order = ['auto', 'light', 'dark'] as const
-  setMode(order[(order.indexOf(themeMode.value) + 1) % order.length])
+  setMode(order[(order.indexOf(themeMode.value) + 1) % order.length]!)
 }
 
 // ⌘K launcher ---------------------------------------------------------------

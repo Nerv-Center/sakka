@@ -99,8 +99,8 @@ function removeBlock(index: number) {
 function moveBlock(index: number, dir: -1 | 1) {
   const target = index + dir
   if (target < 0 || target >= blocks.value.length) return
-  const temp = blocks.value[index]
-  blocks.value[index] = blocks.value[target]
+  const temp = blocks.value[index]!
+  blocks.value[index] = blocks.value[target]!
   blocks.value[target] = temp
 }
 
@@ -209,7 +209,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
                       <input v-model="item.label" type="text" class="input-base flex-1 text-sm" placeholder="Label">
                       <input v-model="item.url" type="text" class="input-base flex-1 text-sm" placeholder="URL">
                       <input v-model="item.icon" type="text" class="input-base w-32 text-sm" placeholder="Icon class">
-                      <button class="text-white/20 hover:text-red-400 p-1" @click="removeLinkItem(block, li)">
+                      <button class="text-white/20 hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
                         <span class="i-carbon-close text-xs" />
                       </button>
                     </div>

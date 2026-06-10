@@ -16,7 +16,7 @@ import {
   patchProfilePublicContributions,
   changePassword,
 } from '@/api/client'
-import { startRegistration } from '@simplewebauthn/browser'
+import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
 import type { PasskeyInfo } from '@/api/types'
@@ -234,7 +234,7 @@ async function onAddPasskey() {
   actionBusy.value  = true
   try {
     const { state_id, options } = await startPasskeyRegistration()
-    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) })
+    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) as unknown as PublicKeyCredentialCreationOptionsJSON })
     const info = await finishPasskeyRegistration(state_id, name, credential)
     passkeys.value.push(info)
     newKeyName.value   = ''

@@ -61,7 +61,7 @@ describe('rankPosts', () => {
 
   it('slug-prefix (3) ranks first', () => {
     const result = rankPosts(posts, 'rust')
-    expect(result[0].slug).toBe('rust-syntax')
+    expect(result[0]!.slug).toBe('rust-syntax')
   })
 
   it('title-prefix (2) ranks above slug-substring (1)', () => {

@@ -48,15 +48,15 @@ const BLOCK_PATTERNS: Record<string, RegExp> = {
 
 export function parseCssVars(source: string, mode: 'light' | 'dark' = 'light'): BaseCssVar[] {
   const vars: BaseCssVar[] = []
-  const blockMatch = source.match(BLOCK_PATTERNS[mode])
+  const blockMatch = source.match(BLOCK_PATTERNS[mode]!)
   if (!blockMatch) return vars
 
-  const body = blockMatch[1]
+  const body = blockMatch[1]!
   const varRegex = /--([\w-]+)\s*:\s*([^;]+);/g
   let match
   while ((match = varRegex.exec(body)) !== null) {
-    const name = match[1]
-    const value = match[2].trim()
+    const name = match[1]!
+    const value = match[2]!.trim()
     const kind = KIND_OVERRIDES[name] ?? (name in RANGE_META ? 'range' : classifyValue(value))
     vars.push({ name, value, kind })
   }
@@ -109,7 +109,7 @@ export function ensureRequiredVars(css: string): string {
   const rootMatch = css.match(/:root\s*\{([^}]+)\}/)
   if (!rootMatch) return css
 
-  const body = rootMatch[1]
+  const body = rootMatch[1]!
   const missing: string[] = []
   for (const [name, defaultVal] of Object.entries(REQUIRED_VARS)) {
     if (!new RegExp(`--${name}\\s*:`).test(body)) {
@@ -170,7 +170,7 @@ export function varLabel(name: string): string {
 export function colorToHex(value: string): string {
   if (/^#[0-9a-f]{6}$/i.test(value)) return value
   if (/^#[0-9a-f]{3}$/i.test(value)) {
-    const r = value[1], g = value[2], b = value[3]
+    const r = value[1]!, g = value[2]!, b = value[3]!
     return `#${r}${r}${g}${g}${b}${b}`
   }
   return value

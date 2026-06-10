@@ -24,7 +24,7 @@ const options = computed(() => [
 ])
 
 const description = computed(() => {
-  if (!props.modelValue) return options.value[0].desc
+  if (!props.modelValue) return options.value[0]!.desc
   const opt = options.value.find(o => o.slug === props.modelValue)
   return opt?.desc ?? 'Custom license'
 })
@@ -43,7 +43,7 @@ function handleSelect(val: string) {
   <div>
     <SearchSelect
       :model-value="modelValue"
-      :options="options"
+      :options="(options as unknown as Record<string, string | number | boolean | null | undefined>[])"
       secondary-key="desc"
       :placeholder="placeholder"
       @update:model-value="handleSelect($event as string)"

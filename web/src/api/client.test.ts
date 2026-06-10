@@ -67,7 +67,7 @@ describe('importTheme', () => {
     expect(result).toEqual(info)
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    const [url, opts] = fetchMock.mock.calls[0]
+    const [url, opts] = fetchMock.mock.calls[0]!
     expect(url).toBe('/api/themes/import')
     expect(opts.method).toBe('POST')
     // Cookie-based auth — credentials are included, no Authorization header.
@@ -121,7 +121,7 @@ describe('exportTheme', () => {
     await exportTheme('my-theme')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, opts] = fetchMock.mock.calls[0]
+    const [url, opts] = fetchMock.mock.calls[0]!
     expect(url).toBe('/api/themes/my-theme/export')
     // Cookie-based auth — credentials are included on the GET.
     expect(opts.credentials).toBe('include')
@@ -138,7 +138,7 @@ describe('exportTheme', () => {
     })
 
     await exportTheme('a b')
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/themes/a%20b/export')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/themes/a%20b/export')
   })
 
   it('throws with the server error message on a non-ok response', async () => {
@@ -176,7 +176,7 @@ describe('request() schema validation', () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([lightItem]) })
     const r = await listPostsLight('space')
     expect(r).toHaveLength(1)
-    expect(r[0].slug).toBe('s')
+    expect(r[0]!.slug).toBe('s')
   })
 
   it('throws (and logs) on a drifted payload instead of returning malformed data', async () => {
