@@ -69,20 +69,23 @@ test.describe('Theme Resolution', () => {
     expect(names).toContain('cards')
   })
 
+  // Component config responses are a cascade envelope ({ values, sources,
+  // inherited }) and PUTs are partial patches ({ set, reset }) — the editor's
+  // source-chip model. Effective values live under .values.
   test('shape component has preset key', async ({ page }) => {
     const res = await page.request.get(`/api/components/shape/config`)
     expect(res.ok()).toBe(true)
     const config = await res.json()
-    expect(config.preset).toBeDefined()
-    expect(['sharp', 'soft', 'rounded']).toContain(config.preset)
+    expect(config.values.preset).toBeDefined()
+    expect(['sharp', 'soft', 'rounded']).toContain(config.values.preset)
   })
 
   test('buttons component has depth and borders keys', async ({ page }) => {
     const res = await page.request.get(`/api/components/buttons/config`)
     expect(res.ok()).toBe(true)
     const config = await res.json()
-    expect(config.depth).toBeDefined()
-    expect(config.borders).toBeDefined()
+    expect(config.values.depth).toBeDefined()
+    expect(config.values.borders).toBeDefined()
   })
 
   test('cards component no longer has shape key', async ({ page }) => {
@@ -90,44 +93,43 @@ test.describe('Theme Resolution', () => {
     expect(res.ok()).toBe(true)
     const config = await res.json()
     // shape has been moved to global shape component
-    expect(config.shape).toBeUndefined()
+    expect(config.values.shape).toBeUndefined()
     // cards still has its own keys
-    expect(config.depth).toBeDefined()
-    expect(config.borders).toBeDefined()
-    expect(config.image_style).toBeDefined()
+    expect(config.values.depth).toBeDefined()
+    expect(config.values.borders).toBeDefined()
+    expect(config.values.image_style).toBeDefined()
   })
 
   test('shape preset can be updated', async ({ page }) => {
-    // Read current
-    const before = await page.request.get(`/api/components/shape/config`)
-    const beforeConfig = await before.json()
-
-    // Update to rounded
+    // Update to rounded (partial patch)
     const updateRes = await page.request.put(`/api/components/shape/config`, {
-      data: { preset: 'rounded' },
+      data: { set: { preset: 'rounded' } },
     })
     expect(updateRes.ok()).toBe(true)
     const updated = await updateRes.json()
-    expect(updated.preset).toBe('rounded')
+    expect(updated.values.preset).toBe('rounded')
+    expect(updated.sources.preset).toBe('instance')
 
-    // Restore original
-    await page.request.put(`/api/components/shape/config`, {
-      data: { preset: beforeConfig.preset },
+    // Restore by resetting the override (not by writing the old value back,
+    // which would leave a redundant override row).
+    const restored = await page.request.put(`/api/components/shape/config`, {
+      data: { reset: ['preset'] },
     })
+    expect((await restored.json()).sources.preset).not.toBe('instance')
   })
 
   test('buttons preset can be updated', async ({ page }) => {
     const updateRes = await page.request.put(`/api/components/buttons/config`, {
-      data: { depth: 'raised', borders: 'visible' },
+      data: { set: { depth: 'raised', borders: 'visible' } },
     })
     expect(updateRes.ok()).toBe(true)
     const updated = await updateRes.json()
-    expect(updated.depth).toBe('raised')
-    expect(updated.borders).toBe('visible')
+    expect(updated.values.depth).toBe('raised')
+    expect(updated.values.borders).toBe('visible')
 
-    // Restore defaults
+    // Restore by reset — back to the inherited defaults.
     await page.request.put(`/api/components/buttons/config`, {
-      data: { depth: 'subtle', borders: 'hairline' },
+      data: { reset: ['depth', 'borders'] },
     })
   })
 

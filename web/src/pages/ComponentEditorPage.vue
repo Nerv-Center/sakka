@@ -34,8 +34,12 @@ const fixtureUrl = computed(() => `/api/components/${componentName}/fixture`)
 const componentLabel = computed(() =>
   componentName.charAt(0).toUpperCase() + componentName.slice(1)
 )
+// Back to wherever this editor was opened from: the per-theme workspace list
+// when mounted under /admin/themes/{slug}/components/*, else the first-class
+// /admin/components list (NOT /themes — that was the pre-first-class target,
+// which dumped the no-slug case on the themes page).
 const backTo = computed(() =>
-  route.params.slug ? `/themes/${route.params.slug}/components` : '/themes'
+  route.params.slug ? `/admin/themes/${route.params.slug}/components` : '/admin/components'
 )
 
 // --- Load ---

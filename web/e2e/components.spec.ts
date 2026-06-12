@@ -92,7 +92,9 @@ test.describe('Compare Editor', () => {
     await page.goto(`${COMPONENTS}/compare`)
     await expect(page.locator('.activity-bar')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Components' }).click()
+    // The shell nav also has a "Components" button — target the editor's
+    // toolbar back button specifically.
+    await page.getByTestId('editor-back').click()
     await expect(page).toHaveURL(new RegExp(`/admin/themes/${THEME}/components$`))
   })
 
