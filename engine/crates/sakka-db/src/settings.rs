@@ -356,6 +356,37 @@ pub fn role_at_or_below(role: &str, ceiling: &str) -> bool {
     }
 }
 
+/// Raw instance-level layout overrides. A field is `Some` only when the
+/// operator explicitly saved that value (reset deletes the row); `None` means
+/// "inherit from the theme". Fallbacks live in the engine's layout cascade,
+/// not here.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LayoutOverrides {
+    pub max_width: Option<i64>,
+    pub sticky_nav: Option<bool>,
+    pub grid_min_width: Option<i64>,
+    pub post_width: Option<i64>,
+    pub toc: Option<String>,
+    pub show_tags: Option<bool>,
+    pub show_date: Option<bool>,
+    pub show_author: Option<bool>,
+}
+
+pub async fn layout_overrides(pool: &Pool) -> LayoutOverrides {
+    let int = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok());
+    let boolean = |v: Option<String>| v.map(|s| s.trim() == "true");
+    LayoutOverrides {
+        max_width:      int(get(pool, LAYOUT_MAX_WIDTH).await.ok().flatten()),
+        sticky_nav:     boolean(get(pool, LAYOUT_STICKY_NAV).await.ok().flatten()),
+        grid_min_width: int(get(pool, LAYOUT_GRID_MIN_WIDTH).await.ok().flatten()),
+        post_width:     int(get(pool, LAYOUT_POST_WIDTH).await.ok().flatten()),
+        toc:            get(pool, LAYOUT_TOC).await.ok().flatten(),
+        show_tags:      boolean(get(pool, LAYOUT_SHOW_TAGS).await.ok().flatten()),
+        show_date:      boolean(get(pool, LAYOUT_SHOW_DATE).await.ok().flatten()),
+        show_author:    boolean(get(pool, LAYOUT_SHOW_AUTHOR).await.ok().flatten()),
+    }
+}
+
 pub async fn layout_max_width(pool: &Pool) -> i64 {
     get(pool, LAYOUT_MAX_WIDTH)
         .await
@@ -728,6 +759,28 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         set(&pool, LAYOUT_GRID_MIN_WIDTH, "20").await.unwrap();
         assert_eq!(layout_grid_min_width(&pool).await, 20);
+    }
+
+    #[tokio::test]
+    async fn layout_overrides_absent_by_default() {
+        // Fresh instance: no layout.* rows (the 0061 migration removed any
+        // factory seeds) → everything inherits.
+        let pool = init_in_memory().await.unwrap();
+        assert_eq!(layout_overrides(&pool).await, LayoutOverrides::default());
+    }
+
+    #[tokio::test]
+    async fn layout_overrides_present_after_set_absent_after_delete() {
+        let pool = init_in_memory().await.unwrap();
+        set(&pool, LAYOUT_STICKY_NAV, "true").await.unwrap();
+        set(&pool, LAYOUT_MAX_WIDTH, "60").await.unwrap();
+        let ov = layout_overrides(&pool).await;
+        assert_eq!(ov.sticky_nav, Some(true));
+        assert_eq!(ov.max_width, Some(60));
+        assert_eq!(ov.toc, None, "untouched keys stay inherited");
+
+        delete(&pool, LAYOUT_STICKY_NAV).await.unwrap();
+        assert_eq!(layout_overrides(&pool).await.sticky_nav, None);
     }
 
     #[tokio::test]
