@@ -1471,7 +1471,7 @@ export function updateComponentConfig(
 
 // --- Layout ---
 
-export interface LayoutConfig {
+export interface LayoutValues {
   max_width: number
   sticky_nav: boolean
   grid_min_width: number
@@ -1481,15 +1481,28 @@ export interface LayoutConfig {
   show_date: boolean
   show_author: boolean
 }
+/** Where a layout value comes from in the cascade. */
+export type LayoutSource = 'instance' | 'theme' | 'builtin'
+export interface LayoutState {
+  values: LayoutValues
+  sources: Record<keyof LayoutValues, LayoutSource>
+  /** What each field becomes on reset (theme default else builtin). */
+  inherited: LayoutValues
+}
+/** Partial write: only present fields become instance overrides; `reset`
+ *  names revert fields to inheritance. */
+export interface LayoutPatch extends Partial<LayoutValues> {
+  reset?: string[]
+}
 
-export function getLayout(): Promise<LayoutConfig> {
+export function getLayout(): Promise<LayoutState> {
   return request('/layout')
 }
 
-export function updateLayout(data: LayoutConfig): Promise<LayoutConfig> {
+export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
   return request('/layout', {
     method: 'PUT',
-    body: JSON.stringify(data),
+    body: JSON.stringify(patch),
   })
 }
 
