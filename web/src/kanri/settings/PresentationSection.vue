@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- * Space presentation settings — how this space's card/landing render: layout
- * preset (blog), cover image, card display style (incl. the Custom composition:
- * Background / Title / Description axes), cover video, focal-point remix.
+ * Space presentation settings — this space's CARD identity: cover image,
+ * card display style (incl. the Custom composition: Background / Title /
+ * Description axes), cover video, focal-point remix. Page layout (the
+ * landing-page sections) lives in the space's Portal tab — one owner per
+ * concern.
  *
  * Lives in the space Settings tab next to the registry-driven SettingsSurface;
  * presentation is a cohesive group with pickers and conditional controls, so it
@@ -16,11 +18,9 @@ import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
-import LayoutPicker from '@/components/LayoutPicker.vue'
 
 const props = defineProps<{ space: SpaceInfo }>()
 
-const layout = ref('')
 const cover = ref('')
 const coverDisplay = ref('')
 const coverRemixId = ref<number | null>(null)
@@ -40,7 +40,6 @@ const savedFlash = ref(false)
 const error = ref('')
 
 onMounted(async () => {
-  layout.value = props.space.layout ?? ''
   cover.value = props.space.cover ?? ''
   coverDisplay.value = props.space.cover_display ?? ''
   coverRemixId.value = props.space.cover_remix_id ?? null
@@ -73,8 +72,9 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
+    // layout is deliberately absent: the Portal tab owns page layout, and
+    // resending it here would clobber a preset cleared by a sections save.
     await updateSpaceSettings(props.space.slug, {
-      layout: layout.value,
       cover: cover.value,
       cover_display: coverDisplay.value,
       cover_remix_id: coverRemixId.value ?? 0,
@@ -98,11 +98,6 @@ async function save() {
     <SectionCard>
       <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Presentation</h3>
       <div class="space-y-3">
-        <div v-if="props.space.space_type === 'blog'">
-          <label class="text-xs text-admin-muted block mb-1">Layout</label>
-          <LayoutPicker v-model="layout" />
-        </div>
-
         <div>
           <label class="text-xs text-admin-muted block mb-1">Cover Image</label>
           <div v-if="cover" class="space-y-2">
