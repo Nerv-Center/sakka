@@ -174,27 +174,40 @@ const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewLoading = ref(false)
 const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
 
-// Auto-update preview when sections or toggles change
-watch(sections, () => renderClientPreview(), { deep: true })
-watch([showHeader, showFooter], () => renderClientPreview())
-watch(navLinks, () => renderClientPreview(), { deep: true })
-watch(footerText, () => renderClientPreview())
-watch([logoUrl, logoPosition, logoSize, showTitle], () => renderClientPreview())
+// Auto-update preview when sections or toggles change (debounced — each
+// rebuild round-trips the preview endpoint).
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+function schedulePreview() {
+  clearTimeout(previewTimer)
+  previewTimer = setTimeout(() => renderClientPreview(), 200)
+}
+watch(sections, schedulePreview, { deep: true })
+watch([showHeader, showFooter], schedulePreview)
+watch(navLinks, schedulePreview, { deep: true })
+watch(footerText, schedulePreview)
+watch([logoUrl, logoPosition, logoSize, showTitle], schedulePreview)
 
-function renderClientPreview() {
+// The preview goes through POST /api/preview/html like FixturePreview does:
+// the server injects the CSP nonce into script tags and serves the document
+// same-origin. Writing the HTML into the iframe directly (doc.write/srcdoc)
+// inherits the app's CSP, which blocks the theme-init inline script.
+async function renderClientPreview() {
   if (!previewRef.value) return
   const html = buildPreviewPage()
   try {
-    const doc = previewRef.value.contentDocument
-    if (doc) {
-      doc.open()
-      doc.write(html)
-      doc.close()
+    const res = await fetch('/api/preview/html', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html }),
+    })
+    if (res.ok) {
+      const { token } = await res.json()
+      previewRef.value.src = `/api/preview/html/${token}`
       return
     }
-  } catch { /* cross-origin — fall through to blob */ }
-  const blob = new Blob([html], { type: 'text/html' })
-  previewRef.value.src = URL.createObjectURL(blob)
+  } catch { /* backend unavailable — fall through to blob */ }
+  previewRef.value.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
 }
 
 async function renderServerPreview() {
@@ -770,10 +783,12 @@ function renderText(sec: Section): string {
         </div>
       </div>
       <div v-if="previewLoading" class="preview-loading">Rendering server preview...</div>
+      <!-- Same-origin admin preview served by /api/preview/html (nonce-injected),
+           like FixturePreview — no sandbox: allow-scripts + allow-same-origin
+           together defeat sandboxing anyway (the Chrome console warning). -->
       <iframe
         ref="previewRef"
         class="preview-iframe"
-        sandbox="allow-same-origin allow-scripts"
       ></iframe>
     </div>
   </div>
