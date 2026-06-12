@@ -57,7 +57,7 @@ onMounted(async () => {
     const effTheme = props.space.theme
       ?? ((await getSettings()).config.default_theme ?? 'vanilla-base')
     const cards = await getComponentConfig('cards', effTheme)
-    themeDefaultStyle.value = cards.image_style || 'dominant'
+    themeDefaultStyle.value = cards.values.image_style || 'dominant'
   } catch { /* keep the renderer fallback */ }
 })
 

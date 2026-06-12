@@ -1452,16 +1452,31 @@ export function listComponents(): Promise<ComponentInfo[]> {
   return request('/components')
 }
 
-export function getComponentConfig(name: string, theme?: string): Promise<Record<string, string>> {
+/** Where a component-chrome value comes from in the cascade. */
+export type ComponentSource = 'instance' | 'theme' | 'builtin'
+export interface ComponentConfigState {
+  values: Record<string, string>
+  sources: Record<string, ComponentSource>
+  /** What each key becomes on reset (theme manifest else builtin). */
+  inherited: Record<string, string>
+}
+/** Partial write: `set` entries become per-theme overrides; `reset` names
+ *  revert keys to inheritance. */
+export interface ComponentConfigPatch {
+  set?: Record<string, string>
+  reset?: string[]
+}
+
+export function getComponentConfig(name: string, theme?: string): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
   return request(`/components/${e(name)}/config${q}`)
 }
 
 export function updateComponentConfig(
   name: string,
-  data: Record<string, string>,
+  data: ComponentConfigPatch,
   theme?: string,
-): Promise<Record<string, string>> {
+): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
   return request(`/components/${e(name)}/config${q}`, {
     method: 'PUT',
