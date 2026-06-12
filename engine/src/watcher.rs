@@ -104,10 +104,16 @@ pub fn watch_and_rebuild(
                 let space_rows = handle.block_on(db::spaces::list(&pool)).unwrap_or_default();
                 let mut spaces = std::collections::HashMap::new();
                 let mut categories = std::collections::HashMap::new();
+                // theme -> its cards `image_style` (the theme-default card
+                // style), cached per rebuild — mirrors the builder.
+                let mut card_default_by_theme: std::collections::HashMap<String, Option<String>> =
+                    std::collections::HashMap::new();
 
                 for sr in &space_rows {
                     let sections = sr.sections_json.as_deref()
                         .and_then(|json| serde_json::from_str(json).ok());
+                    // `resolve` falls back to the default-scope assignment, so
+                    // this is the space's EFFECTIVE theme.
                     let space_theme = handle.block_on(
                         db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
                     ).ok();
@@ -118,6 +124,18 @@ pub fn watch_and_rebuild(
                                 t.get("focal")?.as_str().map(|s| s.to_string())
                             })
                     });
+                    let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
+                    let theme_card_default = match card_default_by_theme.get(&eff_theme) {
+                        Some(v) => v.clone(),
+                        None => {
+                            let v = handle.block_on(
+                                db::theme_configs::get(&pool, &eff_theme, "component", "cards")
+                            ).ok().flatten()
+                                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from));
+                            card_default_by_theme.insert(eff_theme, v.clone());
+                            v
+                        }
+                    };
                     spaces.insert(sr.slug.clone(), SpaceConfig {
                         name: sr.name.clone(), description: sr.description.clone(),
                         theme: space_theme, space_type: sr.space_type.clone(),
@@ -125,6 +143,7 @@ pub fn watch_and_rebuild(
                         cover_display: sr.cover_display.clone(), cover_focal,
                         cover_video: sr.cover_video.clone(),
                         card_custom: sr.card_custom.clone(),
+                        theme_card_default,
                         visibility: sr.visibility.clone(),
                         default_visibility: sr.default_visibility.clone(),
                         default_license: sr.default_license.clone(),

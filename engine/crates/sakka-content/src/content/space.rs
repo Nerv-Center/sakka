@@ -33,6 +33,12 @@ pub struct SpaceConfig {
     /// JSON-string blob holding a card composition for this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_custom: Option<String>,
+    /// The effective theme's default card style (its cards component
+    /// `image_style`), resolved at config-load time. The theme-default leg of
+    /// [`resolve_cover_display`] — a space without its own `cover_display`
+    /// inherits this. Render-internal; never stored in TOML.
+    #[serde(default, skip_serializing)]
+    pub theme_card_default: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
@@ -220,6 +226,29 @@ mod tests {
         assert_eq!(sections[0].section_type, "post_grid");
     }
 
+    // ── resolve_cover_display: space override → theme default → "dominant" ──
+
+    #[test]
+    fn cover_display_space_override_wins_over_theme_default() {
+        assert_eq!(resolve_cover_display(Some("banner"), Some("glass")), "banner");
+    }
+
+    #[test]
+    fn cover_display_inherits_theme_default_when_space_unset() {
+        assert_eq!(resolve_cover_display(None, Some("glass")), "glass");
+    }
+
+    #[test]
+    fn cover_display_invalid_space_value_falls_to_theme_default() {
+        assert_eq!(resolve_cover_display(Some("bogus"), Some("tint")), "tint");
+    }
+
+    #[test]
+    fn cover_display_falls_back_to_dominant() {
+        assert_eq!(resolve_cover_display(None, None), "dominant");
+        assert_eq!(resolve_cover_display(Some("bogus"), Some("nonsense")), "dominant");
+    }
+
     #[test]
     fn resolve_uses_sections_when_present() {
         let config = SpaceConfig {
@@ -234,6 +263,7 @@ mod tests {
             cover_focal: None,
             cover_video: None,
             card_custom: None,
+            theme_card_default: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -258,6 +288,7 @@ mod tests {
             cover_focal: None,
             cover_video: None,
             card_custom: None,
+            theme_card_default: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -282,6 +313,7 @@ mod tests {
             cover_focal: None,
             cover_video: None,
             card_custom: None,
+            theme_card_default: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -306,6 +338,7 @@ mod tests {
             cover_focal: None,
             cover_video: None,
             card_custom: None,
+            theme_card_default: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -415,6 +448,7 @@ default_visibility = "unlisted"
             cover_focal: None,
             cover_video: None,
             card_custom: None,
+            theme_card_default: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,

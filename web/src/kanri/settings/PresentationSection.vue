@@ -11,7 +11,7 @@
  * space's own look, never infrastructure.
  */
 import { ref, watch, onMounted } from 'vue'
-import { updateSpaceSettings, listRemixesForFile } from '@/api/client'
+import { updateSpaceSettings, listRemixesForFile, getSettings, getComponentConfig } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -30,13 +30,16 @@ const ccTitle = ref('plain')
 const ccDescription = ref('hidden')
 
 const coverRemixes = ref<{ id: number; label: string }[]>([])
+// What "Theme default" currently resolves to: the effective theme's cards
+// `image_style`, falling back to the renderer's hardcoded "dominant".
+const themeDefaultStyle = ref('dominant')
 const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
 const saving = ref(false)
 const savedFlash = ref(false)
 const error = ref('')
 
-onMounted(() => {
+onMounted(async () => {
   layout.value = props.space.layout ?? ''
   cover.value = props.space.cover ?? ''
   coverDisplay.value = props.space.cover_display ?? ''
@@ -48,6 +51,14 @@ onMounted(() => {
     ccTitle.value = cc.title ?? 'plain'
     ccDescription.value = cc.description ?? 'hidden'
   } catch { /* malformed blob → keep defaults */ }
+  // Resolve what "Theme default" means for this space so the choice is
+  // visible rather than a mystery (effective theme → cards.image_style).
+  try {
+    const effTheme = props.space.theme
+      ?? ((await getSettings()).config.default_theme ?? 'vanilla-base')
+    const cards = await getComponentConfig('cards', effTheme)
+    themeDefaultStyle.value = cards.image_style || 'dominant'
+  } catch { /* keep the renderer fallback */ }
 })
 
 watch(cover, async (file) => {
@@ -121,7 +132,7 @@ async function save() {
             class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
             data-testid="presentation-card-display"
           >
-            <option value="">Theme default</option>
+            <option value="">Theme default ({{ themeDefaultStyle }})</option>
             <option value="dominant">Dominant — large image, text below</option>
             <option value="glass">Glass — frosted overlay on image</option>
             <option value="custom">Custom — compose background, title &amp; description</option>
