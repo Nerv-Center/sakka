@@ -61,6 +61,12 @@ const isDirty = computed(() => {
   return FIELDS.some(f => fieldValue(f) !== original.value![f])
 })
 
+// Reading width renders inside the content container, so anything past
+// Content Max Width is geometrically unreachable. Cap the slider there
+// (the API also hard-caps post_width at 80) so its endpoint is the real
+// achievable maximum instead of a dead zone.
+const postWidthMax = computed(() => Math.min(80, maxWidth.value))
+
 function applyState(st: LayoutState) {
   maxWidth.value = st.values.max_width
   stickyNav.value = st.values.sticky_nav
@@ -288,11 +294,14 @@ function setHighlight(setting: string | null) {
             </div>
             <RangeSlider
               v-model="postWidth"
-              :min="20" :max="80"
+              :min="20" :max="postWidthMax"
               label="Reading Width"
               unit="rem"
               :default-value="42"
             />
+            <p v-if="maxWidth < 80" class="field-hint">
+              Capped by Content Max Width ({{ maxWidth }}rem)
+            </p>
           </div>
           <div class="config-field" @mouseenter="setHighlight('toc')" @mouseleave="setHighlight(null)">
             <div class="field-head">
@@ -398,6 +407,12 @@ function setHighlight(setting: string | null) {
   outline: none;
 }
 .field-select:focus { border-color: #a5b4fc; }
+
+.field-hint {
+  margin: 0;
+  font-size: 0.65rem;
+  color: #9ca3af;
+}
 
 .toggle-field {
   display: flex;
