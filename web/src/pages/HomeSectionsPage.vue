@@ -94,10 +94,10 @@ const { loading } = usePageLoad(async () => {
     const s = await getSettings()
     resolvedDefault.value = s.config.default_theme ?? 'vanilla-base'
   }
-  const theme = themeSlug.value
+  // Portal data is instance-scoped; themeSlug is only the PREVIEW context.
   const [data, portal, spaces, posts] = await Promise.all([
-    getHomeSections(theme),
-    getPortalConfig(theme),
+    getHomeSections(),
+    getPortalConfig(),
     listSpaces(),
     listAllPosts(),
   ])
@@ -212,8 +212,7 @@ async function renderServerPreview() {
 
 function save() {
   doSave(async () => {
-    const theme = themeSlug.value
-    await updatePortalConfig(theme, {
+    await updatePortalConfig({
       sections: sections.value,
       nav_links: validNavLinks.value.map(l => ({ label: l.label, url: l.url, icon: l.icon || undefined })),
       header: {

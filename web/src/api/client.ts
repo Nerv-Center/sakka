@@ -1514,14 +1514,14 @@ export interface HomeSectionsResponse {
   layout_fields: FieldDef[]
 }
 
-export function getHomeSections(theme?: string): Promise<HomeSectionsResponse> {
-  const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/home-sections${q}`)
+// Portal data (sections, nav links, header branding, footer) is
+// instance-scoped — the site has one homepage; themes only render it.
+export function getHomeSections(): Promise<HomeSectionsResponse> {
+  return request('/home-sections')
 }
 
-export function updateHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<{ ok: boolean }> {
-  const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/home-sections${q}`, {
+export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
+  return request('/home-sections', {
     method: 'PUT',
     body: JSON.stringify({ sections }),
   })
@@ -1544,12 +1544,12 @@ export interface PortalConfig {
   footer: { text: string }
 }
 
-export function getPortalConfig(theme: string): Promise<PortalConfig> {
-  return request(`/portal/config?theme=${e(theme)}`)
+export function getPortalConfig(): Promise<PortalConfig> {
+  return request('/portal/config')
 }
 
-export function updatePortalConfig(theme: string, data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
-  return request(`/portal/config?theme=${e(theme)}`, {
+export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
+  return request('/portal/config', {
     method: 'PUT',
     body: JSON.stringify(data),
   })
