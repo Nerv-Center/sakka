@@ -61,3 +61,18 @@ post_width = 42
 toc = "floating"
 show_tags = true
 show_date = true
+
+# Component chrome — the theme-default leg of the chrome cascade. Values equal
+# the engine builtins (vanilla-base IS the neutral root); declared so the
+# contract is explicit for inheriting themes.
+[components.shape]
+preset = "soft"
+
+[components.cards]
+depth = "subtle"
+borders = "hairline"
+image_style = "dominant"
+
+[components.buttons]
+depth = "subtle"
+borders = "hairline"

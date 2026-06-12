@@ -94,6 +94,14 @@ pub struct ThemeManifest {
     /// Instance overrides win; absent fields fall to engine builtins.
     #[serde(default)]
     pub layout: Option<LayoutDefaults>,
+
+    /// Theme-shipped component-chrome defaults: component name → key → value
+    /// (e.g. `[components.cards] depth = "flat"`). The middle leg of the
+    /// chrome cascade: DB per-theme override → these → engine builtins. Open
+    /// maps by design — the engine validates values against its component
+    /// registry and ignores what it doesn't model.
+    #[serde(default)]
+    pub components: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// Theme-shipped layout posture — the theme-default leg of the layout cascade.
@@ -441,7 +449,19 @@ mod tests {
         assert!(m.presets.is_empty());
         assert!(m.card.is_none());
         assert!(m.layout.is_none());
+        assert!(m.components.is_empty());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn manifest_parses_component_defaults() {
+        let m: ThemeManifest = toml::from_str(
+            "[components.cards]\ndepth = \"flat\"\nborders = \"none\"\n\n[components.shape]\npreset = \"sharp\"\n",
+        ).unwrap();
+        assert_eq!(m.components["cards"]["depth"], "flat");
+        assert_eq!(m.components["cards"]["borders"], "none");
+        assert_eq!(m.components["shape"]["preset"], "sharp");
+        assert!(m.components.get("buttons").is_none());
     }
 
     #[test]
