@@ -37,6 +37,9 @@ export const SpaceInfo = Type.Object(
     git_remote: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     layout: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     name: Type.String(),
+    sections: Type.Optional(
+      Type.Union([Type.Array(Type.Unknown()), Type.Null()])
+    ),
     slug: Type.String(),
     space_type: Type.String(),
     theme: Type.Optional(Type.Union([Type.String(), Type.Null()])),

@@ -187,6 +187,50 @@ pub fn resolve_sections(config: &SpaceConfig) -> Vec<Section> {
     expand_preset(preset)
 }
 
+/// Hard cap on sections per space (mirrors the home-sections cap).
+pub const MAX_SECTIONS: usize = 20;
+
+/// Validate a section list before persisting it.
+///
+/// Types must be known ([`SECTION_TYPES`]) and the props the engine consumes
+/// must be in-range integers when present: `limit` 1..=100 (post allocation),
+/// `sidebar_count` 0..=10 (hero/lead allocation). Unknown prop keys pass —
+/// templates ignore them, and rejecting them would break forward compat.
+pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
+    if sections.len() > MAX_SECTIONS {
+        return Err(format!("Maximum {MAX_SECTIONS} sections allowed"));
+    }
+    for (i, sec) in sections.iter().enumerate() {
+        if !SECTION_TYPES.contains(&sec.section_type.as_str()) {
+            return Err(format!(
+                "Unknown section type '{}' at index {i}",
+                sec.section_type
+            ));
+        }
+        let int_prop = |key: &str| -> Result<Option<i64>, String> {
+            match sec.props.get(key) {
+                None => Ok(None),
+                Some(v) => v.as_integer().map(Some).ok_or_else(|| {
+                    format!("Section {i}: '{key}' must be an integer")
+                }),
+            }
+        };
+        if let Some(limit) = int_prop("limit")? {
+            if !(1..=100).contains(&limit) {
+                return Err(format!("Section {i}: 'limit' must be between 1 and 100"));
+            }
+        }
+        if let Some(sidebar) = int_prop("sidebar_count")? {
+            if !(0..=10).contains(&sidebar) {
+                return Err(format!(
+                    "Section {i}: 'sidebar_count' must be between 0 and 10"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +268,69 @@ mod tests {
         let sections = expand_preset("nonexistent");
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].section_type, "post_grid");
+    }
+
+    // ── validate_sections ──
+
+    #[test]
+    fn validate_accepts_every_preset_expansion() {
+        for preset in ["cards", "magazine", "masonry", "list", "broadsheet"] {
+            assert!(
+                validate_sections(&expand_preset(preset)).is_ok(),
+                "preset '{preset}' must validate"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_unknown_type() {
+        let bad = vec![section("post_carousel", &[])];
+        let err = validate_sections(&bad).unwrap_err();
+        assert!(err.contains("Unknown section type 'post_carousel'"), "{err}");
+    }
+
+    #[test]
+    fn validate_rejects_too_many_sections() {
+        let many: Vec<Section> = (0..21).map(|_| section("post_grid", &[])).collect();
+        assert!(validate_sections(&many).unwrap_err().contains("Maximum 20"));
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_limit() {
+        for bad in [0, 101] {
+            let s = vec![section("post_grid", &[("limit", bad)])];
+            let err = validate_sections(&s).unwrap_err();
+            assert!(err.contains("'limit' must be between 1 and 100"), "{err}");
+        }
+        let ok = vec![section("post_grid", &[("limit", 1)]), section("post_list", &[("limit", 100)])];
+        assert!(validate_sections(&ok).is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_sidebar_count() {
+        let s = vec![section("post_hero", &[("sidebar_count", 11)])];
+        let err = validate_sections(&s).unwrap_err();
+        assert!(err.contains("'sidebar_count' must be between 0 and 10"), "{err}");
+        let ok = vec![section("post_lead", &[("sidebar_count", 0)])];
+        assert!(validate_sections(&ok).is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_non_integer_prop() {
+        let mut props = HashMap::new();
+        props.insert("limit".to_string(), toml::Value::String("six".into()));
+        let s = vec![Section { section_type: "post_grid".into(), props }];
+        let err = validate_sections(&s).unwrap_err();
+        assert!(err.contains("'limit' must be an integer"), "{err}");
+    }
+
+    #[test]
+    fn validate_allows_unknown_prop_keys() {
+        let mut props = HashMap::new();
+        props.insert("columns".to_string(), toml::Value::Integer(3));
+        props.insert("future_knob".to_string(), toml::Value::String("x".into()));
+        let s = vec![Section { section_type: "post_masonry".into(), props }];
+        assert!(validate_sections(&s).is_ok());
     }
 
     // ── resolve_cover_display: space override → theme default → "dominant" ──

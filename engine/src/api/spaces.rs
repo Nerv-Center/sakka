@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use sakka_content::content::space::Section;
+use sakka_content::content::space::{validate_sections, Section};
 use sakka_db::spaces::SpaceRow;
 
 use super::{require_admin, require_space_admin, validate_media_filename, validate_slug, ApiError};
@@ -23,7 +23,11 @@ pub struct SpaceInfo {
     space_type: String,
     layout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(skip)] // Section flattens HashMap<String, toml::Value> (no JsonSchema impl) — free-form fields opt out of the generated contract
+    // Section flattens HashMap<String, toml::Value>, which has no JsonSchema
+    // impl — schema via free-form JSON objects instead. Without a schema
+    // presence the client's Value.Clean would STRIP sections from validated
+    // reads and the Portal editor would never see them.
+    #[schemars(with = "Option<Vec<std::collections::HashMap<String, serde_json::Value>>>")]
     sections: Option<Vec<Section>>,
     cover: Option<String>,
     cover_display: Option<String>,
@@ -67,6 +71,14 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
 async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
     sakka_db::theme_assignments::get(pool, &format!("space.{slug}"))
         .await.ok().flatten()
+}
+
+/// Gate every sections write behind the engine's validation: known types,
+/// in-range allocation props. (SECTION_TYPES previously existed "for
+/// validation" but no write path consulted it — arbitrary blobs landed in
+/// sections_json.)
+fn check_sections(sections: &[Section]) -> Result<(), ApiError> {
+    validate_sections(sections).map_err(ApiError::bad_request)
 }
 
 pub async fn list(
@@ -163,6 +175,9 @@ pub async fn create(
         return Err(ApiError::conflict(format!("Space '{}' already exists", slug)));
     }
 
+    if let Some(ref sections) = payload.sections {
+        check_sections(sections)?;
+    }
     let sections_json = payload.sections.as_ref().and_then(|s| {
         if s.is_empty() { None } else { serde_json::to_string(s).ok() }
     });
@@ -291,6 +306,7 @@ pub async fn update(
         row.layout = if layout.is_empty() { None } else { Some(layout) };
     }
     if let Some(sections) = payload.sections {
+        check_sections(&sections)?;
         row.sections_json = if sections.is_empty() {
             None
         } else {
@@ -395,6 +411,7 @@ pub struct SpaceSettingsUpdate {
     // Presentation: how this space's card/landing render. Space-admin territory —
     // it affects only this space's own look, never infrastructure.
     pub layout: Option<String>,
+    pub sections: Option<Vec<Section>>,
     pub cover: Option<String>,
     pub cover_display: Option<String>,
     pub cover_remix_id: Option<i64>,
@@ -450,6 +467,14 @@ pub async fn update_settings(
     if let Some(layout) = payload.layout {
         row.layout = if layout.is_empty() { None } else { Some(layout) };
     }
+    if let Some(sections) = payload.sections {
+        check_sections(&sections)?;
+        row.sections_json = if sections.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&sections).ok()
+        };
+    }
     if let Some(cover) = payload.cover {
         if !cover.is_empty() { validate_media_filename(&cover)?; }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
@@ -485,6 +510,42 @@ pub async fn update_settings(
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
     Ok(Json(space_info_from_row(row, theme)))
+}
+
+/// `GET /api/spaces/section-types` — the space landing-page section
+/// vocabulary for the Portal editor. Static metadata, same shape as the
+/// home-sections catalog. Only fields the engine actually consumes are
+/// declared: `limit` drives post allocation on the collection types,
+/// `sidebar_count` on hero/lead ([`section_post_demand`]); `masthead`
+/// renders the space identity and takes nothing. (Preset expansions also
+/// store `columns`, which nothing consumes — deliberately not exposed.)
+///
+/// [`section_post_demand`]: sakka_content::content::space::section_post_demand
+pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> {
+    use super::home_sections::{FieldDef, SectionTypeDef};
+
+    fn limit_field() -> FieldDef {
+        // No default: an absent limit means "all remaining posts".
+        FieldDef { name: "limit", label: "Max posts", field_type: "number", default: None }
+    }
+    fn sidebar_field(default: i64) -> FieldDef {
+        FieldDef {
+            name: "sidebar_count",
+            label: "Sidebar posts",
+            field_type: "number",
+            default: Some(serde_json::json!(default)),
+        }
+    }
+
+    Json(vec![
+        SectionTypeDef { name: "masthead", label: "Masthead", fields: vec![] },
+        SectionTypeDef { name: "post_hero", label: "Hero Feature", fields: vec![sidebar_field(3)] },
+        SectionTypeDef { name: "post_lead", label: "Lead Story", fields: vec![sidebar_field(4)] },
+        SectionTypeDef { name: "post_grid", label: "Card Grid", fields: vec![limit_field()] },
+        SectionTypeDef { name: "post_masonry", label: "Masonry Gallery", fields: vec![limit_field()] },
+        SectionTypeDef { name: "post_list", label: "Dense List", fields: vec![limit_field()] },
+        SectionTypeDef { name: "post_columns", label: "Story Columns", fields: vec![limit_field()] },
+    ])
 }
 
 #[cfg(test)]
@@ -696,6 +757,152 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    /// Sections travel the space-admin settings endpoint: explicit list
+    /// persists, empty list clears back to the preset path. Regression — the
+    /// field used to exist only on the instance-admin console, so a space
+    /// admin's Portal editor would have had no write path (serde silently
+    /// dropping the unknown field).
+    #[tokio::test]
+    async fn space_admin_can_edit_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "frontpage").await;
+
+        let sa_id = create_user(&state, "sa-sections", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        // Space starts on a named preset…
+        update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { layout: Some("magazine".into()), ..Default::default() }),
+        )
+        .await
+        .expect("preset update must succeed");
+
+        let sections: Vec<Section> = serde_json::from_value(serde_json::json!([
+            { "type": "masthead" },
+            { "type": "post_grid", "limit": 6 },
+        ]))
+        .unwrap();
+
+        // …then the editor saves explicit sections and clears the preset in
+        // one call, leaving a single source of truth.
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { sections: Some(sections), layout: Some(String::new()), ..Default::default() }),
+        )
+        .await
+        .expect("space-admin sections update must succeed");
+
+        let got = resp.0.sections.as_ref().expect("sections returned");
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].section_type, "masthead");
+        assert_eq!(got[1].section_type, "post_grid");
+        assert_eq!(resp.0.layout, None, "explicit sections clear the preset");
+
+        // Persisted, not just echoed.
+        let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+        let stored = row.sections_json.expect("sections_json persisted");
+        assert!(stored.contains("post_grid"));
+
+        // Empty list clears back to NULL (preset fallback path).
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { sections: Some(vec![]), ..Default::default() }),
+        )
+        .await
+        .expect("clearing sections must succeed");
+        assert!(resp.0.sections.is_none());
+        let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+        assert!(row.sections_json.is_none());
+    }
+
+    /// Every sections write path rejects invalid payloads. Regression —
+    /// SECTION_TYPES existed "for validation" but no handler consulted it,
+    /// so arbitrary type strings and unbounded props landed in sections_json.
+    #[tokio::test]
+    async fn sections_validation_guards_all_write_paths() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "guarded").await;
+
+        let unknown: Vec<Section> = serde_json::from_value(
+            serde_json::json!([{ "type": "post_carousel" }]),
+        )
+        .unwrap();
+        let err = update_settings(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { sections: Some(unknown.clone()), ..Default::default() }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+
+        let bad_limit: Vec<Section> = serde_json::from_value(
+            serde_json::json!([{ "type": "post_grid", "limit": 0 }]),
+        )
+        .unwrap();
+        let err = update(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space_slug.clone()),
+            Json(UpdateSpace {
+                name: None, description: None, theme: None, space_type: None,
+                layout: None, sections: Some(bad_limit), cover: None,
+                cover_display: None, cover_remix_id: None, cover_video: None,
+                card_custom: None, visibility: None, default_visibility: None,
+                default_license: None, backend_name: None, git_remote: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+
+        // Nothing was persisted by the rejected writes.
+        let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+        assert!(row.sections_json.is_none());
+    }
+
+    /// The catalog exposes exactly the engine-consumed knobs: allocation
+    /// fields only, no `columns` (stored by presets, consumed by nothing).
+    #[tokio::test]
+    async fn section_types_catalog_matches_engine_vocabulary() {
+        let catalog = section_types().await.0;
+        let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
+        assert_eq!(
+            names,
+            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns"],
+        );
+        for t in &catalog {
+            assert!(
+                sakka_content::content::space::SECTION_TYPES.contains(&t.name),
+                "catalog type '{}' must be engine-known", t.name
+            );
+            for f in &t.fields {
+                assert!(
+                    matches!(f.name, "limit" | "sidebar_count"),
+                    "field '{}' is not consumed by the engine", f.name
+                );
+            }
+        }
+        let masthead = &catalog[0];
+        assert!(masthead.fields.is_empty());
+        let hero = catalog.iter().find(|t| t.name == "post_hero").unwrap();
+        assert_eq!(hero.fields[0].default, Some(serde_json::json!(3)));
     }
 
     #[tokio::test]

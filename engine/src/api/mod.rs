@@ -511,10 +511,13 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/invite-theme", get(auth::invite_theme))
         .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/invite/{token}", get(invitations_handler::get_public))
-        // Serve stored preview HTML (single-use token, no auth needed).
+        // Serve stored preview HTML (60s-TTL token is the auth).
         .route("/preview/html/{token}", get(preview_handler::get_preview))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
+        // Static section vocabulary for the space Portal editor. Must be a
+        // literal segment so it wins over the `{space}` param route below.
+        .route("/spaces/section-types", get(spaces::section_types))
         .route("/spaces/{space}", get(spaces::get_one))
         .route(
             "/spaces/{space}/categories",

@@ -9,21 +9,22 @@ use crate::serve::AppState;
 use super::{require_admin, ApiError};
 use super::components::ThemeQuery;
 
-/// Available section types and their field schemas.
+/// Available section types and their field schemas. Shared with the space
+/// section-types catalog (api::spaces) — both editors consume one shape.
 #[derive(Serialize)]
 pub struct SectionTypeDef {
-    name: &'static str,
-    label: &'static str,
-    fields: Vec<FieldDef>,
+    pub(crate) name: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) fields: Vec<FieldDef>,
 }
 
 #[derive(Serialize)]
 pub struct FieldDef {
-    name: &'static str,
-    label: &'static str,
-    field_type: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) field_type: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    default: Option<serde_json::Value>,
+    pub(crate) default: Option<serde_json::Value>,
 }
 
 /// Layout fields shared by all section types.

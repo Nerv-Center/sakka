@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useEditorState } from '@/composables/useEditorState'
 import { createCategory } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import { spaceOptions } from '@/utils/space-options'
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
@@ -49,7 +50,7 @@ async function handleCreateCategory() {
     <SearchSelect
       v-if="isNew"
       v-model="selectedSpace"
-      :options="allSpaces"
+      :options="spaceOptions(allSpaces)"
       placeholder="Space..."
     />
     <span v-else class="px-2.5 py-1 text-xs rounded-md text-admin-fg font-medium">{{ spaceName }}</span>

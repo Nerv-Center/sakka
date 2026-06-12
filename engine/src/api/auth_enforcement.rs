@@ -63,6 +63,9 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/preview/html/{token}",               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/posts",                              auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces",                             auth: Public },
+    // Static section vocabulary for the space Portal editor — same class of
+    // metadata as /home-sections and /components.
+    RoutePolicy { method: Method::GET,  path: "/spaces/section-types",               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/categories",          auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
