@@ -73,7 +73,7 @@ const jumpItems = computed<JumpItem[]>(() => {
   for (const d of shell.value.tabs)
     for (const g of d.groups)
       for (const v of g.views)
-        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
+        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'instance', go: () => { closeLauncher(); router.push(v.path) } })
   // Account pages (profile, MFA) carry no domain tabs; still let the launcher
   // reach the house. Admins get the full house views; non-admins — whose house
   // views are all admin-only — get a single Home entry to their /home landing.
@@ -82,9 +82,9 @@ const jumpItems = computed<JumpItem[]>(() => {
       for (const d of HOUSE_DOMAINS)
         for (const g of d.groups)
           for (const v of g.views)
-            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'the house', go: () => { closeLauncher(); router.push(v.path) } })
+            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'instance', go: () => { closeLauncher(); router.push(v.path) } })
     } else {
-      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'the house', go: () => { closeLauncher(); router.push('/home') } })
+      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'instance', go: () => { closeLauncher(); router.push('/home') } })
     }
   }
   for (const s of spaces.value)
@@ -113,7 +113,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <nav class="kanri-rail" aria-label="Spaces">
       <button
         class="kanri-rail-mark" :class="{ on: shell.level === 'global' }"
-        title="The house — everything" data-testid="kanri-rail-house"
+        title="Instance overview" data-testid="kanri-rail-house"
         @click="goHouse"
       >さ</button>
 
@@ -187,8 +187,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <template v-else>
               <span class="kanri-ctx-glyph kanri-ctx-mark">さ</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">The house</h1>
-                <div class="kanri-ctx-sub">Everything, across every room.</div>
+                <h1 class="kanri-ctx-title">Instance</h1>
+                <div class="kanri-ctx-sub">All spaces and site administration.</div>
               </div>
             </template>
           </div>
@@ -238,7 +238,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <span class="i-carbon-search"></span>
           <input
             v-model="query" autofocus
-            placeholder="Jump to a room or a view…" data-testid="kanri-launcher-input"
+            placeholder="Jump to a space or view…" data-testid="kanri-launcher-input"
           />
           <kbd class="kanri-kbd">esc</kbd>
         </div>
