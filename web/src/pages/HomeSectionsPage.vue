@@ -172,7 +172,10 @@ function slugsText(sec: Section): string {
 // ── Preview ────────────────────────────────────────────────────────
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewLoading = ref(false)
-const BACKEND = import.meta.env.DEV ? 'http://localhost:4444' : ''
+// Asset URLs are relative on purpose: the preview document is served
+// same-origin by /api/preview/html/{token}, and in dev Vite proxies
+// /media + /static to the backend. An absolute backend origin here is
+// cross-origin for the preview's CSP ('self') and gets blocked.
 
 // Auto-update preview when sections or toggles change (debounced — each
 // rebuild round-trips the preview endpoint).
@@ -263,7 +266,7 @@ function buildPreviewPage(): string {
 
   const logoSizeMap: Record<string, string> = { small: '24px', medium: '32px', large: '48px' }
   const logoHtml = logoUrl.value
-    ? `<img src="${BACKEND}/media/${esc(logoUrl.value)}" alt="Logo" style="width:${logoSizeMap[logoSize.value] || '32px'};height:auto;object-fit:contain;">`
+    ? `<img src="/media/${esc(logoUrl.value)}" alt="Logo" style="width:${logoSizeMap[logoSize.value] || '32px'};height:auto;object-fit:contain;">`
     : ''
   const titleSpan = showTitle.value ? `<span>Homepage Preview</span>` : ''
   const titleContent = logoUrl.value
@@ -300,8 +303,8 @@ function buildPreviewPage(): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Homepage Preview</title>
-    <link rel="preload" href="${BACKEND}/static/themes/${themeSlug.value}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="${BACKEND}/static/themes/${themeSlug.value}/style.css">
+    <link rel="preload" href="/static/themes/${themeSlug.value}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/static/themes/${themeSlug.value}/style.css">
     <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
 </head>
 <body>
@@ -310,7 +313,7 @@ ${headerHtml}
 ${sectionsHtml}
     </div></div></main>
 ${footerHtml}
-    <script src="${BACKEND}/static/themes/${themeSlug.value}/theme.js" defer></` + `script>
+    <script src="/static/themes/${themeSlug.value}/theme.js" defer></` + `script>
 </body>
 </html>`
 }
@@ -328,7 +331,7 @@ function renderSection(sec: Section): string {
 
 function renderHero(sec: Section): string {
   return `<section class="home-hero${sec.bg_image ? ' home-hero--bg' : ''}">
-    ${sec.bg_image ? `<img src="${BACKEND}/media/${esc(sec.bg_image)}" alt="" class="home-hero-bg-img">` : ''}
+    ${sec.bg_image ? `<img src="/media/${esc(sec.bg_image)}" alt="" class="home-hero-bg-img">` : ''}
     <div class="home-hero-inner">
         ${sec.title ? '<h1>' + esc(sec.title) + '</h1>' : ''}
         ${sec.subtitle ? '<p class="home-hero-subtitle">' + esc(sec.subtitle) + '</p>' : ''}
@@ -340,7 +343,7 @@ function renderHero(sec: Section): string {
 // ── Layout-aware collection renderers ──────────────────────────────
 function postCard(p: PostEntry): string {
   return `<a href="#" class="post-card">
-    ${p.cover ? `<img class="post-card-cover" src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+    ${p.cover ? `<img class="post-card-cover" src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
     <div class="post-card-body">
         <h3>${esc(p.title)}</h3>
         ${p.summary ? '<p>' + esc(p.summary) + '</p>' : ''}
@@ -363,7 +366,7 @@ function renderPostsLayout(posts: PostEntry[], layout: string): string {
     case 'masonry':
       return `<div class="masonry">${posts.map(p => p.cover
         ? `<a href="#" class="masonry-card">
-            <img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">
+            <img src="/media/${esc(p.cover)}" alt="" loading="lazy">
             <div class="masonry-overlay"><h3>${esc(p.title)}</h3></div>
         </a>`
         : `<a href="#" class="masonry-card" style="background:var(--accent);display:flex;align-items:center;justify-content:center;padding:1.5rem;min-height:8rem;">
@@ -374,7 +377,7 @@ function renderPostsLayout(posts: PostEntry[], layout: string): string {
       const rest = posts.slice(4)
       return `<div class="mag-hero">${postCard(first)}
         ${sidebar.length ? `<div class="mag-sidebar-stack">${sidebar.map(p => `<a href="#" class="mag-sidebar-card">
-            ${p.cover ? `<img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+            ${p.cover ? `<img src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
             <div class="post-card-body"><h3>${esc(p.title)}</h3></div></a>`).join('\n')}</div>` : ''}
       </div>${rest.length ? `<div class="post-cards">${rest.map(postCard).join('\n')}</div>` : ''}`
     }
@@ -383,7 +386,7 @@ function renderPostsLayout(posts: PostEntry[], layout: string): string {
       const more = posts.slice(5)
       return `<div class="broadsheet-lead">
         <a href="#" class="broadsheet-lead-article">
-            ${first.cover ? `<img src="${BACKEND}/media/${esc(first.cover)}" alt="" loading="lazy">` : ''}
+            ${first.cover ? `<img src="/media/${esc(first.cover)}" alt="" loading="lazy">` : ''}
             <h2>${esc(first.title)}</h2>
             ${first.summary ? '<p>' + esc(first.summary) + '</p>' : ''}</a>
         ${side.length ? `<div><p class="broadsheet-section-label">Latest</p>
@@ -391,7 +394,7 @@ function renderPostsLayout(posts: PostEntry[], layout: string): string {
                 <span class="bs-meta">${esc(p.date)}</span></a></li>`).join('\n')}</ul></div>` : ''}
       </div>${more.length ? `<p class="broadsheet-section-label">More Stories</p>
         <div class="broadsheet-columns">${more.map(p => `<a href="#" class="broadsheet-col-article">
-            ${p.cover ? `<img src="${BACKEND}/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
+            ${p.cover ? `<img src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
             <h4>${esc(p.title)}</h4></a>`).join('\n')}</div>` : ''}`
     }
     default:
@@ -514,7 +517,7 @@ function renderText(sec: Section): string {
                 >
                 <img
                   v-if="logoUrl"
-                  :src="BACKEND + '/media/' + logoUrl"
+                  :src="'/media/' + logoUrl"
                   class="logo-thumb"
                   alt="Logo preview"
                 >
