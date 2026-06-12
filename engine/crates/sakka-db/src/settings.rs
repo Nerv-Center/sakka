@@ -387,79 +387,6 @@ pub async fn layout_overrides(pool: &Pool) -> LayoutOverrides {
     }
 }
 
-pub async fn layout_max_width(pool: &Pool) -> i64 {
-    get(pool, LAYOUT_MAX_WIDTH)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(48)
-}
-
-pub async fn layout_sticky_nav(pool: &Pool) -> bool {
-    get(pool, LAYOUT_STICKY_NAV)
-        .await
-        .ok()
-        .flatten()
-        .map(|v| v.trim() == "true")
-        .unwrap_or(false)
-}
-
-pub async fn layout_grid_min_width(pool: &Pool) -> i64 {
-    get(pool, LAYOUT_GRID_MIN_WIDTH)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(16)
-}
-
-/// Post reading width in rem. Defaults to 42 (narrower than site max_width).
-pub async fn layout_post_width(pool: &Pool) -> i64 {
-    get(pool, LAYOUT_POST_WIDTH)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(42)
-}
-
-/// TOC display mode: "floating" (default), "none".
-pub async fn layout_toc(pool: &Pool) -> String {
-    get(pool, LAYOUT_TOC)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "floating".to_string())
-}
-
-pub async fn layout_show_tags(pool: &Pool) -> bool {
-    get(pool, LAYOUT_SHOW_TAGS)
-        .await
-        .ok()
-        .flatten()
-        .map(|v| v.trim() != "false")
-        .unwrap_or(true)
-}
-
-pub async fn layout_show_date(pool: &Pool) -> bool {
-    get(pool, LAYOUT_SHOW_DATE)
-        .await
-        .ok()
-        .flatten()
-        .map(|v| v.trim() != "false")
-        .unwrap_or(true)
-}
-
-pub async fn layout_show_author(pool: &Pool) -> bool {
-    get(pool, LAYOUT_SHOW_AUTHOR)
-        .await
-        .ok()
-        .flatten()
-        .map(|v| v.trim() != "false")
-        .unwrap_or(true)
-}
-
 pub async fn home_sections(pool: &Pool) -> String {
     get(pool, HOME_SECTIONS)
         .await
@@ -720,45 +647,6 @@ mod tests {
             .unwrap();
         let overrides = get_site_overrides(&pool).await.unwrap();
         assert_eq!(overrides.title.as_deref(), Some("User Title"));
-    }
-
-    #[tokio::test]
-    async fn test_layout_max_width_default() {
-        let pool = init_in_memory().await.unwrap();
-        assert_eq!(layout_max_width(&pool).await, 48);
-    }
-
-    #[tokio::test]
-    async fn test_layout_max_width_custom_value() {
-        let pool = init_in_memory().await.unwrap();
-        set(&pool, LAYOUT_MAX_WIDTH, "72").await.unwrap();
-        assert_eq!(layout_max_width(&pool).await, 72);
-    }
-
-    #[tokio::test]
-    async fn test_layout_sticky_nav_default() {
-        let pool = init_in_memory().await.unwrap();
-        assert!(!layout_sticky_nav(&pool).await);
-    }
-
-    #[tokio::test]
-    async fn test_layout_sticky_nav_enabled() {
-        let pool = init_in_memory().await.unwrap();
-        set(&pool, LAYOUT_STICKY_NAV, "true").await.unwrap();
-        assert!(layout_sticky_nav(&pool).await);
-    }
-
-    #[tokio::test]
-    async fn test_layout_grid_min_width_default() {
-        let pool = init_in_memory().await.unwrap();
-        assert_eq!(layout_grid_min_width(&pool).await, 16);
-    }
-
-    #[tokio::test]
-    async fn test_layout_grid_min_width_custom() {
-        let pool = init_in_memory().await.unwrap();
-        set(&pool, LAYOUT_GRID_MIN_WIDTH, "20").await.unwrap();
-        assert_eq!(layout_grid_min_width(&pool).await, 20);
     }
 
     #[tokio::test]
