@@ -48,6 +48,24 @@ export interface UpdateSpace {
   git_remote?: string
 }
 
+/** A landing-page section block (space Portal editor). Free-form props ride
+ *  alongside `type`; the engine validates the type and the allocation props
+ *  (`limit`, `sidebar_count`). */
+export type SpaceSection = { type: string } & Record<string, unknown>
+
+/** The generated SpaceInfo omits `sections` — the Rust struct skips it from
+ *  the schema (toml-valued props have no JsonSchema impl), but the wire
+ *  response carries it. Intersect when reading a space's landing sections. */
+export type SpaceWithSections = import('./generated').SpaceInfo & { sections?: SpaceSection[] }
+
+/** One entry of GET /api/spaces/section-types — the space landing-page
+ *  section vocabulary (same shape as the home-sections catalog). */
+export interface SpaceSectionTypeDef {
+  name: string
+  label: string
+  fields: { name: string; label: string; field_type: string; default?: unknown }[]
+}
+
 /** Narrow payload for the per-space space-admin settings endpoint.
  *  Intentionally omits infrastructure fields (git_remote, backend_name)
  *  and space_type — only a system admin may change those via PUT /spaces/{slug}. */
@@ -60,6 +78,7 @@ export interface SpaceSettingsUpdate {
   default_license?: string
   // Presentation — how this space's card/landing render (space-admin territory).
   layout?: string
+  sections?: SpaceSection[]
   cover?: string
   cover_display?: string
   cover_remix_id?: number

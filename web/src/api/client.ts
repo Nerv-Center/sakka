@@ -1,5 +1,5 @@
 import type {
-  CreateSpace, UpdateSpace, SpaceSettingsUpdate,
+  CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
@@ -148,6 +148,12 @@ export function updateSpaceSettings(slug: string, data: SpaceSettingsUpdate): Pr
     method: 'PUT',
     body: JSON.stringify(data),
   })
+}
+
+/** GET /api/spaces/section-types — the static landing-page section vocabulary
+ *  for the space Portal editor (one entry per engine SECTION_TYPE). */
+export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
+  return request('/spaces/section-types')
 }
 
 // --- Categories ---

@@ -76,6 +76,7 @@ export const SPACE_DOMAINS: DomainDef[] = [
   { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
     { title: 'This space', views: [
       { id: 'settings',    label: 'Settings',    icon: 'i-carbon-settings',      path: '' },
+      { id: 'portal',      label: 'Portal',      icon: 'i-carbon-home',          path: '' },
       { id: 'members',     label: 'Members',     icon: 'i-carbon-user-multiple', path: '' },
       { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '' },
     ] },

@@ -122,6 +122,19 @@ describe('spaceViewPath', () => {
   })
 })
 
+describe('space portal view', () => {
+  it('SPACE_DOMAINS admin group includes the portal view', () => {
+    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
+    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+    expect(ids).toContain('portal')
+  })
+
+  it('resolveNav maps /s/tech/portal to the space admin domain', () => {
+    const nav = resolveNav('/s/tech/portal', undefined)
+    expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'portal', space: 'tech' })
+  })
+})
+
 describe('space invitations view', () => {
   it('SPACE_DOMAINS admin group includes the invitations view', () => {
     const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
