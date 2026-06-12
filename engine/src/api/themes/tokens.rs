@@ -620,6 +620,8 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_custom: None,
         }
     }
 

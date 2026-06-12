@@ -47,6 +47,32 @@ struct SpaceNav {
     base_path: String,
 }
 
+/// The three card-composition axes for a `cover_display="custom"` space, parsed
+/// from the per-space `card_custom` JSON blob and serialized onto `SpaceView.cc`
+/// so the template branches on `sb.cc.background` / `.title` / `.description`.
+#[derive(Serialize)]
+struct CardCustomAxes {
+    background: String,
+    title: String,
+    description: String,
+}
+
+/// Parse a space's `card_custom` blob into its axes; missing/invalid → safe
+/// defaults (gradient background, plain title, no description).
+fn card_custom_axes(card_custom: Option<&str>) -> CardCustomAxes {
+    let v: serde_json::Value = card_custom
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let pick = |key: &str, default: &str| {
+        v.get(key).and_then(|x| x.as_str()).unwrap_or(default).to_string()
+    };
+    CardCustomAxes {
+        background: pick("background", "gradient"),
+        title: pick("title", "plain"),
+        description: pick("description", "hidden"),
+    }
+}
+
 #[derive(Serialize)]
 struct SpaceView {
     name: String,
@@ -57,6 +83,8 @@ struct SpaceView {
     space_type: String,
     latest_post: Option<PostPreview>,
     cover: String,
+    cover_video: String,
+    cc: CardCustomAxes,
     cover_display: String,
     cover_focal: String,
     /// The space's theme — drives which hub card the home dispatches to
@@ -715,6 +743,8 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "blog".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
+            cover_video: data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -748,6 +778,8 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "wiki".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
+            cover_video: data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -781,6 +813,8 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             space_type: "notes".to_string(),
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
+            cover_video: data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -872,6 +906,8 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 space_type: data.config.space_type.clone(),
                 latest_post: latest_post_preview(graph, *sub_id),
                 cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cc: card_custom_axes(data.config.card_custom.as_deref()),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
                 theme: data.config.theme.clone().unwrap_or_default(),
@@ -1152,6 +1188,8 @@ fn render_blog_space_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -1239,6 +1277,8 @@ fn render_wiki_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -1342,6 +1382,8 @@ fn render_notes_index(
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -2095,6 +2137,8 @@ mod tests {
             space_type: "blog".into(),
             latest_post: None,
             cover: String::new(),
+            cover_video: String::new(),
+            cc: card_custom_axes(None),
             cover_display: "dominant".into(),
             cover_focal: String::new(),
             theme: "terminal".into(),

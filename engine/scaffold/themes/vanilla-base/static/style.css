@@ -539,6 +539,109 @@ main {
     color: rgb(255 255 255 / 70%);
 }
 
+/* ── Custom composable card ───────────────────────────────────────────────
+   Per-space composition (cover_display="custom" + card_custom). Three axes:
+   Background (cc-bg-*), Title (cc-title-*), Description (cc-desc-*). The goo is
+   just one Title option, so it composes onto any background. */
+.space-card--custom {
+    position: relative;
+    display: block;
+    padding: 0;
+    border: none;
+    border-top: none;
+    overflow: hidden;
+    aspect-ratio: 3 / 4;
+    color: #fff;
+}
+.space-card--custom:hover { border: none; transform: translateY(-3px); }
+.space-card-cc-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; display: block; }
+
+/* Background axis */
+.space-card--custom.cc-bg-gradient { background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000)); }
+.space-card--custom.cc-bg-solid { background: #2b2f3a; }
+.space-card--custom.cc-bg-none { background: var(--card-bg); color: var(--fg); }
+
+.space-card-cc-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(180deg, rgb(0 0 0 / 10%), transparent 28%, transparent 58%, rgb(0 0 0 / 60%));
+}
+.space-card--custom.cc-bg-none .space-card-cc-scrim { display: none; }
+
+/* Title axis — top-left. Stays INLINE for the goo: box-decoration-break clones
+   the white box per wrapped line and the goo filter fuses them into one shape;
+   a block/abs element would collapse to a single rectangle. */
+.space-card-cc-titlewrap { position: absolute; top: 0.85rem; left: 0.6rem; right: 2.6rem; z-index: 3; }
+.space-card-cc-title {
+    font-weight: 700;
+    font-size: clamp(1.05rem, 1.1vw + 0.85rem, 1.5rem);
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+    white-space: pre-line;
+}
+.cc-title-plain .space-card-cc-title { color: #fff; text-shadow: 0 1px 10px rgb(0 0 0 / 55%); }
+.cc-bg-none.cc-title-plain .space-card-cc-title { color: var(--fg); text-shadow: none; }
+.cc-title-goo .space-card-cc-title {
+    color: #15110c;
+    background: #fff;
+    padding: 0.1em 0.4em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    filter: url(#sakka-goo);
+}
+
+/* Description axis */
+.space-card-cc-desc { position: absolute; z-index: 3; font-size: 0.82rem; line-height: 1.4; }
+.cc-desc-below .space-card-cc-desc {
+    top: 5.2rem;
+    left: 1rem;
+    right: 2.8rem;
+    color: rgb(255 255 255 / 90%);
+    text-shadow: 0 1px 8px rgb(0 0 0 / 50%);
+}
+.cc-bg-none.cc-desc-below .space-card-cc-desc { color: var(--muted); text-shadow: none; }
+.cc-desc-overlay .space-card-cc-desc {
+    left: 0; right: 0; bottom: 0;
+    padding: 2.2rem 1rem 0.9rem;
+    background: linear-gradient(180deg, transparent, rgb(0 0 0 / 72%));
+    color: rgb(255 255 255 / 92%);
+}
+
+/* Corner arrow + subblog reference */
+.space-card-cc-arrow {
+    position: absolute;
+    top: 0.85rem;
+    right: 0.85rem;
+    z-index: 4;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgb(255 255 255 / 18%);
+    border: 1px solid rgb(255 255 255 / 50%);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    color: #fff;
+    transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+.space-card--custom:hover .space-card-cc-arrow { background: #fff; color: #15110c; transform: rotate(45deg); }
+.cc-bg-none .space-card-cc-arrow { background: var(--card-bg); border-color: var(--border); color: var(--fg); }
+.space-card-cc-ref {
+    position: absolute;
+    left: 0.9rem;
+    bottom: 0.8rem;
+    z-index: 4;
+    font-size: 0.8rem;
+    letter-spacing: 0.02em;
+    color: #fff;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 50%);
+}
+.cc-bg-none .space-card-cc-ref { color: var(--muted); text-shadow: none; }
+.space-card-cc-ref b { font-weight: 700; }
+.cc-desc-overlay .space-card-cc-ref { display: none; }
+
 .space-card-header {
     display: flex;
     align-items: center;

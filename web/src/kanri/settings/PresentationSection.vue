@@ -1,0 +1,233 @@
+<script setup lang="ts">
+/**
+ * Space presentation settings — how this space's card/landing render: layout
+ * preset (blog), cover image, card display style (incl. the Custom composition:
+ * Background / Title / Description axes), cover video, focal-point remix.
+ *
+ * Lives in the space Settings tab next to the registry-driven SettingsSurface;
+ * presentation is a cohesive group with pickers and conditional controls, so it
+ * is a dedicated section rather than registry scalars. Saves through the narrow
+ * space-admin endpoint (updateSpaceSettings) — these fields shape only this
+ * space's own look, never infrastructure.
+ */
+import { ref, watch, onMounted } from 'vue'
+import { updateSpaceSettings, listRemixesForFile } from '@/api/client'
+import type { SpaceInfo } from '@/api/types'
+import { toErrorMessage } from '@/utils/error'
+import SectionCard from '@/components/ui/SectionCard.vue'
+import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import LayoutPicker from '@/components/LayoutPicker.vue'
+
+const props = defineProps<{ space: SpaceInfo }>()
+
+const layout = ref('')
+const cover = ref('')
+const coverDisplay = ref('')
+const coverRemixId = ref<number | null>(null)
+const coverVideo = ref('')
+const ccBackground = ref('gradient')
+const ccTitle = ref('plain')
+const ccDescription = ref('hidden')
+
+const coverRemixes = ref<{ id: number; label: string }[]>([])
+const showCoverPicker = ref(false)
+const showVideoPicker = ref(false)
+const saving = ref(false)
+const savedFlash = ref(false)
+const error = ref('')
+
+onMounted(() => {
+  layout.value = props.space.layout ?? ''
+  cover.value = props.space.cover ?? ''
+  coverDisplay.value = props.space.cover_display ?? ''
+  coverRemixId.value = props.space.cover_remix_id ?? null
+  coverVideo.value = props.space.cover_video ?? ''
+  try {
+    const cc = props.space.card_custom ? JSON.parse(props.space.card_custom) : {}
+    ccBackground.value = cc.background ?? 'gradient'
+    ccTitle.value = cc.title ?? 'plain'
+    ccDescription.value = cc.description ?? 'hidden'
+  } catch { /* malformed blob → keep defaults */ }
+})
+
+watch(cover, async (file) => {
+  if (!file) { coverRemixes.value = []; coverRemixId.value = null; return }
+  try {
+    const r = await listRemixesForFile(file)
+    coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || 'Untitled' }))
+  } catch { coverRemixes.value = [] }
+}, { immediate: true })
+
+async function save() {
+  saving.value = true
+  error.value = ''
+  try {
+    await updateSpaceSettings(props.space.slug, {
+      layout: layout.value,
+      cover: cover.value,
+      cover_display: coverDisplay.value,
+      cover_remix_id: coverRemixId.value ?? 0,
+      cover_video: (coverDisplay.value === 'custom' && ccBackground.value === 'video') ? coverVideo.value : '',
+      card_custom: coverDisplay.value === 'custom'
+        ? JSON.stringify({ background: ccBackground.value, title: ccTitle.value, description: ccDescription.value })
+        : '',
+    })
+    savedFlash.value = true
+    setTimeout(() => { savedFlash.value = false }, 1800)
+  } catch (e) {
+    error.value = toErrorMessage(e, 'Failed to save presentation settings')
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="presentation" data-testid="kanri-presentation-section">
+    <SectionCard>
+      <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Presentation</h3>
+      <div class="space-y-3">
+        <div v-if="props.space.space_type === 'blog'">
+          <label class="text-xs text-admin-muted block mb-1">Layout</label>
+          <LayoutPicker v-model="layout" />
+        </div>
+
+        <div>
+          <label class="text-xs text-admin-muted block mb-1">Cover Image</label>
+          <div v-if="cover" class="space-y-2">
+            <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
+              <img :src="`/media/${cover}`" :alt="cover" class="w-full h-32 object-cover" />
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-admin-muted truncate">{{ cover }}</span>
+              <button
+                class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
+                @click="cover = ''"
+              >Remove</button>
+            </div>
+          </div>
+          <button
+            class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
+            @click="showCoverPicker = true"
+          >
+            {{ cover ? 'Change cover' : 'Choose from media' }}
+          </button>
+        </div>
+
+        <div>
+          <label class="text-xs text-admin-muted block mb-1">Card Display</label>
+          <select
+            v-model="coverDisplay"
+            class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
+            data-testid="presentation-card-display"
+          >
+            <option value="">Theme default</option>
+            <option value="dominant">Dominant — large image, text below</option>
+            <option value="glass">Glass — frosted overlay on image</option>
+            <option value="custom">Custom — compose background, title &amp; description</option>
+            <option value="banner">Banner — compact image band</option>
+            <option value="tint">Tint — accent color overlay</option>
+            <option value="cutout">Cutout — circular crop</option>
+            <option value="none">None — text only</option>
+          </select>
+        </div>
+
+        <template v-if="coverDisplay === 'custom'">
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Background</label>
+            <select v-model="ccBackground" class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface">
+              <option value="none">None — plain card</option>
+              <option value="solid">Solid</option>
+              <option value="gradient">Gradient (accent)</option>
+              <option value="image">Image cover</option>
+              <option value="video">Video cover</option>
+            </select>
+          </div>
+          <div v-if="ccBackground === 'video'">
+            <label class="text-xs text-admin-muted block mb-1">Cover Video (loops; the cover image is its poster)</label>
+            <div v-if="coverVideo" class="flex items-center justify-between mb-1.5">
+              <span class="text-xs text-admin-muted truncate">{{ coverVideo }}</span>
+              <button class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0" @click="coverVideo = ''">Remove</button>
+            </div>
+            <button
+              class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
+              @click="showVideoPicker = true"
+            >
+              {{ coverVideo ? 'Change video' : 'Choose video from media' }}
+            </button>
+          </div>
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Title</label>
+            <select v-model="ccTitle" class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface">
+              <option value="plain">Plain</option>
+              <option value="goo">Goo highlight</option>
+            </select>
+            <p v-if="ccTitle === 'goo' && ccBackground === 'none'" class="text-[10px] text-amber-600 mt-1">
+              Goo reads best over a media, solid, or gradient background.
+            </p>
+          </div>
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Description</label>
+            <select v-model="ccDescription" class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface">
+              <option value="hidden">Hidden</option>
+              <option value="below">Below title</option>
+              <option value="overlay">Bottom overlay</option>
+            </select>
+          </div>
+        </template>
+
+        <div v-if="cover">
+          <label class="text-xs text-admin-muted block mb-1">Focal Point Remix</label>
+          <div class="flex items-center gap-2">
+            <select
+              v-model.number="coverRemixId"
+              class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
+            >
+              <option :value="null">None (center)</option>
+              <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
+            </select>
+            <router-link
+              :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
+              class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
+            >Edit</router-link>
+          </div>
+          <p v-if="coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
+            No remixes yet —
+            <router-link
+              :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
+              class="text-admin-accent hover:text-admin-accent"
+            >create one</router-link>
+          </p>
+        </div>
+
+        <div class="flex items-center gap-3 pt-1">
+          <button
+            class="text-xs px-3.5 py-1.5 rounded-md bg-admin-accent text-white border-none cursor-pointer disabled:opacity-50"
+            :disabled="saving"
+            data-testid="presentation-save"
+            @click="save"
+          >
+            {{ saving ? 'Saving…' : 'Save presentation' }}
+          </button>
+          <span v-if="savedFlash" class="text-xs text-green-600">Saved.</span>
+          <span v-if="error" class="text-xs text-red-500">{{ error }}</span>
+        </div>
+      </div>
+    </SectionCard>
+
+    <MediaPickerModal
+      v-if="showCoverPicker"
+      @select="(url: string) => { cover = url.split('/').pop()!; showCoverPicker = false }"
+      @close="showCoverPicker = false"
+    />
+    <MediaPickerModal
+      v-if="showVideoPicker"
+      @select="(url: string) => { coverVideo = url.split('/').pop()!; showVideoPicker = false }"
+      @close="showVideoPicker = false"
+    />
+  </div>
+</template>
+
+<style scoped>
+.presentation { padding: 0 28px; max-width: 720px; }
+</style>

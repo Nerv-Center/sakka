@@ -1979,6 +1979,8 @@ mod serve_media_gate_tests {
             backend_name:     None,
             git_remote:       None,
             sections_json:    None,
+            cover_video:      None,
+            card_custom:      None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2025,6 +2027,8 @@ mod serve_media_gate_tests {
             backend_name:     None,
             git_remote:       None,
             sections_json:    None,
+            cover_video:      None,
+            card_custom:      None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2095,6 +2099,8 @@ mod serve_media_gate_tests {
             backend_name:       None,
             git_remote:         None,
             sections_json:      None,
+            cover_video:        None,
+            card_custom:        None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 

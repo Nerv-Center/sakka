@@ -21,13 +21,20 @@ pub struct SpaceRow {
     pub backend_name: Option<String>,
     /// Codename from git_remotes table. NULL = local-only (no git push).
     pub git_remote: Option<String>,
+    /// Optional looping video cover (media filename). The `cover` image
+    /// doubles as its poster/fallback. NULL = image-only cover.
+    pub cover_video: Option<String>,
+    /// JSON-string blob holding a card composition for this space.
+    /// NULL = no custom card layout.
+    pub card_custom: Option<String>,
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
-                default_license, sort_order, backend_name, git_remote
+                default_license, sort_order, backend_name, git_remote, cover_video,
+                card_custom
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -38,7 +45,8 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
-                default_license, sort_order, backend_name, git_remote
+                default_license, sort_order, backend_name, git_remote, cover_video,
+                card_custom
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -50,8 +58,9 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_display, cover_remix_id, visibility,
-            default_visibility, default_license, sort_order, backend_name, git_remote)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"),
+            default_visibility, default_license, sort_order, backend_name, git_remote,
+            cover_video, card_custom)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -69,6 +78,8 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(row.sort_order)
     .bind(&row.backend_name)
     .bind(&row.git_remote)
+    .bind(&row.cover_video)
+    .bind(&row.card_custom)
     .execute(pool)
     .await?;
     Ok(())
@@ -80,8 +91,8 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
             layout = $5, sections_json = $6, cover = $7, cover_display = $8,
             cover_remix_id = $9, visibility = $10, default_visibility = $11,
             default_license = $12, sort_order = $13, backend_name = $14,
-            git_remote = $15
-         WHERE slug = $16"),
+            git_remote = $15, cover_video = $16, card_custom = $17
+         WHERE slug = $18"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -98,6 +109,8 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(row.sort_order)
     .bind(&row.backend_name)
     .bind(&row.git_remote)
+    .bind(&row.cover_video)
+    .bind(&row.card_custom)
     .bind(slug)
     .execute(pool)
     .await?;
@@ -221,6 +234,8 @@ pub async fn ingest_from_filesystem(
             sort_order: 0,
             backend_name,
             git_remote: None,
+            cover_video: None,
+            card_custom: None,
         };
         insert(pool, &row).await?;
         spaces_added += 1;
@@ -307,6 +322,8 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_custom: None,
         }
     }
 
@@ -412,6 +429,43 @@ mod tests {
 
         let changed = update_cover_refs(&pool, "old-photo.jpg", "new-photo.jpg").await.unwrap();
         assert_eq!(changed, 0);
+    }
+
+    #[tokio::test]
+    async fn cover_video_round_trip() {
+        let pool = setup().await;
+        let mut space = test_space("blog", "Blog");
+        space.cover = Some("poster.jpg".into());
+        space.cover_video = Some("loop.webm".into());
+        insert(&pool, &space).await.unwrap();
+
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(fetched.cover.as_deref(), Some("poster.jpg"));
+        assert_eq!(fetched.cover_video.as_deref(), Some("loop.webm"));
+
+        // Clearing the video keeps the image poster.
+        space.cover_video = None;
+        update(&pool, "blog", &space).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert!(fetched.cover_video.is_none());
+        assert_eq!(fetched.cover.as_deref(), Some("poster.jpg"));
+    }
+
+    #[tokio::test]
+    async fn card_custom_round_trip() {
+        let pool = setup().await;
+        let mut space = test_space("blog", "Blog");
+        space.card_custom = Some(r#"{"layout":"grid","cols":3}"#.into());
+        insert(&pool, &space).await.unwrap();
+
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert_eq!(fetched.card_custom.as_deref(), Some(r#"{"layout":"grid","cols":3}"#));
+
+        // Clearing card_custom sets it back to NULL.
+        space.card_custom = None;
+        update(&pool, "blog", &space).await.unwrap();
+        let fetched = get(&pool, "blog").await.unwrap().unwrap();
+        assert!(fetched.card_custom.is_none());
     }
 
     #[tokio::test]
@@ -558,6 +612,8 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_custom: None,
         };
         insert(&pool, &space).await.unwrap();
         let fetched = get(&pool, "minimal").await.unwrap().unwrap();
@@ -566,6 +622,8 @@ mod tests {
         assert!(fetched.layout.is_none());
         assert!(fetched.sections_json.is_none());
         assert!(fetched.cover.is_none());
+        assert!(fetched.cover_video.is_none());
+        assert!(fetched.card_custom.is_none());
         assert!(fetched.git_remote.is_none());
     }
 

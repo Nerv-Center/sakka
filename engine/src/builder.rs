@@ -1498,6 +1498,8 @@ pub async fn build_async(
                 cover: sr.cover.clone(),
                 cover_display: sr.cover_display.clone(),
                 cover_focal,
+                cover_video: sr.cover_video.clone(),
+                card_custom: sr.card_custom.clone(),
                 visibility: sr.visibility.clone(),
                 default_visibility: sr.default_visibility.clone(),
                 default_license: sr.default_license.clone(),

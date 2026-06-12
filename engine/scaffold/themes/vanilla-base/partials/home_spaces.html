@@ -2,7 +2,22 @@
     <div class="space-grid">
     {% set_global first_cover = true %}
     {% for sb in section.spaces %}
-        {% if sb.theme and card_specs[sb.theme] %}
+        {% if sb.cover_display == "custom" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--custom cc-bg-{{ sb.cc.background }} cc-title-{{ sb.cc.title }} cc-desc-{{ sb.cc.description }}" data-type="{{ sb.space_type }}">
+            {% if sb.cc.background == "video" and sb.cover_video %}
+            <video class="space-card-cc-media" src="/media/{{ sb.cover_video }}" loop muted playsinline preload="metadata"{% if sb.cover %} poster="/media/{{ sb.cover }}"{% endif %}></video>
+            {% elif sb.cc.background == "image" and sb.cover %}
+            <img class="space-card-cc-media" src="/media/{{ sb.cover }}" alt="{{ sb.name }}" loading="lazy">
+            {% endif %}
+            <span class="space-card-cc-scrim"></span>
+            <span class="space-card-cc-titlewrap"><span class="space-card-cc-title">{% if sb.latest_post %}{{ sb.latest_post.title }}{% else %}{{ sb.name }}{% endif %}</span></span>
+            {% if sb.cc.description != "hidden" and sb.description %}
+            <span class="space-card-cc-desc">{{ sb.description }}</span>
+            {% endif %}
+            <span class="space-card-cc-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></span>
+            <span class="space-card-cc-ref"><b>{{ sb.name }}</b>{% if sb.latest_post %} &middot; {{ sb.latest_post.date }}{% endif %}</span>
+        </a>
+        {% elif sb.theme and card_specs[sb.theme] %}
         {% set card = card_specs[sb.theme] %}
         {% include "partials/cards/card.html" %}
         {% elif sb.cover and sb.cover_display == "glass" %}

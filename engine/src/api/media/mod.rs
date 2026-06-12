@@ -1014,6 +1014,8 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_custom: None,
         }
     }
 
@@ -1128,6 +1130,8 @@ mod tests {
             cover_remix_id: None, visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             sections_json: None,
+            cover_video: None,
+            card_custom: None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let user_id = sakka_db::users::create(
@@ -1190,6 +1194,8 @@ mod tests {
             cover_remix_id: None, visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             sections_json: None,
+            cover_video: None,
+            card_custom: None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let alice_id = sakka_db::users::create(

@@ -39,6 +39,8 @@ export interface UpdateSpace {
   cover?: string
   cover_display?: string
   cover_remix_id?: number
+  cover_video?: string
+  card_custom?: string
   visibility?: string
   default_visibility?: string
   default_license?: string
@@ -56,6 +58,13 @@ export interface SpaceSettingsUpdate {
   theme?: string
   default_visibility?: string
   default_license?: string
+  // Presentation — how this space's card/landing render (space-admin territory).
+  layout?: string
+  cover?: string
+  cover_display?: string
+  cover_remix_id?: number
+  cover_video?: string
+  card_custom?: string
 }
 
 // --- Categories ---

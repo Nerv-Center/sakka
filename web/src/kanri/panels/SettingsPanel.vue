@@ -10,6 +10,7 @@
  */
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
+import PresentationSection from '@/kanri/settings/PresentationSection.vue'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
@@ -20,6 +21,7 @@ const { isAdmin } = useAuth()
   <div class="settings">
     <template v-if="canManage">
       <SettingsSurface :scope="props.space" />
+      <PresentationSection :space="props.space" />
 
       <!-- System-admin only: cross-link to the infra/lifecycle console. -->
       <!-- A space-admin who is not a system admin has no business on that route. -->

@@ -2335,6 +2335,8 @@ mod tests {
             sort_order:          0,
             backend_name:        None,
             git_remote:          Some("test-codename".into()),
+            cover_video:         None,
+            card_custom:         None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 
@@ -2427,6 +2429,8 @@ mod tests {
             sort_order:          0,
             backend_name:        None,
             git_remote:          None,  // <-- no codename
+            cover_video:         None,
+            card_custom:         None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 

@@ -9,6 +9,12 @@
         "null"
       ]
     },
+    "card_custom": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "cover": {
       "type": [
         "string",
@@ -27,6 +33,12 @@
         "null"
       ],
       "format": "int64"
+    },
+    "cover_video": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "default_license": {
       "type": [

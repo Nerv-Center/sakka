@@ -18,7 +18,7 @@ pub struct SpaceConfig {
     /// Cover image filename (from media library) shown as hero banner.
     #[serde(default)]
     pub cover: Option<String>,
-    /// Cover display mode on space cards: "banner", "dominant", or "glass".
+    /// Cover display mode on space cards (one of COVER_DISPLAY_MODES).
     /// Defaults to "dominant".
     #[serde(default)]
     pub cover_display: Option<String>,
@@ -26,6 +26,13 @@ pub struct SpaceConfig {
     /// Set by the builder from the remix's transforms. Not stored in TOML.
     #[serde(default, skip_serializing)]
     pub cover_focal: Option<String>,
+    /// Optional looping video cover (media filename). The `cover` image is its
+    /// poster/fallback. Used by the "custom" card's video background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_video: Option<String>,
+    /// JSON-string blob holding a card composition for this space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_custom: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
@@ -62,7 +69,7 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "dominant", "glass", "tint"];
+pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "dominant", "glass", "tint"];
 
 pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
     // Space override takes priority
@@ -225,6 +232,8 @@ mod tests {
             cover: None,
             cover_display: None,
             cover_focal: None,
+            cover_video: None,
+            card_custom: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -247,6 +256,8 @@ mod tests {
             cover: None,
             cover_display: None,
             cover_focal: None,
+            cover_video: None,
+            card_custom: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -269,6 +280,8 @@ mod tests {
             cover: None,
             cover_display: None,
             cover_focal: None,
+            cover_video: None,
+            card_custom: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -291,6 +304,8 @@ mod tests {
             cover: None,
             cover_display: None,
             cover_focal: None,
+            cover_video: None,
+            card_custom: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -398,6 +413,8 @@ default_visibility = "unlisted"
             cover: None,
             cover_display: None,
             cover_focal: None,
+            cover_video: None,
+            card_custom: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,

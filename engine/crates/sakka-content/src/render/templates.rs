@@ -300,6 +300,110 @@ mod render_tests {
         assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
     }
 
+    /// The custom composable card: `cover_display="custom"` wins over the theme
+    /// identity card and composes three independent axes (Background / Title /
+    /// Description) from the `cc` blob — a video background + goo title on one,
+    /// an image background + plain title + shown description on the other.
+    #[test]
+    fn home_spaces_custom_card_composes_axes() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir)
+            .join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("failed to load vanilla-base theme");
+
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "" },
+            "card_specs": scaffold_card_specs(&themes_dir),
+            "section": { "spaces": [
+                {
+                    "name": "The Reel",
+                    "slug": "reel",
+                    "base_path": "/b/reel",
+                    "description": "should stay hidden",
+                    "post_count": 4,
+                    "space_type": "blog",
+                    "theme": "terminal",
+                    "cover": "poster.jpg",
+                    "cover_video": "loop.webm",
+                    "cover_display": "custom",
+                    "cc": { "background": "video", "title": "goo", "description": "hidden" },
+                    "latest_post": { "title": "A field guide to things that move", "date": "2026-06-12" }
+                },
+                {
+                    "name": "Field Notes",
+                    "slug": "field",
+                    "base_path": "/b/field",
+                    "description": "A field journal",
+                    "post_count": 2,
+                    "space_type": "blog",
+                    "theme": "",
+                    "cover": "grass.jpg",
+                    "cover_video": "",
+                    "cover_display": "custom",
+                    "cc": { "background": "image", "title": "plain", "description": "below" },
+                    "latest_post": { "title": "Why the best playlists still tell a story", "date": "2026-06-10" }
+                }
+            ]}
+        });
+        let ctx = Context::from_serialize(&ctx_value)
+            .expect("failed to build tera context");
+        let out = engine
+            .render("vanilla-base", "partials/home_spaces.html", &ctx)
+            .expect("render failed");
+
+        // Both spaces render via the custom branch, overriding the theme card.
+        assert_eq!(
+            out.matches("space-card--custom").count(),
+            2,
+            "expected two custom cards; got:\n{out}"
+        );
+        assert!(
+            !out.contains("space-card--terminal"),
+            "cover_display=custom must win over the theme identity card; got:\n{out}"
+        );
+
+        // Card 1 — video background + goo title: the axis classes, a looping muted
+        // video sourced from cover_video with the image cover as poster, the goo span.
+        assert!(
+            out.contains("cc-bg-video") && out.contains("cc-title-goo"),
+            "video + goo axis classes missing; got:\n{out}"
+        );
+        assert!(
+            out.contains(r#"src="/media/loop.webm""#) && out.contains("loop muted playsinline"),
+            "video background should render a looping muted video; got:\n{out}"
+        );
+        assert!(
+            out.contains(r#"poster="/media/poster.jpg""#),
+            "the image cover should be the video poster; got:\n{out}"
+        );
+        assert!(
+            out.contains("space-card-cc-title") && out.contains("A field guide to things that move"),
+            "the entry title should sit in the goo title span; got:\n{out}"
+        );
+
+        // Card 2 — image background + plain title + shown (below) description.
+        assert!(
+            out.contains("cc-bg-image") && out.contains("cc-title-plain") && out.contains("cc-desc-below"),
+            "image + plain + below-desc axis classes missing; got:\n{out}"
+        );
+        assert!(
+            out.contains(r#"src="/media/grass.jpg""#),
+            "image background should render the cover img; got:\n{out}"
+        );
+        assert!(
+            out.contains("A field journal"),
+            "a shown (below) description should render; got:\n{out}"
+        );
+
+        // The description=hidden card must not leak its description text.
+        assert!(
+            !out.contains("should stay hidden"),
+            "a hidden description must not render; got:\n{out}"
+        );
+        assert!(out.contains("Field Notes"), "subblog reference name missing");
+    }
+
     /// The generic card resolves each slot's source over the fixed enum and
     /// surfaces only the declared public fields — and suppresses an empty value
     /// (no description / no latest post → no empty span). Also exercises Tera's

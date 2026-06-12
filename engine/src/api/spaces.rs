@@ -28,6 +28,8 @@ pub struct SpaceInfo {
     cover: Option<String>,
     cover_display: Option<String>,
     cover_remix_id: Option<i64>,
+    cover_video: Option<String>,
+    card_custom: Option<String>,
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -52,6 +54,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         cover: row.cover,
         cover_display: row.cover_display,
         cover_remix_id: row.cover_remix_id,
+        cover_video: row.cover_video,
+        card_custom: row.card_custom,
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
@@ -136,6 +140,8 @@ pub struct CreateSpace {
     cover: Option<String>,
     cover_display: Option<String>,
     cover_remix_id: Option<i64>,
+    cover_video: Option<String>,
+    card_custom: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -164,6 +170,9 @@ pub async fn create(
     if let Some(ref cover) = payload.cover {
         if !cover.is_empty() { validate_media_filename(cover)?; }
     }
+    if let Some(ref cover_video) = payload.cover_video {
+        if !cover_video.is_empty() { validate_media_filename(cover_video)?; }
+    }
 
     // Write theme to theme_assignments (single source of truth), not the row.
     if let Some(ref theme) = payload.theme {
@@ -189,6 +198,8 @@ pub async fn create(
         sort_order: 0,
         backend_name: None,
         git_remote: None,
+        cover_video: payload.cover_video,
+        card_custom: payload.card_custom,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
@@ -240,6 +251,8 @@ pub struct UpdateSpace {
     cover: Option<String>,
     cover_display: Option<String>,
     cover_remix_id: Option<i64>,
+    cover_video: Option<String>,
+    card_custom: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -290,6 +303,13 @@ pub async fn update(
     }
     if let Some(cd) = payload.cover_display {
         row.cover_display = if cd.is_empty() { None } else { Some(cd) };
+    }
+    if let Some(cv) = payload.cover_video {
+        if !cv.is_empty() { validate_media_filename(&cv)?; }
+        row.cover_video = if cv.is_empty() { None } else { Some(cv) };
+    }
+    if let Some(cc) = payload.card_custom {
+        row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     // cover_remix_id: 0 or absent = clear, positive = set
     if let Some(rid) = payload.cover_remix_id {
@@ -364,7 +384,7 @@ pub async fn update(
 /// `PUT /api/spaces/{slug}` endpoint. The exclusion is structural (not a
 /// runtime gate): a per-space space-admin's request body is parsed into this
 /// type, so it is UNCOMPILABLE to include those fields in such a request.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct SpaceSettingsUpdate {
     pub name: Option<String>,
     pub description: Option<String>,
@@ -372,15 +392,24 @@ pub struct SpaceSettingsUpdate {
     pub theme: Option<String>,
     pub default_visibility: Option<String>,
     pub default_license: Option<String>,
+    // Presentation: how this space's card/landing render. Space-admin territory —
+    // it affects only this space's own look, never infrastructure.
+    pub layout: Option<String>,
+    pub cover: Option<String>,
+    pub cover_display: Option<String>,
+    pub cover_remix_id: Option<i64>,
+    pub cover_video: Option<String>,
+    pub card_custom: Option<String>,
 }
 
 /// `PUT /api/spaces/{slug}/settings`
 ///
 /// A per-space space-admin (or system admin) updates their OWN space's everyday
-/// settings — name, description, visibility, theme, default_visibility,
-/// default_license. Infrastructure fields (`git_remote`, `backend_name`) and
-/// `space_type` are intentionally absent from `SpaceSettingsUpdate`; they can
-/// only be changed via the full `PUT /api/spaces/{slug}` (system admin only).
+/// settings — identity (name, description, visibility, theme, defaults) and
+/// presentation (layout, cover image/video/display, custom card composition).
+/// Infrastructure fields (`git_remote`, `backend_name`) and `space_type` are
+/// intentionally absent from `SpaceSettingsUpdate`; they can only be changed
+/// via the full `PUT /api/spaces/{slug}` (system admin only).
 pub async fn update_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -416,6 +445,27 @@ pub async fn update_settings(
     }
     if let Some(dl) = payload.default_license {
         row.default_license = if dl.is_empty() { None } else { Some(dl) };
+    }
+    // Presentation fields — same clear-on-empty semantics as the full handler.
+    if let Some(layout) = payload.layout {
+        row.layout = if layout.is_empty() { None } else { Some(layout) };
+    }
+    if let Some(cover) = payload.cover {
+        if !cover.is_empty() { validate_media_filename(&cover)?; }
+        row.cover = if cover.is_empty() { None } else { Some(cover) };
+    }
+    if let Some(cd) = payload.cover_display {
+        row.cover_display = if cd.is_empty() { None } else { Some(cd) };
+    }
+    if let Some(rid) = payload.cover_remix_id {
+        row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
+    }
+    if let Some(cv) = payload.cover_video {
+        if !cv.is_empty() { validate_media_filename(&cv)?; }
+        row.cover_video = if cv.is_empty() { None } else { Some(cv) };
+    }
+    if let Some(cc) = payload.card_custom {
+        row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
@@ -476,6 +526,8 @@ mod tests {
                 cover: None,
                 cover_display: None,
                 cover_remix_id: None,
+                cover_video: None,
+                card_custom: None,
                 visibility: None,
                 default_visibility: None,
                 default_license: None,
@@ -485,6 +537,61 @@ mod tests {
         .expect("create space must succeed")
         .0
         .slug
+    }
+
+    /// The full `update` handler (system admin, used by the space editor) sets a
+    /// video cover for the highlight card, persists it, and clears it on empty.
+    #[tokio::test]
+    async fn update_sets_and_clears_cover_video() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space = create_space_as_admin(&state, admin_id, "reel").await;
+
+        let resp = update(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space.clone()),
+            Json(UpdateSpace {
+                name: None, description: None, theme: None, space_type: None,
+                layout: None, sections: None,
+                cover: Some("poster.jpg".into()),
+                cover_display: Some("custom".into()),
+                cover_remix_id: None,
+                cover_video: Some("loop.webm".into()),
+                card_custom: None,
+                visibility: None, default_visibility: None, default_license: None,
+                backend_name: None, git_remote: None,
+            }),
+        )
+        .await
+        .expect("update must succeed");
+        assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
+        assert_eq!(resp.0.cover_display.as_deref(), Some("custom"));
+
+        // Persisted on the row.
+        let row = sakka_db::spaces::get(&state.pool, &space).await.unwrap().unwrap();
+        assert_eq!(row.cover_video.as_deref(), Some("loop.webm"));
+
+        // An empty string clears the video but leaves the image cover (poster).
+        let resp2 = update(
+            State(state.clone()),
+            Extension(admin_auth(admin_id)),
+            Path(space.clone()),
+            Json(UpdateSpace {
+                name: None, description: None, theme: None, space_type: None,
+                layout: None, sections: None, cover: None,
+                cover_display: None, cover_remix_id: None,
+                cover_video: Some(String::new()),
+                card_custom: None,
+                visibility: None, default_visibility: None, default_license: None,
+                backend_name: None, git_remote: None,
+            }),
+        )
+        .await
+        .expect("clear update must succeed");
+        assert_eq!(resp2.0.cover_video, None);
+        assert_eq!(resp2.0.cover.as_deref(), Some("poster.jpg"));
     }
 
     // ── update_settings tests ─────────────────────────────────────────
@@ -509,10 +616,8 @@ mod tests {
             Json(SpaceSettingsUpdate {
                 name: Some("Updated Name".to_string()),
                 description: Some("A new desc".to_string()),
-                visibility: None,
-                theme: None,
-                default_visibility: None,
                 default_license: Some("CC-BY-4.0".to_string()),
+                ..Default::default()
             }),
         )
         .await
@@ -521,6 +626,76 @@ mod tests {
         assert_eq!(resp.0.name, "Updated Name");
         assert_eq!(resp.0.description, Some("A new desc".to_string()));
         assert_eq!(resp.0.default_license, Some("CC-BY-4.0".to_string()));
+    }
+
+    /// Presentation fields (layout, cover image/video/display, custom card) are
+    /// settable by a PLAIN space-admin through the narrow settings endpoint —
+    /// they shape only this space's own look. Regression for the gap where they
+    /// were stranded on the instance-admin-only space console.
+    #[tokio::test]
+    async fn space_admin_can_update_presentation() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "lookbook").await;
+
+        let sa_id = create_user(&state, "sa-pres", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin")
+            .await
+            .unwrap();
+
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                layout: Some("magazine".to_string()),
+                cover: Some("poster.jpg".to_string()),
+                cover_display: Some("custom".to_string()),
+                cover_video: Some("loop.webm".to_string()),
+                card_custom: Some(r#"{"background":"video","title":"goo","description":"hidden"}"#.to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .expect("space-admin presentation update must succeed");
+
+        assert_eq!(resp.0.layout.as_deref(), Some("magazine"));
+        assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"));
+        assert_eq!(resp.0.cover_display.as_deref(), Some("custom"));
+        assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
+        assert!(resp.0.card_custom.as_deref().unwrap().contains("goo"));
+
+        // Empty strings clear, same as the full handler.
+        let resp = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                cover_video: Some(String::new()),
+                card_custom: Some(String::new()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .expect("clearing presentation must succeed");
+        assert_eq!(resp.0.cover_video, None);
+        assert_eq!(resp.0.card_custom, None);
+        assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"), "untouched fields persist");
+
+        // A malicious media path is rejected at the boundary.
+        let err = update_settings(
+            State(state.clone()),
+            Extension(user_auth(sa_id)),
+            Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                cover: Some("../../etc/passwd".to_string()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -542,11 +717,7 @@ mod tests {
             Path(space_slug.clone()),
             Json(SpaceSettingsUpdate {
                 name: Some("Hacked".to_string()),
-                description: None,
-                visibility: None,
-                theme: None,
-                default_visibility: None,
-                default_license: None,
+                ..Default::default()
             }),
         )
         .await
@@ -576,11 +747,7 @@ mod tests {
             Path(space_b.clone()),
             Json(SpaceSettingsUpdate {
                 name: Some("Trespass".to_string()),
-                description: None,
-                visibility: None,
-                theme: None,
-                default_visibility: None,
-                default_license: None,
+                ..Default::default()
             }),
         )
         .await
@@ -602,11 +769,7 @@ mod tests {
             Path(space_slug.clone()),
             Json(SpaceSettingsUpdate {
                 name: Some("Admin Updated".to_string()),
-                description: None,
-                visibility: None,
-                theme: None,
-                default_visibility: None,
-                default_license: None,
+                ..Default::default()
             }),
         )
         .await
@@ -650,12 +813,9 @@ mod tests {
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
             Json(SpaceSettingsUpdate {
-                name: None,
-                description: None,
-                visibility: None,
-                theme: None,
                 default_visibility: Some("".to_string()),
                 default_license: Some("".to_string()),
+                ..Default::default()
             }),
         )
         .await
@@ -714,11 +874,7 @@ mod tests {
             Path(space_slug.clone()),
             Json(SpaceSettingsUpdate {
                 name: Some("Renamed".to_string()),
-                description: None,
-                visibility: None,
-                theme: None,
-                default_visibility: None,
-                default_license: None,
+                ..Default::default()
             }),
         )
         .await
