@@ -1557,7 +1557,7 @@ pub async fn build_async(
 
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &pool).await?;
+    append_component_vars(&output_dir, &project_dir.join("themes"), &pool).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
@@ -1878,11 +1878,13 @@ pub(crate) async fn resolve_structure_by_theme(
 
 /// Read component config from DB and append CSS custom properties to the
 /// built static/style.css. Idempotent — safe to call on every build.
-pub async fn append_component_vars_pub(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    append_component_vars(output_dir, pool).await
+/// `themes_dir` is the project themes directory (manifests provide each
+/// theme's layout posture defaults).
+pub async fn append_component_vars_pub(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
+    append_component_vars(output_dir, themes_dir, pool).await
 }
 
-async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
+async fn append_component_vars(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
@@ -1894,43 +1896,11 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
             .to_string()
     };
 
-    // ── Layout vars (global, not per-theme) ──────────────────────────
-    let max_width = s::layout_max_width(pool).await;
-    let sticky_nav = s::layout_sticky_nav(pool).await;
-    let grid_min_width = s::layout_grid_min_width(pool).await;
-    let post_width = s::layout_post_width(pool).await;
-    let toc_mode = s::layout_toc(pool).await;
-    let show_tags = s::layout_show_tags(pool).await;
-    let show_date = s::layout_show_date(pool).await;
-    let show_author = s::layout_show_author(pool).await;
-
-    let mut layout_css = format!(
-        "\n/* layout vars — auto-generated */\n\
-         :root {{\n\
-         \t--max-width: {max_width}rem;\n\
-         \t--grid-min-width: {grid_min_width}rem;\n\
-         \t--post-width: {post_width}rem;\n\
-         }}\n"
-    );
-    if sticky_nav {
-        // Stick the HEADER, not the nav: .site-nav is .site-header's only child,
-        // so sticky on it has zero travel inside its own-height parent and
-        // never engages.
-        layout_css.push_str(".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
-    }
-    layout_css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
-    if toc_mode == "none" {
-        layout_css.push_str(".toc-float { display: none !important; }\n");
-    }
-    if !show_tags {
-        layout_css.push_str(".post-header .tags { display: none !important; }\n");
-    }
-    if !show_date {
-        layout_css.push_str(".post-header .post-meta time { display: none !important; }\n");
-    }
-    if !show_author {
-        layout_css.push_str(".post-header .post-author { display: none !important; }\n");
-    }
+    // ── Layout cascade ────────────────────────────────────────────────
+    // One shared instance-override snapshot; each theme below resolves its
+    // own posture (instance override → its manifest [layout] → builtin), so
+    // no theme inherits another theme's look by accident.
+    let layout_ov = s::layout_overrides(pool).await;
 
     // ── Per-theme component vars ─────────────────────────────────────
     // Collect all themes from assignments + the default.
@@ -2062,7 +2032,13 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
             .await?.unwrap_or_default();
 
         let component_css = generate_component_css(&spoiler_cfg, &carousel_cfg, &compare_cfg, &cards_cfg, &shape_cfg, &buttons_cfg);
-        let full_css = format!("{layout_css}{component_css}");
+
+        // This theme's resolved layout posture.
+        let manifest_layout = sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
+            .ok().flatten().and_then(|m| m.layout);
+        let (effective, _) = crate::layout_cascade::resolve_layout(&layout_ov, manifest_layout.as_ref());
+        let theme_layout_css = crate::layout_cascade::layout_css(&effective);
+        let full_css = format!("{theme_layout_css}{component_css}");
 
         if *theme == default_theme {
             // Default theme → /static/style.css

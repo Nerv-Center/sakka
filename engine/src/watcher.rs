@@ -176,7 +176,7 @@ pub fn watch_and_rebuild(
                         tracing::warn!("DB sync after rebuild failed: {}", e);
                     }
                     if let Err(e) = handle.block_on(
-                        builder::append_component_vars_pub(output_dir, &pool)
+                        builder::append_component_vars_pub(output_dir, &project_dir.join("themes"), &pool)
                     ) {
                         tracing::warn!("Component CSS generation failed: {}", e);
                     }
