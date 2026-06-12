@@ -291,6 +291,10 @@ export interface UpdateSettings {
   title?: string
   base_url?: string
   description?: string
+  // Registration policy (admin-only runtime settings)
+  registration_open?: boolean
+  default_role?: string
+  invite_ttl_hours?: number
   default_theme?: string
   posts_per_page?: number
   locale?: string

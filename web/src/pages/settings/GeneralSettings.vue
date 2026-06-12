@@ -11,6 +11,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const title = ref('')
@@ -18,11 +19,17 @@ const baseUrl = ref('')
 const description = ref('')
 const siteLocale = ref('')
 const siteDateFormat = ref('short')
+// Registration policy (admin-only runtime settings; backend defaults:
+// closed / author / 72 h)
+const registrationOpen = ref(false)
+const defaultRole = ref('author')
+const inviteTtlHours = ref(72)
 const error = ref('')
 const { setLocale, setDateFormat } = useLocale()
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   title.value, baseUrl.value, description.value,
   siteLocale.value, siteDateFormat.value,
+  registrationOpen.value, defaultRole.value, inviteTtlHours.value,
 ])
 
 async function loadSettings() {
@@ -32,6 +39,10 @@ async function loadSettings() {
   description.value = settings.config.description ?? ''
   siteLocale.value = settings.config.locale ?? ''
   siteDateFormat.value = settings.config.date_format ?? 'short'
+  const rt = settings.runtime_settings ?? {}
+  registrationOpen.value = rt['registration_open'] === 'true'
+  defaultRole.value = rt['default_role'] ?? 'author'
+  inviteTtlHours.value = Number(rt['invite_ttl_hours'] ?? 72) || 72
   setLocale(siteLocale.value)
   setDateFormat(siteDateFormat.value)
   takeSnapshot()
@@ -116,6 +127,9 @@ async function saveSettings() {
     description: description.value || undefined,
     locale: siteLocale.value || undefined,
     date_format: siteDateFormat.value === 'short' ? undefined : siteDateFormat.value,
+    registration_open: registrationOpen.value,
+    default_role: defaultRole.value,
+    invite_ttl_hours: Math.max(1, Math.round(inviteTtlHours.value)),
   })
   await triggerBuild()
   setLocale(siteLocale.value)
@@ -174,6 +188,37 @@ async function saveSettings() {
             <div class="flex-1">
               <FormField label="Date Style" hint="How dates appear on posts and in the archive">
                 <SearchSelect v-model="siteDateFormat" :options="DATE_FORMAT_OPTIONS" />
+              </FormField>
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Registration" class="mt-5">
+        <div class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-admin-fg">Open registration</div>
+              <p class="text-xs text-admin-muted mt-0.5">
+                Allow anyone to create an account. When off, new users join by invitation only.
+              </p>
+            </div>
+            <ToggleSwitch v-model="registrationOpen" />
+          </div>
+
+          <div class="flex gap-4">
+            <div class="flex-1">
+              <FormField label="Default Role" hint="Role granted to newly registered users">
+                <select v-model="defaultRole" class="input-base">
+                  <option value="author">Author</option>
+                  <option value="editor">Editor</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </FormField>
+            </div>
+            <div class="flex-1">
+              <FormField label="Invite Lifetime (hours)" hint="How long invitation links stay valid">
+                <input v-model.number="inviteTtlHours" type="number" min="1" class="input-base">
               </FormField>
             </div>
           </div>
