@@ -70,7 +70,8 @@ function syncLayoutPreview() {
     doc.documentElement.style.setProperty('--max-width', `${maxWidth.value}rem`)
     doc.documentElement.style.setProperty('--grid-min-width', `${gridMinWidth.value}rem`)
     doc.documentElement.style.setProperty('--post-width', `${postWidth.value}rem`)
-    // Sticky nav
+    // Sticky nav — target the header (the nav's parent), matching the builder:
+    // sticky on .site-nav has zero travel inside its own-height parent.
     let style = doc.getElementById('sakka-sticky-nav')
     if (stickyNav.value) {
       if (!style) {
@@ -78,10 +79,23 @@ function syncLayoutPreview() {
         style.id = 'sakka-sticky-nav'
         doc.head.appendChild(style)
       }
-      style.textContent = '.site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
+      style.textContent = '.site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }'
     } else if (style) {
       style.remove()
     }
+    // Metadata + TOC toggles — mirror the builder's hide rules live, so the
+    // preview responds immediately instead of only after Save + rebuild.
+    let toggles = doc.getElementById('sakka-layout-toggles')
+    if (!toggles) {
+      toggles = doc.createElement('style')
+      toggles.id = 'sakka-layout-toggles'
+      doc.head.appendChild(toggles)
+    }
+    const rules: string[] = []
+    if (!showTags.value) rules.push('.post-header .tags { display: none !important; }')
+    if (!showDate.value) rules.push('.post-header .post-meta time { display: none !important; }')
+    if (toc.value === 'none') rules.push('.toc-float { display: none !important; }')
+    toggles.textContent = rules.join('\n')
   } catch { /* iframe not ready */ }
 }
 
@@ -236,10 +250,10 @@ function setHighlight(setting: string | null) {
               <ToggleSwitch v-model="showDate" />
               <span class="toggle-label">Show date</span>
             </div>
-            <div class="toggle-field">
-              <ToggleSwitch v-model="showAuthor" />
-              <span class="toggle-label">Show author</span>
-            </div>
+            <!-- No author toggle: the public theme renders no author anywhere
+                 (authorship never reaches the static build), so the control was
+                 a no-op. The backend setting stays for when author display
+                 ships as a real feature. -->
           </div>
         </div>
       </template>

@@ -1892,7 +1892,10 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
          }}\n"
     );
     if sticky_nav {
-        layout_css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
+        // Stick the HEADER, not the nav: .site-nav is .site-header's only child,
+        // so sticky on it has zero travel inside its own-height parent and
+        // never engages.
+        layout_css.push_str(".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
     }
     layout_css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
     if toc_mode == "none" {
