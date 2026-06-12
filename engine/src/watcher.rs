@@ -71,15 +71,8 @@ pub fn watch_and_rebuild(
                     _ => sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
                 }
             };
-            let home_sections = {
-                let ht = handle.block_on(sakka_db::theme_assignments::resolve(&pool, "homepage"))
-                    .unwrap_or_else(|_| "vanilla-base".to_string());
-                handle.block_on(sakka_db::theme_configs::get(&pool, &ht, "portal", "sections"))
-                    .ok()
-                    .flatten()
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
-            };
+            // Home sections are instance data (settings), not theme data.
+            let home_sections = handle.block_on(sakka_db::settings::home_sections(&pool));
             let canary = {
                 let ps = handle.block_on(db::settings::crawler_policy(&pool));
                 let policy = CrawlerPolicy::from_str_lossy(&ps);

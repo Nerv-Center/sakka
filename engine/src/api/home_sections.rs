@@ -96,31 +96,25 @@ pub struct HomeSectionsResponse {
     layout_fields: Vec<FieldDef>,
 }
 
-async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {
-    if let Some(t) = query_theme {
-        if !t.is_empty() {
-            return t.to_string();
-        }
-    }
-    sakka_db::theme_assignments::get_default(pool)
+/// Read the instance's home sections from settings (`home.sections`).
+async fn read_sections(pool: &sakka_db::Pool) -> Vec<serde_json::Value> {
+    sakka_db::settings::get(pool, sakka_db::settings::HOME_SECTIONS)
         .await
-        .unwrap_or_else(|_| "vanilla-base".to_string())
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})])
 }
 
-/// `GET /api/home-sections?theme=<slug>` — read current home sections + available types.
+/// `GET /api/home-sections` — read current home sections + available types.
+/// Portal data is instance-scoped; a `?theme=` param is accepted and ignored
+/// (older clients send it).
 pub async fn get_home_sections(
     State(state): State<Arc<AppState>>,
-    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
+    axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<HomeSectionsResponse>, ApiError> {
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
-
-    let sections = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "sections")
-        .await?
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})]);
-
     Ok(Json(HomeSectionsResponse {
-        sections,
+        sections: read_sections(&state.pool).await,
         types: section_type_defs(),
         layout_fields: layout_fields(),
     }))
@@ -131,20 +125,12 @@ pub struct UpdateSections {
     sections: Vec<serde_json::Value>,
 }
 
-/// `PUT /api/home-sections?theme=<slug>` — validate and save home sections, trigger rebuild.
-pub async fn update_home_sections(
-    State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
-    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
-    Json(body): Json<UpdateSections>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
-
-    // Validate: max 20 sections, each must have a valid type
-    if body.sections.len() > 20 {
+/// Validate a sections list (shared by both write paths).
+fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
+    if sections.len() > 20 {
         return Err(ApiError::bad_request("Maximum 20 sections allowed"));
     }
-    for (i, sec) in body.sections.iter().enumerate() {
+    for (i, sec) in sections.iter().enumerate() {
         let sec_type = sec.get("type")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ApiError::bad_request(
@@ -156,12 +142,23 @@ pub async fn update_home_sections(
             ));
         }
     }
+    Ok(())
+}
 
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
-    let sections_value = serde_json::to_value(&body.sections)
+/// `PUT /api/home-sections` — validate and save home sections, trigger rebuild.
+/// Instance-scoped; `?theme=` accepted and ignored.
+pub async fn update_home_sections(
+    State(state): State<Arc<AppState>>,
+    Extension(user): Extension<AuthUser>,
+    axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
+    Json(body): Json<UpdateSections>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&user)?;
+    validate_sections(&body.sections)?;
+
+    let json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
-
-    sakka_db::theme_configs::set(&state.pool, &theme, "portal", "sections", &sections_value).await?;
+    sakka_db::settings::set(&state.pool, sakka_db::settings::HOME_SECTIONS, &json).await?;
 
     state.build_queue.build_background();
 
@@ -169,6 +166,7 @@ pub async fn update_home_sections(
 }
 
 /// `POST /api/home-sections/preview?theme=<slug>` — render homepage from sections JSON.
+/// (The theme param is only meaningful here for preview rendering context.)
 pub async fn preview_home(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
@@ -213,7 +211,11 @@ pub async fn preview_home(
 
 // ── Portal config API ──────────────────────────────────────────────────────
 
-/// Full portal config for a theme (sections + header + nav + footer).
+/// Full portal config (sections + header + nav + footer).
+///
+/// Portal data is INSTANCE-scoped (the site has one homepage): it lives in
+/// settings — the same keys the build reads — not under any theme. Themes
+/// only decide how it renders.
 #[derive(Serialize)]
 pub struct PortalConfig {
     pub sections: Vec<serde_json::Value>,
@@ -222,34 +224,29 @@ pub struct PortalConfig {
     pub footer: serde_json::Value,
 }
 
-/// `GET /api/portal/config?theme=<slug>` — read full portal config for a theme.
+/// `GET /api/portal/config` — read the portal config. `?theme=` accepted and
+/// ignored (older clients send it).
 pub async fn get_portal_config(
     State(state): State<Arc<AppState>>,
-    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
+    axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<PortalConfig>, ApiError> {
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    use sakka_db::settings as s;
+    let kv = |v: Option<String>| v.unwrap_or_default();
 
-    let sections = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "sections")
-        .await?
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})]);
+    let sections = read_sections(&state.pool).await;
 
-    let nav_links = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "nav_links")
-        .await?
+    let nav_links = s::get(&state.pool, s::NAV_LINKS).await?
+        .and_then(|j| serde_json::from_str(&j).ok())
         .unwrap_or_else(|| serde_json::json!([]));
 
-    let header = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "header")
-        .await?
-        .unwrap_or_else(|| serde_json::json!({
-            "logo_url": "",
-            "logo_position": "left",
-            "logo_size": "medium",
-            "show_title": "true"
-        }));
+    let header = serde_json::json!({
+        "logo_url":      kv(s::get(&state.pool, s::HEADER_LOGO_URL).await?),
+        "logo_position": s::get(&state.pool, s::HEADER_LOGO_POSITION).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "left".into()),
+        "logo_size":     s::get(&state.pool, s::HEADER_LOGO_SIZE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "medium".into()),
+        "show_title":    s::get(&state.pool, s::HEADER_SHOW_TITLE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "true".into()),
+    });
 
-    let footer = sakka_db::theme_configs::get(&state.pool, &theme, "portal", "footer")
-        .await?
-        .unwrap_or_else(|| serde_json::json!({"text": ""}));
+    let footer = serde_json::json!({ "text": kv(s::get(&state.pool, s::SITE_FOOTER_TEXT).await?) });
 
     Ok(Json(PortalConfig { sections, nav_links, header, footer }))
 }
@@ -263,51 +260,164 @@ pub struct UpdatePortalConfig {
     pub footer: Option<serde_json::Value>,
 }
 
-/// `PUT /api/portal/config?theme=<slug>` — update portal config for a theme.
+/// `PUT /api/portal/config` — update portal data in the instance settings —
+/// the same keys the build reads, so every tab actually renders. `?theme=`
+/// accepted and ignored.
 pub async fn update_portal_config(
     State(state): State<Arc<AppState>>,
     Extension(user): Extension<AuthUser>,
-    axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
+    axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdatePortalConfig>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&user)?;
-
-    let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
+    use sakka_db::settings as s;
 
     if let Some(sections) = body.sections {
-        // Validate sections
-        if sections.len() > 20 {
-            return Err(ApiError::bad_request("Maximum 20 sections allowed"));
-        }
-        for (i, sec) in sections.iter().enumerate() {
-            let sec_type = sec.get("type")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| ApiError::bad_request(
-                    format!("Section {} is missing 'type' field", i)
-                ))?;
-            if !VALID_TYPES.contains(&sec_type) {
-                return Err(ApiError::bad_request(
-                    format!("Unknown section type '{}' at index {}", sec_type, i)
-                ));
-            }
-        }
-        let val = serde_json::to_value(&sections)?;
-        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "sections", &val).await?;
+        validate_sections(&sections)?;
+        let json = serde_json::to_string(&sections)?;
+        s::set(&state.pool, s::HOME_SECTIONS, &json).await?;
     }
 
     if let Some(nav) = body.nav_links {
-        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "nav_links", &nav).await?;
+        if !nav.is_array() {
+            return Err(ApiError::bad_request("nav_links must be an array"));
+        }
+        s::set(&state.pool, s::NAV_LINKS, &nav.to_string()).await?;
     }
 
     if let Some(header) = body.header {
-        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "header", &header).await?;
+        if let Some(url) = header.get("logo_url").and_then(|v| v.as_str()) {
+            s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
+        }
+        if let Some(pos) = header.get("logo_position").and_then(|v| v.as_str()) {
+            if matches!(pos, "left" | "right" | "") {
+                s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
+            }
+        }
+        if let Some(size) = header.get("logo_size").and_then(|v| v.as_str()) {
+            if matches!(size, "small" | "medium" | "large" | "") {
+                s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
+            }
+        }
+        if let Some(st) = header.get("show_title").and_then(|v| v.as_str()) {
+            if matches!(st, "true" | "false") {
+                s::set(&state.pool, s::HEADER_SHOW_TITLE, st).await?;
+            }
+        }
     }
 
     if let Some(footer) = body.footer {
-        sakka_db::theme_configs::set(&state.pool, &theme, "portal", "footer", &footer).await?;
+        if let Some(text) = footer.get("text").and_then(|v| v.as_str()) {
+            s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
+        }
     }
 
     state.build_queue.build_background();
 
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
+    }
+
+    fn admin_user(id: i64) -> AuthUser {
+        AuthUser { id, username: "admin".into(), role: "admin".into() }
+    }
+
+    fn theme_q(theme: Option<&str>) -> axum::extract::Query<ThemeQuery> {
+        axum::extract::Query(ThemeQuery { theme: theme.map(String::from) })
+    }
+
+    /// The Portal editor's tabs write to the instance settings the BUILD
+    /// reads — regression for the dead Header/Footer tabs (they wrote
+    /// theme-keyed rows nothing consumed) and for nav links being lost on a
+    /// homepage theme switch.
+    #[tokio::test]
+    async fn portal_config_round_trips_through_instance_settings() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let _ = update_portal_config(
+            State(state.clone()), Extension(admin_user(1)), theme_q(None),
+            Json(UpdatePortalConfig {
+                sections: Some(vec![serde_json::json!({"type": "spaces"})]),
+                nav_links: Some(serde_json::json!([{"label": "Docs", "url": "/docs"}])),
+                header: Some(serde_json::json!({"logo_url": "logo.png", "logo_position": "right", "logo_size": "small", "show_title": "false"})),
+                footer: Some(serde_json::json!({"text": "made with sakka"})),
+            }),
+        ).await.expect("portal update must succeed");
+
+        // GET echoes it back...
+        let Json(cfg) = get_portal_config(State(state.clone()), theme_q(None)).await.unwrap();
+        assert_eq!(cfg.nav_links[0]["label"], "Docs");
+        assert_eq!(cfg.header["logo_url"], "logo.png");
+        assert_eq!(cfg.header["show_title"], "false");
+        assert_eq!(cfg.footer["text"], "made with sakka");
+
+        // ...and the BUILD sees the same values (the live store).
+        let ov = sakka_db::settings::get_site_overrides(&state.pool).await.unwrap();
+        assert_eq!(ov.logo_url.as_deref(), Some("logo.png"));
+        assert_eq!(ov.footer_text.as_deref(), Some("made with sakka"));
+        assert_eq!(ov.show_title, Some(false));
+        assert_eq!(
+            sakka_db::settings::home_sections(&state.pool).await,
+            r#"[{"type":"spaces"}]"#,
+        );
+    }
+
+    /// Portal data is instance-scoped: the legacy `?theme=` param changes
+    /// nothing (switching the homepage theme must not lose nav links).
+    #[tokio::test]
+    async fn theme_param_is_ignored() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let _ = update_portal_config(
+            State(state.clone()), Extension(admin_user(1)), theme_q(Some("zine")),
+            Json(UpdatePortalConfig {
+                sections: None,
+                nav_links: Some(serde_json::json!([{"label": "A", "url": "/a"}])),
+                header: None, footer: None,
+            }),
+        ).await.unwrap();
+
+        let Json(a) = get_portal_config(State(state.clone()), theme_q(Some("zine"))).await.unwrap();
+        let Json(b) = get_portal_config(State(state.clone()), theme_q(Some("terminal"))).await.unwrap();
+        let Json(c) = get_portal_config(State(state.clone()), theme_q(None)).await.unwrap();
+        assert_eq!(a.nav_links, b.nav_links);
+        assert_eq!(b.nav_links, c.nav_links);
+        assert_eq!(a.nav_links[0]["label"], "A");
+    }
+
+    #[tokio::test]
+    async fn update_rejects_bad_sections_and_nav_links() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = update_portal_config(
+            State(state.clone()), Extension(admin_user(1)), theme_q(None),
+            Json(UpdatePortalConfig {
+                sections: Some(vec![serde_json::json!({"type": "bogus"})]),
+                nav_links: None, header: None, footer: None,
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+        let err = update_portal_config(
+            State(state), Extension(admin_user(1)), theme_q(None),
+            Json(UpdatePortalConfig {
+                sections: None,
+                nav_links: Some(serde_json::json!({"not": "an array"})),
+                header: None, footer: None,
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
 }

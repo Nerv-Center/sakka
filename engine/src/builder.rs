@@ -1402,17 +1402,8 @@ pub async fn build_async(
         .await
         .unwrap_or_else(|_| "vanilla-base".to_string());
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await;
-    let home_sections = {
-        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
-            .await
-            .unwrap_or_else(|_| active_theme.clone());
-        sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "sections")
-            .await
-            .ok()
-            .flatten()
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
-    };
+    // Home sections are instance data (settings), not theme data.
+    let home_sections = sakka_db::settings::home_sections(&pool).await;
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
     let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
@@ -1427,17 +1418,11 @@ pub async fn build_async(
     } else {
         None
     };
-    // Custom nav links — read from portal config for the homepage theme
-    {
-        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
-            .await
-            .unwrap_or_else(|_| active_theme.clone());
-        if let Ok(Some(val)) = sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "nav_links").await {
-            let json = val.to_string();
-            if !json.is_empty() && json != "[]" {
-                if let Ok(links) = serde_json::from_value::<Vec<sakka_content::config::NavLink>>(val) {
-                    overrides.nav_links = Some(links);
-                }
+    // Custom nav links — instance data (settings), not theme data.
+    if let Ok(Some(json)) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await {
+        if !json.is_empty() && json != "[]" {
+            if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+                overrides.nav_links = Some(links);
             }
         }
     }
