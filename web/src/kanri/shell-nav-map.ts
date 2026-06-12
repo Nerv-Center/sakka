@@ -27,10 +27,12 @@ export const HOUSE_DOMAINS: DomainDef[] = [
   ] },
   { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
     { title: 'Appearance', views: [
-      { id: 'themes',   label: 'Themes',   icon: 'i-carbon-paint-brush', path: '/admin/themes' },
-      { id: 'addons',   label: 'Addons',   icon: 'i-carbon-plug',        path: '/admin/addons' },
-      { id: 'layout',   label: 'Layout',   icon: 'i-carbon-grid',        path: '/admin/layout' },
-      { id: 'snippets', label: 'Snippets', icon: 'i-carbon-terminal',    path: '/admin/snippets' },
+      { id: 'themes',     label: 'Themes',     icon: 'i-carbon-paint-brush', path: '/admin/themes' },
+      { id: 'addons',     label: 'Addons',     icon: 'i-carbon-plug',        path: '/admin/addons' },
+      { id: 'components', label: 'Components', icon: 'i-carbon-tile',        path: '/admin/components' },
+      { id: 'portal',     label: 'Portal',     icon: 'i-carbon-home',        path: '/admin/portal' },
+      { id: 'layout',     label: 'Layout',     icon: 'i-carbon-grid',        path: '/admin/layout' },
+      { id: 'snippets',   label: 'Snippets',   icon: 'i-carbon-terminal',    path: '/admin/snippets' },
     ] },
     { title: 'Access', views: [
       { id: 'users',       label: 'Users',       icon: 'i-carbon-user-multiple', path: '/admin/users' },

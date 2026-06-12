@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild } from '@/api/client'
+import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
@@ -11,7 +11,12 @@ import PresetPicker from '@/components/ui/PresetPicker.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 
 const route = useRoute()
-const themeSlug = computed(() => route.params.slug as string)
+// Mounted two ways: inside a theme workspace (/admin/themes/:slug/portal) or
+// as the top-level nav entry (/admin/portal) — the latter edits the default
+// theme's portal.
+const routeSlug = computed(() => route.params.slug as string | undefined)
+const resolvedDefault = ref('vanilla-base')
+const themeSlug = computed(() => routeSlug.value ?? resolvedDefault.value)
 
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 
@@ -85,6 +90,10 @@ const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
 const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
+  if (!routeSlug.value) {
+    const s = await getSettings()
+    resolvedDefault.value = s.config.default_theme ?? 'vanilla-base'
+  }
   const theme = themeSlug.value
   const [data, portal, spaces, posts] = await Promise.all([
     getHomeSections(theme),

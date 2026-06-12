@@ -197,6 +197,17 @@ async function doDelete() {
             <span class="lab">Palette</span>
             <span v-for="(c, i) in palette" :key="i" class="sw" :style="{ background: c }"></span>
           </div>
+          <!-- Workspace tools: the theme's sub-editors. These routes existed but
+               had no inbound links since /components and /home-sections were
+               folded into the per-theme workspace. -->
+          <div class="tools">
+            <router-link :to="`/admin/themes/${slug}/components`" class="tool" data-testid="theme-tool-components">
+              <div class="i-carbon-tile"></div> Components
+            </router-link>
+            <router-link :to="`/admin/themes/${slug}/portal`" class="tool" data-testid="theme-tool-portal">
+              <div class="i-carbon-home"></div> Portal &amp; branding
+            </router-link>
+          </div>
         </div>
 
         <div class="ident-actions">
@@ -328,6 +339,14 @@ async function doDelete() {
 .dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
 .dev .old { color: #b6bcc6; text-decoration: line-through; font-family: ui-monospace, monospace; }
 .dev .new { color: #1f2937; font-weight: 600; font-family: ui-monospace, monospace; }
+.tools { display: flex; gap: 0.5rem; margin-top: 0.65rem; }
+.tool {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  font-size: 0.78rem; color: var(--admin-fg, #374151); text-decoration: none;
+  border: 1px solid var(--admin-border, #e5e7eb); border-radius: 7px;
+  padding: 0.3rem 0.65rem; transition: color 0.15s, border-color 0.15s;
+}
+.tool:hover { color: var(--admin-accent, #4f46e5); border-color: var(--admin-accent, #4f46e5); }
 .inherits { font-size: 0.72rem; color: #9ca3af; font-style: italic; display: flex; align-items: center; gap: 0.4rem; }
 .inherits .ar2 { color: #22c55e; font-style: normal; }
 

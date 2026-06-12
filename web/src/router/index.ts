@@ -234,9 +234,10 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/bot-protection', redirect: '/admin/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/audit' },
-  // Legacy redirects from /home-sections, /components, etc. -> /admin/themes
-  { path: '/home-sections', redirect: '/admin/themes' },
-  { path: '/components', redirect: '/admin/themes' },
+  // /components and /home-sections are first-class admin pages again (the
+  // default theme's); the workspace-relative mounts remain under /admin/themes.
+  { path: '/home-sections', redirect: '/admin/portal' },
+  { path: '/components', redirect: '/admin/components' },
   // Sub-paths too: /pages/:slug and /library/:name -> /admin/... so the page
   // editor links (PagesPage rows + create flow) and the module editor links
   // (LibraryPage cards) resolve, mirroring the /themes/* catch-all above.
