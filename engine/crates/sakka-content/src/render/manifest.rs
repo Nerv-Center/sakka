@@ -89,6 +89,26 @@ pub struct ThemeManifest {
     /// theme doesn't remap). An empty map means the theme exposes no slots.
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
+
+    /// The theme's layout posture defaults (widths, sticky nav, post meta).
+    /// Instance overrides win; absent fields fall to engine builtins.
+    #[serde(default)]
+    pub layout: Option<LayoutDefaults>,
+}
+
+/// Theme-shipped layout posture — the theme-default leg of the layout cascade.
+/// Every field optional: absent = the engine builtin. (`show_author` is
+/// deliberately not part of the vocabulary: no theme renders an author.)
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutDefaults {
+    #[serde(default)] pub max_width: Option<i64>,
+    #[serde(default)] pub sticky_nav: Option<bool>,
+    #[serde(default)] pub grid_min_width: Option<i64>,
+    #[serde(default)] pub post_width: Option<i64>,
+    #[serde(default)] pub toc: Option<String>,
+    #[serde(default)] pub show_tags: Option<bool>,
+    #[serde(default)] pub show_date: Option<bool>,
 }
 
 /// One editable token: which control the editor renders and its constraints.
@@ -420,7 +440,25 @@ mod tests {
         assert!(m.editable.is_empty());
         assert!(m.presets.is_empty());
         assert!(m.card.is_none());
+        assert!(m.layout.is_none());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn manifest_parses_layout_defaults() {
+        let m: ThemeManifest = toml::from_str(
+            "[layout]\nmax_width = 60\nsticky_nav = true\ntoc = \"none\"\n",
+        ).unwrap();
+        let l = m.layout.unwrap();
+        assert_eq!(l.max_width, Some(60));
+        assert_eq!(l.sticky_nav, Some(true));
+        assert_eq!(l.toc.as_deref(), Some("none"));
+        assert_eq!(l.show_tags, None, "absent fields stay None");
+    }
+
+    #[test]
+    fn manifest_layout_rejects_unknown_keys() {
+        assert!(toml::from_str::<ThemeManifest>("[layout]\nbogus = 1\n").is_err());
     }
 
     #[test]
