@@ -238,6 +238,38 @@ fn find_component(name: &str) -> Option<&'static ComponentDef> {
     COMPONENTS.iter().find(|c| c.name == name)
 }
 
+/// Load a theme's manifest `[components]` defaults (empty when the theme has
+/// no manifest or declares none).
+async fn manifest_components(
+    project_dir: &std::path::Path,
+    theme: &str,
+) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
+    sakka_content::render::manifest::ThemeManifest::load(&project_dir.join("themes").join(theme))
+        .ok()
+        .flatten()
+        .map(|m| m.components)
+        .unwrap_or_default()
+}
+
+/// Effective value for one key — the chrome cascade: DB per-theme override →
+/// theme-manifest default (only when it validates against the registry) →
+/// registry builtin.
+fn resolve_key(
+    kd: &KeyDef,
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> String {
+    if let Some(v) = db.get(kd.key).and_then(|v| v.as_str()) {
+        return v.to_string();
+    }
+    if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
+        if kd.kind.validate(mv) {
+            return mv.clone();
+        }
+    }
+    kd.default.to_string()
+}
+
 // ── API response type ─────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Clone)]
@@ -277,14 +309,11 @@ pub async fn get_config(
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
+    let mc = manifest_components(&state.project_dir, &theme).await;
 
     let mut out = HashMap::new();
     for kd in def.keys {
-        let val = overrides.get(kd.key)
-            .and_then(|v| v.as_str())
-            .unwrap_or(kd.default)
-            .to_string();
-        out.insert(kd.key.to_string(), val);
+        out.insert(kd.key.to_string(), resolve_key(kd, &overrides, mc.get(&name)));
     }
     Ok(Json(out))
 }
@@ -336,17 +365,14 @@ pub async fn update_config(
         &serde_json::Value::Object(config_obj),
     ).await?;
 
-    // Re-read and return current state.
+    // Re-read and return current state (same cascade as get_config).
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
+    let mc = manifest_components(&state.project_dir, &theme).await;
     let mut out = HashMap::new();
     for kd in def.keys {
-        let val = overrides.get(kd.key)
-            .and_then(|v| v.as_str())
-            .unwrap_or(kd.default)
-            .to_string();
-        out.insert(kd.key.to_string(), val);
+        out.insert(kd.key.to_string(), resolve_key(kd, &overrides, mc.get(&name)));
     }
     Ok(Json(out))
 }
@@ -1002,6 +1028,41 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── resolve_key: the chrome cascade ─────────────────────────────────────
+
+    fn cards_depth_kd() -> &'static KeyDef {
+        find_component("cards").unwrap().keys.iter().find(|k| k.key == "depth").unwrap()
+    }
+
+    #[test]
+    fn resolve_key_db_wins_over_manifest() {
+        let db = serde_json::json!({ "depth": "elevated" });
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "elevated");
+    }
+
+    #[test]
+    fn resolve_key_manifest_fills_gap() {
+        let db = serde_json::json!({});
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "flat");
+    }
+
+    #[test]
+    fn resolve_key_invalid_manifest_value_falls_to_builtin() {
+        let db = serde_json::json!({});
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "bogus".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "subtle");
+    }
+
+    #[test]
+    fn resolve_key_builtin_when_nothing_set() {
+        assert_eq!(resolve_key(cards_depth_kd(), &serde_json::json!({}), None), "subtle");
+    }
 
     #[test]
     fn test_registry_contains_spoiler() {

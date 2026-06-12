@@ -1495,14 +1495,22 @@ pub async fn build_async(
                 .await.ok();
 
             // The effective theme's default card style — the theme-default leg
-            // of resolve_cover_display.
+            // of resolve_cover_display: DB cards config, else the theme's
+            // manifest [components.cards] declaration.
             let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
             let theme_card_default = match card_default_by_theme.get(&eff_theme) {
                 Some(v) => v.clone(),
                 None => {
                     let v = sakka_db::theme_configs::get(&pool, &eff_theme, "component", "cards")
                         .await.ok().flatten()
-                        .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from));
+                        .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                        .or_else(|| {
+                            sakka_content::render::manifest::ThemeManifest::load(
+                                &project_dir.join("themes").join(&eff_theme),
+                            )
+                            .ok().flatten()
+                            .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                        });
                     card_default_by_theme.insert(eff_theme, v.clone());
                     v
                 }
@@ -1876,6 +1884,29 @@ pub(crate) async fn resolve_structure_by_theme(
     out
 }
 
+/// Layer a theme's manifest component defaults UNDER its DB config: DB keys
+/// win; manifest fills the gaps. The hardcoded defaults inside
+/// `generate_component_css` remain the final fallback. (Manifest values are
+/// not validated here — a bogus enum value falls into the CSS generator's
+/// `_ =>` arms and only affects the authoring theme itself.)
+fn merge_component_cfg(
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    if let Some(m) = manifest {
+        for (k, v) in m {
+            obj.insert(k.clone(), serde_json::Value::String(v.clone()));
+        }
+    }
+    if let serde_json::Value::Object(dbm) = db {
+        for (k, v) in dbm {
+            obj.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::Value::Object(obj)
+}
+
 /// Read component config from DB and append CSS custom properties to the
 /// built static/style.css. Idempotent — safe to call on every build.
 /// `themes_dir` is the project themes directory (manifests provide each
@@ -2018,24 +2049,35 @@ async fn append_component_vars(output_dir: &Path, themes_dir: &Path, pool: &sakk
     use tokio::io::AsyncWriteExt;
 
     for theme in &themes {
-        let spoiler_cfg = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
-            .await?.unwrap_or_default();
-        let carousel_cfg = sakka_db::theme_configs::get(pool, theme, "component", "carousel")
-            .await?.unwrap_or_default();
-        let compare_cfg = sakka_db::theme_configs::get(pool, theme, "component", "compare")
-            .await?.unwrap_or_default();
-        let cards_cfg = sakka_db::theme_configs::get(pool, theme, "component", "cards")
-            .await?.unwrap_or_default();
-        let shape_cfg = sakka_db::theme_configs::get(pool, theme, "component", "shape")
-            .await?.unwrap_or_default();
-        let buttons_cfg = sakka_db::theme_configs::get(pool, theme, "component", "buttons")
-            .await?.unwrap_or_default();
+        // The theme's manifest provides both its layout posture and its
+        // component-chrome defaults (the middle leg of each cascade).
+        let manifest = sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
+            .ok().flatten();
+        let mc = manifest.as_ref().map(|m| m.components.clone()).unwrap_or_default();
+
+        let spoiler_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler").await?.unwrap_or_default(),
+            mc.get("spoiler"));
+        let carousel_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "carousel").await?.unwrap_or_default(),
+            mc.get("carousel"));
+        let compare_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "compare").await?.unwrap_or_default(),
+            mc.get("compare"));
+        let cards_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "cards").await?.unwrap_or_default(),
+            mc.get("cards"));
+        let shape_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "shape").await?.unwrap_or_default(),
+            mc.get("shape"));
+        let buttons_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "buttons").await?.unwrap_or_default(),
+            mc.get("buttons"));
 
         let component_css = generate_component_css(&spoiler_cfg, &carousel_cfg, &compare_cfg, &cards_cfg, &shape_cfg, &buttons_cfg);
 
         // This theme's resolved layout posture.
-        let manifest_layout = sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
-            .ok().flatten().and_then(|m| m.layout);
+        let manifest_layout = manifest.and_then(|m| m.layout);
         let (effective, _) = crate::layout_cascade::resolve_layout(&layout_ov, manifest_layout.as_ref());
         let theme_layout_css = crate::layout_cascade::layout_css(&effective);
         let full_css = format!("{theme_layout_css}{component_css}");
@@ -2145,6 +2187,20 @@ mod tests {
     use super::*;
     use sakka_content::config::SiteConfig;
     use std::fs;
+
+    #[test]
+    fn merge_component_cfg_db_wins_manifest_fills() {
+        let db = serde_json::json!({ "depth": "elevated" });
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        m.insert("borders".to_string(), "none".to_string());
+        let merged = merge_component_cfg(&db, Some(&m));
+        assert_eq!(merged["depth"], "elevated", "db wins");
+        assert_eq!(merged["borders"], "none", "manifest fills the gap");
+        // nothing set + no manifest → empty object (generator defaults apply)
+        let empty = merge_component_cfg(&serde_json::json!({}), None);
+        assert_eq!(empty, serde_json::json!({}));
+    }
     use tempfile::TempDir;
 
     /// Regression: `ServeDir` is configured with `.precompressed_br()` /

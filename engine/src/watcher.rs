@@ -131,7 +131,14 @@ pub fn watch_and_rebuild(
                             let v = handle.block_on(
                                 db::theme_configs::get(&pool, &eff_theme, "component", "cards")
                             ).ok().flatten()
-                                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from));
+                                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                                .or_else(|| {
+                                    sakka_content::render::manifest::ThemeManifest::load(
+                                        &project_dir.join("themes").join(&eff_theme),
+                                    )
+                                    .ok().flatten()
+                                    .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                                });
                             card_default_by_theme.insert(eff_theme, v.clone());
                             v
                         }
