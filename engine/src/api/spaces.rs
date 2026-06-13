@@ -215,6 +215,8 @@ pub async fn create(
         git_remote: None,
         cover_video: payload.cover_video,
         card_custom: payload.card_custom,
+        card_label: None,
+        accent_color: None,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 

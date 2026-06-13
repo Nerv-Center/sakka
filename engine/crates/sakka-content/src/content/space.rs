@@ -39,6 +39,13 @@ pub struct SpaceConfig {
     /// inherits this. Render-internal; never stored in TOML.
     #[serde(default, skip_serializing)]
     pub theme_card_default: Option<String>,
+    /// Free-text kicker displayed on chapter cards (DB-sourced, e.g. "Chapter 1").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_label: Option<String>,
+    /// Per-space accent color as a hex string (DB-sourced). `None` inherits the
+    /// theme accent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
@@ -371,6 +378,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -396,6 +405,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -421,6 +432,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -446,6 +459,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -556,6 +571,8 @@ default_visibility = "unlisted"
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
