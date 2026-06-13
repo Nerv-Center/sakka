@@ -46,6 +46,13 @@ pub struct SpaceConfig {
     /// theme accent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent_color: Option<String>,
+    /// Card visual source: one of CARD_SOURCES. None/unknown resolves to "auto".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_source: Option<String>,
+    /// Curated card animation id (one of CARD_ANIMATIONS), only when
+    /// card_source == "animation". None = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_animation: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
@@ -83,6 +90,49 @@ impl SpaceConfig {
 }
 
 pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "feature", "dominant", "glass", "tint"];
+
+pub const CARD_SOURCES: &[&str] = &["auto", "og", "video", "animation"];
+
+/// Curated card animation ids. Empty until B3 ships the CSS effects; an empty
+/// catalog makes `card_source="animation"` fall back to the og:card.
+pub const CARD_ANIMATIONS: &[&str] = &[];
+
+/// The resolved card-identity visual a card style renders. og:card is the floor.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum CardVisual {
+    /// /media/<cover>
+    Cover { src: String },
+    /// /media/<cover_video> with /media/<cover> as poster (empty poster if no cover)
+    Video { src: String, poster: String },
+    /// a CARD_ANIMATIONS id (B3)
+    Animation { anim: String },
+    /// <base_path>/og-image.png — always available (B1)
+    Og { src: String },
+}
+
+/// Resolve a space's chosen source to the visual its card renders.
+/// Order honors the spec: explicit source wins, og:card is always the fallback.
+pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
+    let og = || CardVisual::Og { src: format!("{}/og-image.png", base_path) };
+    let cover = || cfg.cover.as_deref().filter(|c| !c.is_empty())
+        .map(|c| CardVisual::Cover { src: format!("/media/{}", c) });
+    match cfg.card_source.as_deref().unwrap_or("auto") {
+        "og" => og(),
+        "video" => cfg.cover_video.as_deref().filter(|v| !v.is_empty())
+            .map(|v| CardVisual::Video {
+                src: format!("/media/{}", v),
+                poster: cfg.cover.as_deref().filter(|c| !c.is_empty()).map(|c| format!("/media/{}", c)).unwrap_or_default(),
+            })
+            .or_else(cover)
+            .unwrap_or_else(og),
+        "animation" => match cfg.card_animation.as_deref().filter(|a| CARD_ANIMATIONS.contains(a)) {
+            Some(a) => CardVisual::Animation { anim: a.to_string() },
+            None => og(),
+        },
+        _ => cover().unwrap_or_else(og),
+    }
+}
 
 pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
     // Space override takes priority
@@ -381,6 +431,8 @@ mod tests {
             theme_card_default: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -408,6 +460,8 @@ mod tests {
             theme_card_default: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -435,6 +489,8 @@ mod tests {
             theme_card_default: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -462,6 +518,8 @@ mod tests {
             theme_card_default: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -574,6 +632,8 @@ default_visibility = "unlisted"
             theme_card_default: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -624,5 +684,38 @@ columns = 4
         assert!(COVER_DISPLAY_MODES.contains(&"feature"));
         // resolve_cover_display passes a known mode straight through.
         assert_eq!(resolve_cover_display(Some("feature"), None), "feature");
+    }
+
+    // ── resolve_card_visual ──
+
+    fn cfg(source: Option<&str>, cover: Option<&str>, video: Option<&str>, anim: Option<&str>) -> SpaceConfig {
+        SpaceConfig {
+            name: "S".into(), description: None, theme: None, space_type: "blog".into(),
+            layout: None, sections: None, cover: cover.map(String::from),
+            cover_display: Some("feature".into()), cover_focal: None,
+            cover_video: video.map(String::from), card_custom: None, theme_card_default: None,
+            card_label: None, accent_color: None, visibility: "public".into(),
+            default_visibility: None, default_license: None, backend_name: None,
+            card_source: source.map(String::from), card_animation: anim.map(String::from),
+        }
+    }
+
+    #[test]
+    fn resolve_card_visual_covers_every_source() {
+        let bp = "/blogs/s";
+        assert!(matches!(resolve_card_visual(&cfg(Some("auto"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
+        assert!(matches!(resolve_card_visual(&cfg(None, None, None, None), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("og"), Some("c.jpg"), None, None), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), Some("v.mp4"), None), bp), CardVisual::Video{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("video"), None, None, None), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("garbage"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
+    }
+
+    #[test]
+    fn card_sources_catalog() {
+        assert!(CARD_SOURCES.contains(&"auto") && CARD_SOURCES.contains(&"og")
+            && CARD_SOURCES.contains(&"video") && CARD_SOURCES.contains(&"animation"));
     }
 }

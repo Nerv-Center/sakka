@@ -251,6 +251,8 @@ pub async fn create(
         accent_color: payload.accent_color.and_then(|a| {
             if a.is_empty() { None } else { Some(a) }
         }),
+        card_source: None,
+        card_animation: None,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
