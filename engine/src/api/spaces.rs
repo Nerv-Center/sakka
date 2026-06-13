@@ -599,6 +599,7 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
         SectionTypeDef { name: "post_masonry", label: "Masonry Gallery", fields: vec![limit_field()] },
         SectionTypeDef { name: "post_list", label: "Dense List", fields: vec![limit_field()] },
         SectionTypeDef { name: "post_columns", label: "Story Columns", fields: vec![limit_field()] },
+        SectionTypeDef { name: "post_editorial", label: "Editorial", fields: vec![limit_field()] },
     ])
 }
 
@@ -989,7 +990,7 @@ mod tests {
         let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
         assert_eq!(
             names,
-            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns"],
+            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns", "post_editorial"],
         );
         for t in &catalog {
             assert!(

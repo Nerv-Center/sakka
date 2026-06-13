@@ -122,6 +122,7 @@ pub const SECTION_TYPES: &[&str] = &[
     "post_list",
     "post_lead",
     "post_columns",
+    "post_editorial",
     "masthead",
 ];
 
@@ -580,6 +581,19 @@ default_visibility = "unlisted"
         };
         let serialized = toml::to_string_pretty(&config).unwrap();
         assert!(!serialized.contains("default_visibility"));
+    }
+
+    #[test]
+    fn post_editorial_is_a_known_collection_section() {
+        // It's in the vocabulary…
+        assert!(SECTION_TYPES.contains(&"post_editorial"));
+        // …and consumes a limit-or-all like the other collection types.
+        let all = section("post_editorial", &[]);
+        assert_eq!(section_post_demand(&all), None);
+        let capped = section("post_editorial", &[("limit", 4)]);
+        assert_eq!(section_post_demand(&capped), Some(4));
+        // …and validates.
+        assert!(validate_sections(&[section("post_editorial", &[("limit", 6)])]).is_ok());
     }
 
     #[test]
