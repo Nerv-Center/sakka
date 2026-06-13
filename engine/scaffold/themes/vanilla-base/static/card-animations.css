@@ -3,7 +3,7 @@
    Fed --card-accent (set on .feature-anim from the space accent), theme accent
    as fallback. The .feature-anim container is sized + clipped in style.css. */
 .feature-anim { --fx-accent: var(--card-accent, var(--accent, #21bc6b)); }
-.feature-anim::before, .feature-anim::after { content: ""; position: absolute; inset: -30%; }
+.feature-anim::before { content: ""; position: absolute; inset: -30%; }
 
 /* drift — two soft accent blobs that drift and breathe */
 .fx-drift { background: #0b0b16; }

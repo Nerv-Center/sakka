@@ -84,9 +84,10 @@ export default defineConfig({
   },
   server: {
     fs: {
-      // Allow the engine scaffold directory so cross-root CSS imports resolve
-      // in dev (e.g. card-animations.css imported from web/src/kanri/settings/).
-      // Rollup resolves these without restriction in the production build.
+      // Allow repo-root reads so cross-root CSS imports (e.g. card-animations.css
+      // imported from web/src/kanri/settings/) and hoisted workspace deps resolve
+      // in dev. Dev-server only: the production bundle inlines these via Rollup
+      // (the Rust backend serves the built assets, not this dev server).
       allow: ['..'],
     },
     proxy: {
