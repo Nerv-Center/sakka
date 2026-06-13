@@ -327,7 +327,7 @@ mod render_tests {
                     "cover": "poster.jpg",
                     "cover_video": "loop.webm",
                     "cover_display": "custom",
-                    "cc": { "background": "video", "title": "goo", "description": "hidden" },
+                    "cc": { "background": "video", "title": "goo", "description": "hidden", "frame": "none" },
                     "latest_post": { "title": "A field guide to things that move", "date": "2026-06-12" }
                 },
                 {
@@ -341,7 +341,7 @@ mod render_tests {
                     "cover": "grass.jpg",
                     "cover_video": "",
                     "cover_display": "custom",
-                    "cc": { "background": "image", "title": "plain", "description": "below" },
+                    "cc": { "background": "image", "title": "plain", "description": "below", "frame": "none" },
                     "latest_post": { "title": "Why the best playlists still tell a story", "date": "2026-06-10" }
                 }
             ]}
