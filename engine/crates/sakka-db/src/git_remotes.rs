@@ -239,6 +239,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -276,6 +278,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source: None,
+            card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -318,6 +322,7 @@ mod tests {
             default_visibility: None, default_license: None,
             sort_order: 0, backend_name: None, git_remote: Some("alpha".into()),
             cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 

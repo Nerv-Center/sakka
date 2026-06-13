@@ -558,6 +558,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
@@ -632,6 +634,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         // Create content dir so the handler can create the category dir
@@ -707,6 +711,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         // Seed cat-a and cat-b

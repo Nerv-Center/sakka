@@ -1018,6 +1018,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }
     }
 
@@ -1136,6 +1138,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let user_id = sakka_db::users::create(
@@ -1202,6 +1206,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let alice_id = sakka_db::users::create(

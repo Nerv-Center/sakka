@@ -128,6 +128,8 @@ async fn seed_space(
         card_custom:       None,
         card_label:        None,
         accent_color:      None,
+        card_source:       None,
+        card_animation:    None,
     })
     .await
     .expect("seed_space DB insert");
@@ -204,6 +206,8 @@ async fn seed_post(
         card_custom:       None,
         card_label:        None,
         accent_color:      None,
+        card_source:       None,
+        card_animation:    None,
     })
     .await; // ignore conflict — space may already exist from seed_space()
 

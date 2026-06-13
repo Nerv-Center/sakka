@@ -9,7 +9,7 @@ use tera::Context;
 use crate::content::graph::{
     type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
-use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
+use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
 use super::manifest::{CardSpec, ThemeManifest};
 use super::templates::TemplateEngine;
@@ -107,6 +107,8 @@ struct SpaceView {
     card_label: String,
     /// Per-space accent as a hex string (e.g. "#21bc6b"); empty inherits the theme accent.
     accent_color: String,
+    /// The resolved card-identity visual (kind + payload), rendered by the feature card.
+    card_visual: CardVisual,
 }
 
 #[derive(Serialize)]
@@ -751,22 +753,26 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type != "wiki" && data.config.space_type != "notes")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/blogs/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "blog".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
-            card_label: data.config.card_label.clone().unwrap_or_default(),
-            accent_color: data.config.accent_color.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/blogs/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "blog".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -788,22 +794,26 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "wiki")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/wikis/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "wiki".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
-            card_label: data.config.card_label.clone().unwrap_or_default(),
-            accent_color: data.config.accent_color.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/wikis/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "wiki".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -825,22 +835,26 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "notes")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/notes/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "notes".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
-            card_label: data.config.card_label.clone().unwrap_or_default(),
-            accent_color: data.config.accent_color.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/notes/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "notes".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
+                cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -920,9 +934,10 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
         .iter()
         .map(|(sub_id, data)| {
             let prefix = type_prefix(&data.config.space_type);
+            let base_path = format!("/{}/{}", prefix, data.slug);
             SpaceView {
                 name: data.config.name.clone(),
-                base_path: format!("/{}/{}", prefix, data.slug),
+                base_path: base_path.clone(),
                 slug: data.slug.clone(),
                 description: data.config.description.clone().unwrap_or_default(),
                 post_count: graph.post_count_for_space(*sub_id),
@@ -936,6 +951,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 theme: data.config.theme.clone().unwrap_or_default(),
                 card_label: data.config.card_label.clone().unwrap_or_default(),
                 accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
             }
         })
         .collect()
@@ -1202,11 +1218,12 @@ fn render_blog_space_index(
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
     let prefix = type_prefix(&space_data.config.space_type);
+    let base_path = format!("/{}/{}", prefix, space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/{}/{}", prefix, space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -1220,6 +1237,7 @@ fn render_blog_space_index(
             theme: space_data.config.theme.clone().unwrap_or_default(),
             card_label: space_data.config.card_label.clone().unwrap_or_default(),
             accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
     ctx.insert(
@@ -1293,11 +1311,12 @@ fn render_wiki_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
+    let base_path = format!("/wikis/{}", space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/wikis/{}", space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -1311,6 +1330,7 @@ fn render_wiki_index(
             theme: space_data.config.theme.clone().unwrap_or_default(),
             card_label: space_data.config.card_label.clone().unwrap_or_default(),
             accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
     ctx.insert("pages", &pages);
@@ -1400,11 +1420,12 @@ fn render_notes_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
+    let base_path = format!("/notes/{}", space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/notes/{}", space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
@@ -1418,6 +1439,7 @@ fn render_notes_index(
             theme: space_data.config.theme.clone().unwrap_or_default(),
             card_label: space_data.config.card_label.clone().unwrap_or_default(),
             accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
 
@@ -2175,6 +2197,7 @@ mod tests {
             theme: "terminal".into(),
             card_label: String::new(),
             accent_color: String::new(),
+            card_visual: CardVisual::Og { src: "/b/kernel/og-image.png".into() },
         };
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["theme"], "terminal");

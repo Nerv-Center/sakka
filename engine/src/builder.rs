@@ -1591,6 +1591,8 @@ pub async fn build_async(
                 theme_card_default,
                 card_label: sr.card_label.clone(),
                 accent_color: sr.accent_color.clone(),
+                card_source: sr.card_source.clone(),
+                card_animation: sr.card_animation.clone(),
                 visibility: sr.visibility.clone(),
                 default_visibility: sr.default_visibility.clone(),
                 default_license: sr.default_license.clone(),

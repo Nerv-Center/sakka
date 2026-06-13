@@ -36,6 +36,8 @@ pub struct SpaceInfo {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -64,6 +66,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         card_custom: row.card_custom,
         card_label: row.card_label,
         accent_color: row.accent_color,
+        card_source: row.card_source,
+        card_animation: row.card_animation,
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
@@ -101,6 +105,26 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
             if !ok {
                 return Err(ApiError::bad_request("accent_color must be a hex color like #21bc6b"));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Card source/animation must be a known catalog value (empty = clear). Keeps
+/// CARD_SOURCES/CARD_ANIMATIONS authoritative at the write boundary, the same
+/// way `visibility` is checked against SPACE_VISIBILITIES — the resolver's
+/// permissive fallback (`resolve_card_visual`) is then defense-in-depth, not the
+/// only gate, and the doc "one of CARD_SOURCES" stays true.
+fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<(), ApiError> {
+    use sakka_content::content::space::{CARD_ANIMATIONS, CARD_SOURCES};
+    if let Some(s) = source {
+        if !s.is_empty() && !CARD_SOURCES.contains(&s) {
+            return Err(ApiError::bad_request("card_source must be one of: auto, og, video, animation"));
+        }
+    }
+    if let Some(a) = animation {
+        if !a.is_empty() && !CARD_ANIMATIONS.contains(&a) {
+            return Err(ApiError::bad_request("card_animation is not a known animation"));
         }
     }
     Ok(())
@@ -181,6 +205,8 @@ pub struct CreateSpace {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -210,6 +236,7 @@ pub async fn create(
     });
 
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
 
     if let Some(ref cover) = payload.cover {
         if !cover.is_empty() { validate_media_filename(cover)?; }
@@ -251,6 +278,8 @@ pub async fn create(
         accent_color: payload.accent_color.and_then(|a| {
             if a.is_empty() { None } else { Some(a) }
         }),
+        card_source: payload.card_source,
+        card_animation: payload.card_animation,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
@@ -306,6 +335,8 @@ pub struct UpdateSpace {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -366,11 +397,18 @@ pub async fn update(
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
     if let Some(l) = payload.card_label {
         row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
     }
     if let Some(a) = payload.accent_color {
         row.accent_color = if a.is_empty() { None } else { Some(a) };
+    }
+    if let Some(cs) = payload.card_source {
+        row.card_source = if cs.is_empty() { None } else { Some(cs) };
+    }
+    if let Some(ca) = payload.card_animation {
+        row.card_animation = if ca.is_empty() { None } else { Some(ca) };
     }
     // cover_remix_id: 0 or absent = clear, positive = set
     if let Some(rid) = payload.cover_remix_id {
@@ -464,6 +502,8 @@ pub struct SpaceSettingsUpdate {
     pub card_custom: Option<String>,
     pub card_label: Option<String>,
     pub accent_color: Option<String>,
+    pub card_source: Option<String>,
+    pub card_animation: Option<String>,
 }
 
 /// `PUT /api/spaces/{slug}/settings`
@@ -540,11 +580,18 @@ pub async fn update_settings(
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
     if let Some(l) = payload.card_label {
         row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
     }
     if let Some(a) = payload.accent_color {
         row.accent_color = if a.is_empty() { None } else { Some(a) };
+    }
+    if let Some(cs) = payload.card_source {
+        row.card_source = if cs.is_empty() { None } else { Some(cs) };
+    }
+    if let Some(ca) = payload.card_animation {
+        row.card_animation = if ca.is_empty() { None } else { Some(ca) };
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
@@ -609,6 +656,23 @@ mod tests {
     use axum::http::StatusCode;
     use tempfile::TempDir;
 
+    #[test]
+    fn check_card_source_allowlists_known_values() {
+        // Known sources pass; empty (= clear) passes; unknown is rejected.
+        assert!(check_card_source(Some("auto"), None).is_ok());
+        assert!(check_card_source(Some("og"), None).is_ok());
+        assert!(check_card_source(Some("video"), None).is_ok());
+        assert!(check_card_source(Some("animation"), None).is_ok());
+        assert!(check_card_source(Some(""), None).is_ok());
+        assert!(check_card_source(None, None).is_ok());
+        assert!(check_card_source(Some("garbage"), None).is_err());
+        assert!(check_card_source(Some("OG"), None).is_err()); // case-sensitive
+        // card_animation: empty passes; any non-empty id is rejected while the
+        // CARD_ANIMATIONS catalog is empty (B2) — B3 populates it.
+        assert!(check_card_source(None, Some("")).is_ok());
+        assert!(check_card_source(None, Some("aurora")).is_err());
+    }
+
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
@@ -646,6 +710,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None,
                 default_visibility: None,
                 default_license: None,
@@ -680,6 +746,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -706,6 +774,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -969,6 +1039,7 @@ mod tests {
                 layout: None, sections: Some(bad_limit), cover: None,
                 cover_display: None, cover_remix_id: None, cover_video: None,
                 card_custom: None, card_label: None, accent_color: None,
+                card_source: None, card_animation: None,
                 visibility: None, default_visibility: None,
                 default_license: None, backend_name: None, git_remote: None,
             }),

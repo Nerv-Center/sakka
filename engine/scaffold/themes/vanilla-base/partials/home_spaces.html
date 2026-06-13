@@ -33,14 +33,20 @@
             {% endif %}
         {% elif sb.cover_display == "feature" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--feature" data-type="{{ sb.space_type }}">
-            {% if sb.cover %}
+            {% if sb.card_visual.kind == "og" %}
+            <img class="feature-identity" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            {% else %}
             <div class="feature-text">
                 <h2 class="feature-name">{{ sb.name }}</h2>
                 {% if sb.description %}<p class="feature-tagline">{{ sb.description }}</p>{% endif %}
             </div>
-            <img class="feature-cover" src="/media/{{ sb.cover }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            {% if sb.card_visual.kind == "video" %}
+            <video class="feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} muted loop playsinline preload="metadata"></video>
+            {% elif sb.card_visual.kind == "animation" %}
+            <div class="feature-anim fx-{{ sb.card_visual.anim }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %} aria-hidden="true"></div>
             {% else %}
-            <img class="feature-identity" src="{{ sb.base_path }}/og-image.png" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            <img class="feature-cover" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            {% endif %}
             {% endif %}
         </a>
         {% elif sb.theme and card_specs[sb.theme] %}

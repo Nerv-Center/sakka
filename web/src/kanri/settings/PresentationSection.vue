@@ -24,6 +24,7 @@ const props = defineProps<{ space: SpaceInfo }>()
 
 const cover = ref('')
 const coverDisplay = ref('')
+const cardSource = ref('')
 const coverRemixId = ref<number | null>(null)
 const coverVideo = ref('')
 const ccBackground = ref('gradient')
@@ -46,6 +47,7 @@ const error = ref('')
 onMounted(async () => {
   cover.value = props.space.cover ?? ''
   coverDisplay.value = props.space.cover_display ?? ''
+  cardSource.value = props.space.card_source ?? ''
   coverRemixId.value = props.space.cover_remix_id ?? null
   coverVideo.value = props.space.cover_video ?? ''
   cardLabel.value = props.space.card_label ?? ''
@@ -84,8 +86,12 @@ async function save() {
     await updateSpaceSettings(props.space.slug, {
       cover: cover.value,
       cover_display: coverDisplay.value,
+      card_source: cardSource.value,
       cover_remix_id: coverRemixId.value ?? 0,
-      cover_video: ((coverDisplay.value === 'custom' || coverDisplay.value === 'chapter') && ccBackground.value === 'video') ? coverVideo.value : '',
+      cover_video: (
+        ((coverDisplay.value === 'custom' || coverDisplay.value === 'chapter') && ccBackground.value === 'video')
+        || (coverDisplay.value === 'feature' && cardSource.value === 'video')
+      ) ? coverVideo.value : '',
       card_custom: coverDisplay.value === 'custom'
         ? JSON.stringify({ background: ccBackground.value, title: ccTitle.value, description: ccDescription.value, frame: ccFrame.value })
         : '',
@@ -148,6 +154,34 @@ async function save() {
             <option value="none">None — text only</option>
           </select>
         </div>
+
+        <template v-if="coverDisplay === 'feature'">
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Source</label>
+            <select
+              v-model="cardSource"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
+              data-testid="presentation-card-source"
+            >
+              <option value="">Auto — cover photo, else the generated card</option>
+              <option value="og">Identity card — always the generated og:card</option>
+              <option value="video">Video — a looping cover video</option>
+            </select>
+          </div>
+          <div v-if="cardSource === 'video'">
+            <label class="text-xs text-admin-muted block mb-1">Cover Video (loops; the cover image is its poster)</label>
+            <div v-if="coverVideo" class="flex items-center justify-between mb-1.5">
+              <span class="text-xs text-admin-muted truncate">{{ coverVideo }}</span>
+              <button class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0" @click="coverVideo = ''">Remove</button>
+            </div>
+            <button
+              class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
+              @click="showVideoPicker = true"
+            >
+              {{ coverVideo ? 'Change video' : 'Choose video from media' }}
+            </button>
+          </div>
+        </template>
 
         <template v-if="coverDisplay === 'custom'">
           <div>

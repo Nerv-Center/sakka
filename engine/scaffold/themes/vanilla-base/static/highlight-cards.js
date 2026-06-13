@@ -6,7 +6,7 @@
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     return; // honor reduced motion: leave every card on its poster
   }
-  var vids = document.querySelectorAll('.space-card--custom video.space-card-cc-media');
+  var vids = document.querySelectorAll('.space-card--custom video.space-card-cc-media, .space-card--feature video.feature-video');
   if (!vids.length || !('IntersectionObserver' in window)) return;
 
   var io = new IntersectionObserver(function (entries) {
