@@ -93,9 +93,9 @@ pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom",
 
 pub const CARD_SOURCES: &[&str] = &["auto", "og", "video", "animation"];
 
-/// Curated card animation ids. Empty until B3 ships the CSS effects; an empty
-/// catalog makes `card_source="animation"` fall back to the og:card.
-pub const CARD_ANIMATIONS: &[&str] = &[];
+/// Curated card animation ids; the matching `.fx-<id>` CSS effects ship in the
+/// theme's card-animations.css.
+pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 
 /// The resolved card-identity visual a card style renders. og:card is the floor.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -717,5 +717,15 @@ columns = 4
     fn card_sources_catalog() {
         assert!(CARD_SOURCES.contains(&"auto") && CARD_SOURCES.contains(&"og")
             && CARD_SOURCES.contains(&"video") && CARD_SOURCES.contains(&"animation"));
+    }
+
+    #[test]
+    fn animation_source_resolves_known_id() {
+        // A known animation id resolves to Animation; an unknown id still falls
+        // back to the og:card (the resolver floor).
+        let id = CARD_ANIMATIONS[0];
+        let c = cfg(Some("animation"), None, None, Some(id));
+        assert!(matches!(resolve_card_visual(&c, "/blogs/s"), CardVisual::Animation { ref anim } if anim == id));
+        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), "/blogs/s"), CardVisual::Og { .. }));
     }
 }
