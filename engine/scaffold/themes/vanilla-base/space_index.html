@@ -11,6 +11,10 @@
 <meta name="description" content="{{ space.description }}">{% endif %}
 {% endblock %}
 
+{% block og_image %}<meta property="og:image" content="{{ site.base_url }}{{ space.base_path }}/og-image.png">
+<meta name="twitter:image" content="{{ site.base_url }}{{ space.base_path }}/og-image.png">
+<meta name="twitter:card" content="summary_large_image">{% endblock %}
+
 {% block content %}
 <div class="space-index">
     {% set has_masthead = false %}
