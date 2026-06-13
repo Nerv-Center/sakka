@@ -334,7 +334,7 @@ mod tests {
             cover: None, cover_display: None, cover_remix_id: None,
             visibility: "private".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         }).await.unwrap();
 
         let uid = sakka_db::users::create(
