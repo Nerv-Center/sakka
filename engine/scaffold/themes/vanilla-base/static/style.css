@@ -642,6 +642,66 @@ main {
 .space-card-cc-ref b { font-weight: 700; }
 .cc-desc-overlay .space-card-cc-ref { display: none; }
 
+/* ── Chapter card (cover_display="chapter" / cc-frame-panel) ──────────────
+   A framed panel: kicker above, cover inset in a media box, the space name on
+   a plaque straddling the box's bottom edge. Hover floods the panel with the
+   per-space accent (--card-accent, defaulting to the theme accent) + scales. */
+.space-card--chapter {
+    --card-accent: var(--accent);
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    text-decoration: none;
+    background: color-mix(in srgb, var(--border) 45%, var(--card-bg));
+    color: var(--fg);
+    border: none;
+    border-radius: var(--radius);
+    padding: 1.1rem 1rem 1.7rem;
+    box-shadow: var(--shadow);
+    transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.space-card--chapter:hover {
+    background: var(--card-accent);
+    transform: scale(1.04);
+    box-shadow: var(--shadow-lg);
+}
+.chapter-kicker {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--fg);
+    margin-bottom: 0.7rem;
+}
+.chapter-frame {
+    position: relative;
+    flex: 1;
+    font-size: 0;
+}
+.chapter-media {
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    object-fit: cover;
+    border-radius: calc(var(--radius) * 0.75);
+    background: #000;
+    display: block;
+}
+.chapter-plaque {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translate(-50%, 50%);
+    background: var(--card-bg);
+    color: var(--fg);
+    padding: 0.35rem 0.7rem;
+    border-radius: calc(var(--radius) * 1.4);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
 .space-card-header {
     display: flex;
     align-items: center;
