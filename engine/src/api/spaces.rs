@@ -110,6 +110,26 @@ fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), 
     Ok(())
 }
 
+/// Card source/animation must be a known catalog value (empty = clear). Keeps
+/// CARD_SOURCES/CARD_ANIMATIONS authoritative at the write boundary, the same
+/// way `visibility` is checked against SPACE_VISIBILITIES — the resolver's
+/// permissive fallback (`resolve_card_visual`) is then defense-in-depth, not the
+/// only gate, and the doc "one of CARD_SOURCES" stays true.
+fn check_card_source(source: Option<&str>, animation: Option<&str>) -> Result<(), ApiError> {
+    use sakka_content::content::space::{CARD_ANIMATIONS, CARD_SOURCES};
+    if let Some(s) = source {
+        if !s.is_empty() && !CARD_SOURCES.contains(&s) {
+            return Err(ApiError::bad_request("card_source must be one of: auto, og, video, animation"));
+        }
+    }
+    if let Some(a) = animation {
+        if !a.is_empty() && !CARD_ANIMATIONS.contains(&a) {
+            return Err(ApiError::bad_request("card_animation is not a known animation"));
+        }
+    }
+    Ok(())
+}
+
 pub async fn list(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -216,6 +236,7 @@ pub async fn create(
     });
 
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
 
     if let Some(ref cover) = payload.cover {
         if !cover.is_empty() { validate_media_filename(cover)?; }
@@ -376,6 +397,7 @@ pub async fn update(
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
     if let Some(l) = payload.card_label {
         row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
     }
@@ -558,6 +580,7 @@ pub async fn update_settings(
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
     if let Some(l) = payload.card_label {
         row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
     }
@@ -632,6 +655,23 @@ mod tests {
     use super::*;
     use axum::http::StatusCode;
     use tempfile::TempDir;
+
+    #[test]
+    fn check_card_source_allowlists_known_values() {
+        // Known sources pass; empty (= clear) passes; unknown is rejected.
+        assert!(check_card_source(Some("auto"), None).is_ok());
+        assert!(check_card_source(Some("og"), None).is_ok());
+        assert!(check_card_source(Some("video"), None).is_ok());
+        assert!(check_card_source(Some("animation"), None).is_ok());
+        assert!(check_card_source(Some(""), None).is_ok());
+        assert!(check_card_source(None, None).is_ok());
+        assert!(check_card_source(Some("garbage"), None).is_err());
+        assert!(check_card_source(Some("OG"), None).is_err()); // case-sensitive
+        // card_animation: empty passes; any non-empty id is rejected while the
+        // CARD_ANIMATIONS catalog is empty (B2) — B3 populates it.
+        assert!(check_card_source(None, Some("")).is_ok());
+        assert!(check_card_source(None, Some("aurora")).is_err());
+    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
