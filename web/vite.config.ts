@@ -83,6 +83,13 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      // Allow repo-root reads so cross-root CSS imports (e.g. card-animations.css
+      // imported from web/src/kanri/settings/) and hoisted workspace deps resolve
+      // in dev. Dev-server only: the production bundle inlines these via Rollup
+      // (the Rust backend serves the built assets, not this dev server).
+      allow: ['..'],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:4444',
