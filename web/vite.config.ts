@@ -83,6 +83,12 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {
+      // Allow the engine scaffold directory so cross-root CSS imports resolve
+      // in dev (e.g. card-animations.css imported from web/src/kanri/settings/).
+      // Rollup resolves these without restriction in the production build.
+      allow: ['..'],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:4444',

@@ -19,12 +19,22 @@ import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
+import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
+
+// Keep in sync with CARD_ANIMATIONS in engine/crates/sakka-content/src/content/space.rs
+const cardAnimations = [
+  { id: 'drift', label: 'Drift' },
+  { id: 'aurora', label: 'Aurora' },
+  { id: 'shimmer', label: 'Shimmer' },
+  { id: 'mesh', label: 'Mesh' },
+]
 
 const props = defineProps<{ space: SpaceInfo }>()
 
 const cover = ref('')
 const coverDisplay = ref('')
 const cardSource = ref('')
+const cardAnimation = ref('')
 const coverRemixId = ref<number | null>(null)
 const coverVideo = ref('')
 const ccBackground = ref('gradient')
@@ -48,6 +58,7 @@ onMounted(async () => {
   cover.value = props.space.cover ?? ''
   coverDisplay.value = props.space.cover_display ?? ''
   cardSource.value = props.space.card_source ?? ''
+  cardAnimation.value = props.space.card_animation ?? ''
   coverRemixId.value = props.space.cover_remix_id ?? null
   coverVideo.value = props.space.cover_video ?? ''
   cardLabel.value = props.space.card_label ?? ''
@@ -87,6 +98,7 @@ async function save() {
       cover: cover.value,
       cover_display: coverDisplay.value,
       card_source: cardSource.value,
+      card_animation: cardSource.value === 'animation' ? cardAnimation.value : '',
       cover_remix_id: coverRemixId.value ?? 0,
       cover_video: (
         ((coverDisplay.value === 'custom' || coverDisplay.value === 'chapter') && ccBackground.value === 'video')
@@ -166,7 +178,17 @@ async function save() {
               <option value="">Auto — cover photo, else the generated card</option>
               <option value="og">Identity card — always the generated og:card</option>
               <option value="video">Video — a looping cover video</option>
+              <option value="animation">Animation — a generated motion identity</option>
             </select>
+          </div>
+          <div v-if="cardSource === 'animation'" class="fx-gallery" data-testid="presentation-animation-gallery">
+            <button
+              v-for="fx in cardAnimations" :key="fx.id" type="button"
+              class="fx-tile feature-anim" :class="['fx-' + fx.id, { 'is-selected': cardAnimation === fx.id }]"
+              :data-fx="fx.id"
+              :aria-pressed="cardAnimation === fx.id"
+              @click="cardAnimation = fx.id"
+            ><span class="fx-tile-label">{{ fx.label }}</span></button>
           </div>
           <div v-if="cardSource === 'video'">
             <label class="text-xs text-admin-muted block mb-1">Cover Video (loops; the cover image is its poster)</label>
@@ -307,4 +329,9 @@ async function save() {
 
 <style scoped>
 .presentation { padding: 0 28px; max-width: 720px; }
+
+.fx-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; margin-top: 0.6rem; --card-accent: #6c8cff; }
+.fx-tile { position: relative; aspect-ratio: 16 / 9; border: 2px solid transparent; border-radius: 0.5rem; overflow: hidden; cursor: pointer; padding: 0; }
+.fx-tile.is-selected { border-color: var(--card-accent, #6c8cff); }
+.fx-tile-label { position: absolute; left: 0.5rem; bottom: 0.4rem; z-index: 2; font-size: 0.7rem; font-weight: 600; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 </style>

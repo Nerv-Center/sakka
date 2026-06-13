@@ -126,4 +126,20 @@ describe('PresentationSection — Chapter preset', () => {
     const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
     expect(payload.card_source).toBe('og')
   })
+
+  it('persists the chosen card animation', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace({ cover_display: 'feature' }) },
+      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-card-source"]').setValue('animation')
+    await flushPromises()
+    await wrapper.find('.fx-tile.fx-aurora').trigger('click')
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
+    expect(payload.card_source).toBe('animation')
+    expect(payload.card_animation).toBe('aurora')
+  })
 })
