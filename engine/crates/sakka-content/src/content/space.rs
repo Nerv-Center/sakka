@@ -82,7 +82,7 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "dominant", "glass", "tint"];
+pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "dominant", "glass", "tint"];
 
 pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
     // Space override takes priority

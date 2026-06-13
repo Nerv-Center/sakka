@@ -47,29 +47,42 @@ struct SpaceNav {
     base_path: String,
 }
 
-/// The three card-composition axes for a `cover_display="custom"` space, parsed
-/// from the per-space `card_custom` JSON blob and serialized onto `SpaceView.cc`
-/// so the template branches on `sb.cc.background` / `.title` / `.description`.
+/// The card-composition axes for a space, parsed from the per-space `card_custom`
+/// JSON blob and serialized onto `SpaceView.cc` so templates branch on
+/// `sb.cc.background` / `.title` / `.description` / `.frame`.
 #[derive(Serialize)]
 struct CardCustomAxes {
     background: String,
     title: String,
     description: String,
+    /// "none" | "panel" — whether to render a framed panel overlay on the card.
+    /// The "chapter" cover_display preset defaults this to "panel".
+    frame: String,
 }
 
-/// Parse a space's `card_custom` blob into its axes; missing/invalid → safe
-/// defaults (gradient background, plain title, no description).
-fn card_custom_axes(card_custom: Option<&str>) -> CardCustomAxes {
+/// Parse a space's `card_custom` blob into its axes.  `cover_display` drives
+/// named-preset defaults ("chapter" → panel frame + image background).
+/// Missing/invalid blob or unrecognised mode → safe defaults
+/// (gradient background, plain title, hidden description, no frame).
+fn card_custom_axes(card_custom: Option<&str>, cover_display: Option<&str>) -> CardCustomAxes {
     let v: serde_json::Value = card_custom
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or(serde_json::Value::Null);
+    // "chapter" is the named preset: a framed panel with an image cover.
+    let chapter = cover_display == Some("chapter");
+    let (d_bg, d_title, d_desc, d_frame) = if chapter {
+        ("image", "plain", "hidden", "panel")
+    } else {
+        ("gradient", "plain", "hidden", "none")
+    };
     let pick = |key: &str, default: &str| {
         v.get(key).and_then(|x| x.as_str()).unwrap_or(default).to_string()
     };
     CardCustomAxes {
-        background: pick("background", "gradient"),
-        title: pick("title", "plain"),
-        description: pick("description", "hidden"),
+        background: pick("background", d_bg),
+        title: pick("title", d_title),
+        description: pick("description", d_desc),
+        frame: pick("frame", d_frame),
     }
 }
 
@@ -744,7 +757,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref()),
+            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -779,7 +792,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref()),
+            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -814,7 +827,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             latest_post: latest_post_preview(graph, *sub_id),
             cover: data.config.cover.clone().unwrap_or_default(),
             cover_video: data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(data.config.card_custom.as_deref()),
+            cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
@@ -907,7 +920,7 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 latest_post: latest_post_preview(graph, *sub_id),
                 cover: data.config.cover.clone().unwrap_or_default(),
                 cover_video: data.config.cover_video.clone().unwrap_or_default(),
-                cc: card_custom_axes(data.config.card_custom.as_deref()),
+                cc: card_custom_axes(data.config.card_custom.as_deref(), data.config.cover_display.as_deref()),
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
                 theme: data.config.theme.clone().unwrap_or_default(),
@@ -1189,7 +1202,7 @@ fn render_blog_space_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref(), space_data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -1278,7 +1291,7 @@ fn render_wiki_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref(), space_data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -1383,7 +1396,7 @@ fn render_notes_index(
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
             cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
-            cc: card_custom_axes(space_data.config.card_custom.as_deref()),
+            cc: card_custom_axes(space_data.config.card_custom.as_deref(), space_data.config.cover_display.as_deref()),
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
@@ -2138,7 +2151,7 @@ mod tests {
             latest_post: None,
             cover: String::new(),
             cover_video: String::new(),
-            cc: card_custom_axes(None),
+            cc: card_custom_axes(None, None),
             cover_display: "dominant".into(),
             cover_focal: String::new(),
             theme: "terminal".into(),
@@ -2499,5 +2512,28 @@ mod scope_threading_tests {
         let link = token_link(&out);
         assert!(link.contains("scope=default"), "site-wide directory should request the default scope; got `{link}`");
         assert!(out.contains(r#"data-scope="default""#), "<body> should carry the default scope");
+    }
+
+    #[test]
+    fn chapter_mode_defaults_to_panel_frame() {
+        // No card_custom blob + cover_display "chapter" → panel frame, image bg.
+        let axes = card_custom_axes(None, Some("chapter"));
+        assert_eq!(axes.frame, "panel");
+        assert_eq!(axes.background, "image");
+        assert_eq!(axes.description, "hidden");
+    }
+
+    #[test]
+    fn explicit_axis_overrides_chapter_default() {
+        let axes = card_custom_axes(Some(r#"{"background":"video"}"#), Some("chapter"));
+        assert_eq!(axes.background, "video", "explicit blob wins");
+        assert_eq!(axes.frame, "panel", "unset key still gets chapter default");
+    }
+
+    #[test]
+    fn custom_mode_frame_defaults_none() {
+        let axes = card_custom_axes(None, Some("custom"));
+        assert_eq!(axes.frame, "none");
+        assert_eq!(axes.background, "gradient");
     }
 }
