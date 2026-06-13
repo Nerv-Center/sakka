@@ -556,6 +556,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }).await.unwrap();
 
         sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
@@ -628,6 +630,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }).await.unwrap();
 
         // Create content dir so the handler can create the category dir
@@ -701,6 +705,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }).await.unwrap();
 
         // Seed cat-a and cat-b

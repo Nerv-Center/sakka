@@ -642,6 +642,66 @@ main {
 .space-card-cc-ref b { font-weight: 700; }
 .cc-desc-overlay .space-card-cc-ref { display: none; }
 
+/* ── Chapter card (cover_display="chapter" / cc-frame-panel) ──────────────
+   A framed panel: kicker above, cover inset in a media box, the space name on
+   a plaque straddling the box's bottom edge. Hover floods the panel with the
+   per-space accent (--card-accent, defaulting to the theme accent) + scales. */
+.space-card--chapter {
+    --card-accent: var(--accent);
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    text-decoration: none;
+    background: color-mix(in srgb, var(--border) 45%, var(--card-bg));
+    color: var(--fg);
+    border: none;
+    border-radius: var(--radius);
+    padding: 1.1rem 1rem 1.7rem;
+    box-shadow: var(--shadow);
+    transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.space-card--chapter:hover {
+    background: var(--card-accent);
+    transform: scale(1.04);
+    box-shadow: var(--shadow-lg);
+}
+.chapter-kicker {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--fg);
+    margin-bottom: 0.7rem;
+}
+.chapter-frame {
+    position: relative;
+    flex: 1;
+    font-size: 0;
+}
+.chapter-media {
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    object-fit: cover;
+    border-radius: calc(var(--radius) * 0.75);
+    background: #000;
+    display: block;
+}
+.chapter-plaque {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translate(-50%, 50%);
+    background: var(--card-bg);
+    color: var(--fg);
+    padding: 0.35rem 0.7rem;
+    border-radius: calc(var(--radius) * 1.4);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
 .space-card-header {
     display: flex;
     align-items: center;
@@ -1039,6 +1099,53 @@ pre:hover .code-copy { opacity: 100%; }
     color: var(--muted);
     font-size: 0.8rem;
     margin-bottom: 0.5rem;
+}
+
+/* ── Editorial post section (section_post_editorial) ──────────────────────
+   Borderless stacked cards: tall cover, first-tag kicker, title + summary
+   below. Title uses the theme display font — serif themes get the magazine
+   look for free. */
+.section-editorial {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1.75rem 1.5rem;
+}
+.editorial-card { display: block; text-decoration: none; color: var(--fg); }
+/* The whole card is an <a>; keep it editorial — never the theme's link
+   underline (a:hover) or accent-blue. The hover affordance is a quiet cover dim. */
+.editorial-card:hover { text-decoration: none; }
+.editorial-cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.9rem;
+    background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
+    transition: opacity var(--transition-fast);
+}
+.editorial-card:hover .editorial-cover { opacity: 0.88; }
+.editorial-kicker {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+}
+.editorial-title {
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.25;
+    margin: 0 0 0.35rem;
+    color: var(--fg);
+}
+.editorial-desc {
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
 }
 
 /* Sections */

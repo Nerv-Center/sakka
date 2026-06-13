@@ -34,6 +34,8 @@ pub struct SpaceInfo {
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
     card_custom: Option<String>,
+    card_label: Option<String>,
+    accent_color: Option<String>,
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -60,6 +62,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         cover_remix_id: row.cover_remix_id,
         cover_video: row.cover_video,
         card_custom: row.card_custom,
+        card_label: row.card_label,
+        accent_color: row.accent_color,
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
@@ -79,6 +83,27 @@ async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String
 /// sections_json.)
 fn check_sections(sections: &[Section]) -> Result<(), ApiError> {
     validate_sections(sections).map_err(ApiError::bad_request)
+}
+
+/// Per-space card identity validation. Empty strings are clears (caller maps
+/// them to NULL), so only non-empty values are checked.
+fn check_card_identity(label: Option<&str>, accent: Option<&str>) -> Result<(), ApiError> {
+    if let Some(l) = label {
+        if l.chars().count() > 40 {
+            return Err(ApiError::bad_request("card_label must be 40 characters or fewer"));
+        }
+    }
+    if let Some(a) = accent {
+        if !a.is_empty() {
+            let ok = a.strip_prefix('#')
+                .filter(|h| h.len() == 3 || h.len() == 6)
+                .map_or(false, |h| h.chars().all(|c| c.is_ascii_hexdigit()));
+            if !ok {
+                return Err(ApiError::bad_request("accent_color must be a hex color like #21bc6b"));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub async fn list(
@@ -154,6 +179,8 @@ pub struct CreateSpace {
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
     card_custom: Option<String>,
+    card_label: Option<String>,
+    accent_color: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -181,6 +208,8 @@ pub async fn create(
     let sections_json = payload.sections.as_ref().and_then(|s| {
         if s.is_empty() { None } else { serde_json::to_string(s).ok() }
     });
+
+    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
 
     if let Some(ref cover) = payload.cover {
         if !cover.is_empty() { validate_media_filename(cover)?; }
@@ -215,6 +244,13 @@ pub async fn create(
         git_remote: None,
         cover_video: payload.cover_video,
         card_custom: payload.card_custom,
+        card_label: payload.card_label.and_then(|l| {
+            let t = l.trim().to_string();
+            if t.is_empty() { None } else { Some(t) }
+        }),
+        accent_color: payload.accent_color.and_then(|a| {
+            if a.is_empty() { None } else { Some(a) }
+        }),
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
@@ -268,6 +304,8 @@ pub struct UpdateSpace {
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
     card_custom: Option<String>,
+    card_label: Option<String>,
+    accent_color: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -326,6 +364,13 @@ pub async fn update(
     }
     if let Some(cc) = payload.card_custom {
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
+    }
+    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    if let Some(l) = payload.card_label {
+        row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
+    }
+    if let Some(a) = payload.accent_color {
+        row.accent_color = if a.is_empty() { None } else { Some(a) };
     }
     // cover_remix_id: 0 or absent = clear, positive = set
     if let Some(rid) = payload.cover_remix_id {
@@ -417,6 +462,8 @@ pub struct SpaceSettingsUpdate {
     pub cover_remix_id: Option<i64>,
     pub cover_video: Option<String>,
     pub card_custom: Option<String>,
+    pub card_label: Option<String>,
+    pub accent_color: Option<String>,
 }
 
 /// `PUT /api/spaces/{slug}/settings`
@@ -492,6 +539,13 @@ pub async fn update_settings(
     if let Some(cc) = payload.card_custom {
         row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
+    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
+    if let Some(l) = payload.card_label {
+        row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
+    }
+    if let Some(a) = payload.accent_color {
+        row.accent_color = if a.is_empty() { None } else { Some(a) };
+    }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
 
@@ -545,6 +599,7 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
         SectionTypeDef { name: "post_masonry", label: "Masonry Gallery", fields: vec![limit_field()] },
         SectionTypeDef { name: "post_list", label: "Dense List", fields: vec![limit_field()] },
         SectionTypeDef { name: "post_columns", label: "Story Columns", fields: vec![limit_field()] },
+        SectionTypeDef { name: "post_editorial", label: "Editorial", fields: vec![limit_field()] },
     ])
 }
 
@@ -589,6 +644,8 @@ mod tests {
                 cover_remix_id: None,
                 cover_video: None,
                 card_custom: None,
+                card_label: None,
+                accent_color: None,
                 visibility: None,
                 default_visibility: None,
                 default_license: None,
@@ -621,6 +678,8 @@ mod tests {
                 cover_remix_id: None,
                 cover_video: Some("loop.webm".into()),
                 card_custom: None,
+                card_label: None,
+                accent_color: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -645,6 +704,8 @@ mod tests {
                 cover_display: None, cover_remix_id: None,
                 cover_video: Some(String::new()),
                 card_custom: None,
+                card_label: None,
+                accent_color: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -828,6 +889,49 @@ mod tests {
         assert!(row.sections_json.is_none());
     }
 
+    #[tokio::test]
+    async fn space_admin_can_set_card_identity_and_bad_values_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
+        let space_slug = create_space_as_admin(&state, admin_id, "chapters").await;
+        let sa_id = create_user(&state, "sa-card", sakka_db::users::Role::User).await;
+        sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin").await.unwrap();
+
+        // Valid: label + hex accent persist.
+        let resp = update_settings(
+            State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate {
+                card_label: Some("Chapter 1".into()),
+                accent_color: Some("#21bc6b".into()),
+                ..Default::default()
+            }),
+        ).await.expect("valid card identity must save");
+        assert_eq!(resp.0.card_label.as_deref(), Some("Chapter 1"));
+        assert_eq!(resp.0.accent_color.as_deref(), Some("#21bc6b"));
+
+        // Empty clears to NULL.
+        let resp = update_settings(
+            State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { accent_color: Some(String::new()), ..Default::default() }),
+        ).await.expect("clear must save");
+        assert!(resp.0.accent_color.is_none());
+
+        // Invalid hex rejected.
+        let err = update_settings(
+            State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { accent_color: Some("not-a-color".into()), ..Default::default() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+
+        // Over-length label rejected.
+        let err = update_settings(
+            State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
+            Json(SpaceSettingsUpdate { card_label: Some("x".repeat(41)), ..Default::default() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
     /// Every sections write path rejects invalid payloads. Regression —
     /// SECTION_TYPES existed "for validation" but no handler consulted it,
     /// so arbitrary type strings and unbounded props landed in sections_json.
@@ -864,7 +968,8 @@ mod tests {
                 name: None, description: None, theme: None, space_type: None,
                 layout: None, sections: Some(bad_limit), cover: None,
                 cover_display: None, cover_remix_id: None, cover_video: None,
-                card_custom: None, visibility: None, default_visibility: None,
+                card_custom: None, card_label: None, accent_color: None,
+                visibility: None, default_visibility: None,
                 default_license: None, backend_name: None, git_remote: None,
             }),
         )
@@ -885,7 +990,7 @@ mod tests {
         let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
         assert_eq!(
             names,
-            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns"],
+            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns", "post_editorial"],
         );
         for t in &catalog {
             assert!(

@@ -1016,6 +1016,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }
     }
 
@@ -1132,6 +1134,8 @@ mod tests {
             sections_json: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let user_id = sakka_db::users::create(
@@ -1196,6 +1200,8 @@ mod tests {
             sections_json: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let alice_id = sakka_db::users::create(

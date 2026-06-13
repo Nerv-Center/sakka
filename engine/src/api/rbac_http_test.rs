@@ -126,6 +126,8 @@ async fn seed_space(
         git_remote:        None,
         cover_video:       None,
         card_custom:       None,
+        card_label:        None,
+        accent_color:      None,
     })
     .await
     .expect("seed_space DB insert");
@@ -200,6 +202,8 @@ async fn seed_post(
         git_remote:        None,
         cover_video:       None,
         card_custom:       None,
+        card_label:        None,
+        accent_color:      None,
     })
     .await; // ignore conflict — space may already exist from seed_space()
 

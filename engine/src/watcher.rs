@@ -144,6 +144,8 @@ pub fn watch_and_rebuild(
                         cover_video: sr.cover_video.clone(),
                         card_custom: sr.card_custom.clone(),
                         theme_card_default,
+                        card_label: sr.card_label.clone(),
+                        accent_color: sr.accent_color.clone(),
                         visibility: sr.visibility.clone(),
                         default_visibility: sr.default_visibility.clone(),
                         default_license: sr.default_license.clone(),

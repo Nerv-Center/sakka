@@ -237,6 +237,8 @@ mod tests {
             git_remote: Some("public".into()),
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -272,6 +274,8 @@ mod tests {
             git_remote: Some("public".into()),
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -313,7 +317,7 @@ mod tests {
             cover_remix_id: None, visibility: "public".into(),
             default_visibility: None, default_license: None,
             sort_order: 0, backend_name: None, git_remote: Some("alpha".into()),
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 

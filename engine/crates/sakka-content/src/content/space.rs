@@ -39,6 +39,13 @@ pub struct SpaceConfig {
     /// inherits this. Render-internal; never stored in TOML.
     #[serde(default, skip_serializing)]
     pub theme_card_default: Option<String>,
+    /// Free-text kicker displayed on chapter cards (DB-sourced, e.g. "Chapter 1").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_label: Option<String>,
+    /// Per-space accent color as a hex string (DB-sourced). `None` inherits the
+    /// theme accent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<String>,
     /// Space visibility: "public" (default), "unlisted", "private".
     #[serde(default = "default_visibility")]
     pub visibility: String,
@@ -75,7 +82,7 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "dominant", "glass", "tint"];
+pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "dominant", "glass", "tint"];
 
 pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
     // Space override takes priority
@@ -115,6 +122,7 @@ pub const SECTION_TYPES: &[&str] = &[
     "post_list",
     "post_lead",
     "post_columns",
+    "post_editorial",
     "masthead",
 ];
 
@@ -371,6 +379,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -396,6 +406,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -421,6 +433,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -446,6 +460,8 @@ mod tests {
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -556,6 +572,8 @@ default_visibility = "unlisted"
             cover_video: None,
             card_custom: None,
             theme_card_default: None,
+            card_label: None,
+            accent_color: None,
             visibility: "public".into(),
             default_visibility: None,
             default_license: None,
@@ -563,6 +581,19 @@ default_visibility = "unlisted"
         };
         let serialized = toml::to_string_pretty(&config).unwrap();
         assert!(!serialized.contains("default_visibility"));
+    }
+
+    #[test]
+    fn post_editorial_is_a_known_collection_section() {
+        // It's in the vocabulary…
+        assert!(SECTION_TYPES.contains(&"post_editorial"));
+        // …and consumes a limit-or-all like the other collection types.
+        let all = section("post_editorial", &[]);
+        assert_eq!(section_post_demand(&all), None);
+        let capped = section("post_editorial", &[("limit", 4)]);
+        assert_eq!(section_post_demand(&capped), Some(4));
+        // …and validates.
+        assert!(validate_sections(&[section("post_editorial", &[("limit", 6)])]).is_ok());
     }
 
     #[test]

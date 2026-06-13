@@ -3,6 +3,12 @@
   "title": "SpaceInfo",
   "type": "object",
   "properties": {
+    "accent_color": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "backend_name": {
       "type": [
         "string",
@@ -10,6 +16,12 @@
       ]
     },
     "card_custom": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_label": {
       "type": [
         "string",
         "null"

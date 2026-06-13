@@ -51,6 +51,8 @@
             {% include "partials/section_post_lead.html" %}
         {% elif section.section_type == "post_columns" %}
             {% include "partials/section_post_columns.html" %}
+        {% elif section.section_type == "post_editorial" %}
+            {% include "partials/section_post_editorial.html" %}
         {% elif section.section_type == "masthead" %}
             {% include "partials/section_masthead.html" %}
         {% endif %}

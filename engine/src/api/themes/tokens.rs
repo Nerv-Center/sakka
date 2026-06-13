@@ -622,6 +622,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }
     }
 

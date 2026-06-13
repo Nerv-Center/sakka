@@ -18,6 +18,7 @@ import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 
 const props = defineProps<{ space: SpaceInfo }>()
 
@@ -28,6 +29,9 @@ const coverVideo = ref('')
 const ccBackground = ref('gradient')
 const ccTitle = ref('plain')
 const ccDescription = ref('hidden')
+const ccFrame = ref('none')
+const cardLabel = ref('')
+const accentColor = ref('')
 
 const coverRemixes = ref<{ id: number; label: string }[]>([])
 // What "Theme default" currently resolves to: the effective theme's cards
@@ -44,11 +48,14 @@ onMounted(async () => {
   coverDisplay.value = props.space.cover_display ?? ''
   coverRemixId.value = props.space.cover_remix_id ?? null
   coverVideo.value = props.space.cover_video ?? ''
+  cardLabel.value = props.space.card_label ?? ''
+  accentColor.value = props.space.accent_color ?? ''
   try {
     const cc = props.space.card_custom ? JSON.parse(props.space.card_custom) : {}
     ccBackground.value = cc.background ?? 'gradient'
     ccTitle.value = cc.title ?? 'plain'
     ccDescription.value = cc.description ?? 'hidden'
+    ccFrame.value = cc.frame ?? 'none'
   } catch { /* malformed blob → keep defaults */ }
   // Resolve what "Theme default" means for this space so the choice is
   // visible rather than a mystery (effective theme → cards.image_style).
@@ -78,10 +85,12 @@ async function save() {
       cover: cover.value,
       cover_display: coverDisplay.value,
       cover_remix_id: coverRemixId.value ?? 0,
-      cover_video: (coverDisplay.value === 'custom' && ccBackground.value === 'video') ? coverVideo.value : '',
+      cover_video: ((coverDisplay.value === 'custom' || coverDisplay.value === 'chapter') && ccBackground.value === 'video') ? coverVideo.value : '',
       card_custom: coverDisplay.value === 'custom'
-        ? JSON.stringify({ background: ccBackground.value, title: ccTitle.value, description: ccDescription.value })
+        ? JSON.stringify({ background: ccBackground.value, title: ccTitle.value, description: ccDescription.value, frame: ccFrame.value })
         : '',
+      card_label: (coverDisplay.value === 'chapter' || coverDisplay.value === 'custom') ? cardLabel.value : '',
+      accent_color: (coverDisplay.value === 'chapter' || coverDisplay.value === 'custom') ? accentColor.value : '',
     })
     savedFlash.value = true
     setTimeout(() => { savedFlash.value = false }, 1800)
@@ -131,6 +140,7 @@ async function save() {
             <option value="dominant">Dominant — large image, text below</option>
             <option value="glass">Glass — frosted overlay on image</option>
             <option value="custom">Custom — compose background, title &amp; description</option>
+            <option value="chapter">Chapter — framed panel, cover + plaque label</option>
             <option value="banner">Banner — compact image band</option>
             <option value="tint">Tint — accent color overlay</option>
             <option value="cutout">Cutout — circular crop</option>
@@ -179,6 +189,32 @@ async function save() {
               <option value="below">Below title</option>
               <option value="overlay">Bottom overlay</option>
             </select>
+          </div>
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Frame</label>
+            <select v-model="ccFrame" class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface">
+              <option value="none">None — full-bleed overlay</option>
+              <option value="panel">Panel — framed, plaque label</option>
+            </select>
+          </div>
+        </template>
+
+        <template v-if="coverDisplay === 'chapter' || coverDisplay === 'custom'">
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Kicker label (optional)</label>
+            <input
+              v-model="cardLabel"
+              type="text"
+              maxlength="40"
+              placeholder="e.g. Chapter 1 — empty hides the kicker"
+              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
+              data-testid="presentation-card-label"
+            >
+          </div>
+          <div>
+            <label class="text-xs text-admin-muted block mb-1">Accent color (optional)</label>
+            <ColorSeedInput v-model="accentColor" data-testid="presentation-accent" />
+            <p class="text-[10px] text-admin-muted mt-1">Empty inherits the theme accent.</p>
           </div>
         </template>
 

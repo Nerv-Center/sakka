@@ -20,8 +20,10 @@ import { Value } from "@sinclair/typebox/value";
 export type SpaceInfo = Static<typeof SpaceInfo>;
 export const SpaceInfo = Type.Object(
   {
+    accent_color: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     backend_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     card_custom: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    card_label: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover_display: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover_remix_id: Type.Optional(
