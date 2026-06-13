@@ -1828,6 +1828,7 @@ pub(crate) mod tests {
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
     }
 
@@ -1857,6 +1858,7 @@ pub(crate) mod tests {
             visibility: "public".into(), default_visibility: Some("unlisted".into()),
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
 
         // The category directory must exist (create() checks cat_dir.exists()).
@@ -1912,6 +1914,7 @@ pub(crate) mod tests {
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
 
         // Set the instance default visibility to "unlisted".
@@ -2295,6 +2298,8 @@ pub(crate) mod tests {
             card_custom:       None,
             card_label:        None,
             accent_color:      None,
+            card_source:       None,
+            card_animation:    None,
         }).await.unwrap();
     }
 

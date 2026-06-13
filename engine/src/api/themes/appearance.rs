@@ -394,6 +394,8 @@ mod tests {
             card_custom: None,
             card_label: None,
             accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }
     }
 

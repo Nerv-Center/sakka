@@ -1983,6 +1983,8 @@ mod serve_media_gate_tests {
             card_custom:      None,
             card_label:       None,
             accent_color:     None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2033,6 +2035,8 @@ mod serve_media_gate_tests {
             card_custom:      None,
             card_label:       None,
             accent_color:     None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2107,6 +2111,8 @@ mod serve_media_gate_tests {
             card_custom:        None,
             card_label:         None,
             accent_color:       None,
+            card_source:        None,
+            card_animation:     None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 

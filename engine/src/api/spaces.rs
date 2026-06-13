@@ -36,6 +36,8 @@ pub struct SpaceInfo {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: String,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -64,6 +66,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         card_custom: row.card_custom,
         card_label: row.card_label,
         accent_color: row.accent_color,
+        card_source: row.card_source,
+        card_animation: row.card_animation,
         visibility: row.visibility,
         default_visibility: row.default_visibility,
         default_license: row.default_license,
@@ -181,6 +185,8 @@ pub struct CreateSpace {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -251,8 +257,8 @@ pub async fn create(
         accent_color: payload.accent_color.and_then(|a| {
             if a.is_empty() { None } else { Some(a) }
         }),
-        card_source: None,
-        card_animation: None,
+        card_source: payload.card_source,
+        card_animation: payload.card_animation,
     };
     sakka_db::spaces::insert(&state.pool, &row).await?;
 
@@ -308,6 +314,8 @@ pub struct UpdateSpace {
     card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
+    card_source: Option<String>,
+    card_animation: Option<String>,
     visibility: Option<String>,
     default_visibility: Option<String>,
     default_license: Option<String>,
@@ -373,6 +381,12 @@ pub async fn update(
     }
     if let Some(a) = payload.accent_color {
         row.accent_color = if a.is_empty() { None } else { Some(a) };
+    }
+    if let Some(cs) = payload.card_source {
+        row.card_source = if cs.is_empty() { None } else { Some(cs) };
+    }
+    if let Some(ca) = payload.card_animation {
+        row.card_animation = if ca.is_empty() { None } else { Some(ca) };
     }
     // cover_remix_id: 0 or absent = clear, positive = set
     if let Some(rid) = payload.cover_remix_id {
@@ -466,6 +480,8 @@ pub struct SpaceSettingsUpdate {
     pub card_custom: Option<String>,
     pub card_label: Option<String>,
     pub accent_color: Option<String>,
+    pub card_source: Option<String>,
+    pub card_animation: Option<String>,
 }
 
 /// `PUT /api/spaces/{slug}/settings`
@@ -547,6 +563,12 @@ pub async fn update_settings(
     }
     if let Some(a) = payload.accent_color {
         row.accent_color = if a.is_empty() { None } else { Some(a) };
+    }
+    if let Some(cs) = payload.card_source {
+        row.card_source = if cs.is_empty() { None } else { Some(cs) };
+    }
+    if let Some(ca) = payload.card_animation {
+        row.card_animation = if ca.is_empty() { None } else { Some(ca) };
     }
 
     sakka_db::spaces::update(&state.pool, &space, &row).await?;
@@ -648,6 +670,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None,
                 default_visibility: None,
                 default_license: None,
@@ -682,6 +706,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -708,6 +734,8 @@ mod tests {
                 card_custom: None,
                 card_label: None,
                 accent_color: None,
+                card_source: None,
+                card_animation: None,
                 visibility: None, default_visibility: None, default_license: None,
                 backend_name: None, git_remote: None,
             }),
@@ -971,6 +999,7 @@ mod tests {
                 layout: None, sections: Some(bad_limit), cover: None,
                 cover_display: None, cover_remix_id: None, cover_video: None,
                 card_custom: None, card_label: None, accent_color: None,
+                card_source: None, card_animation: None,
                 visibility: None, default_visibility: None,
                 default_license: None, backend_name: None, git_remote: None,
             }),

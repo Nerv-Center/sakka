@@ -335,6 +335,7 @@ mod tests {
             visibility: "private".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await.unwrap();
 
         let uid = sakka_db::users::create(

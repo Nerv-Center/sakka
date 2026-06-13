@@ -15,6 +15,12 @@
         "null"
       ]
     },
+    "card_animation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "card_custom": {
       "type": [
         "string",
@@ -22,6 +28,12 @@
       ]
     },
     "card_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_source": {
       "type": [
         "string",
         "null"
