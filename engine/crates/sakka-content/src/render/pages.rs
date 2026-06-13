@@ -103,6 +103,10 @@ struct SpaceView {
     /// The space's theme — drives which hub card the home dispatches to
     /// (replaces the retired archetype-based selection).
     theme: String,
+    /// Free-text kicker shown above the space card (e.g. "Chapter 1"); empty = none.
+    card_label: String,
+    /// Per-space accent as a hex string (e.g. "#21bc6b"); empty inherits the theme accent.
+    accent_color: String,
 }
 
 #[derive(Serialize)]
@@ -761,6 +765,8 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
+            card_label: data.config.card_label.clone().unwrap_or_default(),
+            accent_color: data.config.accent_color.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -796,6 +802,8 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
+            card_label: data.config.card_label.clone().unwrap_or_default(),
+            accent_color: data.config.accent_color.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -831,6 +839,8 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
             cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
             theme: data.config.theme.clone().unwrap_or_default(),
+            card_label: data.config.card_label.clone().unwrap_or_default(),
+            accent_color: data.config.accent_color.clone().unwrap_or_default(),
         })
         .collect();
 
@@ -924,6 +934,8 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
                 cover_display: resolve_cover_display(data.config.cover_display.as_deref(), data.config.theme_card_default.as_deref()).to_string(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
                 theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
             }
         })
         .collect()
@@ -1206,6 +1218,8 @@ fn render_blog_space_index(
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
         },
     );
     ctx.insert(
@@ -1295,6 +1309,8 @@ fn render_wiki_index(
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
         },
     );
     ctx.insert("pages", &pages);
@@ -1400,6 +1416,8 @@ fn render_notes_index(
             cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), space_data.config.theme_card_default.as_deref()).to_string(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
         },
     );
 
@@ -2155,6 +2173,8 @@ mod tests {
             cover_display: "dominant".into(),
             cover_focal: String::new(),
             theme: "terminal".into(),
+            card_label: String::new(),
+            accent_color: String::new(),
         };
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["theme"], "terminal");
