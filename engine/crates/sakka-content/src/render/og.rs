@@ -518,6 +518,36 @@ body { color: var(--fg); }
     }
 
     #[test]
+    fn test_space_identity_card_composes_png_with_and_without_cover() {
+        let colors = ThemeColors::default();
+        // No cover → themed title-card composition (the coverless fallback path).
+        let no_cover = OgParams {
+            site_title: "Test Blog",
+            title: "Karryn's Prison",
+            summary: "Community wiki — guides, walkthroughs, character info.",
+            space_name: "", category_name: "", date: "", tags: &[],
+            colors: &colors, icon_png: None, cover_bytes: None,
+        };
+        let png = generate_og_image(&no_cover).expect("no-cover space card");
+        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
+        assert!(png.len() > 1000, "should be a non-trivial PNG");
+
+        // With a cover → exercises the cover-composite path (build_cover_pixmap),
+        // which had no unit coverage before. A tiny tiny_skia PNG is a valid cover.
+        let cover = resvg::tiny_skia::Pixmap::new(8, 8).unwrap().encode_png().unwrap();
+        let with_cover = OgParams {
+            site_title: "Test Blog",
+            title: "Karryn's Prison",
+            summary: "Community wiki — guides, walkthroughs, character info.",
+            space_name: "", category_name: "", date: "", tags: &[],
+            colors: &colors, icon_png: None, cover_bytes: Some(&cover),
+        };
+        let png = generate_og_image(&with_cover).expect("with-cover space card");
+        assert_eq!(&png[..4], &[0x89, 0x50, 0x4E, 0x47], "must be PNG");
+        assert!(png.len() > 1000, "should be a non-trivial PNG");
+    }
+
+    #[test]
     fn test_base64_encode() {
         assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
         assert_eq!(base64_encode(b"Hi"), "SGk=");
