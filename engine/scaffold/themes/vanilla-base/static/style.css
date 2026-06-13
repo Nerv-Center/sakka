@@ -511,6 +511,43 @@ main {
 .space-card-body .space-card-desc { margin-bottom: 0.4rem; }
 .space-card-body .space-card-footer { margin-top: 0.25rem; }
 
+/* ── Feature card (cover_display="feature") ───────────────────────────────
+   Link-preview layout: name + tagline + a wide cover; or, when the space has
+   no cover, the self-contained per-space og:card image fills the card. */
+.space-card--feature {
+    padding: 0;
+    border-top: none;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.space-card--feature .feature-text {
+    padding: 1rem 1.1rem 0.6rem;
+}
+.space-card--feature .feature-name {
+    font-size: 1.15rem;
+    line-height: 1.2;
+    margin-bottom: 0.2rem;
+}
+.space-card--feature .feature-tagline {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+}
+.space-card--feature .feature-cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    margin-top: 0.6rem;
+}
+.space-card--feature .feature-identity {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1200 / 630;
+    object-fit: cover;
+}
+
 /* Cover mode: glass — image is the card, frosted panel at bottom */
 .space-card--glass {
     padding: 0;

@@ -82,7 +82,7 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "dominant", "glass", "tint"];
+pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "feature", "dominant", "glass", "tint"];
 
 pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
     // Space override takes priority
@@ -617,5 +617,12 @@ columns = 4
         assert_eq!(sections[0].props["sidebar_count"].as_integer(), Some(3));
         assert_eq!(sections[1].section_type, "post_grid");
         assert_eq!(sections[1].props["columns"].as_integer(), Some(4));
+    }
+
+    #[test]
+    fn feature_is_a_known_cover_display_mode() {
+        assert!(COVER_DISPLAY_MODES.contains(&"feature"));
+        // resolve_cover_display passes a known mode straight through.
+        assert_eq!(resolve_cover_display(Some("feature"), None), "feature");
     }
 }

@@ -99,4 +99,18 @@ describe('PresentationSection — Chapter preset', () => {
     expect(payload.card_label).toBe('')
     expect(payload.accent_color).toBe('')
   })
+
+  it('persists the feature card display mode', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace() },
+      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-card-display"]').setValue('feature')
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
+    expect(payload.cover_display).toBe('feature')
+  })
 })

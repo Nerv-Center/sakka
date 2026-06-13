@@ -141,6 +141,7 @@ async function save() {
             <option value="glass">Glass — frosted overlay on image</option>
             <option value="custom">Custom — compose background, title &amp; description</option>
             <option value="chapter">Chapter — framed panel, cover + plaque label</option>
+            <option value="feature">Feature — title, tagline, cover (auto-identity if none)</option>
             <option value="banner">Banner — compact image band</option>
             <option value="tint">Tint — accent color overlay</option>
             <option value="cutout">Cutout — circular crop</option>

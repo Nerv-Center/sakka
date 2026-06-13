@@ -1219,6 +1219,81 @@ fn generate_og_images(
         }
     }
 
+    // ── Per-space identity cards ───────────────────────────────────────────
+    // One og:card per space — colors come from the space's effective theme
+    // (cached per theme slug); cover (if any) composites under the title-card.
+    let mut space_theme_colors: HashMap<String, og::ThemeColors> = HashMap::new();
+    let mut spaces_generated = 0usize;
+    for (_space_id, space) in graph.spaces() {
+        let theme_name = space.config.theme.as_deref().unwrap_or_else(|| {
+            config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME)
+        });
+        // Normalize the "default"/"" sentinels to the built-in theme so we never
+        // build a bogus themes/""/style.css path (→ wrong-color fallback).
+        let theme_name = if theme_name.is_empty() || theme_name == "default" {
+            sakka_db::theme_assignments::BUILTIN_THEME
+        } else {
+            theme_name
+        };
+        let colors_for_space = space_theme_colors
+            .entry(theme_name.to_string())
+            .or_insert_with(|| {
+                let p = themes_dir.join(theme_name).join("static").join("style.css");
+                og::extract_theme_colors(&std::fs::read_to_string(&p).unwrap_or_default())
+            });
+
+        let prefix = type_prefix(&space.config.space_type);
+        let cover_bytes = space.config.cover.as_ref().map(|name| {
+            Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+                Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
+            }))
+        }).filter(|b| !b.is_empty());
+
+        let cover_debug = format!("{:?}", space.config.cover);
+        let og_hash = multi_hash(&[
+            space.config.name.as_str(),
+            space.config.description.as_deref().unwrap_or(""),
+            &cover_debug,
+            &colors_for_space.bg,
+            &colors_for_space.fg,
+            &colors_for_space.accent,
+            // The icon is composited into the card, so it must invalidate the
+            // hash too — mirrors the per-post loop (which folds it into
+            // colors_hash_input). Without this, changing the site icon would
+            // serve stale per-space cards.
+            config.icon.as_deref().unwrap_or(""),
+            site_title,
+        ]);
+        let cache_key = format!("{}/{}", prefix, space.slug);
+        let out_dir = output_dir.join(prefix).join(&space.slug);
+        let out_file = out_dir.join("og-image.png");
+        if cache.og_hashes.get(&cache_key) == Some(&og_hash) && out_file.exists() {
+            continue;
+        }
+
+        let params = og::OgParams {
+            site_title,
+            title: &space.config.name,
+            summary: space.config.description.as_deref().unwrap_or(""),
+            space_name: "",
+            category_name: "",
+            date: "",
+            tags: &[],
+            colors: colors_for_space,
+            icon_png: icon_ref,
+            cover_bytes: cover_bytes.as_ref().map(|b| b.as_slice()),
+        };
+        match og::generate_og_image(&params) {
+            Ok(png) => {
+                std::fs::create_dir_all(&out_dir)?;
+                std::fs::write(&out_file, png)?;
+                cache.og_hashes.insert(cache_key, og_hash);
+                spaces_generated += 1;
+            }
+            Err(e) => eprintln!("  Warning: space og:image failed for {}: {}", space.slug, e),
+        }
+    }
+
     // Site-level default card (always regenerated — cheap, no cover image)
     let site_desc = config.description.as_deref().unwrap_or("");
     match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
@@ -1230,8 +1305,8 @@ fn generate_og_images(
         }
     }
 
-    let total = posts.len() + 1;
-    println!("  Generated {} social card{}", total - skipped, if total - skipped == 1 { "" } else { "s" });
+    let generated = (posts.len() + 1).saturating_sub(skipped) + spaces_generated;
+    println!("  Generated {} social card{}", generated, if generated == 1 { "" } else { "s" });
 
     Ok(())
 }
