@@ -27,6 +27,10 @@ pub struct SpaceRow {
     /// JSON-string blob holding a card composition for this space.
     /// NULL = no custom card layout.
     pub card_custom: Option<String>,
+    /// Free-text kicker shown above the card (e.g. "Chapter 1"). NULL = none.
+    pub card_label: Option<String>,
+    /// Per-space accent hex (e.g. "#21bc6b"). NULL = inherit theme --accent.
+    pub accent_color: Option<String>,
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
@@ -34,7 +38,7 @@ pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
-                card_custom
+                card_custom, card_label, accent_color
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -46,7 +50,7 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_display, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
-                card_custom
+                card_custom, card_label, accent_color
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -59,8 +63,8 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_display, cover_remix_id, visibility,
             default_visibility, default_license, sort_order, backend_name, git_remote,
-            cover_video, card_custom)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"),
+            cover_video, card_custom, card_label, accent_color)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -80,6 +84,8 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.git_remote)
     .bind(&row.cover_video)
     .bind(&row.card_custom)
+    .bind(&row.card_label)
+    .bind(&row.accent_color)
     .execute(pool)
     .await?;
     Ok(())
@@ -91,8 +97,9 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
             layout = $5, sections_json = $6, cover = $7, cover_display = $8,
             cover_remix_id = $9, visibility = $10, default_visibility = $11,
             default_license = $12, sort_order = $13, backend_name = $14,
-            git_remote = $15, cover_video = $16, card_custom = $17
-         WHERE slug = $18"),
+            git_remote = $15, cover_video = $16, card_custom = $17,
+            card_label = $18, accent_color = $19
+         WHERE slug = $20"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -111,6 +118,8 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.git_remote)
     .bind(&row.cover_video)
     .bind(&row.card_custom)
+    .bind(&row.card_label)
+    .bind(&row.accent_color)
     .bind(slug)
     .execute(pool)
     .await?;
@@ -236,6 +245,8 @@ pub async fn ingest_from_filesystem(
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         insert(pool, &row).await?;
         spaces_added += 1;
@@ -324,6 +335,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         }
     }
 
@@ -614,6 +627,8 @@ mod tests {
             git_remote: None,
             cover_video: None,
             card_custom: None,
+            card_label: None,
+            accent_color: None,
         };
         insert(&pool, &space).await.unwrap();
         let fetched = get(&pool, "minimal").await.unwrap().unwrap();

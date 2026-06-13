@@ -241,7 +241,7 @@ mod tests {
             cover_display: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         }).await.unwrap();
 
         let migrated = migrate_space_themes(&pool).await.unwrap();
@@ -265,7 +265,7 @@ mod tests {
             cover_display: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         }).await.unwrap();
 
         let migrated = migrate_space_themes(&pool).await.unwrap();
@@ -282,7 +282,7 @@ mod tests {
             cover_display: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         }).await.unwrap();
 
         // Pre-set a different assignment.
@@ -309,7 +309,7 @@ mod tests {
             cover_display: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None,
+            cover_video: None, card_custom: None, card_label: None, accent_color: None,
         }).await.unwrap();
 
         // Write theme via theme_assignments (the correct path).

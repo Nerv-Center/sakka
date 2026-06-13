@@ -2337,6 +2337,8 @@ mod tests {
             git_remote:          Some("test-codename".into()),
             cover_video:         None,
             card_custom:         None,
+            card_label:          None,
+            accent_color:        None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 
@@ -2431,6 +2433,8 @@ mod tests {
             git_remote:          None,  // <-- no codename
             cover_video:         None,
             card_custom:         None,
+            card_label:          None,
+            accent_color:        None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 
