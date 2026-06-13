@@ -86,6 +86,7 @@ export interface SpaceSettingsUpdate {
   card_custom?: string
   card_label?: string
   accent_color?: string
+  card_source?: string
 }
 
 // --- Categories ---

@@ -113,4 +113,17 @@ describe('PresentationSection — Chapter preset', () => {
     const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
     expect(payload.cover_display).toBe('feature')
   })
+
+  it('persists the card source for the feature card', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace({ cover_display: 'feature' }) },
+      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-card-source"]').setValue('og')
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
+    expect(payload.card_source).toBe('og')
+  })
 })
