@@ -1111,6 +1111,9 @@ pre:hover .code-copy { opacity: 100%; }
     gap: 1.75rem 1.5rem;
 }
 .editorial-card { display: block; text-decoration: none; color: var(--fg); }
+/* The whole card is an <a>; keep it editorial — never the theme's link
+   underline (a:hover) or accent-blue. The hover affordance is a quiet cover dim. */
+.editorial-card:hover { text-decoration: none; }
 .editorial-cover {
     display: block;
     width: 100%;
@@ -1119,7 +1122,9 @@ pre:hover .code-copy { opacity: 100%; }
     border-radius: var(--radius);
     margin-bottom: 0.9rem;
     background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
+    transition: opacity var(--transition-fast);
 }
+.editorial-card:hover .editorial-cover { opacity: 0.88; }
 .editorial-kicker {
     display: block;
     font-size: 0.62rem;
@@ -1134,8 +1139,8 @@ pre:hover .code-copy { opacity: 100%; }
     font-size: 1.25rem;
     line-height: 1.25;
     margin: 0 0 0.35rem;
+    color: var(--fg);
 }
-.editorial-card:hover .editorial-title { color: var(--accent); }
 .editorial-desc {
     font-size: 0.9rem;
     color: var(--muted);

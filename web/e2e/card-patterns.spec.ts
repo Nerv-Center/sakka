@@ -76,7 +76,16 @@ test.describe('Card patterns', { tag: '@heavy' }, () => {
     await expect(section.locator('.editorial-card').first()).toBeVisible()
     // Assert the title has actual content — `.toBeVisible()` alone would pass
     // even if `{{ post.title }}` rendered empty. /\S/ = at least one non-space char.
-    await expect(section.locator('.editorial-title').first()).toHaveText(/\S/)
+    const title = section.locator('.editorial-title').first()
+    await expect(title).toHaveText(/\S/)
+
+    // Regression: the whole card is an <a>, so the theme's a:hover underline and
+    // accent color used to bleed into the title — it read as a plain blue link.
+    // Editorial type must stay editorial: dark title, no underline, even on hover.
+    const card = section.locator('.editorial-card').first()
+    await card.hover()
+    await expect(title).toHaveCSS('text-decoration-line', 'none')
+    await expect(title).toHaveCSS('color', 'rgb(34, 34, 34)') // --fg, not the accent link color
 
     // 5. Cleanup: clear sections (falls back to the default preset).
     await request.put('/api/spaces/example/settings', { data: { sections: [] } })
