@@ -667,10 +667,11 @@ mod tests {
         assert!(check_card_source(None, None).is_ok());
         assert!(check_card_source(Some("garbage"), None).is_err());
         assert!(check_card_source(Some("OG"), None).is_err()); // case-sensitive
-        // card_animation: empty passes; any non-empty id is rejected while the
-        // CARD_ANIMATIONS catalog is empty (B2) — B3 populates it.
+        // card_animation: empty (= clear) passes; a curated catalog id passes; an
+        // unknown id is rejected.
         assert!(check_card_source(None, Some("")).is_ok());
-        assert!(check_card_source(None, Some("aurora")).is_err());
+        assert!(check_card_source(None, Some("aurora")).is_ok());
+        assert!(check_card_source(None, Some("nonexistent-fx")).is_err());
     }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
