@@ -22,19 +22,25 @@
   <span class="card-corner card-corner--tl"></span><span class="card-corner card-corner--tr"></span><span class="card-corner card-corner--bl"></span><span class="card-corner card-corner--br"></span>
   {%- endif %}
   {%- for slot in card.slots %}
-    {%- if slot.source == "visual" %}{# the body: the space's face, as media not text #}
-  <span class="card-body" data-source="visual">
+    {%- if slot.source == "visual" %}{# the body: the space's face, as media not text.
+       data-face carries the resolved kind so CSS owns the whole style × face matrix
+       (frame it, fill it, or show the nameplate). The nameplate is always present —
+       it's the cover-less, theme-skinned name; CSS reveals it only when there is no
+       media to show. #}
+  <span class="card-body" data-face="{{ sb.card_visual.kind }}">
       {%- if sb.card_visual.kind == "video" %}
     <video class="card-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
       {%- elif sb.card_visual.kind == "animation" %}
     <div class="card-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
-      {%- else %}
+      {%- elif sb.card_visual.kind == "cover" or sb.card_visual.kind == "og" %}
     <img class="card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
       {%- endif %}
+    <span class="card-nameplate">{{ sb.name }}</span>
   </span>
     {%- else %}
     {%- set_global value = "" %}
     {%- if slot.source == "name" %}{% set_global value = sb.name %}
+    {%- elif slot.source == "card_label" %}{% set_global value = sb.card_label | default(value="") %}
     {%- elif slot.source == "description" %}{% set_global value = sb.description %}
     {%- elif slot.source == "slug" %}{% set_global value = sb.slug %}
     {%- elif slot.source == "base_path" %}{% set_global value = sb.base_path %}

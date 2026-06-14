@@ -521,8 +521,11 @@ mod render_tests {
         });
         let ctx = Context::from_serialize(&ctx_value).unwrap();
         let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
-        assert!(out.contains(r#"class="card-body""#), "body slot should emit a card-body wrapper:\n{out}");
+        // data-face carries the resolved kind so CSS owns the style × face matrix.
+        assert!(out.contains(r#"class="card-body" data-face="og""#), "body slot should emit a card-body wrapper tagged with the face kind:\n{out}");
         assert!(out.contains("og-image.png"), "body slot should render the face visual:\n{out}");
+        // The nameplate is always present (CSS reveals it for the cover-less face).
+        assert!(out.contains(r#"class="card-nameplate""#), "body slot should emit the always-present nameplate:\n{out}");
         assert!(out.contains("Body Probe"), "the title slot still renders text:\n{out}");
     }
 

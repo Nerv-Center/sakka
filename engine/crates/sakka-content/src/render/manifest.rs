@@ -322,6 +322,9 @@ pub enum CardSource {
     /// The space's resolved face visual (cover/video/animation/og), rendered as
     /// media in a `body` region rather than as text.
     Visual,
+    /// The space's optional card label / kicker (`card_label`); empty when unset,
+    /// in which case the generic partial suppresses the slot.
+    CardLabel,
 }
 
 /// A visual effect a slot may apply to its rendered value — the **effect
