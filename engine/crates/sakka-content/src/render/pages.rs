@@ -221,6 +221,9 @@ struct HomeSectionView {
     posts: Vec<PostCard>,
     // Spaces (for spaces section)
     spaces: Vec<SpaceView>,
+    // Card display style for the spaces section ("standard", "editorial", "gallery", "chapter", "minimal")
+    #[serde(skip_serializing_if = "String::is_empty")]
+    card_style: String,
 }
 
 #[derive(Serialize)]
@@ -1011,6 +1014,7 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: vec![],
+                    card_style: String::new(),
                 }),
                 "recent_posts" => {
                     let count = sec.get("count")
@@ -1049,6 +1053,7 @@ fn resolve_home_sections(
                         body: None,
                         posts,
                         spaces: vec![],
+                        card_style: String::new(),
                     })
                 }
                 "featured_posts" => {
@@ -1078,6 +1083,7 @@ fn resolve_home_sections(
                         body: None,
                         posts,
                         spaces: vec![],
+                        card_style: String::new(),
                     })
                 }
                 "spaces" => Some(HomeSectionView {
@@ -1094,6 +1100,11 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: build_spaces_list(graph),
+                    card_style: sec.get("card_style")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| crate::content::space::CARD_STYLES.contains(s))
+                        .unwrap_or("standard")
+                        .to_string(),
                 }),
                 "text" => Some(HomeSectionView {
                     section_type,
@@ -1109,6 +1120,7 @@ fn resolve_home_sections(
                     body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
                     posts: vec![],
                     spaces: vec![],
+                    card_style: String::new(),
                 }),
                 _ => None,
             }
