@@ -104,7 +104,7 @@ slots = [
 [cards.chapter]
 style = "chapter"
 slots = [
-  { region = "eyebrow", source = "name" },
+  { region = "eyebrow", source = "card_label" },
   { region = "body",    source = "visual" },
   { region = "title",   source = "name" },
 ]

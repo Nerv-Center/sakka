@@ -17,7 +17,8 @@
 <a href="{{ site.base_url }}{{ sb.base_path }}/"
    class="space-card sakka-card space-card--{{ card.style }}"
    data-type="{{ sb.space_type }}"
-   data-archetype="{{ card.style }}">
+   data-archetype="{{ card.style }}"
+   {%- if sb.accent_color | default(value="") %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
   {%- if card.corners %}
   <span class="card-corner card-corner--tl"></span><span class="card-corner card-corner--tr"></span><span class="card-corner card-corner--bl"></span><span class="card-corner card-corner--br"></span>
   {%- endif %}
@@ -35,7 +36,7 @@
       {%- elif sb.card_visual.kind == "cover" or sb.card_visual.kind == "og" %}
     <img class="card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
       {%- endif %}
-    <span class="card-nameplate">{{ sb.name }}</span>
+    <span class="card-nameplate"><span class="card-nameplate-text">{{ sb.name }}</span></span>
   </span>
     {%- else %}
     {%- set_global value = "" %}

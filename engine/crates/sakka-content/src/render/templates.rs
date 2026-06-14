@@ -402,10 +402,20 @@ mod render_tests {
         let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
             .expect("failed to load vanilla-base theme");
 
+        // The chapter style now routes through the catalog + universal partial, so
+        // the home context must carry `catalog` (mirrors render_home).
+        let catalog = serde_json::to_value(
+            crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+                .unwrap()
+                .unwrap()
+                .cards,
+        )
+        .unwrap();
         let render = |style: &str| {
             let ctx_value = serde_json::json!({
                 "site": { "base_url": "" },
                 "card_specs": scaffold_card_specs(&themes_dir),
+                "catalog": catalog.clone(),
                 "section": { "card_style": style, "spaces": [{
                     "name": "Aria Notes", "slug": "aria", "base_path": "/n/aria",
                     "description": "field notes", "post_count": 3, "space_type": "notes",
@@ -422,12 +432,19 @@ mod render_tests {
         assert!(s.contains("space-card--identity"), "standard og should use the identity variant:\n{s}");
         assert!(s.contains("og-image.png"), "standard og should render the og:card image whole:\n{s}");
 
-        // chapter: a nameplate with the name; no cropped image, no plaque.
+        // chapter: rendered through the universal CardSpec partial — the cover-less
+        // (og) face carries data-face="og"; CSS reveals the .card-nameplate and hides
+        // the media + the plaque (.card-title), so the name shows as a nameplate.
         let c = render("chapter");
-        assert!(c.contains("is-nameplate") && c.contains("chapter-nameplate"), "chapter og should render a nameplate:\n{c}");
-        assert!(c.contains("Aria Notes"), "chapter nameplate should show the name:\n{c}");
-        assert!(!c.contains("og-image.png"), "chapter og must NOT render a cropped og:card:\n{c}");
-        assert!(!c.contains("chapter-plaque"), "chapter og nameplate replaces the plaque:\n{c}");
+        assert!(
+            c.contains("space-card--chapter") && c.contains(r#"data-archetype="chapter""#),
+            "chapter renders through the universal partial:\n{c}"
+        );
+        assert!(c.contains(r#"data-face="og""#), "the cover-less chapter body carries the og face:\n{c}");
+        assert!(
+            c.contains("card-nameplate") && c.contains("Aria Notes"),
+            "chapter cover-less shows the name in a nameplate:\n{c}"
+        );
 
         // gallery: an accent fill + monogram; no cropped image; panel keeps the name.
         let g = render("gallery");

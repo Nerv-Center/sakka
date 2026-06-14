@@ -16,7 +16,15 @@ async function triggerBuild(request: any) {
 test.describe('Card patterns', { tag: '@heavy' }, () => {
   test.describe.configure({ mode: 'serial' })
 
-  test('Chapter preset persists on a space and renders on the homepage', async ({ page, request }) => {
+  // FIXME (superseded): this drove the chapter look from a per-space `cover_display`,
+  // but the home grid is container-uniform now — the chapter style is the spaces
+  // section's `card_style`, rendered through the universal CardSpec partial (the
+  // plaque is `.card-title`, the kicker `.card-eyebrow`, the cover-less nameplate
+  // `.card-nameplate`), and per-space `cover_display` no longer reaches the grid.
+  // Per-space card *structure* is a later capability. Chapter rendering is covered
+  // by the Rust render test + MCP verification; retarget this to the section
+  // `card_style` path (and the new classes) when per-space structure lands.
+  test.fixme('Chapter preset persists on a space and renders on the homepage', async ({ page, request }) => {
     // 1. Write settings.
     const putRes = await request.put('/api/spaces/example/settings', {
       data: { cover_display: 'chapter', card_label: 'Chapter 1', accent_color: '#21bc6b' },

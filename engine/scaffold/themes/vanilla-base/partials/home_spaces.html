@@ -10,27 +10,16 @@
         {% if sb.theme and card_specs[sb.theme] %}
         {% set card = card_specs[sb.theme] %}
         {% include "partials/cards/card.html" %}
+        {% elif cs == "chapter" and catalog["chapter"] is defined %}
+        {# chapter renders through the universal CardSpec partial (catalog entry) —
+           CSS keys the frame / plaque / cover-less nameplate off data-face. #}
+        {% set card = catalog["chapter"] %}
+        {% include "partials/cards/card.html" %}
         {% else %}
         {# The tile body is the space's face (sb.card_visual: cover / video / effect /
            og:card). is_og = the self-contained og:card → suppress the duplicate name. #}
         {% set is_og = sb.card_visual.kind == "og" %}
-        {% if cs == "chapter" %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--chapter" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
-            {% if sb.card_label %}<span class="chapter-kicker">{{ sb.card_label }}</span>{% endif %}
-            <span class="chapter-frame">
-                {% if sb.card_visual.kind == "video" %}
-                <video class="chapter-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
-                {% elif sb.card_visual.kind == "animation" %}
-                <div class="chapter-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
-                {% elif is_og %}{# cover-less: a nameplate, not a cropped og:card #}
-                <span class="chapter-media is-nameplate"><span class="chapter-nameplate">{{ sb.name }}</span></span>
-                {% else %}
-                <img class="chapter-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
-                {% endif %}
-                {% if not is_og %}<span class="chapter-plaque">{{ sb.name }}</span>{% endif %}
-            </span>
-        </a>
-        {% elif cs == "gallery" %}
+        {% if cs == "gallery" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--glass{% if is_og %} is-og{% endif %}" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
             {% if sb.card_visual.kind == "video" %}
             <video class="space-card-cover feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>

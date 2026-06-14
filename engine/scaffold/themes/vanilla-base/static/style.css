@@ -546,34 +546,9 @@ main {
 .space-card--minimal .space-card-desc { margin-bottom: 0.5rem; }
 
 /* ── og face in a cover-style — text fallback ─────────────────────────────
-   chapter (square frame) and gallery (cover tile) crop a wide og:card to a
-   fragment, so a cover-less space renders a text treatment instead. */
-
-/* Chapter: an accent-tinted nameplate — the name centered in the frame, no
-   cropped image, no plaque (the name is the focal point). */
-.chapter-media.is-nameplate {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem 0.9rem;
-    background:
-        radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--card-accent) 24%, transparent), transparent 70%),
-        color-mix(in srgb, var(--card-accent) 14%, var(--card-bg));
-    border: 1px solid color-mix(in srgb, var(--card-accent) 30%, transparent);
-}
-.chapter-nameplate {
-    font-family: var(--font-display);
-    font-size: 1.5rem;
-    line-height: 1.12;
-    color: var(--fg);
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.space-card--chapter:hover .chapter-media.is-nameplate {
-    background: color-mix(in srgb, #000 6%, var(--card-bg));
-}
+   gallery (cover tile) crops a wide og:card to a fragment, so a cover-less
+   space renders a text treatment instead. (chapter renders its cover-less
+   nameplate through the universal partial — see the chapter card section.) */
 
 /* Gallery: an accent gradient fills the tile (+ a faint monogram); the frosted
    glass panel keeps name / desc / footer. */
@@ -779,12 +754,16 @@ main {
 .space-card-cc-ref b { font-weight: 700; }
 .cc-desc-overlay .space-card-cc-ref { display: none; }
 
-/* ── Chapter card (cover_display="chapter" / cc-frame-panel) ──────────────
-   A framed panel: kicker above, cover inset in a media box, the space name on
-   a plaque straddling the box's bottom edge. Hover floods the panel with the
-   per-space accent (--card-accent, defaulting to the theme accent) + scales. */
+/* ── Chapter card (catalog card_style="chapter") ──────────────────────────
+   A framed panel rendered by the universal CardSpec partial: an optional kicker
+   (.card-eyebrow <- card_label), the space's face in a square media frame
+   (.card-body / .card-media), and the name on a plaque (.card-title) straddling
+   the frame's bottom edge. Cover-less, the frame becomes a theme-tinted nameplate
+   (.card-nameplate) and the plaque is dropped. Hover floods the panel with the
+   per-space accent (--card-accent, default theme accent) + scales. */
 .space-card--chapter {
     --card-accent: var(--accent);
+    position: relative;
     display: flex;
     flex-direction: column;
     text-align: center;
@@ -802,7 +781,7 @@ main {
     transform: scale(1.04);
     box-shadow: var(--shadow-lg);
 }
-.chapter-kicker {
+.space-card--chapter .card-eyebrow {
     font-size: 0.62rem;
     font-weight: 700;
     letter-spacing: 0.09em;
@@ -810,12 +789,12 @@ main {
     color: var(--fg);
     margin-bottom: 0.7rem;
 }
-.chapter-frame {
+.space-card--chapter .card-body {
     position: relative;
     flex: 1;
     font-size: 0;
 }
-.chapter-media {
+.space-card--chapter .card-media {
     width: 100%;
     aspect-ratio: 1 / 0.88;
     object-fit: cover;
@@ -823,10 +802,14 @@ main {
     background: #000;
     display: block;
 }
-.chapter-plaque {
+/* The name plaque straddling the frame's bottom edge. .card-title is a sibling
+   of the frame now, so it anchors to the card and sits 1.7rem up (= the bottom
+   padding = the frame's bottom edge), centred, translated down half its height
+   so its midline rides the edge — the same straddle the bespoke plaque had. */
+.space-card--chapter .card-title {
     position: absolute;
     left: 50%;
-    bottom: 0;
+    bottom: 1.7rem;
     transform: translate(-50%, 50%);
     background: var(--card-bg);
     color: var(--fg);
@@ -837,6 +820,44 @@ main {
     text-transform: uppercase;
     white-space: nowrap;
     box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+/* Cover-less face (og / none): a theme-tinted nameplate fills the frame; the
+   media + plaque are dropped. The nameplate span is always in the DOM (CSS-only
+   reveal), centring + 3-line-clamping the name. */
+.space-card--chapter .card-nameplate { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-media,
+.space-card--chapter .card-body[data-face="none"] .card-media { display: none; }
+.space-card--chapter .card-body[data-face="og"] ~ .card-title,
+.space-card--chapter .card-body[data-face="none"] ~ .card-title { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter .card-body[data-face="none"] .card-nameplate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    padding: 1rem 0.9rem;
+    border-radius: calc(var(--radius) * 0.75);
+    background:
+        radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--card-accent) 24%, transparent), transparent 70%),
+        color-mix(in srgb, var(--card-accent) 14%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--card-accent) 30%, transparent);
+}
+.space-card--chapter .card-nameplate-text {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 1.12;
+    color: var(--fg);
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--chapter:hover .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter:hover .card-body[data-face="none"] .card-nameplate {
+    background: color-mix(in srgb, #000 6%, var(--card-bg));
 }
 
 .space-card-header {
