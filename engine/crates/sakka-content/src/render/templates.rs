@@ -152,8 +152,8 @@ mod render_tests {
     /// real scaffold and asserts the card-as-data dispatch: each identity theme
     /// renders the ONE generic card (`partials/cards/card.html`) with its
     /// declared style + slots, the plain (no-theme) space falls through to the
-    /// cover/generic card, and none of the retired bespoke-partial markup
-    /// survives.
+    /// container's uniform card_style, and none of the retired bespoke-partial
+    /// markup survives.
     #[test]
     fn home_spaces_dispatches_theme_cards() {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
@@ -165,7 +165,7 @@ mod render_tests {
         let ctx_value = serde_json::json!({
             "site": { "base_url": "" },
             "card_specs": scaffold_card_specs(&themes_dir),
-            "section": { "spaces": [
+            "section": { "card_style": "standard", "spaces": [
                 {
                     "name": "Kernel Notes",
                     "slug": "kernel",
@@ -212,6 +212,9 @@ mod render_tests {
                     "theme": "",
                     "cover": "",
                     "cover_display": "dominant",
+                    "card_label": "",
+                    "accent_color": "",
+                    "card_visual": { "kind": "cover", "src": "/media/plain.jpg" },
                     "latest_post": null
                 }
             ]}
@@ -281,17 +284,15 @@ mod render_tests {
             );
         }
 
-        // The plain space rendered via the generic (cover/fallback) branch.
+        // The plain (un-themed) space falls through to the container's uniform
+        // card_style — here `standard` (the dominant card), its body the cover.
         assert!(
             out.contains("Plain Blog"),
             "plain space name missing from output"
         );
-        // The fallback `<a>` carries exactly `space-card sakka-card` (no
-        // `space-card--<style>` modifier — that's the themed-card signature from
-        // card.html), so the trailing quote pins this to the generic branch.
         assert!(
-            out.contains(r#"class="space-card sakka-card""#),
-            "generic space-card class missing (plain blog should use the fallback branch)"
+            out.contains("space-card--dominant"),
+            "plain space should render the uniform card_style (standard -> dominant):\n{out}"
         );
 
         // Sanity: all four space names appear in the output.
@@ -300,51 +301,45 @@ mod render_tests {
         assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
     }
 
-    /// The custom composable card: `cover_display="custom"` wins over the theme
-    /// identity card and composes three independent axes (Background / Title /
-    /// Description) from the `cc` blob — a video background + goo title on one,
-    /// an image background + plain title + shown description on the other.
+    /// The container's `card_style` renders the whole grid uniformly: every
+    /// un-themed space gets the SAME style class, while each tile's body is that
+    /// space's own face (cover / og:card / video) — uniform shape, differentiated
+    /// content. (Replaces the retired per-space `custom` card.)
     #[test]
-    fn home_spaces_custom_card_composes_axes() {
+    fn home_spaces_uniform_card_style() {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         let themes_dir = std::path::Path::new(manifest_dir)
             .join("../../scaffold/themes");
         let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
             .expect("failed to load vanilla-base theme");
 
+        // card_style = gallery; three un-themed spaces with three different faces.
         let ctx_value = serde_json::json!({
             "site": { "base_url": "" },
             "card_specs": scaffold_card_specs(&themes_dir),
-            "section": { "spaces": [
-                {
-                    "name": "The Reel",
-                    "slug": "reel",
-                    "base_path": "/b/reel",
-                    "description": "should stay hidden",
-                    "post_count": 4,
-                    "space_type": "blog",
-                    "theme": "terminal",
-                    "cover": "poster.jpg",
-                    "cover_video": "loop.webm",
-                    "cover_display": "custom",
-                    "cc": { "background": "video", "title": "goo", "description": "hidden", "frame": "none" },
-                    "latest_post": { "title": "A field guide to things that move", "date": "2026-06-12" }
-                },
-                {
-                    "name": "Field Notes",
-                    "slug": "field",
-                    "base_path": "/b/field",
-                    "description": "A field journal",
-                    "post_count": 2,
-                    "space_type": "blog",
-                    "theme": "",
-                    "cover": "grass.jpg",
-                    "cover_video": "",
-                    "cover_display": "custom",
-                    "cc": { "background": "image", "title": "plain", "description": "below", "frame": "none" },
-                    "latest_post": { "title": "Why the best playlists still tell a story", "date": "2026-06-10" }
-                }
-            ]}
+            "section": {
+                "card_style": "gallery",
+                "spaces": [
+                    {
+                        "name": "Photo Blog", "slug": "photo", "base_path": "/b/photo",
+                        "description": "pictures", "post_count": 7, "space_type": "blog",
+                        "theme": "", "card_label": "", "accent_color": "",
+                        "card_visual": { "kind": "cover", "src": "/media/p.jpg" }
+                    },
+                    {
+                        "name": "Text Blog", "slug": "text", "base_path": "/b/text",
+                        "description": "words", "post_count": 4, "space_type": "blog",
+                        "theme": "", "card_label": "", "accent_color": "",
+                        "card_visual": { "kind": "og", "src": "/b/text/og-image.png" }
+                    },
+                    {
+                        "name": "Motion Blog", "slug": "motion", "base_path": "/b/motion",
+                        "description": "clips", "post_count": 2, "space_type": "blog",
+                        "theme": "", "card_label": "", "accent_color": "",
+                        "card_visual": { "kind": "video", "src": "/media/m.webm", "poster": "/media/m.jpg" }
+                    }
+                ]
+            }
         });
         let ctx = Context::from_serialize(&ctx_value)
             .expect("failed to build tera context");
@@ -352,56 +347,93 @@ mod render_tests {
             .render("vanilla-base", "partials/home_spaces.html", &ctx)
             .expect("render failed");
 
-        // Both spaces render via the custom branch, overriding the theme card.
+        // Uniform style: the grid + all three tiles carry the gallery style; no
+        // other card_style class leaks in.
+        assert!(
+            out.contains("space-grid--gallery"),
+            "the grid should carry the container card_style:\n{out}"
+        );
         assert_eq!(
-            out.matches("space-card--custom").count(),
-            2,
-            "expected two custom cards; got:\n{out}"
+            out.matches("space-card--glass").count(),
+            3,
+            "all three un-themed tiles should render the uniform gallery style:\n{out}"
         );
-        assert!(
-            !out.contains("space-card--terminal"),
-            "cover_display=custom must win over the theme identity card; got:\n{out}"
-        );
+        for other in ["space-card--dominant", "space-card--chapter", "space-card--minimal"] {
+            assert!(
+                !out.contains(other),
+                "no other card_style should leak ({other}):\n{out}"
+            );
+        }
 
-        // Card 1 — video background + goo title: the axis classes, a looping muted
-        // video sourced from cover_video with the image cover as poster, the goo span.
+        // Differentiated bodies — each tile's own face: a cover img, a looping
+        // muted video with poster, and (cover-less) the og accent-fill fallback.
+        // (card_visual.src is a whole-path variable, so Tera autoescapes `/` to
+        // `&#x2F;` — assert the escaped form.)
+        assert!(out.contains(r#"src="&#x2F;media&#x2F;p.jpg""#), "cover face missing:\n{out}");
         assert!(
-            out.contains("cc-bg-video") && out.contains("cc-title-goo"),
-            "video + goo axis classes missing; got:\n{out}"
+            out.contains(r#"src="&#x2F;media&#x2F;m.webm""#) && out.contains("loop muted playsinline"),
+            "video face missing:\n{out}"
         );
-        assert!(
-            out.contains(r#"src="/media/loop.webm""#) && out.contains("loop muted playsinline"),
-            "video background should render a looping muted video; got:\n{out}"
-        );
-        assert!(
-            out.contains(r#"poster="/media/poster.jpg""#),
-            "the image cover should be the video poster; got:\n{out}"
-        );
-        assert!(
-            out.contains("space-card-cc-title") && out.contains("A field guide to things that move"),
-            "the entry title should sit in the goo title span; got:\n{out}"
-        );
+        assert!(out.contains(r#"poster="&#x2F;media&#x2F;m.jpg""#), "video poster missing:\n{out}");
 
-        // Card 2 — image background + plain title + shown (below) description.
-        assert!(
-            out.contains("cc-bg-image") && out.contains("cc-title-plain") && out.contains("cc-desc-below"),
-            "image + plain + below-desc axis classes missing; got:\n{out}"
+        // The og tile (cover-less) renders the accent-fill fallback, NOT a cropped
+        // og:card image; every tile keeps the frosted glass panel + its name.
+        assert!(out.contains("og-fill") && out.contains("og-mono"), "og fallback fill/monogram missing:\n{out}");
+        assert!(!out.contains("og-image.png"), "og tile must NOT render a cropped og:card in gallery:\n{out}");
+        assert_eq!(
+            out.matches(r#"class="space-card-glass""#).count(),
+            3,
+            "every gallery tile (incl. the og fallback) should render the glass panel:\n{out}"
         );
         assert!(
-            out.contains(r#"src="/media/grass.jpg""#),
-            "image background should render the cover img; got:\n{out}"
+            out.contains("Photo Blog") && out.contains("Motion Blog") && out.contains("Text Blog"),
+            "all three tiles should show their names in the panel:\n{out}"
         );
-        assert!(
-            out.contains("A field journal"),
-            "a shown (below) description should render; got:\n{out}"
-        );
+    }
 
-        // The description=hidden card must not leak its description text.
-        assert!(
-            !out.contains("should stay hidden"),
-            "a hidden description must not render; got:\n{out}"
-        );
-        assert!(out.contains("Field Notes"), "subblog reference name missing");
+    /// A cover-less space (og face) renders differently per cover-style: shown
+    /// WHOLE in standard (the og:card image), as a nameplate in chapter, and as
+    /// an accent fill in gallery — never a cropped og:card in the cover-cropping
+    /// styles. Locks the og -> text fallback.
+    #[test]
+    fn home_spaces_og_fallback_per_style() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("failed to load vanilla-base theme");
+
+        let render = |style: &str| {
+            let ctx_value = serde_json::json!({
+                "site": { "base_url": "" },
+                "card_specs": scaffold_card_specs(&themes_dir),
+                "section": { "card_style": style, "spaces": [{
+                    "name": "Aria Notes", "slug": "aria", "base_path": "/n/aria",
+                    "description": "field notes", "post_count": 3, "space_type": "notes",
+                    "theme": "", "card_label": "", "accent_color": "",
+                    "card_visual": { "kind": "og", "src": "/n/aria/og-image.png" }
+                }]}
+            });
+            let ctx = Context::from_serialize(&ctx_value).unwrap();
+            engine.render("vanilla-base", "partials/home_spaces.html", &ctx).expect("render failed")
+        };
+
+        // standard: the og:card is shown WHOLE (identity variant + the image).
+        let s = render("standard");
+        assert!(s.contains("space-card--identity"), "standard og should use the identity variant:\n{s}");
+        assert!(s.contains("og-image.png"), "standard og should render the og:card image whole:\n{s}");
+
+        // chapter: a nameplate with the name; no cropped image, no plaque.
+        let c = render("chapter");
+        assert!(c.contains("is-nameplate") && c.contains("chapter-nameplate"), "chapter og should render a nameplate:\n{c}");
+        assert!(c.contains("Aria Notes"), "chapter nameplate should show the name:\n{c}");
+        assert!(!c.contains("og-image.png"), "chapter og must NOT render a cropped og:card:\n{c}");
+        assert!(!c.contains("chapter-plaque"), "chapter og nameplate replaces the plaque:\n{c}");
+
+        // gallery: an accent fill + monogram; no cropped image; panel keeps the name.
+        let g = render("gallery");
+        assert!(g.contains("og-fill") && g.contains("og-mono"), "gallery og should render the accent fill + monogram:\n{g}");
+        assert!(!g.contains("og-image.png"), "gallery og must NOT render a cropped og:card:\n{g}");
+        assert!(g.contains("Aria Notes"), "gallery og should show the name in the glass panel:\n{g}");
     }
 
     /// The generic card resolves each slot's source over the fixed enum and

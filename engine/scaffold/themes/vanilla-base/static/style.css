@@ -427,6 +427,14 @@ main {
     gap: 1rem;
     margin-top: 2rem;
 }
+/* Card-display grid variants — the container's card_style sets the grid shape.
+   chapter + standard use the default grid; gallery widens the tiles; minimal is
+   a single-column list of text rows. */
+.space-grid--gallery { --grid-min-width: 18rem; }
+.space-grid--minimal {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+}
 
 .space-card {
     display: flex;
@@ -510,6 +518,81 @@ main {
 .space-card-body h2 { font-size: 1.05rem; margin-bottom: 0.2rem; }
 .space-card-body .space-card-desc { margin-bottom: 0.4rem; }
 .space-card-body .space-card-footer { margin-top: 0.25rem; }
+
+/* Kicker label — small accent eyebrow above the name (standard / minimal). */
+.card-kicker {
+    display: block;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
+}
+
+/* Identity variant of the dominant card: the body IS the space's own og:card
+   image (1200x630), shown whole — no crop, no duplicate text below (the image
+   already carries the name + tagline). */
+.space-card--identity .space-card-image {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+}
+.space-card--identity .space-card-image::after { display: none; }
+.space-card-body--meta { padding-top: 0.6rem; }
+
+/* Minimal card_style — text-only rows: kicker, name, blurb, footer. No media. */
+.space-card--minimal { gap: 0.1rem; }
+.space-card--minimal h2 { font-size: 1.1rem; margin-bottom: 0.15rem; }
+.space-card--minimal .space-card-desc { margin-bottom: 0.5rem; }
+
+/* ── og face in a cover-style — text fallback ─────────────────────────────
+   chapter (square frame) and gallery (cover tile) crop a wide og:card to a
+   fragment, so a cover-less space renders a text treatment instead. */
+
+/* Chapter: an accent-tinted nameplate — the name centered in the frame, no
+   cropped image, no plaque (the name is the focal point). */
+.chapter-media.is-nameplate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem 0.9rem;
+    background:
+        radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--card-accent) 24%, transparent), transparent 70%),
+        color-mix(in srgb, var(--card-accent) 14%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--card-accent) 30%, transparent);
+}
+.chapter-nameplate {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 1.12;
+    color: var(--fg);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--chapter:hover .chapter-media.is-nameplate {
+    background: color-mix(in srgb, #000 6%, var(--card-bg));
+}
+
+/* Gallery: an accent gradient fills the tile (+ a faint monogram); the frosted
+   glass panel keeps name / desc / footer. */
+.space-card--glass.is-og { --card-accent: var(--accent); }
+.space-card--glass.is-og .og-fill {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(150deg, var(--card-accent), color-mix(in srgb, var(--card-accent) 55%, #111));
+}
+.space-card--glass.is-og .og-mono {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.9rem;
+    font-family: var(--font-display);
+    font-size: 2.4rem;
+    font-weight: 800;
+    line-height: 1;
+    color: rgb(255 255 255 / 24%);
+}
 
 /* ── Feature card (cover_display="feature") ───────────────────────────────
    Link-preview layout: name + tagline + a wide cover; or, when the space has

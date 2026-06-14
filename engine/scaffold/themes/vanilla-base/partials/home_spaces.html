@@ -1,159 +1,104 @@
 <section class="home-spaces">
-    <div class="space-grid">
+    {# Container-uniform card-display: the section picks ONE card_style for the
+       whole grid (cs). A space whose THEME ships a [card] overrides with its own
+       identity card (the generic card.html slot partial) — the per-theme "house"
+       face, preserved above the uniform style. #}
+    {% set cs = section.card_style | default(value="standard") %}
+    <div class="space-grid space-grid--{{ cs }}">
     {% set_global first_cover = true %}
     {% for sb in section.spaces %}
-        {% if sb.cover_display == "custom" or sb.cover_display == "chapter" %}
-            {% if sb.cc.frame == "panel" %}
-            <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--chapter cc-bg-{{ sb.cc.background }}" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
-                {% if sb.card_label %}<span class="chapter-kicker">{{ sb.card_label }}</span>{% endif %}
-                <span class="chapter-frame">
-                    {% if sb.cc.background == "video" and sb.cover_video %}
-                    <video class="chapter-media" src="/media/{{ sb.cover_video }}" loop muted playsinline preload="metadata"{% if sb.cover %} poster="/media/{{ sb.cover }}"{% endif %}></video>
-                    {% elif sb.cover %}
-                    <img class="chapter-media" src="/media/{{ sb.cover }}" alt="{{ sb.name }}" loading="lazy">
-                    {% endif %}
-                    <span class="chapter-plaque">{{ sb.name }}</span>
-                </span>
-            </a>
-            {% else %}
-            <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--custom cc-bg-{{ sb.cc.background }} cc-title-{{ sb.cc.title }} cc-desc-{{ sb.cc.description }}" data-type="{{ sb.space_type }}">
-                {% if sb.cc.background == "video" and sb.cover_video %}
-                <video class="space-card-cc-media" src="/media/{{ sb.cover_video }}" loop muted playsinline preload="metadata"{% if sb.cover %} poster="/media/{{ sb.cover }}"{% endif %}></video>
-                {% elif sb.cc.background == "image" and sb.cover %}
-                <img class="space-card-cc-media" src="/media/{{ sb.cover }}" alt="{{ sb.name }}" loading="lazy">
-                {% endif %}
-                <span class="space-card-cc-scrim"></span>
-                <span class="space-card-cc-titlewrap"><span class="space-card-cc-title">{% if sb.latest_post %}{{ sb.latest_post.title }}{% else %}{{ sb.name }}{% endif %}</span></span>
-                {% if sb.cc.description != "hidden" and sb.description %}
-                <span class="space-card-cc-desc">{{ sb.description }}</span>
-                {% endif %}
-                <span class="space-card-cc-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></span>
-                <span class="space-card-cc-ref"><b>{{ sb.name }}</b>{% if sb.latest_post %} &middot; {{ sb.latest_post.date }}{% endif %}</span>
-            </a>
-            {% endif %}
-        {% elif sb.cover_display == "feature" %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--feature" data-type="{{ sb.space_type }}">
-            {% if sb.card_visual.kind == "og" %}
-            <img class="feature-identity" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
-            {% else %}
-            <div class="feature-text">
-                <h2 class="feature-name">{{ sb.name }}</h2>
-                {% if sb.description %}<p class="feature-tagline">{{ sb.description }}</p>{% endif %}
-            </div>
-            {% if sb.card_visual.kind == "video" %}
-            <video class="feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} muted loop playsinline preload="metadata"></video>
-            {% elif sb.card_visual.kind == "animation" %}
-            <div class="feature-anim fx-{{ sb.card_visual.anim }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %} aria-hidden="true"></div>
-            {% else %}
-            <img class="feature-cover" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
-            {% endif %}
-            {% endif %}
-        </a>
-        {% elif sb.theme and card_specs[sb.theme] %}
+        {% if sb.theme and card_specs[sb.theme] %}
         {% set card = card_specs[sb.theme] %}
         {% include "partials/cards/card.html" %}
-        {% elif sb.cover and sb.cover_display == "glass" %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--glass" data-type="{{ sb.space_type }}">
-            <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+        {% else %}
+        {# The tile body is the space's face (sb.card_visual: cover / video / effect /
+           og:card). is_og = the self-contained og:card → suppress the duplicate name. #}
+        {% set is_og = sb.card_visual.kind == "og" %}
+        {% if cs == "chapter" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--chapter" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
+            {% if sb.card_label %}<span class="chapter-kicker">{{ sb.card_label }}</span>{% endif %}
+            <span class="chapter-frame">
+                {% if sb.card_visual.kind == "video" %}
+                <video class="chapter-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
+                {% elif sb.card_visual.kind == "animation" %}
+                <div class="chapter-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
+                {% elif is_og %}{# cover-less: a nameplate, not a cropped og:card #}
+                <span class="chapter-media is-nameplate"><span class="chapter-nameplate">{{ sb.name }}</span></span>
+                {% else %}
+                <img class="chapter-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
+                {% endif %}
+                {% if not is_og %}<span class="chapter-plaque">{{ sb.name }}</span>{% endif %}
+            </span>
+        </a>
+        {% elif cs == "gallery" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--glass{% if is_og %} is-og{% endif %}" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
+            {% if sb.card_visual.kind == "video" %}
+            <video class="space-card-cover feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
+            {% elif sb.card_visual.kind == "animation" %}
+            <div class="space-card-cover feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
+            {% elif is_og %}{# cover-less: an accent fill + monogram, not a cropped og:card #}
+            <span class="og-fill" aria-hidden="true"></span><span class="og-mono" aria-hidden="true">{{ sb.name | truncate(length=1, end="") | upper }}</span>
+            {% else %}
+            <img class="space-card-cover" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
+            {% endif %}
             <div class="space-card-glass">
                 <h2>{{ sb.name }}</h2>
-                {% if sb.description %}
-                <p class="space-card-desc">{{ sb.description }}</p>
-                {% endif %}
+                {% if sb.description %}<p class="space-card-desc">{{ sb.description }}</p>{% endif %}
                 <div class="space-card-footer">
-                    {% if sb.space_type == "wiki" %}
-                    <span class="space-card-count">{{ sb.post_count }} pages</span>
-                    {% elif sb.space_type == "notes" %}
-                    <span class="space-card-count">{{ sb.post_count }} notes</span>
-                    {% else %}
-                    <span class="space-card-count">{{ sb.post_count }} posts</span>
-                    {% endif %}
+                    {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
+                    {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
+                    {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
                     <span class="space-card-type">{{ sb.space_type }}</span>
                 </div>
             </div>
         </a>
-        {% elif sb.cover and sb.cover_display == "banner" %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--has-cover" data-type="{{ sb.space_type }}">
-            <div class="space-card-banner">
-                <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
-                <div class="space-card-banner-content">
-                    <h2>{{ sb.name }}</h2>
-                </div>
-            </div>
-            {% if sb.description %}
-            <p class="space-card-desc">{{ sb.description }}</p>
-            {% endif %}
-            {% if sb.latest_post %}
-            <div class="space-card-latest">
-                <span class="space-card-latest-title">{{ sb.latest_post.title }}</span>
-                <span class="space-card-latest-date">{{ sb.latest_post.date }}</span>
-            </div>
-            {% endif %}
+        {% elif cs == "minimal" %}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--minimal" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
+            {% if sb.card_label %}<span class="card-kicker">{{ sb.card_label }}</span>{% endif %}
+            <h2>{{ sb.name }}</h2>
+            {% if sb.description %}<p class="space-card-desc">{{ sb.description }}</p>{% endif %}
             <div class="space-card-footer">
-                {% if sb.space_type == "wiki" %}
-                <span class="space-card-count">{{ sb.post_count }} pages</span>
-                {% elif sb.space_type == "notes" %}
-                <span class="space-card-count">{{ sb.post_count }} notes</span>
-                {% else %}
-                <span class="space-card-count">{{ sb.post_count }} posts</span>
-                {% endif %}
+                {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
+                {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
+                {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
                 <span class="space-card-type">{{ sb.space_type }}</span>
             </div>
         </a>
-        {% elif sb.cover %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--dominant" data-type="{{ sb.space_type }}">
+        {% else %}{# standard (default) — the dominant card: body image on top, text below #}
+        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--dominant{% if is_og %} space-card--identity{% endif %}" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
             <div class="space-card-image">
-                <img src="/media/{{ sb.cover }}" alt="{{ sb.name }}" class="space-card-cover"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
-            </div>
-            <div class="space-card-body">
-                <h2>{{ sb.name }}</h2>
-                {% if sb.description %}
-                <p class="space-card-desc">{{ sb.description }}</p>
+                {% if sb.card_visual.kind == "video" %}
+                <video class="space-card-cover feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
+                {% elif sb.card_visual.kind == "animation" %}
+                <div class="space-card-cover feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
+                {% else %}
+                <img class="space-card-cover" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
                 {% endif %}
+            </div>
+            {% if not is_og %}
+            <div class="space-card-body">
+                {% if sb.card_label %}<span class="card-kicker">{{ sb.card_label }}</span>{% endif %}
+                <h2>{{ sb.name }}</h2>
+                {% if sb.description %}<p class="space-card-desc">{{ sb.description }}</p>{% endif %}
                 <div class="space-card-footer">
-                    {% if sb.space_type == "wiki" %}
-                    <span class="space-card-count">{{ sb.post_count }} pages</span>
-                    {% elif sb.space_type == "notes" %}
-                    <span class="space-card-count">{{ sb.post_count }} notes</span>
-                    {% else %}
-                    <span class="space-card-count">{{ sb.post_count }} posts</span>
-                    {% endif %}
+                    {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
+                    {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
+                    {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
                     <span class="space-card-type">{{ sb.space_type }}</span>
                 </div>
             </div>
-        </a>
-        {% else %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card" data-type="{{ sb.space_type }}">
-            <div class="space-card-header">
-                {% if sb.space_type == "wiki" %}
-                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-                {% elif sb.space_type == "notes" %}
-                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                {% else %}
-                <svg class="space-card-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                {% endif %}
-                <h2>{{ sb.name }}</h2>
-            </div>
-            {% if sb.description %}
-            <p class="space-card-desc">{{ sb.description }}</p>
-            {% endif %}
-            {% if sb.latest_post %}
-            <div class="space-card-latest">
-                <span class="space-card-latest-title">{{ sb.latest_post.title }}</span>
-                <span class="space-card-latest-date">{{ sb.latest_post.date }}</span>
+            {% else %}
+            <div class="space-card-body space-card-body--meta">
+                <div class="space-card-footer">
+                    {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
+                    {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
+                    {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
+                    <span class="space-card-type">{{ sb.space_type }}</span>
+                </div>
             </div>
             {% endif %}
-            <div class="space-card-footer">
-                {% if sb.space_type == "wiki" %}
-                <span class="space-card-count">{{ sb.post_count }} pages</span>
-                {% elif sb.space_type == "notes" %}
-                <span class="space-card-count">{{ sb.post_count }} notes</span>
-                {% else %}
-                <span class="space-card-count">{{ sb.post_count }} posts</span>
-                {% endif %}
-                <span class="space-card-type">{{ sb.space_type }}</span>
-            </div>
         </a>
+        {% endif %}
         {% endif %}
     {% endfor %}
     </div>
