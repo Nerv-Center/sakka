@@ -36,7 +36,7 @@
       {%- elif sb.card_visual.kind == "cover" or sb.card_visual.kind == "og" %}
     <img class="card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
       {%- endif %}
-    <span class="card-nameplate"><span class="card-nameplate-text">{{ sb.name }}</span></span>
+    <span class="card-nameplate" data-mono="{{ sb.name | truncate(length=1, end='') | upper }}"><span class="card-nameplate-text">{{ sb.name }}</span></span>
   </span>
     {%- else %}
     {%- set_global value = "" %}

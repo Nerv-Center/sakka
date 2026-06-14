@@ -317,6 +317,10 @@ mod render_tests {
         let ctx_value = serde_json::json!({
             "site": { "base_url": "" },
             "card_specs": scaffold_card_specs(&themes_dir),
+            "catalog": serde_json::to_value(
+                crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+                    .unwrap().unwrap().cards,
+            ).unwrap(),
             "section": {
                 "card_style": "gallery",
                 "spaces": [
@@ -376,14 +380,15 @@ mod render_tests {
         );
         assert!(out.contains(r#"poster="&#x2F;media&#x2F;m.jpg""#), "video poster missing:\n{out}");
 
-        // The og tile (cover-less) renders the accent-fill fallback, NOT a cropped
-        // og:card image; every tile keeps the frosted glass panel + its name.
-        assert!(out.contains("og-fill") && out.contains("og-mono"), "og fallback fill/monogram missing:\n{out}");
-        assert!(!out.contains("og-image.png"), "og tile must NOT render a cropped og:card in gallery:\n{out}");
+        // The og tile (cover-less) carries the og face — CSS swaps the cropped
+        // image for an accent fill + a corner monogram (data-mono). Every tile
+        // renders the name as a .card-title panel row.
+        assert!(out.contains(r#"data-face="og""#), "og tile should carry the og face:\n{out}");
+        assert!(out.contains(r#"data-mono="T""#), "og tile should expose its monogram (Text Blog -> T):\n{out}");
         assert_eq!(
-            out.matches(r#"class="space-card-glass""#).count(),
+            out.matches(r#"class="card-title""#).count(),
             3,
-            "every gallery tile (incl. the og fallback) should render the glass panel:\n{out}"
+            "every gallery tile should render the name as a card-title panel row:\n{out}"
         );
         assert!(
             out.contains("Photo Blog") && out.contains("Motion Blog") && out.contains("Text Blog"),
@@ -446,11 +451,15 @@ mod render_tests {
             "chapter cover-less shows the name in a nameplate:\n{c}"
         );
 
-        // gallery: an accent fill + monogram; no cropped image; panel keeps the name.
+        // gallery: cover-less carries the og face — CSS swaps the cropped image for
+        // an accent fill + a corner monogram (data-mono); the name renders in the panel.
         let g = render("gallery");
-        assert!(g.contains("og-fill") && g.contains("og-mono"), "gallery og should render the accent fill + monogram:\n{g}");
-        assert!(!g.contains("og-image.png"), "gallery og must NOT render a cropped og:card:\n{g}");
-        assert!(g.contains("Aria Notes"), "gallery og should show the name in the glass panel:\n{g}");
+        assert!(
+            g.contains("space-card--glass") && g.contains(r#"data-face="og""#),
+            "gallery cover-less should render the glass card with the og face:\n{g}"
+        );
+        assert!(g.contains(r#"data-mono="A""#), "gallery cover-less should expose its monogram (Aria -> A):\n{g}");
+        assert!(g.contains("Aria Notes"), "gallery og should show the name in the panel:\n{g}");
     }
 
     /// The generic card resolves each slot's source over the fixed enum and

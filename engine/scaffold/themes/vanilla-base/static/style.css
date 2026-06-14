@@ -545,30 +545,6 @@ main {
 .space-card--minimal h2 { font-size: 1.1rem; margin-bottom: 0.15rem; }
 .space-card--minimal .space-card-desc { margin-bottom: 0.5rem; }
 
-/* ── og face in a cover-style — text fallback ─────────────────────────────
-   gallery (cover tile) crops a wide og:card to a fragment, so a cover-less
-   space renders a text treatment instead. (chapter renders its cover-less
-   nameplate through the universal partial — see the chapter card section.) */
-
-/* Gallery: an accent gradient fills the tile (+ a faint monogram); the frosted
-   glass panel keeps name / desc / footer. */
-.space-card--glass.is-og { --card-accent: var(--accent); }
-.space-card--glass.is-og .og-fill {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(150deg, var(--card-accent), color-mix(in srgb, var(--card-accent) 55%, #111));
-}
-.space-card--glass.is-og .og-mono {
-    position: absolute;
-    top: 0.6rem;
-    left: 0.9rem;
-    font-family: var(--font-display);
-    font-size: 2.4rem;
-    font-weight: 800;
-    line-height: 1;
-    color: rgb(255 255 255 / 24%);
-}
-
 /* ── Feature card (cover_display="feature") ───────────────────────────────
    Link-preview layout: name + tagline + a wide cover; or, when the space has
    no cover, the self-contained per-space og:card image fills the card. */
@@ -623,33 +599,95 @@ main {
     background: var(--card-bg, #111);
 }
 
-/* Cover mode: glass — image is the card, frosted panel at bottom */
+/* ── Gallery card (catalog card_style="gallery", style="glass") ────────────
+   Rendered by the universal partial: the space's face fills the tile (.card-body)
+   with a frosted panel of name / desc / count over it; the type sits as a pill at
+   the panel's right. Cover-less, the body is an accent gradient + a corner
+   monogram (.card-nameplate::before <- data-mono); the panel still carries the
+   name. The image is the card background (absolute); the panel rows are the only
+   in-flow content, packed to the bottom (justify-content: flex-end). */
 .space-card--glass {
-    padding: 0;
-    border-top: none;
-    overflow: hidden;
     position: relative;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     min-height: 16rem;
+    overflow: hidden;
+    border-top: none;
+    padding: 0;
 }
-.space-card-glass {
+.space-card--glass .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--glass .card-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Cover-less face: accent gradient fill + a faint corner monogram. */
+.space-card--glass .card-body[data-face="og"] .card-media,
+.space-card--glass .card-body[data-face="none"] .card-media { display: none; }
+.space-card--glass .card-body[data-face="og"],
+.space-card--glass .card-body[data-face="none"] {
+    background: linear-gradient(150deg, var(--card-accent, var(--accent)), color-mix(in srgb, var(--card-accent, var(--accent)) 55%, #111));
+}
+.space-card--glass .card-nameplate { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate,
+.space-card--glass .card-body[data-face="none"] .card-nameplate {
+    display: block; position: absolute; top: 0.6rem; left: 0.9rem;
+}
+.space-card--glass .card-nameplate-text { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate::before,
+.space-card--glass .card-body[data-face="none"] .card-nameplate::before {
+    content: attr(data-mono);
+    font-family: var(--font-display); font-size: 2.4rem; font-weight: 800; line-height: 1;
+    color: rgb(255 255 255 / 24%);
+}
+/* The frosted panel: name / desc / count rows over the body (contiguous
+   backdrops read as one panel). */
+.space-card--glass .card-title,
+.space-card--glass .card-desc,
+.space-card--glass .card-footer[data-source="post_count"] {
     position: relative;
     z-index: 1;
     background: rgb(0 0 0 / 55%);
+    -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
-    padding: 0.75rem 1rem;
-    border-top: 1px solid rgb(255 255 255 / 10%);
     color: #fff;
+    margin: 0;
 }
-.space-card-glass h2 { font-size: 1.05rem; margin-bottom: 0.2rem; color: #fff; }
-.space-card-glass .space-card-desc { margin-bottom: 0.4rem; color: rgb(255 255 255 / 80%); }
-.space-card-glass .space-card-footer { color: rgb(255 255 255 / 60%); }
-.space-card-glass .space-card-type {
+.space-card--glass .card-title {
+    padding: 0.75rem 1rem 0.2rem;
+    border-top: 1px solid rgb(255 255 255 / 10%);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+.space-card--glass .card-desc {
+    padding: 0 1rem 0.4rem;
+    font-size: 0.85rem;
+    color: rgb(255 255 255 / 80%);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--glass .card-footer[data-source="post_count"] {
+    padding: 0 1rem 0.75rem;
+    font-size: 0.78rem;
+    color: rgb(255 255 255 / 60%);
+}
+/* Type pill floated at the panel's right edge. */
+.space-card--glass .card-footer[data-source="space_type"] {
+    position: absolute;
+    z-index: 2;
+    right: 1rem;
+    bottom: 0.7rem;
     background: rgb(255 255 255 / 15%);
     color: rgb(255 255 255 / 70%);
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    text-transform: capitalize;
 }
+/* Count noun by space type. */
+.space-card--glass[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--glass[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--glass:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 
 /* ── Custom composable card ───────────────────────────────────────────────
    Per-space composition (cover_display="custom" + card_custom). Three axes:

@@ -15,33 +15,16 @@
            CSS keys the frame / plaque / cover-less nameplate off data-face. #}
         {% set card = catalog["chapter"] %}
         {% include "partials/cards/card.html" %}
+        {% elif cs == "gallery" and catalog["glass"] is defined %}
+        {# gallery renders the glass CardSpec through the universal partial — CSS
+           keys the frosted panel / cover-less fill + monogram off data-face. #}
+        {% set card = catalog["glass"] %}
+        {% include "partials/cards/card.html" %}
         {% else %}
         {# The tile body is the space's face (sb.card_visual: cover / video / effect /
            og:card). is_og = the self-contained og:card → suppress the duplicate name. #}
         {% set is_og = sb.card_visual.kind == "og" %}
-        {% if cs == "gallery" %}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--glass{% if is_og %} is-og{% endif %}" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
-            {% if sb.card_visual.kind == "video" %}
-            <video class="space-card-cover feature-video" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
-            {% elif sb.card_visual.kind == "animation" %}
-            <div class="space-card-cover feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
-            {% elif is_og %}{# cover-less: an accent fill + monogram, not a cropped og:card #}
-            <span class="og-fill" aria-hidden="true"></span><span class="og-mono" aria-hidden="true">{{ sb.name | truncate(length=1, end="") | upper }}</span>
-            {% else %}
-            <img class="space-card-cover" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}"{% if first_cover %} fetchpriority="high"{% endif %} loading="{% if first_cover %}eager{% else %}lazy{% endif %}"{% if first_cover %}{% set_global first_cover = false %}{% endif %}>
-            {% endif %}
-            <div class="space-card-glass">
-                <h2>{{ sb.name }}</h2>
-                {% if sb.description %}<p class="space-card-desc">{{ sb.description }}</p>{% endif %}
-                <div class="space-card-footer">
-                    {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
-                    {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
-                    {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
-                    <span class="space-card-type">{{ sb.space_type }}</span>
-                </div>
-            </div>
-        </a>
-        {% elif cs == "minimal" %}
+        {% if cs == "minimal" %}
         <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--minimal" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
             {% if sb.card_label %}<span class="card-kicker">{{ sb.card_label }}</span>{% endif %}
             <h2>{{ sb.name }}</h2>
