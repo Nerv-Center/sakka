@@ -495,29 +495,98 @@ main {
     text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
 }
 
-/* Cover mode: dominant — large image with soft bleed into compact footer */
+/* ── Dominant card (catalog card_style="standard", style="dominant") ───────
+   Rendered by the universal partial: the space's face as a 12rem image band
+   with a soft bleed into a text block (kicker / name / blurb); the footer pair
+   shares the last grid row (count left, type right). Cover-less, the body is
+   the space's whole og:card image and only the meta footer shows below (the
+   image already carries the name + tagline). */
 .space-card--dominant {
-    padding: 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    align-items: center;
+    padding: 0 0 1rem;
     border-top: none;
     overflow: hidden;
 }
-.space-card-image {
+.space-card--dominant .card-body {
+    grid-column: 1 / -1;
     position: relative;
     height: 12rem;
 }
-.space-card-image::after {
+.space-card--dominant .card-media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.space-card--dominant .card-body::after {
     content: '';
     position: absolute;
     bottom: 0; left: 0; right: 0;
     height: 3rem;
     background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
 }
-.space-card-body {
-    padding: 0.5rem 1rem 1rem;
+.space-card--dominant .card-nameplate { display: none; }
+.space-card--dominant .card-eyebrow,
+.space-card--dominant .card-title,
+.space-card--dominant .card-desc { grid-column: 1 / -1; padding-inline: 1rem; }
+.space-card--dominant .card-eyebrow {
+    padding-top: 0.5rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
 }
-.space-card-body h2 { font-size: 1.05rem; margin-bottom: 0.2rem; }
-.space-card-body .space-card-desc { margin-bottom: 0.4rem; }
-.space-card-body .space-card-footer { margin-top: 0.25rem; }
+.space-card--dominant .card-title {
+    padding-top: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-bottom: 0.2rem;
+}
+.space-card--dominant .card-eyebrow + .card-title { padding-top: 0; }
+.space-card--dominant .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.4rem;
+}
+.space-card--dominant .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 0.25rem;
+}
+.space-card--dominant .card-footer[data-source="post_count"] { grid-column: 1; padding-left: 1rem; }
+.space-card--dominant .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    margin-right: 1rem;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--dominant[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--dominant[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--dominant:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* Cover-less (og) variant: the whole og:card image (1200x630) + a meta-only
+   footer; the kicker / name / blurb are suppressed (the image carries them). */
+.space-card--dominant .card-body[data-face="og"] {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+}
+.space-card--dominant .card-body[data-face="og"]::after { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-eyebrow,
+.space-card--dominant .card-body[data-face="og"] ~ .card-title,
+.space-card--dominant .card-body[data-face="og"] ~ .card-desc { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-footer { padding-top: 0.6rem; }
 
 /* Kicker label — small accent eyebrow above the name (standard / minimal). */
 .card-kicker {
@@ -530,15 +599,6 @@ main {
     margin-bottom: 0.25rem;
 }
 
-/* Identity variant of the dominant card: the body IS the space's own og:card
-   image (1200x630), shown whole — no crop, no duplicate text below (the image
-   already carries the name + tagline). */
-.space-card--identity .space-card-image {
-    height: auto;
-    aspect-ratio: 1200 / 630;
-}
-.space-card--identity .space-card-image::after { display: none; }
-.space-card-body--meta { padding-top: 0.6rem; }
 
 /* Minimal card_style — text-only rows: kicker, name, blurb, footer. No media. */
 .space-card--minimal { gap: 0.1rem; }

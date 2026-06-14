@@ -165,6 +165,10 @@ mod render_tests {
         let ctx_value = serde_json::json!({
             "site": { "base_url": "" },
             "card_specs": scaffold_card_specs(&themes_dir),
+            "catalog": serde_json::to_value(
+                crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+                    .unwrap().unwrap().cards,
+            ).unwrap(),
             "section": { "card_style": "standard", "spaces": [
                 {
                     "name": "Kernel Notes",
@@ -243,11 +247,13 @@ mod render_tests {
             "expected exactly one codex card; got:\n{out}"
         );
 
-        // Exactly three spaces carry data-archetype (plain falls back to generic).
+        // Every card now routes through the universal partial: the three identity
+        // themes via their [card], the plain space via the catalog's dominant
+        // CardSpec — so all four carry data-archetype.
         assert_eq!(
             out.matches("data-archetype=\"").count(),
-            3,
-            "expected 3 data-archetype attributes (plain gets none); got:\n{out}"
+            4,
+            "expected 4 data-archetype attributes (every card routes via the partial); got:\n{out}"
         );
 
         // The generic partial drives every identity card: slots surface as
@@ -432,9 +438,13 @@ mod render_tests {
             engine.render("vanilla-base", "partials/home_spaces.html", &ctx).expect("render failed")
         };
 
-        // standard: the og:card is shown WHOLE (identity variant + the image).
+        // standard: cover-less renders the dominant card with the og face — the
+        // whole og:card image (CSS gives it the 1200x630 aspect) + a meta-only footer.
         let s = render("standard");
-        assert!(s.contains("space-card--identity"), "standard og should use the identity variant:\n{s}");
+        assert!(
+            s.contains("space-card--dominant") && s.contains(r#"data-face="og""#),
+            "standard og should render the dominant card with the og face:\n{s}"
+        );
         assert!(s.contains("og-image.png"), "standard og should render the og:card image whole:\n{s}");
 
         // chapter: rendered through the universal CardSpec partial — the cover-less

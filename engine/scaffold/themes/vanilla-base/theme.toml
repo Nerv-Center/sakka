@@ -84,7 +84,7 @@ borders = "hairline"
 style = "dominant"
 slots = [
   { region = "body",    source = "visual" },
-  { region = "eyebrow", source = "name" },
+  { region = "eyebrow", source = "card_label" },
   { region = "title",   source = "name" },
   { region = "desc",    source = "description" },
   { region = "footer",  source = "post_count" },
