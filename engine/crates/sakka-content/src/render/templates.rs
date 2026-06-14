@@ -499,6 +499,52 @@ mod render_tests {
         );
         assert!(out.contains(">0<"), "the zero count value must render:\n{out}");
     }
+
+    /// The extended contract: a `body` slot with `source: visual` renders the
+    /// space's face (cover/video/og) as media in a `.card-body` wrapper — the
+    /// piece that lets the slot model show a picture, not just text.
+    #[test]
+    fn card_html_body_slot_renders_the_face_visual() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": "probe", "slots": [
+                { "region": "title", "source": "name" },
+                { "region": "body",  "source": "visual" }
+            ]},
+            "sb": {
+                "name": "Body Probe", "base_path": "/b/probe", "space_type": "blog",
+                "card_visual": { "kind": "og", "src": "/b/probe/og-image.png" }
+            }
+        });
+        let ctx = Context::from_serialize(&ctx_value).unwrap();
+        let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
+        assert!(out.contains(r#"class="card-body""#), "body slot should emit a card-body wrapper:\n{out}");
+        assert!(out.contains("og-image.png"), "body slot should render the face visual:\n{out}");
+        assert!(out.contains("Body Probe"), "the title slot still renders text:\n{out}");
+    }
+
+    /// A slot `effect` adds its hook class (`card-fx-<effect>`) to the rendered
+    /// span — the path the goo travels.
+    #[test]
+    fn card_html_applies_slot_effect() {
+        let manifest_dir = env!("CARGO_MANIFEST_DIR");
+        let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "" },
+            "card": { "style": "probe", "slots": [
+                { "region": "title", "source": "name", "effect": "goo" }
+            ]},
+            "sb": { "name": "Goo Probe", "base_path": "/b/goo", "space_type": "blog" }
+        });
+        let ctx = Context::from_serialize(&ctx_value).unwrap();
+        let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
+        assert!(out.contains("card-fx-goo"), "the goo effect should add its hook class:\n{out}");
+        assert!(out.contains("Goo Probe"), "the value still renders:\n{out}");
+    }
 }
 
 #[cfg(test)]

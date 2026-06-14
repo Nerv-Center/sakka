@@ -22,6 +22,17 @@
   <span class="card-corner card-corner--tl"></span><span class="card-corner card-corner--tr"></span><span class="card-corner card-corner--bl"></span><span class="card-corner card-corner--br"></span>
   {%- endif %}
   {%- for slot in card.slots %}
+    {%- if slot.source == "visual" %}{# the body: the space's face, as media not text #}
+  <span class="card-body" data-source="visual">
+      {%- if sb.card_visual.kind == "video" %}
+    <video class="card-media" src="{{ sb.card_visual.src }}"{% if sb.card_visual.poster %} poster="{{ sb.card_visual.poster }}"{% endif %} loop muted playsinline preload="metadata"></video>
+      {%- elif sb.card_visual.kind == "animation" %}
+    <div class="card-media feature-anim fx-{{ sb.card_visual.anim }}" aria-hidden="true"></div>
+      {%- else %}
+    <img class="card-media" src="{{ sb.card_visual.src }}" alt="{{ sb.name }}" loading="lazy">
+      {%- endif %}
+  </span>
+    {%- else %}
     {%- set_global value = "" %}
     {%- if slot.source == "name" %}{% set_global value = sb.name %}
     {%- elif slot.source == "description" %}{% set_global value = sb.description %}
@@ -33,7 +44,8 @@
     {%- elif slot.source == "latest_date" %}{% set_global value = sb.latest_post.date | default(value="") %}
     {%- endif %}
     {%- if value or value == 0 %}
-  <span class="card-{{ slot.region }}" data-source="{{ slot.source }}">{{ value }}</span>
+  <span class="card-{{ slot.region }}{% if slot.effect %} card-fx-{{ slot.effect }}{% endif %}" data-source="{{ slot.source }}">{{ value }}</span>
+    {%- endif %}
     {%- endif %}
   {%- endfor %}
   {%- if card.divider %}
