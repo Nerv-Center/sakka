@@ -97,6 +97,10 @@ pub const CARD_SOURCES: &[&str] = &["auto", "og", "video", "animation"];
 /// theme's card-animations.css.
 pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 
+/// The small, curated set of grid card styles a container picks from. The style
+/// drives the *look* (CSS), never the structure — every card has the same anatomy.
+pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "minimal"];
+
 /// The resolved card-identity visual a card style renders. og:card is the floor.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -131,6 +135,29 @@ pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
             None => og(),
         },
         _ => cover().unwrap_or_else(og),
+    }
+}
+
+/// A space's "face" — how it presents itself as a card to its parent. Child-owned
+/// content; the container supplies the style. (Render = container-style × this face.)
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Face {
+    pub body: CardVisual,   // the body visual, resolved with the og:card floor
+    pub kicker: String,     // card_label; "" = none
+    pub accent: String,     // accent_color hex; "" = inherit theme accent
+    pub name: String,
+    pub tagline: String,    // description; "" = none
+}
+
+/// Resolve a space's face. Reuses `resolve_card_visual` for the body so the source
+/// fallback chain (cover → og, video → cover → og, etc.) stays single-sourced.
+pub fn resolve_presentation(cfg: &SpaceConfig, base_path: &str) -> Face {
+    Face {
+        body: resolve_card_visual(cfg, base_path),
+        kicker: cfg.card_label.clone().unwrap_or_default(),
+        accent: cfg.accent_color.clone().unwrap_or_default(),
+        name: cfg.name.clone(),
+        tagline: cfg.description.clone().unwrap_or_default(),
     }
 }
 
@@ -727,5 +754,32 @@ columns = 4
         let c = cfg(Some("animation"), None, None, Some(id));
         assert!(matches!(resolve_card_visual(&c, "/blogs/s"), CardVisual::Animation { ref anim } if anim == id));
         assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), "/blogs/s"), CardVisual::Og { .. }));
+    }
+
+    #[test]
+    fn card_styles_catalog() {
+        for s in ["standard", "editorial", "gallery", "minimal"] {
+            assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
+        }
+    }
+
+    #[test]
+    fn resolve_presentation_builds_the_face() {
+        // body follows the existing source resolution (cover → else og), kicker/accent/tagline carry over.
+        let mut c = cfg(Some("auto"), Some("c.jpg"), None, None);
+        c.card_label = Some("Chapter 1".into());
+        c.accent_color = Some("#21bc6b".into());
+        c.description = Some("A tagline.".into());
+        let f = resolve_presentation(&c, "/blogs/s");
+        assert!(matches!(f.body, CardVisual::Cover { .. }));          // body = the cover
+        assert_eq!(f.kicker, "Chapter 1");
+        assert_eq!(f.accent, "#21bc6b");
+        assert_eq!(f.tagline, "A tagline.");
+        // coverless → body falls back to the og:card (the floor)
+        let f2 = resolve_presentation(&cfg(None, None, None, None), "/blogs/s");
+        assert!(matches!(f2.body, CardVisual::Og { .. }));
+        // empty kicker/accent when unset
+        assert_eq!(f2.kicker, "");
+        assert_eq!(f2.accent, "");
     }
 }
