@@ -112,6 +112,7 @@ slots = [
 [cards.minimal]
 style = "minimal"
 slots = [
+  { region = "eyebrow", source = "card_label" },
   { region = "title",  source = "name" },
   { region = "desc",   source = "description" },
   { region = "footer", source = "post_count" },

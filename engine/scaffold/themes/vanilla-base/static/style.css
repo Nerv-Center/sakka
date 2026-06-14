@@ -600,10 +600,57 @@ main {
 }
 
 
-/* Minimal card_style — text-only rows: kicker, name, blurb, footer. No media. */
-.space-card--minimal { gap: 0.1rem; }
-.space-card--minimal h2 { font-size: 1.1rem; margin-bottom: 0.15rem; }
-.space-card--minimal .space-card-desc { margin-bottom: 0.5rem; }
+/* ── Minimal card (catalog card_style="minimal") ──────────────────────────
+   Text-only rows rendered by the universal partial: optional kicker, name,
+   blurb, and the footer pair (count left, type right) on the last grid row.
+   No media. Uses the base card chrome (padding, type-coloured top border). */
+.space-card--minimal {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    gap: 0.1rem 0;
+}
+.space-card--minimal .card-eyebrow,
+.space-card--minimal .card-title,
+.space-card--minimal .card-desc { grid-column: 1 / -1; }
+.space-card--minimal .card-eyebrow {
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
+}
+.space-card--minimal .card-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 0.15rem;
+}
+.space-card--minimal .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.5rem;
+}
+.space-card--minimal .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    align-self: center;
+}
+.space-card--minimal .card-footer[data-source="post_count"] { grid-column: 1; }
+.space-card--minimal .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--minimal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--minimal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 
 /* ── Feature card (cover_display="feature") ───────────────────────────────
    Link-preview layout: name + tagline + a wide cover; or, when the space has

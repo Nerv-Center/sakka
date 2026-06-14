@@ -20,19 +20,10 @@
            keys the frosted panel / cover-less fill + monogram off data-face. #}
         {% set card = catalog["glass"] %}
         {% include "partials/cards/card.html" %}
-        {% elif cs == "minimal" %}
-        {# Minimal: text-only rows (still bespoke). #}
-        <a href="{{ site.base_url }}{{ sb.base_path }}/" class="space-card sakka-card space-card--minimal" data-type="{{ sb.space_type }}"{% if sb.accent_color %} style="--card-accent: {{ sb.accent_color }}"{% endif %}>
-            {% if sb.card_label %}<span class="card-kicker">{{ sb.card_label }}</span>{% endif %}
-            <h2>{{ sb.name }}</h2>
-            {% if sb.description %}<p class="space-card-desc">{{ sb.description }}</p>{% endif %}
-            <div class="space-card-footer">
-                {% if sb.space_type == "wiki" %}<span class="space-card-count">{{ sb.post_count }} pages</span>
-                {% elif sb.space_type == "notes" %}<span class="space-card-count">{{ sb.post_count }} notes</span>
-                {% else %}<span class="space-card-count">{{ sb.post_count }} posts</span>{% endif %}
-                <span class="space-card-type">{{ sb.space_type }}</span>
-            </div>
-        </a>
+        {% elif cs == "minimal" and catalog["minimal"] is defined %}
+        {# minimal renders the text-only CardSpec through the universal partial. #}
+        {% set card = catalog["minimal"] %}
+        {% include "partials/cards/card.html" %}
         {% else %}
         {# standard / default — the dominant card via the universal partial. #}
         {% set card = catalog["dominant"] %}
