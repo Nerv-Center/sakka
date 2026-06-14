@@ -981,6 +981,21 @@ fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String,
     specs
 }
 
+/// Build the named CardSpec catalog for the home render context: loads the
+/// default home theme's `[cards.*]` TOML blocks and returns the map. The home
+/// template's uniform-style grid picks a spec from this map by the section's
+/// `card_style` key.
+///
+/// Error-tolerant in the same spirit as [`build_card_specs`]: a missing or
+/// malformed manifest returns an empty map rather than aborting the render.
+fn build_card_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, CardSpec> {
+    ThemeManifest::load(&themes_dir.join(theme))
+        .ok()
+        .flatten()
+        .map(|m| m.cards)
+        .unwrap_or_default()
+}
+
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
@@ -1156,6 +1171,9 @@ pub fn render_home_with_template(
     // Per-theme card data — the generic hub-card partial reads card_specs[theme]
     // so the identity-card dispatch carries no theme-name branches.
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    // Named CardSpec catalog — the home grid's uniform-style section reads
+    // catalog[section.card_style] to render every un-themed space.
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     engine.render(theme, template, &ctx)
 }
 
@@ -2590,5 +2608,20 @@ mod scope_threading_tests {
         let axes = card_custom_axes(None, Some("custom"));
         assert_eq!(axes.frame, "none");
         assert_eq!(axes.background, "gradient");
+    }
+
+    #[test]
+    fn build_card_catalog_returns_four_vanilla_base_entries() {
+        // Once A3 adds the [cards.*] blocks to vanilla-base/theme.toml, this
+        // test verifies that build_card_catalog loads and returns all four entries.
+        let themes_dir = scaffold_themes_dir();
+        let catalog = build_card_catalog(&themes_dir, "vanilla-base");
+        for key in ["chapter", "glass", "dominant", "minimal"] {
+            assert!(
+                catalog.contains_key(key),
+                "vanilla-base catalog must contain '{key}'; keys present: {:?}",
+                catalog.keys().collect::<Vec<_>>()
+            );
+        }
     }
 }

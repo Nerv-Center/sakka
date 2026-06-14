@@ -90,6 +90,15 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
 
+    /// Named CardSpec catalog for the home grid's uniform card styles (`standard`,
+    /// `gallery`, `chapter`, `minimal`). Read from `[cards.<name>]` TOML tables;
+    /// the generic home partial picks a spec by the section's `card_style` key.
+    /// Distinct from the identity `[card]` block — those are per-theme identity
+    /// cards that override per-space; these are the home-section-level styles
+    /// available to every space that has no per-theme card.
+    #[serde(default)]
+    pub cards: BTreeMap<String, CardSpec>,
+
     /// The theme's layout posture defaults (widths, sticky nav, post meta).
     /// Instance overrides win; absent fields fall to engine builtins.
     #[serde(default)]
@@ -703,6 +712,28 @@ description = "A green-phosphor terminal identity."
             format!("{err:#}").contains("bogus"),
             "error should name the unknown field: {err:#}"
         );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn catalog_chapter_entry_parses_from_cards_table() {
+        // A [cards.chapter] TOML block must parse into manifest.cards["chapter"]
+        // as a CardSpec, distinct from the identity [card] block.
+        let dir = tmp_dir("catalog_chapter");
+        fs::write(
+            dir.join("theme.toml"),
+            "[cards.chapter]\nstyle = \"chapter\"\nslots = [ { region = \"body\", source = \"visual\" } ]\n",
+        )
+        .unwrap();
+        let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
+
+        assert!(m.card.is_none(), "no identity [card] block was declared");
+        let chapter = m.cards.get("chapter").expect("catalog entry 'chapter' must be present");
+        assert_eq!(chapter.style, "chapter");
+        assert_eq!(chapter.slots.len(), 1);
+        assert!(matches!(chapter.slots[0].region, CardRegion::Body));
+        assert!(matches!(chapter.slots[0].source, CardSource::Visual));
+
         fs::remove_dir_all(&dir).ok();
     }
 

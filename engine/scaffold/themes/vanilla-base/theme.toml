@@ -76,3 +76,44 @@ image_style = "dominant"
 [components.buttons]
 depth = "subtle"
 borders = "hairline"
+
+# Named CardSpec catalog for the home grid's uniform card styles.
+# Each entry defines the slot layout for one section-level card_style value.
+# Picked by home_spaces.html via catalog[section.card_style].
+[cards.dominant]
+style = "dominant"
+slots = [
+  { region = "body",    source = "visual" },
+  { region = "eyebrow", source = "name" },
+  { region = "title",   source = "name" },
+  { region = "desc",    source = "description" },
+  { region = "footer",  source = "post_count" },
+  { region = "footer",  source = "space_type" },
+]
+
+[cards.glass]
+style = "glass"
+slots = [
+  { region = "body",   source = "visual" },
+  { region = "title",  source = "name" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]
+
+[cards.chapter]
+style = "chapter"
+slots = [
+  { region = "eyebrow", source = "name" },
+  { region = "body",    source = "visual" },
+  { region = "title",   source = "name" },
+]
+
+[cards.minimal]
+style = "minimal"
+slots = [
+  { region = "title",  source = "name" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]
