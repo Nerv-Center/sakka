@@ -251,6 +251,11 @@ pub struct CardSlot {
     pub region: CardRegion,
     /// Which public space field supplies this slot's text.
     pub source: CardSource,
+    /// Optional visual effect applied to this slot's rendered value (e.g. the
+    /// goo title filter). A fixed allowlist — a theme can only ask for an effect
+    /// Sakka ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CardEffect>,
 }
 
 /// The CSS layout role of a card slot — emitted as the `card-<region>` class.
@@ -273,6 +278,9 @@ pub enum CardRegion {
     Footer,
     /// A standalone meta line (codex's count line).
     Meta,
+    /// The card's visual body — the space's face (cover/video/effect/og:card),
+    /// rendered as media rather than text.
+    Body,
 }
 
 /// The public space field a card slot surfaces — the **safety allowlist**.
@@ -302,6 +310,21 @@ pub enum CardSource {
     LatestTitle,
     /// The latest post's date (empty when none).
     LatestDate,
+    /// The space's resolved face visual (cover/video/animation/og), rendered as
+    /// media in a `body` region rather than as text.
+    Visual,
+}
+
+/// A visual effect a slot may apply to its rendered value — the **effect
+/// allowlist**. Like [`CardSource`], an enum (not a free string) so a theme can
+/// only ever request an effect Sakka ships; an unknown effect fails at
+/// manifest-parse time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CardEffect {
+    /// The gooey-merge filter (`filter: url(#sakka-goo)`, the filter defined in
+    /// `base.html`). Fuses per-line text boxes into one blobby shape.
+    Goo,
 }
 
 /// Authoring metadata about a theme — informational, not load-bearing.
@@ -600,6 +623,57 @@ description = "A green-phosphor terminal identity."
             format!("{err:#}").contains("bogus"),
             "error should name the unknown card field: {err:#}"
         );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn card_slot_parses_optional_effect() {
+        // A slot may declare an effect from the fixed CardEffect allowlist.
+        let dir = tmp_dir("card_effect_goo");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\", effect = \"goo\" } ]\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            ThemeManifest::load(&dir).unwrap().unwrap().card.unwrap().slots[0].effect,
+            Some(CardEffect::Goo)
+        ));
+        fs::remove_dir_all(&dir).ok();
+
+        // effect is optional.
+        let dir2 = tmp_dir("card_effect_none");
+        fs::write(
+            dir2.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\" } ]\n",
+        )
+        .unwrap();
+        assert!(ThemeManifest::load(&dir2).unwrap().unwrap().card.unwrap().slots[0].effect.is_none());
+        fs::remove_dir_all(&dir2).ok();
+
+        // an unknown effect is rejected at parse time (the allowlist boundary).
+        let dir3 = tmp_dir("card_effect_bad");
+        fs::write(
+            dir3.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\", effect = \"sparkle\" } ]\n",
+        )
+        .unwrap();
+        assert!(ThemeManifest::load(&dir3).is_err(), "unknown effect must be rejected");
+        fs::remove_dir_all(&dir3).ok();
+    }
+
+    #[test]
+    fn card_supports_body_region_and_visual_source() {
+        // The body region + visual source let a slot render the space's face.
+        let dir = tmp_dir("card_body_visual");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"body\", source = \"visual\" } ]\n",
+        )
+        .unwrap();
+        let card = ThemeManifest::load(&dir).unwrap().unwrap().card.unwrap();
+        assert!(matches!(card.slots[0].region, CardRegion::Body));
+        assert!(matches!(card.slots[0].source, CardSource::Visual));
         fs::remove_dir_all(&dir).ok();
     }
 
