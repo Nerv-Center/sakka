@@ -699,22 +699,24 @@ const FIXTURE_HOME = `
         </div>
     </section>
     <section class="home-spaces">
-        <div class="space-grid">
-            <a href="#" class="space-card" data-type="blog">
-                <div class="space-card-header"><h2>Blog</h2></div>
-                <p class="space-card-desc">Thoughts on technology and design</p>
-                <div class="space-card-footer">
-                    <span class="space-card-count">12 posts</span>
-                    <span class="space-card-type">blog</span>
-                </div>
+        <div class="space-grid space-grid--dominant">
+            <a href="#" class="space-card sakka-card space-card--dominant" data-type="blog" data-archetype="dominant">
+                <span class="card-body" data-face="none">
+                    <span class="card-nameplate" data-mono="B"><span class="card-nameplate-text">Blog</span><span class="card-nameplate-tagline">Thoughts on technology and design</span></span>
+                </span>
+                <span class="card-title" data-source="name">Blog</span>
+                <span class="card-desc" data-source="description">Thoughts on technology and design</span>
+                <span class="card-footer" data-source="post_count">12 posts</span>
+                <span class="card-footer" data-source="space_type">blog</span>
             </a>
-            <a href="#" class="space-card" data-type="wiki">
-                <div class="space-card-header"><h2>Knowledge Base</h2></div>
-                <p class="space-card-desc">Documentation and guides</p>
-                <div class="space-card-footer">
-                    <span class="space-card-count">24 pages</span>
-                    <span class="space-card-type">wiki</span>
-                </div>
+            <a href="#" class="space-card sakka-card space-card--dominant" data-type="wiki" data-archetype="dominant">
+                <span class="card-body" data-face="none">
+                    <span class="card-nameplate" data-mono="K"><span class="card-nameplate-text">Knowledge Base</span><span class="card-nameplate-tagline">Documentation and guides</span></span>
+                </span>
+                <span class="card-title" data-source="name">Knowledge Base</span>
+                <span class="card-desc" data-source="description">Documentation and guides</span>
+                <span class="card-footer" data-source="post_count">24 pages</span>
+                <span class="card-footer" data-source="space_type">wiki</span>
             </a>
         </div>
     </section>
