@@ -26,8 +26,8 @@
     <div class="dir-grid">
         {% for sb in spaces %}
         {# Each space renders through the universal card partial: its theme's
-           [card] identity if it ships one, else the directory's dominant card. #}
-        {% if sb.theme and card_specs[sb.theme] %}{% set card = card_specs[sb.theme] %}{% else %}{% set card = catalog["dominant"] %}{% endif %}
+           [card] identity if it ships one, else the theme's default catalog style. #}
+        {% if sb.theme and card_specs[sb.theme] %}{% set card = card_specs[sb.theme] %}{% else %}{% set card = catalog[card_style_default] %}{% endif %}
         {% include "partials/cards/card.html" %}
         {% endfor %}
     </div>

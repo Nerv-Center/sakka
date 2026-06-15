@@ -169,6 +169,7 @@ mod render_tests {
                 crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
                     .unwrap().unwrap().cards,
             ).unwrap(),
+            "card_style_default": "dominant",
             "section": { "card_style": "standard", "spaces": [
                 {
                     "name": "Kernel Notes",
@@ -323,6 +324,7 @@ mod render_tests {
                 crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
                     .unwrap().unwrap().cards,
             ).unwrap(),
+            "card_style_default": "dominant",
             "section": {
                 "card_style": "gallery",
                 "spaces": [
@@ -353,11 +355,11 @@ mod render_tests {
             .render("vanilla-base", "partials/home_spaces.html", &ctx)
             .expect("render failed");
 
-        // Uniform style: the grid + all three tiles carry the gallery style; no
-        // other card_style class leaks in.
+        // Uniform style: the grid + all three tiles carry the glass style (the
+        // legacy `gallery` section value aliases to it); no other style leaks in.
         assert!(
-            out.contains("space-grid--gallery"),
-            "the grid should carry the container card_style:\n{out}"
+            out.contains("space-grid--glass"),
+            "the grid should carry the resolved container style:\n{out}"
         );
         assert_eq!(
             out.matches("space-card--glass").count(),
@@ -424,6 +426,7 @@ mod render_tests {
                 "site": { "base_url": "" },
                 "card_specs": scaffold_card_specs(&themes_dir),
                 "catalog": catalog.clone(),
+                "card_style_default": "dominant",
                 "section": { "card_style": style, "spaces": [{
                     "name": "Aria Notes", "slug": "aria", "base_path": "/n/aria",
                     "description": "field notes", "post_count": 3, "space_type": "notes",

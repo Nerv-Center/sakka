@@ -428,9 +428,10 @@ main {
     margin-top: 2rem;
 }
 /* Card-display grid variants — the container's card_style sets the grid shape.
-   chapter + standard use the default grid; gallery widens the tiles; minimal is
-   a single-column list of text rows. */
-.space-grid--gallery { --grid-min-width: 18rem; }
+   dominant + chapter use the default grid; glass widens the tiles; minimal is
+   a single-column list of text rows. Keyed on catalog keys (the legacy `gallery`
+   section value aliases to `glass` in home_spaces). */
+.space-grid--glass { --grid-min-width: 18rem; }
 .space-grid--minimal {
     grid-template-columns: 1fr;
     gap: 0.6rem;

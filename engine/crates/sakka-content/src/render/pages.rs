@@ -746,6 +746,7 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "blogs_directory.html", &ctx)
 }
 
@@ -787,6 +788,7 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "wikis_directory.html", &ctx)
 }
 
@@ -828,6 +830,7 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("spaces", &spaces);
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "notes_directory.html", &ctx)
 }
 
@@ -951,6 +954,22 @@ fn build_card_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, CardSp
         .flatten()
         .map(|m| m.cards)
         .unwrap_or_default()
+}
+
+/// The theme's default card style — the cascade root a container falls back to
+/// when it sets no `card_style`. Read from `[components.cards].image_style` and
+/// validated against the catalog: a catalog key is used as-is; a legacy chrome
+/// value (none/banner/tint/cutout) or anything not in the catalog falls back to
+/// `dominant`. So the theme declares its default, but the catalog stays the
+/// single source of truth for what actually renders.
+fn theme_default_card_style(themes_dir: &Path, theme: &str) -> String {
+    let Some(manifest) = ThemeManifest::load(&themes_dir.join(theme)).ok().flatten() else {
+        return "dominant".to_string();
+    };
+    match manifest.components.get("cards").and_then(|c| c.get("image_style")) {
+        Some(key) if manifest.cards.contains_key(key) => key.clone(),
+        _ => "dominant".to_string(),
+    }
 }
 
 /// The named card styles a theme's catalog offers, for the CMS picker: every
@@ -1186,6 +1205,9 @@ pub fn render_home(
     // Named CardSpec catalog — the home grid's uniform-style section reads
     // catalog[section.card_style] to render every un-themed space.
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    // The cascade root: a section with no card_style falls back to the theme's
+    // declared default (home_spaces resolves it).
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "home.html", &ctx)
 }
 
@@ -2636,5 +2658,43 @@ mod scope_threading_tests {
         assert!(html.contains("Sample Space"), "preview renders the sample card content");
         // An unknown style errors rather than rendering a blank or wrong card.
         assert!(render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "nope").is_err());
+    }
+
+    #[test]
+    fn theme_default_card_style_reads_image_style_validated() {
+        // vanilla-base declares [components.cards] image_style = "dominant", a catalog key.
+        assert_eq!(theme_default_card_style(&scaffold_themes_dir(), "vanilla-base"), "dominant");
+        // An unknown theme (no manifest) falls back to dominant.
+        assert_eq!(theme_default_card_style(&scaffold_themes_dir(), "does-not-exist"), "dominant");
+    }
+
+    #[test]
+    fn home_grid_card_style_is_catalog_driven() {
+        let graph = build_test_graph();
+        let render = |sections: &str| {
+            render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+                .expect("home renders")
+        };
+        // The grid wrapper carries the resolved style (set before the per-space
+        // loop), so these are independent of any space's own theme.
+
+        // No card_style → the theme's declared default (vanilla-base = dominant).
+        assert!(
+            render(r#"[{"type":"spaces"}]"#).contains("space-grid--dominant"),
+            "no card_style falls back to the theme default",
+        );
+        // A catalog key renders directly — the whole point: no per-style branch.
+        assert!(
+            render(r#"[{"type":"spaces","card_style":"chapter"}]"#).contains("space-grid--chapter"),
+            "a catalog key renders directly",
+        );
+        // Legacy alias: the old `gallery` value maps to the glass catalog entry.
+        let g = render(r#"[{"type":"spaces","card_style":"gallery"}]"#);
+        assert!(g.contains("space-grid--glass"), "legacy gallery aliases to glass");
+        assert!(!g.contains("space-grid--gallery"), "the legacy class is not emitted");
+        // An unknown style → the default, not a dead class or a 500.
+        let u = render(r#"[{"type":"spaces","card_style":"nope"}]"#);
+        assert!(u.contains("space-grid--dominant"), "unknown style falls back to the default");
+        assert!(!u.contains("space-grid--nope"), "the unknown class is not emitted");
     }
 }

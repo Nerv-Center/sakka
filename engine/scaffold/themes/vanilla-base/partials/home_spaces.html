@@ -1,38 +1,27 @@
 <section class="home-spaces">
-    {# Container-uniform card-display: the section picks ONE card_style for the
-       whole grid (cs). A space whose THEME ships a [card] overrides with its own
-       identity card (the generic card.html slot partial) — the per-theme "house"
-       face, preserved above the uniform style. #}
-    {% set cs = section.card_style | default(value="standard") %}
+    {# Container-uniform card style: the section picks ONE catalog style for the
+       whole grid (cs). The theme's [cards.*] catalog is the single source of
+       truth — any catalog key renders through the universal partial, with no
+       per-style branch here, so a newly-added style works with no template edit.
+       A space whose THEME ships a [card] overrides with its own identity card
+       (the per-theme "house" face). `card_style_default` is the theme's declared
+       default (the cascade root); two legacy section values are aliased so
+       existing homepages don't shift. #}
+    {% set default_style = card_style_default | default(value="dominant") %}
+    {% set raw = section.card_style | default(value="") %}
+    {% if raw == "" or raw == "standard" %}{% set cs = default_style %}
+    {% elif raw == "gallery" %}{% set cs = "glass" %}
+    {% else %}{% set cs = raw %}{% endif %}
+    {% if not (catalog[cs] is defined) %}{% set cs = default_style %}{% endif %}
     <div class="space-grid space-grid--{{ cs }}">
     {% set_global first_cover = true %}
     {% for sb in section.spaces %}
         {% if sb.theme and card_specs[sb.theme] %}
         {% set card = card_specs[sb.theme] %}
-        {% include "partials/cards/card.html" %}
-        {% elif cs == "chapter" and catalog["chapter"] is defined %}
-        {# chapter renders through the universal CardSpec partial (catalog entry) —
-           CSS keys the frame / plaque / cover-less nameplate off data-face. #}
-        {% set card = catalog["chapter"] %}
-        {% include "partials/cards/card.html" %}
-        {% elif cs == "gallery" and catalog["glass"] is defined %}
-        {# gallery renders the glass CardSpec through the universal partial — CSS
-           keys the frosted panel / cover-less fill + monogram off data-face. #}
-        {% set card = catalog["glass"] %}
-        {% include "partials/cards/card.html" %}
-        {% elif cs == "minimal" and catalog["minimal"] is defined %}
-        {# minimal renders the text-only CardSpec through the universal partial. #}
-        {% set card = catalog["minimal"] %}
-        {% include "partials/cards/card.html" %}
-        {% elif cs == "custom" and catalog["custom"] is defined %}
-        {# custom — the goo poster, via the universal partial. #}
-        {% set card = catalog["custom"] %}
-        {% include "partials/cards/card.html" %}
         {% else %}
-        {# standard / default — the dominant card via the universal partial. #}
-        {% set card = catalog["dominant"] %}
-        {% include "partials/cards/card.html" %}
+        {% set card = catalog[cs] %}
         {% endif %}
+        {% include "partials/cards/card.html" %}
     {% endfor %}
     </div>
 </section>
