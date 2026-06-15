@@ -2611,12 +2611,12 @@ mod scope_threading_tests {
     }
 
     #[test]
-    fn build_card_catalog_returns_four_vanilla_base_entries() {
-        // Once A3 adds the [cards.*] blocks to vanilla-base/theme.toml, this
-        // test verifies that build_card_catalog loads and returns all four entries.
+    fn build_card_catalog_returns_vanilla_base_entries() {
+        // vanilla-base/theme.toml ships the named [cards.*] catalog; verify
+        // build_card_catalog loads and returns every entry (incl. the goo custom).
         let themes_dir = scaffold_themes_dir();
         let catalog = build_card_catalog(&themes_dir, "vanilla-base");
-        for key in ["chapter", "glass", "dominant", "minimal"] {
+        for key in ["chapter", "glass", "dominant", "minimal", "custom"] {
             assert!(
                 catalog.contains_key(key),
                 "vanilla-base catalog must contain '{key}'; keys present: {:?}",

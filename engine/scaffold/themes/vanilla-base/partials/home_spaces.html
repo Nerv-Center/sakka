@@ -24,6 +24,10 @@
         {# minimal renders the text-only CardSpec through the universal partial. #}
         {% set card = catalog["minimal"] %}
         {% include "partials/cards/card.html" %}
+        {% elif cs == "custom" and catalog["custom"] is defined %}
+        {# custom — the goo poster, via the universal partial. #}
+        {% set card = catalog["custom"] %}
+        {% include "partials/cards/card.html" %}
         {% else %}
         {# standard / default — the dominant card via the universal partial. #}
         {% set card = catalog["dominant"] %}

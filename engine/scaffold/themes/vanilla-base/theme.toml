@@ -118,3 +118,15 @@ slots = [
   { region = "footer", source = "post_count" },
   { region = "footer", source = "space_type" },
 ]
+
+# The goo poster: the name sits over the face as a gooey title (effect = goo,
+# fused by the #sakka-goo filter). The completed home of the old card_custom goo.
+[cards.custom]
+style = "custom"
+slots = [
+  { region = "body",   source = "visual" },
+  { region = "title",  source = "name", effect = "goo" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]

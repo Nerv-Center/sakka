@@ -51,7 +51,7 @@
     {%- elif slot.source == "latest_date" %}{% set_global value = sb.latest_post.date | default(value="") %}
     {%- endif %}
     {%- if value or value == 0 %}
-  <span class="card-{{ slot.region }}{% if slot.effect %} card-fx-{{ slot.effect }}{% endif %}" data-source="{{ slot.source }}">{{ value }}</span>
+  <span class="card-{{ slot.region }}" data-source="{{ slot.source }}">{% if slot.effect %}<span class="card-fx-{{ slot.effect }}">{{ value }}</span>{% else %}{{ value }}{% endif %}</span>
     {%- endif %}
     {%- endif %}
   {%- endfor %}

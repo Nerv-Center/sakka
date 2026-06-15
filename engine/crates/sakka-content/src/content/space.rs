@@ -99,7 +99,7 @@ pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 
 /// The small, curated set of grid card styles a container picks from. The style
 /// drives the *look* (CSS), never the structure — every card has the same anatomy.
-pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal"];
+pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal", "custom"];
 
 /// The resolved card-identity visual a card style renders. og:card is the floor.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -763,7 +763,7 @@ columns = 4
 
     #[test]
     fn card_styles_catalog() {
-        for s in ["standard", "editorial", "gallery", "chapter", "minimal"] {
+        for s in ["standard", "editorial", "gallery", "chapter", "minimal", "custom"] {
             assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
         }
     }
