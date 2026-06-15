@@ -182,6 +182,10 @@ function slugsText(sec: Section): string {
 // ── Preview ────────────────────────────────────────────────────────
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewLoading = ref(false)
+// The live (client) preview re-implements rendering in JS; its spaces section
+// only approximates the universal card partial. The server preview (cloud) is
+// the exact render — flag the gap when a spaces section is present.
+const hasSpacesSection = computed(() => sections.value.some(s => s.type === 'spaces'))
 // Asset URLs are relative on purpose: the preview document is served
 // same-origin by /api/preview/html/{token}, and in dev Vite proxies
 // /media + /static to the backend. An absolute backend origin here is
@@ -805,6 +809,10 @@ function renderText(sec: Section): string {
           </button>
         </div>
       </div>
+      <div v-if="hasSpacesSection" class="preview-approx">
+        <span class="i-carbon-information"></span>
+        Space cards are approximate here — use the <span class="i-carbon-cloud"></span> exact render to see the real card style.
+      </div>
       <div v-if="previewLoading" class="preview-loading">Rendering server preview...</div>
       <!-- Same-origin admin preview served by /api/preview/html (nonce-injected),
            like FixturePreview — no sandbox: allow-scripts + allow-same-origin
@@ -875,6 +883,18 @@ function renderText(sec: Section): string {
   transition: all 0.15s;
 }
 .preview-action:hover { color: #6366f1; background: #eef2ff; }
+
+.preview-approx {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.68rem;
+  color: #92704a;
+  background: #fdf6ec;
+  border-bottom: 1px solid #f0e2cd;
+  flex-shrink: 0;
+}
 
 
 .preview-loading {
