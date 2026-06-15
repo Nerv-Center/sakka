@@ -26,8 +26,8 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
   // feature-* classes on the homepage are uniquely its card.
   // FIXME (superseded): asserts the removed `space-card--feature` / `feature-cover` /
   // `feature-identity` structure. The source axis (card_source=og overrides a cover)
-  // still holds in the resolver — retarget to `.card-body[data-face="og"]` vs
-  // `[data-face="cover"]` on the universal CardSpec partial when the og-face wiring lands.
+  // still holds in the resolver; the universal partial now emits `.card-body[data-face="og"]`
+  // vs `[data-face="cover"]`. A retarget must publish+list the space — the home grid hides unlisted.
   test.fixme('source=og overrides a cover; auto uses it', async ({ request }) => {
     // 1. Cover + feature + auto → the cover card renders.
     await request.put('/api/spaces/example/settings', {

@@ -20,8 +20,9 @@ test.describe('Card identity — animation source', { tag: '@heavy' }, () => {
   // FIXME (superseded): the homepage-render assertions target the removed
   // `space-card--feature` / `feature-anim` structure. The write-boundary contract
   // (card_source=animation persists; an unknown animation id is rejected 400) still
-  // holds and is covered by the API/resolver unit tests. Retarget the render leg to
-  // `.card-body[data-face="animation"]` on the universal CardSpec partial when it lands.
+  // holds and is covered by the API/resolver unit tests. The partial now emits
+  // `.card-body[data-face="animation"]`; a retarget must publish+list the space —
+  // the home grid hides unlisted.
   test.fixme('animation source renders the chosen fx; unknown ids are rejected', async ({ request }) => {
     // 1. feature + source=animation + a known curated id.
     const put = await request.put('/api/spaces/example/settings', {

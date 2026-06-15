@@ -20,8 +20,9 @@ test.describe('Card identity floor', { tag: '@heavy' }, () => {
   // container-uniform now, rendered through the universal CardSpec partial. A coverless
   // space resolves to the theme-nameplate (`.card-body[data-face="none"]`); the og:card
   // is opt-in via card_source. The per-space og:image/twitter:image meta (still emitted)
-  // and the og-image.png route are covered by render unit tests. Retarget the card-body
-  // assertions to the data-face selectors when the container/og-face wiring lands.
+  // and the og-image.png route are covered by render unit tests. The og-face wiring
+  // has landed (the partial emits `.card-body[data-face]`); to retarget, the spec must
+  // first publish+list a space — the home grid hides unlisted — then assert that face.
   test.fixme('coverless feature card renders the self-contained og:card, which serves', async ({ page, request }) => {
     // The scaffold "example" space ships coverless → the feature card must fall
     // back to the generated per-space og:card. This is the B1 keystone and needs
