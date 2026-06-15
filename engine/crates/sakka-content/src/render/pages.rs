@@ -750,7 +750,7 @@ fn insert_site_scoped(ctx: &mut Context, graph: &ContentGraph, theme: &str, scop
 }
 
 /// Render the /blogs/ directory page listing all blog spaces.
-pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -787,11 +787,13 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     engine.render(theme, "blogs_directory.html", &ctx)
 }
 
 /// Render the /wikis/ directory page listing all wiki spaces.
-pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -828,11 +830,13 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     engine.render(theme, "wikis_directory.html", &ctx)
 }
 
 /// Render the /notes/ directory page listing all notes spaces.
-pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
@@ -869,6 +873,8 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     engine.render(theme, "notes_directory.html", &ctx)
 }
 
@@ -2581,7 +2587,7 @@ mod scope_threading_tests {
         let graph = build_test_graph();
         // The /blogs/ directory lists every blog space — it belongs to no single
         // space, so it stays on the site-wide default scope.
-        let out = render_blogs_directory(&scaffold_engine(), &graph).expect("render blogs directory");
+        let out = render_blogs_directory(&scaffold_engine(), &graph, &scaffold_themes_dir()).expect("render blogs directory");
         let link = token_link(&out);
         assert!(link.contains("scope=default"), "site-wide directory should request the default scope; got `{link}`");
         assert!(out.contains(r#"data-scope="default""#), "<body> should carry the default scope");
