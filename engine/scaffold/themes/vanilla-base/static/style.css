@@ -460,40 +460,6 @@ main {
 .space-card[data-type="wiki"] { border-top-color: var(--color-type-wiki); }
 .space-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
 .space-card[data-type="blog"] { border-top-color: var(--accent); }
-/* Shared cover image — replaces background-image for LCP discoverability */
-.space-card-cover {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    z-index: 0;
-}
-/* Cover mode: banner — compact image band with dark gradient + title overlay */
-.space-card--has-cover { padding-top: 0; border-top: none; overflow: hidden; }
-.space-card-banner {
-    position: relative;
-    height: 8rem;
-}
-.space-card-banner::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgb(0 0 0 / 65%) 0%, rgb(0 0 0 / 10%) 100%);
-}
-.space-card-banner-content {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 0.75rem 1rem;
-    z-index: 1;
-}
-.space-card-banner-content h2 {
-    color: #fff;
-    font-size: 1.15rem;
-    text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
-}
 
 /* ── Dominant card (catalog card_style="standard", style="dominant") ───────
    Rendered by the universal partial: the space's face as a 12rem image band
@@ -637,16 +603,6 @@ main {
 .space-card--dominant .card-body[data-face="none"] ~ .card-desc { display: none; }
 .space-card--dominant .card-body[data-face="none"] ~ .card-footer { padding-top: 0.6rem; }
 
-/* Kicker label — small accent eyebrow above the name (standard / minimal). */
-.card-kicker {
-    display: block;
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin-bottom: 0.25rem;
-}
 
 
 /* ── Minimal card (catalog card_style="minimal") ──────────────────────────
@@ -701,55 +657,11 @@ main {
 .space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
 .space-card--minimal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 
-/* ── Feature card (cover_display="feature") ───────────────────────────────
-   Link-preview layout: name + tagline + a wide cover; or, when the space has
-   no cover, the self-contained per-space og:card image fills the card. */
-.space-card--feature {
-    padding: 0;
-    border-top: none;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-}
-.space-card--feature .feature-text {
-    padding: 1rem 1.1rem 0.6rem;
-}
-.space-card--feature .feature-name {
-    font-size: 1.15rem;
-    line-height: 1.2;
-    margin-bottom: 0.2rem;
-}
-.space-card--feature .feature-tagline {
-    font-size: 0.85rem;
-    color: var(--muted);
-    line-height: 1.45;
-}
-.space-card--feature .feature-cover {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    margin-top: 0.6rem;
-}
-.space-card--feature .feature-identity {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1200 / 630;
-    object-fit: cover;
-}
-.space-card--feature .feature-video {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    margin-top: 0.6rem;
-    background: var(--border);
-}
-.space-card--feature .feature-anim {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1200 / 630;
-    margin-top: 0.6rem;
+/* Animation face container — the universal card partial emits
+   .card-media.feature-anim.fx-<id> for the card_animation face; the .fx-<id>
+   effect (card-animations.css) paints the animated background and the look's
+   own .card-media sizes it. */
+.feature-anim {
     position: relative;
     overflow: hidden;
     background: var(--card-bg, #111);
@@ -1054,61 +966,6 @@ main {
     background: color-mix(in srgb, #000 6%, var(--card-bg));
 }
 
-.space-card-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-}
-.space-card-header h2 { font-size: 1.15rem; }
-.space-card-icon { color: var(--muted); flex-shrink: 0; }
-
-.space-card-desc {
-    font-size: 0.85rem;
-    color: var(--muted);
-    line-height: 1.45;
-    margin-bottom: 0.75rem;
-    flex: 1;
-}
-
-.space-card-latest {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0.5rem 0;
-    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-    margin-bottom: 0.5rem;
-}
-.space-card-latest-title {
-    font-size: 0.82rem;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-}
-.space-card-latest-date {
-    font-size: 0.75rem;
-    color: var(--muted);
-    flex-shrink: 0;
-}
-
-.space-card-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 0.78rem;
-    color: var(--muted);
-}
-.space-card-type {
-    text-transform: capitalize;
-    font-size: 0.72rem;
-    padding: 0.1rem 0.4rem;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--border) 50%, transparent);
-    font-weight: 500;
-}
 
 /* Post */
 .post-cover {
