@@ -30,10 +30,8 @@ pub struct SpaceInfo {
     #[schemars(with = "Option<Vec<std::collections::HashMap<String, serde_json::Value>>>")]
     sections: Option<Vec<Section>>,
     cover: Option<String>,
-    cover_display: Option<String>,
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
-    card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
     card_source: Option<String>,
@@ -60,10 +58,8 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
         layout: row.layout,
         sections,
         cover: row.cover,
-        cover_display: row.cover_display,
         cover_remix_id: row.cover_remix_id,
         cover_video: row.cover_video,
-        card_custom: row.card_custom,
         card_label: row.card_label,
         accent_color: row.accent_color,
         card_source: row.card_source,
@@ -199,10 +195,8 @@ pub struct CreateSpace {
     layout: Option<String>,
     sections: Option<Vec<Section>>,
     cover: Option<String>,
-    cover_display: Option<String>,
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
-    card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
     card_source: Option<String>,
@@ -261,7 +255,6 @@ pub async fn create(
         layout: payload.layout,
         sections_json,
         cover: payload.cover,
-        cover_display: payload.cover_display,
         cover_remix_id: payload.cover_remix_id,
         visibility: payload.visibility.unwrap_or_else(|| "public".into()),
         default_visibility: payload.default_visibility,
@@ -270,7 +263,6 @@ pub async fn create(
         backend_name: None,
         git_remote: None,
         cover_video: payload.cover_video,
-        card_custom: payload.card_custom,
         card_label: payload.card_label.and_then(|l| {
             let t = l.trim().to_string();
             if t.is_empty() { None } else { Some(t) }
@@ -329,10 +321,8 @@ pub struct UpdateSpace {
     layout: Option<String>,
     sections: Option<Vec<Section>>,
     cover: Option<String>,
-    cover_display: Option<String>,
     cover_remix_id: Option<i64>,
     cover_video: Option<String>,
-    card_custom: Option<String>,
     card_label: Option<String>,
     accent_color: Option<String>,
     card_source: Option<String>,
@@ -386,15 +376,9 @@ pub async fn update(
         if !cover.is_empty() { validate_media_filename(&cover)?; }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
     }
-    if let Some(cd) = payload.cover_display {
-        row.cover_display = if cd.is_empty() { None } else { Some(cd) };
-    }
     if let Some(cv) = payload.cover_video {
         if !cv.is_empty() { validate_media_filename(&cv)?; }
         row.cover_video = if cv.is_empty() { None } else { Some(cv) };
-    }
-    if let Some(cc) = payload.card_custom {
-        row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
     check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
@@ -496,10 +480,8 @@ pub struct SpaceSettingsUpdate {
     pub layout: Option<String>,
     pub sections: Option<Vec<Section>>,
     pub cover: Option<String>,
-    pub cover_display: Option<String>,
     pub cover_remix_id: Option<i64>,
     pub cover_video: Option<String>,
-    pub card_custom: Option<String>,
     pub card_label: Option<String>,
     pub accent_color: Option<String>,
     pub card_source: Option<String>,
@@ -566,18 +548,12 @@ pub async fn update_settings(
         if !cover.is_empty() { validate_media_filename(&cover)?; }
         row.cover = if cover.is_empty() { None } else { Some(cover) };
     }
-    if let Some(cd) = payload.cover_display {
-        row.cover_display = if cd.is_empty() { None } else { Some(cd) };
-    }
     if let Some(rid) = payload.cover_remix_id {
         row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
     }
     if let Some(cv) = payload.cover_video {
         if !cv.is_empty() { validate_media_filename(&cv)?; }
         row.cover_video = if cv.is_empty() { None } else { Some(cv) };
-    }
-    if let Some(cc) = payload.card_custom {
-        row.card_custom = if cc.is_empty() { None } else { Some(cc) };
     }
     check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
     check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
@@ -705,10 +681,8 @@ mod tests {
                 layout: None,
                 sections: None,
                 cover: None,
-                cover_display: None,
                 cover_remix_id: None,
                 cover_video: None,
-                card_custom: None,
                 card_label: None,
                 accent_color: None,
                 card_source: None,
@@ -741,10 +715,8 @@ mod tests {
                 name: None, description: None, theme: None, space_type: None,
                 layout: None, sections: None,
                 cover: Some("poster.jpg".into()),
-                cover_display: Some("custom".into()),
                 cover_remix_id: None,
                 cover_video: Some("loop.webm".into()),
-                card_custom: None,
                 card_label: None,
                 accent_color: None,
                 card_source: None,
@@ -756,7 +728,6 @@ mod tests {
         .await
         .expect("update must succeed");
         assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
-        assert_eq!(resp.0.cover_display.as_deref(), Some("custom"));
 
         // Persisted on the row.
         let row = sakka_db::spaces::get(&state.pool, &space).await.unwrap().unwrap();
@@ -770,9 +741,8 @@ mod tests {
             Json(UpdateSpace {
                 name: None, description: None, theme: None, space_type: None,
                 layout: None, sections: None, cover: None,
-                cover_display: None, cover_remix_id: None,
+                cover_remix_id: None,
                 cover_video: Some(String::new()),
-                card_custom: None,
                 card_label: None,
                 accent_color: None,
                 card_source: None,
@@ -821,10 +791,10 @@ mod tests {
         assert_eq!(resp.0.default_license, Some("CC-BY-4.0".to_string()));
     }
 
-    /// Presentation fields (layout, cover image/video/display, custom card) are
-    /// settable by a PLAIN space-admin through the narrow settings endpoint —
-    /// they shape only this space's own look. Regression for the gap where they
-    /// were stranded on the instance-admin-only space console.
+    /// Presentation fields (layout, cover image/video) are settable by a PLAIN
+    /// space-admin through the narrow settings endpoint — they shape only this
+    /// space's own look. Regression for the gap where they were stranded on the
+    /// instance-admin-only space console.
     #[tokio::test]
     async fn space_admin_can_update_presentation() {
         let tmp = TempDir::new().unwrap();
@@ -844,9 +814,7 @@ mod tests {
             Json(SpaceSettingsUpdate {
                 layout: Some("magazine".to_string()),
                 cover: Some("poster.jpg".to_string()),
-                cover_display: Some("custom".to_string()),
                 cover_video: Some("loop.webm".to_string()),
-                card_custom: Some(r#"{"background":"video","title":"goo","description":"hidden"}"#.to_string()),
                 ..Default::default()
             }),
         )
@@ -855,25 +823,21 @@ mod tests {
 
         assert_eq!(resp.0.layout.as_deref(), Some("magazine"));
         assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"));
-        assert_eq!(resp.0.cover_display.as_deref(), Some("custom"));
         assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
-        assert!(resp.0.card_custom.as_deref().unwrap().contains("goo"));
 
-        // Empty strings clear, same as the full handler.
+        // Empty string clears, same as the full handler.
         let resp = update_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
             Json(SpaceSettingsUpdate {
                 cover_video: Some(String::new()),
-                card_custom: Some(String::new()),
                 ..Default::default()
             }),
         )
         .await
         .expect("clearing presentation must succeed");
         assert_eq!(resp.0.cover_video, None);
-        assert_eq!(resp.0.card_custom, None);
         assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"), "untouched fields persist");
 
         // A malicious media path is rejected at the boundary.
@@ -1038,8 +1002,8 @@ mod tests {
             Json(UpdateSpace {
                 name: None, description: None, theme: None, space_type: None,
                 layout: None, sections: Some(bad_limit), cover: None,
-                cover_display: None, cover_remix_id: None, cover_video: None,
-                card_custom: None, card_label: None, accent_color: None,
+                cover_remix_id: None, cover_video: None,
+                card_label: None, accent_color: None,
                 card_source: None, card_animation: None,
                 visibility: None, default_visibility: None,
                 default_license: None, backend_name: None, git_remote: None,

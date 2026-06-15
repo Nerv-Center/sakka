@@ -46,7 +46,6 @@ function mkSpace(slug: string, space_type: string): SpaceInfo {
     space_type,
     layout: null,
     cover: null,
-    cover_display: null,
     cover_remix_id: null,
     visibility: 'public',
     default_visibility: null,

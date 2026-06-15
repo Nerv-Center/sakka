@@ -28,7 +28,7 @@ vi.mock('vue-router', () => ({
 // ── Mock useEditorState ──────────────────────────────────────────────────────
 const mockAllSpaces = ref<SpaceInfo[]>([
   { slug: 'notes', name: 'My Notes', description: null, theme: null, space_type: 'notes',
-    layout: null, cover: null, cover_display: null, cover_remix_id: null, visibility: 'private',
+    layout: null, cover: null, cover_remix_id: null, visibility: 'private',
     default_visibility: null, default_license: null, backend_name: null, git_remote: null },
 ])
 const mockAllTags = ref<TagInfo[]>([

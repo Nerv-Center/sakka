@@ -21,12 +21,6 @@
         "null"
       ]
     },
-    "card_custom": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "card_label": {
       "type": [
         "string",
@@ -40,12 +34,6 @@
       ]
     },
     "cover": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "cover_display": {
       "type": [
         "string",
         "null"

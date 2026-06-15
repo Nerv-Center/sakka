@@ -37,10 +37,8 @@ export interface UpdateSpace {
   space_type?: string
   layout?: string
   cover?: string
-  cover_display?: string
   cover_remix_id?: number
   cover_video?: string
-  card_custom?: string
   visibility?: string
   default_visibility?: string
   default_license?: string
@@ -80,10 +78,8 @@ export interface SpaceSettingsUpdate {
   layout?: string
   sections?: SpaceSection[]
   cover?: string
-  cover_display?: string
   cover_remix_id?: number
   cover_video?: string
-  card_custom?: string
   card_label?: string
   accent_color?: string
   card_source?: string

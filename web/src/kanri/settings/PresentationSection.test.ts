@@ -5,8 +5,6 @@ import type { SpaceInfo } from '@/api/types'
 vi.mock('@/api/client', () => ({
   updateSpaceSettings: vi.fn().mockResolvedValue({}),
   listRemixesForFile: vi.fn().mockResolvedValue([]),
-  getSettings: vi.fn().mockResolvedValue({ config: { default_theme: 'vanilla-base' } }),
-  getComponentConfig: vi.fn().mockResolvedValue({ values: { image_style: 'dominant' } }),
 }))
 
 import { updateSpaceSettings } from '@/api/client'
@@ -28,8 +26,8 @@ function makeSpace(over: Record<string, unknown> = {}): SpaceInfo {
 
 beforeEach(() => vi.clearAllMocks())
 
-describe('PresentationSection — Chapter preset', () => {
-  it('reveals kicker + accent when Chapter is picked, and saves them', async () => {
+describe('PresentationSection', () => {
+  it('saves kicker label and accent color', async () => {
     const wrapper = mount(PresentationSection, {
       props: { space: makeSpace() },
       global: {
@@ -47,16 +45,7 @@ describe('PresentationSection — Chapter preset', () => {
     })
     await flushPromises()
 
-    // The space defaults to no special display mode, so the kicker is hidden —
-    // assert that BEFORE picking chapter, so the "reveal" is genuinely tested
-    // (otherwise a regression leaking the field to all modes would pass).
-    expect(wrapper.find('[data-testid="presentation-card-label"]').exists()).toBe(false)
-
-    // Pick "chapter" in the Card Display select.
-    await wrapper.find('[data-testid="presentation-card-display"]').setValue('chapter')
-    await flushPromises()
-
-    // Kicker label input and accent color input must now be visible.
+    // Kicker label and accent are always visible (no longer gated by card-display mode).
     const label = wrapper.find('[data-testid="presentation-card-label"]')
     expect(label.exists()).toBe(true)
 
@@ -70,53 +59,15 @@ describe('PresentationSection — Chapter preset', () => {
     expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledWith(
       'docs',
       expect.objectContaining({
-        cover_display: 'chapter',
         card_label: 'Chapter 1',
         accent_color: '#21bc6b',
       }),
     )
   })
 
-  it('does not send card_label/accent for a plain display mode', async () => {
-    const wrapper = mount(PresentationSection, {
-      props: { space: makeSpace({ cover_display: 'dominant' }) },
-      global: {
-        stubs: {
-          MediaPickerModal: true,
-          RouterLink: routerLinkStub,
-          ColorSeedInput: true,
-        },
-      },
-    })
-    await flushPromises()
-
-    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
-    await flushPromises()
-
-    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
-    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
-    // For a non-chapter/custom mode, save() sends empty strings for both fields.
-    expect(payload.card_label).toBe('')
-    expect(payload.accent_color).toBe('')
-  })
-
-  it('persists the feature card display mode', async () => {
+  it('persists the card source', async () => {
     const wrapper = mount(PresentationSection, {
       props: { space: makeSpace() },
-      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
-    })
-    await flushPromises()
-    await wrapper.find('[data-testid="presentation-card-display"]').setValue('feature')
-    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
-    await flushPromises()
-    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
-    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
-    expect(payload.cover_display).toBe('feature')
-  })
-
-  it('persists the card source for the feature card', async () => {
-    const wrapper = mount(PresentationSection, {
-      props: { space: makeSpace({ cover_display: 'feature' }) },
       global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
     })
     await flushPromises()
@@ -129,7 +80,7 @@ describe('PresentationSection — Chapter preset', () => {
 
   it('persists the chosen card animation', async () => {
     const wrapper = mount(PresentationSection, {
-      props: { space: makeSpace({ cover_display: 'feature' }) },
+      props: { space: makeSpace() },
       global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
     })
     await flushPromises()

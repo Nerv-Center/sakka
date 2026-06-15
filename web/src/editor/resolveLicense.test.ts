@@ -12,7 +12,6 @@ function mockSpace(overrides: Partial<SpaceInfo> = {}): SpaceInfo {
     space_type: 'default',
     layout: null,
     cover: null,
-    cover_display: null,
     cover_remix_id: null,
     visibility: 'public',
     default_visibility: null,

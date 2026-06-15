@@ -238,10 +238,10 @@ mod tests {
             slug: "blog".into(), name: "Blog".into(), description: None,
             theme: Some("dark".into()), space_type: "blog".into(),
             layout: None, sections_json: None, cover: None,
-            cover_display: None, cover_remix_id: None,
+            cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            cover_video: None, card_label: None, accent_color: None,
             card_source: None, card_animation: None,
         }).await.unwrap();
 
@@ -263,10 +263,10 @@ mod tests {
             slug: "plain".into(), name: "Plain".into(), description: None,
             theme: None, space_type: "blog".into(),
             layout: None, sections_json: None, cover: None,
-            cover_display: None, cover_remix_id: None,
+            cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            cover_video: None, card_label: None, accent_color: None,
             card_source: None, card_animation: None,
         }).await.unwrap();
 
@@ -281,10 +281,10 @@ mod tests {
             slug: "photos".into(), name: "Photos".into(), description: None,
             theme: Some("dark".into()), space_type: "blog".into(),
             layout: None, sections_json: None, cover: None,
-            cover_display: None, cover_remix_id: None,
+            cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            cover_video: None, card_label: None, accent_color: None,
             card_source: None, card_animation: None,
         }).await.unwrap();
 
@@ -309,10 +309,10 @@ mod tests {
             slug: "test".into(), name: "Test".into(), description: None,
             theme: None, space_type: "blog".into(),
             layout: None, sections_json: None, cover: None,
-            cover_display: None, cover_remix_id: None,
+            cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
-            cover_video: None, card_custom: None, card_label: None, accent_color: None,
+            cover_video: None, card_label: None, accent_color: None,
             card_source: None, card_animation: None,
         }).await.unwrap();
 

@@ -16,18 +16,20 @@ async function triggerBuild(request: any) {
 test.describe('Card identity floor', { tag: '@heavy' }, () => {
   test.describe.configure({ mode: 'serial' })
 
-  test('coverless feature card renders the self-contained og:card, which serves', async ({ page, request }) => {
+  // FIXME (superseded): the per-space "feature" card style is gone — the home grid is
+  // container-uniform now, rendered through the universal CardSpec partial. A coverless
+  // space resolves to the theme-nameplate (`.card-body[data-face="none"]`); the og:card
+  // is opt-in via card_source. The per-space og:image/twitter:image meta (still emitted)
+  // and the og-image.png route are covered by render unit tests. Retarget the card-body
+  // assertions to the data-face selectors when the container/og-face wiring lands.
+  test.fixme('coverless feature card renders the self-contained og:card, which serves', async ({ page, request }) => {
     // The scaffold "example" space ships coverless → the feature card must fall
     // back to the generated per-space og:card. This is the B1 keystone and needs
     // no media fixture. Force cover empty so the coverless branch is exercised.
     const putRes = await request.put('/api/spaces/example/settings', {
-      data: { cover_display: 'feature', cover: '' },
+      data: { cover: '' },
     })
     expect(putRes.ok()).toBe(true)
-
-    // API read-back: the mode persisted to the DB.
-    const space = await (await request.get('/api/spaces/example')).json()
-    expect(space.cover_display).toBe('feature')
 
     // Rebuild so the static homepage + per-space identity PNG reflect the change.
     await triggerBuild(request)
@@ -56,7 +58,7 @@ test.describe('Card identity floor', { tag: '@heavy' }, () => {
     const twImage = await page.locator('meta[name="twitter:image"]').getAttribute('content')
     expect(twImage).toContain('/blogs/example/og-image.png')
 
-    // Cleanup: clear the display mode (falls back to the default preset).
-    await request.put('/api/spaces/example/settings', { data: { cover_display: '' } })
+    // Cleanup: clear the cover.
+    await request.put('/api/spaces/example/settings', { data: { cover: '' } })
   })
 })

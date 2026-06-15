@@ -179,7 +179,6 @@ mod render_tests {
                     "space_type": "blog",
                     "theme": "terminal",
                     "cover": "",
-                    "cover_display": "dominant",
                     "latest_post": null
                 },
                 {
@@ -191,7 +190,6 @@ mod render_tests {
                     "space_type": "blog",
                     "theme": "editorial",
                     "cover": "",
-                    "cover_display": "dominant",
                     "latest_post": { "title": "On small counties", "date": "2026-04-24" }
                 },
                 {
@@ -203,7 +201,6 @@ mod render_tests {
                     "space_type": "wiki",
                     "theme": "codex",
                     "cover": "",
-                    "cover_display": "dominant",
                     "latest_post": null
                 },
                 {
@@ -215,7 +212,6 @@ mod render_tests {
                     "space_type": "blog",
                     "theme": "",
                     "cover": "",
-                    "cover_display": "dominant",
                     "card_label": "",
                     "accent_color": "",
                     "card_visual": { "kind": "cover", "src": "/media/plain.jpg" },
@@ -504,7 +500,6 @@ mod render_tests {
                     "space_type": "notes",
                     "theme": "editorial",
                     "cover": "",
-                    "cover_display": "dominant",
                     "latest_post": null
                 }
             ]}

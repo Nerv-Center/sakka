@@ -10,7 +10,6 @@ pub struct SpaceRow {
     pub layout: Option<String>,
     pub sections_json: Option<String>,
     pub cover: Option<String>,
-    pub cover_display: Option<String>,
     pub cover_remix_id: Option<i64>,
     pub visibility: String,
     pub default_visibility: Option<String>,
@@ -24,9 +23,6 @@ pub struct SpaceRow {
     /// Optional looping video cover (media filename). The `cover` image
     /// doubles as its poster/fallback. NULL = image-only cover.
     pub cover_video: Option<String>,
-    /// JSON-string blob holding a card composition for this space.
-    /// NULL = no custom card layout.
-    pub card_custom: Option<String>,
     /// Free-text kicker shown above the card (e.g. "Chapter 1"). NULL = none.
     pub card_label: Option<String>,
     /// Per-space accent hex (e.g. "#21bc6b"). NULL = inherit theme --accent.
@@ -40,9 +36,9 @@ pub struct SpaceRow {
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
-                cover, cover_display, cover_remix_id, visibility, default_visibility,
+                cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
-                card_custom, card_label, accent_color, card_source, card_animation
+                card_label, accent_color, card_source, card_animation
          FROM spaces ORDER BY sort_order, name"),
     )
     .fetch_all(pool)
@@ -52,9 +48,9 @@ pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
 pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
         &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
-                cover, cover_display, cover_remix_id, visibility, default_visibility,
+                cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
-                card_custom, card_label, accent_color, card_source, card_animation
+                card_label, accent_color, card_source, card_animation
          FROM spaces WHERE slug = $1"),
     )
     .bind(slug)
@@ -65,10 +61,10 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
-            sections_json, cover, cover_display, cover_remix_id, visibility,
+            sections_json, cover, cover_remix_id, visibility,
             default_visibility, default_license, sort_order, backend_name, git_remote,
-            cover_video, card_custom, card_label, accent_color, card_source, card_animation)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)"),
+            cover_video, card_label, accent_color, card_source, card_animation)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)"),
     )
     .bind(&row.slug)
     .bind(&row.name)
@@ -78,7 +74,6 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.layout)
     .bind(&row.sections_json)
     .bind(&row.cover)
-    .bind(&row.cover_display)
     .bind(row.cover_remix_id)
     .bind(&row.visibility)
     .bind(&row.default_visibility)
@@ -87,7 +82,6 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.backend_name)
     .bind(&row.git_remote)
     .bind(&row.cover_video)
-    .bind(&row.card_custom)
     .bind(&row.card_label)
     .bind(&row.accent_color)
     .bind(&row.card_source)
@@ -100,12 +94,12 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
         &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
-            layout = $5, sections_json = $6, cover = $7, cover_display = $8,
-            cover_remix_id = $9, visibility = $10, default_visibility = $11,
-            default_license = $12, sort_order = $13, backend_name = $14,
-            git_remote = $15, cover_video = $16, card_custom = $17,
-            card_label = $18, accent_color = $19, card_source = $20, card_animation = $21
-         WHERE slug = $22"),
+            layout = $5, sections_json = $6, cover = $7,
+            cover_remix_id = $8, visibility = $9, default_visibility = $10,
+            default_license = $11, sort_order = $12, backend_name = $13,
+            git_remote = $14, cover_video = $15,
+            card_label = $16, accent_color = $17, card_source = $18, card_animation = $19
+         WHERE slug = $20"),
     )
     .bind(&row.name)
     .bind(&row.description)
@@ -114,7 +108,6 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.layout)
     .bind(&row.sections_json)
     .bind(&row.cover)
-    .bind(&row.cover_display)
     .bind(row.cover_remix_id)
     .bind(&row.visibility)
     .bind(&row.default_visibility)
@@ -123,7 +116,6 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.backend_name)
     .bind(&row.git_remote)
     .bind(&row.cover_video)
-    .bind(&row.card_custom)
     .bind(&row.card_label)
     .bind(&row.accent_color)
     .bind(&row.card_source)
@@ -204,7 +196,7 @@ pub async fn ingest_from_filesystem(
         // Try to load _space.toml
         let config_path = path.join("_space.toml");
         let (name, description, theme, space_type, layout, sections_json, cover,
-             cover_display, visibility, default_visibility, default_license, backend_name) =
+             visibility, default_visibility, default_license, backend_name) =
             if config_path.exists() {
                 if let Ok(content) = std::fs::read_to_string(&config_path) {
                     if let Ok(cfg) = toml::from_str::<toml::Value>(&content) {
@@ -218,20 +210,19 @@ pub async fn ingest_from_filesystem(
                             t.get("layout").and_then(|v| v.as_str()).map(String::from),
                             sections_json,
                             t.get("cover").and_then(|v| v.as_str()).map(String::from),
-                            t.get("cover_display").and_then(|v| v.as_str()).map(String::from),
                             t.get("visibility").and_then(|v| v.as_str()).unwrap_or("public").to_string(),
                             t.get("default_visibility").and_then(|v| v.as_str()).map(String::from),
                             t.get("default_license").and_then(|v| v.as_str()).map(String::from),
                             t.get("backend_name").and_then(|v| v.as_str()).map(String::from),
                         )
                     } else {
-                        (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
+                        (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
                     }
                 } else {
-                    (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
+                    (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
                 }
             } else {
-                (slug.clone(), None, None, "blog".into(), None, None, None, None, "public".into(), None, None, None)
+                (slug.clone(), None, None, "blog".into(), None, None, None, "public".into(), None, None, None)
             };
 
         let row = SpaceRow {
@@ -243,7 +234,6 @@ pub async fn ingest_from_filesystem(
             layout,
             sections_json,
             cover,
-            cover_display,
             cover_remix_id: None,
             visibility,
             default_visibility,
@@ -252,7 +242,6 @@ pub async fn ingest_from_filesystem(
             backend_name,
             git_remote: None,
             cover_video: None,
-            card_custom: None,
             card_label: None,
             accent_color: None,
             card_source: None,
@@ -335,7 +324,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: Some("dominant".into()),
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -344,7 +332,6 @@ mod tests {
             backend_name: None,
             git_remote: None,
             cover_video: None,
-            card_custom: None,
             card_label: None,
             accent_color: None,
             card_source: None,
@@ -474,23 +461,6 @@ mod tests {
         let fetched = get(&pool, "blog").await.unwrap().unwrap();
         assert!(fetched.cover_video.is_none());
         assert_eq!(fetched.cover.as_deref(), Some("poster.jpg"));
-    }
-
-    #[tokio::test]
-    async fn card_custom_round_trip() {
-        let pool = setup().await;
-        let mut space = test_space("blog", "Blog");
-        space.card_custom = Some(r#"{"layout":"grid","cols":3}"#.into());
-        insert(&pool, &space).await.unwrap();
-
-        let fetched = get(&pool, "blog").await.unwrap().unwrap();
-        assert_eq!(fetched.card_custom.as_deref(), Some(r#"{"layout":"grid","cols":3}"#));
-
-        // Clearing card_custom sets it back to NULL.
-        space.card_custom = None;
-        update(&pool, "blog", &space).await.unwrap();
-        let fetched = get(&pool, "blog").await.unwrap().unwrap();
-        assert!(fetched.card_custom.is_none());
     }
 
     #[tokio::test]
@@ -629,7 +599,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -638,7 +607,6 @@ mod tests {
             backend_name: None,
             git_remote: None,
             cover_video: None,
-            card_custom: None,
             card_label: None,
             accent_color: None,
             card_source: None,
@@ -652,7 +620,6 @@ mod tests {
         assert!(fetched.sections_json.is_none());
         assert!(fetched.cover.is_none());
         assert!(fetched.cover_video.is_none());
-        assert!(fetched.card_custom.is_none());
         assert!(fetched.git_remote.is_none());
     }
 

@@ -24,10 +24,14 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
   // is served with max-age, so a browser-cached page.goto would be stale after a
   // rebuild). `example` is the only space the test puts in feature mode, so the
   // feature-* classes on the homepage are uniquely its card.
-  test('source=og overrides a cover; auto uses it', async ({ request }) => {
+  // FIXME (superseded): asserts the removed `space-card--feature` / `feature-cover` /
+  // `feature-identity` structure. The source axis (card_source=og overrides a cover)
+  // still holds in the resolver — retarget to `.card-body[data-face="og"]` vs
+  // `[data-face="cover"]` on the universal CardSpec partial when the og-face wiring lands.
+  test.fixme('source=og overrides a cover; auto uses it', async ({ request }) => {
     // 1. Cover + feature + auto → the cover card renders.
     await request.put('/api/spaces/example/settings', {
-      data: { cover_display: 'feature', cover: 'probe-cover.jpg', card_source: '' },
+      data: { cover: 'probe-cover.jpg', card_source: '' },
     })
     await triggerBuild(request)
     // Assert on class names + the slash-free filename: Tera entity-encodes the URL's
@@ -54,6 +58,6 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
     expect(html).not.toContain('probe-cover.jpg') // the still-set cover is NOT rendered
 
     // 3. Cleanup.
-    await request.put('/api/spaces/example/settings', { data: { cover_display: '', cover: '', card_source: '' } })
+    await request.put('/api/spaces/example/settings', { data: { cover: '', card_source: '' } })
   })
 })

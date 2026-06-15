@@ -18,10 +18,6 @@ pub struct SpaceConfig {
     /// Cover image filename (from media library) shown as hero banner.
     #[serde(default)]
     pub cover: Option<String>,
-    /// Cover display mode on space cards (e.g. "dominant", "feature", "chapter").
-    /// Stored in DB; not consumed by the render layer (templates read `card_visual` instead).
-    #[serde(default)]
-    pub cover_display: Option<String>,
     /// Cover image focal point from a linked remix (e.g. "30% 20%").
     /// Set by the builder from the remix's transforms. Not stored in TOML.
     #[serde(default, skip_serializing)]
@@ -30,9 +26,6 @@ pub struct SpaceConfig {
     /// poster/fallback. Used by the "custom" card's video background.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_video: Option<String>,
-    /// JSON-string blob holding a card composition for this space.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub card_custom: Option<String>,
     /// The effective theme's default card style (its cards component
     /// `image_style`), resolved at config-load time. Render-internal; never stored in TOML.
     #[serde(default, skip_serializing)]
@@ -390,10 +383,8 @@ mod tests {
             layout: Some("magazine".into()),
             sections: Some(vec![section("post_list", &[])]),
             cover: None,
-            cover_display: None,
             cover_focal: None,
             cover_video: None,
-            card_custom: None,
             theme_card_default: None,
             card_label: None,
             accent_color: None,
@@ -419,10 +410,8 @@ mod tests {
             layout: Some("broadsheet".into()),
             sections: None,
             cover: None,
-            cover_display: None,
             cover_focal: None,
             cover_video: None,
-            card_custom: None,
             theme_card_default: None,
             card_label: None,
             accent_color: None,
@@ -448,10 +437,8 @@ mod tests {
             layout: None,
             sections: None,
             cover: None,
-            cover_display: None,
             cover_focal: None,
             cover_video: None,
-            card_custom: None,
             theme_card_default: None,
             card_label: None,
             accent_color: None,
@@ -477,10 +464,8 @@ mod tests {
             layout: Some("magazine".into()),
             sections: Some(vec![]),
             cover: None,
-            cover_display: None,
             cover_focal: None,
             cover_video: None,
-            card_custom: None,
             theme_card_default: None,
             card_label: None,
             accent_color: None,
@@ -591,10 +576,8 @@ default_visibility = "unlisted"
             layout: None,
             sections: None,
             cover: None,
-            cover_display: None,
             cover_focal: None,
             cover_video: None,
-            card_custom: None,
             theme_card_default: None,
             card_label: None,
             accent_color: None,
@@ -651,8 +634,8 @@ columns = 4
         SpaceConfig {
             name: "S".into(), description: None, theme: None, space_type: "blog".into(),
             layout: None, sections: None, cover: cover.map(String::from),
-            cover_display: Some("feature".into()), cover_focal: None,
-            cover_video: video.map(String::from), card_custom: None, theme_card_default: None,
+            cover_focal: None,
+            cover_video: video.map(String::from), theme_card_default: None,
             card_label: None, accent_color: None, visibility: "public".into(),
             default_visibility: None, default_license: None, backend_name: None,
             card_source: source.map(String::from), card_animation: anim.map(String::from),
