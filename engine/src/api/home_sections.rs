@@ -197,7 +197,7 @@ pub async fn preview_home(
         let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
         let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
 
-        let html = pages::render_home_with_template(&templates, &graph, &themes_dir, &sections_json, "test-home.html")?;
+        let html = pages::render_home(&templates, &graph, &themes_dir, &sections_json)?;
 
         // Write to output directory so the static file server serves it
         std::fs::write(output_dir.join("_home-preview.html"), &html)?;
@@ -421,5 +421,34 @@ mod tests {
             }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// The server-side Portal preview renders the PRODUCTION home template
+    /// ("home.html") — "exactly what visitors see". Regression for the preview
+    /// rendering a non-existent "test-home.html" and 500ing instead.
+    #[tokio::test]
+    async fn preview_home_renders_the_production_home_template() {
+        let tmp = TempDir::new().unwrap();
+        // A full scaffold project: preview_home reloads themes + content from
+        // project_dir, so the temp must carry both (plus the output dir it writes).
+        crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
+        std::fs::create_dir_all(tmp.path().join("public")).unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let _ = preview_home(
+            State(state.clone()),
+            Extension(admin_user(1)),
+            theme_q(None),
+            Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
+        )
+        .await
+        .expect("server preview must render home.html, not a missing test-home.html");
+
+        let html = std::fs::read_to_string(tmp.path().join("public").join("_home-preview.html"))
+            .expect("preview wrote _home-preview.html");
+        assert!(
+            html.contains(r#"data-scope="homepage""#),
+            "preview must be the production homepage render",
+        );
     }
 }

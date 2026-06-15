@@ -1100,21 +1100,14 @@ fn resolve_home_sections(
         .collect()
 }
 
+/// Render the homepage. Always the production `home.html` template — the
+/// server-side Portal preview renders this same entry point so a preview is
+/// exactly what visitors see.
 pub fn render_home(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     themes_dir: &Path,
     sections_json: &str,
-) -> Result<String> {
-    render_home_with_template(engine, graph, themes_dir, sections_json, "home.html")
-}
-
-pub fn render_home_with_template(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-    template: &str,
 ) -> Result<String> {
     let theme = graph.config().home_theme();
     let mut ctx = Context::new();
@@ -1131,7 +1124,7 @@ pub fn render_home_with_template(
     // Named CardSpec catalog — the home grid's uniform-style section reads
     // catalog[section.card_style] to render every un-themed space.
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    engine.render(theme, template, &ctx)
+    engine.render(theme, "home.html", &ctx)
 }
 
 pub fn render_space_index(
