@@ -18,8 +18,8 @@ pub struct SpaceConfig {
     /// Cover image filename (from media library) shown as hero banner.
     #[serde(default)]
     pub cover: Option<String>,
-    /// Cover display mode on space cards (one of COVER_DISPLAY_MODES).
-    /// Defaults to "dominant".
+    /// Cover display mode on space cards (e.g. "dominant", "feature", "chapter").
+    /// Stored in DB; not consumed by the render layer (templates read `card_visual` instead).
     #[serde(default)]
     pub cover_display: Option<String>,
     /// Cover image focal point from a linked remix (e.g. "30% 20%").
@@ -34,9 +34,7 @@ pub struct SpaceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_custom: Option<String>,
     /// The effective theme's default card style (its cards component
-    /// `image_style`), resolved at config-load time. The theme-default leg of
-    /// [`resolve_cover_display`] — a space without its own `cover_display`
-    /// inherits this. Render-internal; never stored in TOML.
+    /// `image_style`), resolved at config-load time. Render-internal; never stored in TOML.
     #[serde(default, skip_serializing)]
     pub theme_card_default: Option<String>,
     /// Free-text kicker displayed on chapter cards (DB-sourced, e.g. "Chapter 1").
@@ -89,8 +87,6 @@ impl SpaceConfig {
     }
 }
 
-pub const COVER_DISPLAY_MODES: &[&str] = &["none", "banner", "cutout", "custom", "chapter", "feature", "dominant", "glass", "tint"];
-
 pub const CARD_SOURCES: &[&str] = &["auto", "og", "video", "animation"];
 
 /// Curated card animation ids; the matching `.fx-<id>` CSS effects ship in the
@@ -141,45 +137,6 @@ pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
         },
         _ => cover().unwrap_or(CardVisual::None),
     }
-}
-
-/// A space's "face" — how it presents itself as a card to its parent. Child-owned
-/// content; the container supplies the style. (Render = container-style × this face.)
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Face {
-    pub body: CardVisual,   // the body visual, resolved with the og:card floor
-    pub kicker: String,     // card_label; "" = none
-    pub accent: String,     // accent_color hex; "" = inherit theme accent
-    pub name: String,
-    pub tagline: String,    // description; "" = none
-}
-
-/// Resolve a space's face. Reuses `resolve_card_visual` for the body so the source
-/// fallback chain (cover → og, video → cover → og, etc.) stays single-sourced.
-pub fn resolve_presentation(cfg: &SpaceConfig, base_path: &str) -> Face {
-    Face {
-        body: resolve_card_visual(cfg, base_path),
-        kicker: cfg.card_label.clone().unwrap_or_default(),
-        accent: cfg.accent_color.clone().unwrap_or_default(),
-        name: cfg.name.clone(),
-        tagline: cfg.description.clone().unwrap_or_default(),
-    }
-}
-
-pub fn resolve_cover_display(mode: Option<&str>, theme_default: Option<&str>) -> &'static str {
-    // Space override takes priority
-    if let Some(m) = mode {
-        if COVER_DISPLAY_MODES.contains(&m) {
-            return COVER_DISPLAY_MODES.iter().find(|&&v| v == m).unwrap();
-        }
-    }
-    // Theme default
-    if let Some(d) = theme_default {
-        if COVER_DISPLAY_MODES.contains(&d) {
-            return COVER_DISPLAY_MODES.iter().find(|&&v| v == d).unwrap();
-        }
-    }
-    "dominant"
 }
 
 fn default_space_type() -> String {
@@ -421,29 +378,6 @@ mod tests {
         props.insert("future_knob".to_string(), toml::Value::String("x".into()));
         let s = vec![Section { section_type: "post_masonry".into(), props }];
         assert!(validate_sections(&s).is_ok());
-    }
-
-    // ── resolve_cover_display: space override → theme default → "dominant" ──
-
-    #[test]
-    fn cover_display_space_override_wins_over_theme_default() {
-        assert_eq!(resolve_cover_display(Some("banner"), Some("glass")), "banner");
-    }
-
-    #[test]
-    fn cover_display_inherits_theme_default_when_space_unset() {
-        assert_eq!(resolve_cover_display(None, Some("glass")), "glass");
-    }
-
-    #[test]
-    fn cover_display_invalid_space_value_falls_to_theme_default() {
-        assert_eq!(resolve_cover_display(Some("bogus"), Some("tint")), "tint");
-    }
-
-    #[test]
-    fn cover_display_falls_back_to_dominant() {
-        assert_eq!(resolve_cover_display(None, None), "dominant");
-        assert_eq!(resolve_cover_display(Some("bogus"), Some("nonsense")), "dominant");
     }
 
     #[test]
@@ -711,13 +645,6 @@ columns = 4
         assert_eq!(sections[1].props["columns"].as_integer(), Some(4));
     }
 
-    #[test]
-    fn feature_is_a_known_cover_display_mode() {
-        assert!(COVER_DISPLAY_MODES.contains(&"feature"));
-        // resolve_cover_display passes a known mode straight through.
-        assert_eq!(resolve_cover_display(Some("feature"), None), "feature");
-    }
-
     // ── resolve_card_visual ──
 
     fn cfg(source: Option<&str>, cover: Option<&str>, video: Option<&str>, anim: Option<&str>) -> SpaceConfig {
@@ -768,23 +695,4 @@ columns = 4
         }
     }
 
-    #[test]
-    fn resolve_presentation_builds_the_face() {
-        // body follows the existing source resolution (cover → else og), kicker/accent/tagline carry over.
-        let mut c = cfg(Some("auto"), Some("c.jpg"), None, None);
-        c.card_label = Some("Chapter 1".into());
-        c.accent_color = Some("#21bc6b".into());
-        c.description = Some("A tagline.".into());
-        let f = resolve_presentation(&c, "/blogs/s");
-        assert!(matches!(f.body, CardVisual::Cover { .. }));          // body = the cover
-        assert_eq!(f.kicker, "Chapter 1");
-        assert_eq!(f.accent, "#21bc6b");
-        assert_eq!(f.tagline, "A tagline.");
-        // coverless → body falls back to None (the theme-nameplate floor)
-        let f2 = resolve_presentation(&cfg(None, None, None, None), "/blogs/s");
-        assert!(matches!(f2.body, CardVisual::None));
-        // empty kicker/accent when unset
-        assert_eq!(f2.kicker, "");
-        assert_eq!(f2.accent, "");
-    }
 }

@@ -1554,9 +1554,9 @@ pub async fn build_async(
             let space_theme = sakka_db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
                 .await.ok();
 
-            // The effective theme's default card style — the theme-default leg
-            // of resolve_cover_display: DB cards config, else the theme's
-            // manifest [components.cards] declaration.
+            // The effective theme's default card style — the theme-default
+            // card structure: the DB cards config, else the theme's manifest
+            // [components.cards] declaration.
             let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
             let theme_card_default = match card_default_by_theme.get(&eff_theme) {
                 Some(v) => v.clone(),
