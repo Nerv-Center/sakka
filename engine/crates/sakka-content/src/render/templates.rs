@@ -402,19 +402,20 @@ mod render_tests {
         );
     }
 
-    /// A cover-less space (og face) renders differently per cover-style: shown
-    /// WHOLE in standard (the og:card image), as a nameplate in chapter, and as
-    /// an accent fill in gallery — never a cropped og:card in the cover-cropping
-    /// styles. Locks the og -> text fallback.
+    /// A cover-less space resolves to the `none` face → a live theme-nameplate,
+    /// never a cropped/whole og:card, in every style: the dominant nameplate
+    /// (name + tagline), the chapter centred nameplate, and the gallery accent
+    /// fill + monogram. The og:card PNG is an explicit opt-in (kind="og"), which
+    /// the dominant card shows whole.
     #[test]
-    fn home_spaces_og_fallback_per_style() {
+    fn home_spaces_coverless_nameplate_and_og_optin() {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
         let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
             .expect("failed to load vanilla-base theme");
 
-        // The chapter style now routes through the catalog + universal partial, so
-        // the home context must carry `catalog` (mirrors render_home).
+        // The looks route through the catalog + universal partial, so the home
+        // context must carry `catalog` (mirrors render_home).
         let catalog = serde_json::to_value(
             crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
                 .unwrap()
@@ -422,7 +423,7 @@ mod render_tests {
                 .cards,
         )
         .unwrap();
-        let render = |style: &str| {
+        let render = |style: &str, face: serde_json::Value| {
             let ctx_value = serde_json::json!({
                 "site": { "base_url": "" },
                 "card_specs": scaffold_card_specs(&themes_dir),
@@ -431,45 +432,49 @@ mod render_tests {
                     "name": "Aria Notes", "slug": "aria", "base_path": "/n/aria",
                     "description": "field notes", "post_count": 3, "space_type": "notes",
                     "theme": "", "card_label": "", "accent_color": "",
-                    "card_visual": { "kind": "og", "src": "/n/aria/og-image.png" }
+                    "card_visual": face
                 }]}
             });
             let ctx = Context::from_serialize(&ctx_value).unwrap();
             engine.render("vanilla-base", "partials/home_spaces.html", &ctx).expect("render failed")
         };
+        let none = || serde_json::json!({ "kind": "none" });
 
-        // standard: cover-less renders the dominant card with the og face — the
-        // whole og:card image (CSS gives it the 1200x630 aspect) + a meta-only footer.
-        let s = render("standard");
+        // standard / dominant: the live theme-nameplate (name + tagline), NOT the og PNG.
+        let s = render("standard", none());
         assert!(
-            s.contains("space-card--dominant") && s.contains(r#"data-face="og""#),
-            "standard og should render the dominant card with the og face:\n{s}"
+            s.contains("space-card--dominant") && s.contains(r#"data-face="none""#),
+            "cover-less standard is the dominant none face:\n{s}"
         );
-        assert!(s.contains("og-image.png"), "standard og should render the og:card image whole:\n{s}");
+        assert!(
+            s.contains("card-nameplate-text") && s.contains("Aria Notes")
+                && s.contains("card-nameplate-tagline") && s.contains("field notes"),
+            "the dominant nameplate carries the name + tagline:\n{s}"
+        );
+        assert!(!s.contains("og-image.png"), "cover-less standard is the nameplate, not the og PNG:\n{s}");
 
-        // chapter: rendered through the universal CardSpec partial — the cover-less
-        // (og) face carries data-face="og"; CSS reveals the .card-nameplate and hides
-        // the media + the plaque (.card-title), so the name shows as a nameplate.
-        let c = render("chapter");
+        // chapter: the centred nameplate.
+        let c = render("chapter", none());
         assert!(
-            c.contains("space-card--chapter") && c.contains(r#"data-archetype="chapter""#),
-            "chapter renders through the universal partial:\n{c}"
+            c.contains(r#"data-archetype="chapter""#) && c.contains(r#"data-face="none""#),
+            "cover-less chapter is the chapter none face:\n{c}"
         );
-        assert!(c.contains(r#"data-face="og""#), "the cover-less chapter body carries the og face:\n{c}");
-        assert!(
-            c.contains("card-nameplate") && c.contains("Aria Notes"),
-            "chapter cover-less shows the name in a nameplate:\n{c}"
-        );
+        assert!(c.contains("card-nameplate") && c.contains("Aria Notes"), "chapter cover-less shows the name nameplate:\n{c}");
 
-        // gallery: cover-less carries the og face — CSS swaps the cropped image for
-        // an accent fill + a corner monogram (data-mono); the name renders in the panel.
-        let g = render("gallery");
+        // gallery: the accent fill + corner monogram.
+        let g = render("gallery", none());
         assert!(
-            g.contains("space-card--glass") && g.contains(r#"data-face="og""#),
-            "gallery cover-less should render the glass card with the og face:\n{g}"
+            g.contains("space-card--glass") && g.contains(r#"data-face="none""#),
+            "cover-less gallery is the glass none face:\n{g}"
         );
-        assert!(g.contains(r#"data-mono="A""#), "gallery cover-less should expose its monogram (Aria -> A):\n{g}");
-        assert!(g.contains("Aria Notes"), "gallery og should show the name in the panel:\n{g}");
+        assert!(g.contains(r#"data-mono="A""#), "gallery cover-less exposes its monogram (Aria -> A):\n{g}");
+
+        // Explicit og opt-in: the dominant card shows the og:card image whole.
+        let o = render("standard", serde_json::json!({ "kind": "og", "src": "/n/aria/og-image.png" }));
+        assert!(
+            o.contains(r#"data-face="og""#) && o.contains("og-image.png"),
+            "an explicit og opt-in shows the og:card image whole:\n{o}"
+        );
     }
 
     /// The generic card resolves each slot's source over the fixed enum and

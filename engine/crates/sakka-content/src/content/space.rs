@@ -111,12 +111,17 @@ pub enum CardVisual {
     Video { src: String, poster: String },
     /// a CARD_ANIMATIONS id (B3)
     Animation { anim: String },
-    /// <base_path>/og-image.png — always available (B1)
+    /// <base_path>/og-image.png — the deliberately text-forward body (opt-in).
     Og { src: String },
+    /// No face — a cover-less space renders the theme-nameplate (its name +
+    /// tagline cast onto the theme's colors in CSS), not the og:card PNG. The og
+    /// PNG is still generated for the social og:image meta (a separate path).
+    None,
 }
 
 /// Resolve a space's chosen source to the visual its card renders.
-/// Order honors the spec: explicit source wins, og:card is always the fallback.
+/// Order honors the spec: an explicit source wins; a cover-less space resolves
+/// to `None` (the theme-nameplate). `og` is an explicit opt-in, not the floor.
 pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
     let og = || CardVisual::Og { src: format!("{}/og-image.png", base_path) };
     let cover = || cfg.cover.as_deref().filter(|c| !c.is_empty())
@@ -129,12 +134,12 @@ pub fn resolve_card_visual(cfg: &SpaceConfig, base_path: &str) -> CardVisual {
                 poster: cfg.cover.as_deref().filter(|c| !c.is_empty()).map(|c| format!("/media/{}", c)).unwrap_or_default(),
             })
             .or_else(cover)
-            .unwrap_or_else(og),
+            .unwrap_or(CardVisual::None),
         "animation" => match cfg.card_animation.as_deref().filter(|a| CARD_ANIMATIONS.contains(a)) {
             Some(a) => CardVisual::Animation { anim: a.to_string() },
-            None => og(),
+            None => CardVisual::None,
         },
-        _ => cover().unwrap_or_else(og),
+        _ => cover().unwrap_or(CardVisual::None),
     }
 }
 
@@ -731,12 +736,12 @@ columns = 4
     fn resolve_card_visual_covers_every_source() {
         let bp = "/blogs/s";
         assert!(matches!(resolve_card_visual(&cfg(Some("auto"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
-        assert!(matches!(resolve_card_visual(&cfg(None, None, None, None), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(None, None, None, None), bp), CardVisual::None));
         assert!(matches!(resolve_card_visual(&cfg(Some("og"), Some("c.jpg"), None, None), bp), CardVisual::Og{..}));
         assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), Some("v.mp4"), None), bp), CardVisual::Video{..}));
         assert!(matches!(resolve_card_visual(&cfg(Some("video"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
-        assert!(matches!(resolve_card_visual(&cfg(Some("video"), None, None, None), bp), CardVisual::Og{..}));
-        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), bp), CardVisual::Og{..}));
+        assert!(matches!(resolve_card_visual(&cfg(Some("video"), None, None, None), bp), CardVisual::None));
+        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), bp), CardVisual::None));
         assert!(matches!(resolve_card_visual(&cfg(Some("garbage"), Some("c.jpg"), None, None), bp), CardVisual::Cover{..}));
     }
 
@@ -748,12 +753,12 @@ columns = 4
 
     #[test]
     fn animation_source_resolves_known_id() {
-        // A known animation id resolves to Animation; an unknown id still falls
-        // back to the og:card (the resolver floor).
+        // A known animation id resolves to Animation; an unknown id falls back to
+        // None (the theme-nameplate floor), not the og:card.
         let id = CARD_ANIMATIONS[0];
         let c = cfg(Some("animation"), None, None, Some(id));
         assert!(matches!(resolve_card_visual(&c, "/blogs/s"), CardVisual::Animation { ref anim } if anim == id));
-        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), "/blogs/s"), CardVisual::Og { .. }));
+        assert!(matches!(resolve_card_visual(&cfg(Some("animation"), None, None, Some("nope")), "/blogs/s"), CardVisual::None));
     }
 
     #[test]
@@ -775,9 +780,9 @@ columns = 4
         assert_eq!(f.kicker, "Chapter 1");
         assert_eq!(f.accent, "#21bc6b");
         assert_eq!(f.tagline, "A tagline.");
-        // coverless → body falls back to the og:card (the floor)
+        // coverless → body falls back to None (the theme-nameplate floor)
         let f2 = resolve_presentation(&cfg(None, None, None, None), "/blogs/s");
-        assert!(matches!(f2.body, CardVisual::Og { .. }));
+        assert!(matches!(f2.body, CardVisual::None));
         // empty kicker/accent when unset
         assert_eq!(f2.kicker, "");
         assert_eq!(f2.accent, "");
