@@ -555,6 +555,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route("/themes/{name}/tokens", get(themes::get_tokens))
         .route("/themes/{name}/structure", get(themes::get_structure))
+        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
         .route("/themes/{name}/background", get(themes::get_background))
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))

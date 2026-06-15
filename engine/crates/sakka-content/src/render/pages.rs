@@ -11,7 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -951,6 +951,21 @@ fn build_card_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, CardSp
         .flatten()
         .map(|m| m.cards)
         .unwrap_or_default()
+}
+
+/// The named card styles a theme's catalog offers, for the CMS picker: every
+/// `[cards.*]` key plus whether it renders a visual body (a `visual` slot) or is
+/// text-only. The catalog is the single source of truth — the picker lists
+/// exactly these, so a theme that ships a new style is offered automatically and
+/// the render routes to it without a hardcoded mapping.
+pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> {
+    build_card_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(key, spec)| {
+            let has_body = spec.slots.iter().any(|slot| slot.source == CardSource::Visual);
+            (key, has_body)
+        })
+        .collect()
 }
 
 fn resolve_home_sections(
@@ -2542,5 +2557,23 @@ mod scope_threading_tests {
                 catalog.keys().collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn theme_card_styles_lists_the_catalog_with_body_flags() {
+        let styles: std::collections::HashMap<_, _> =
+            theme_card_styles(&scaffold_themes_dir(), "vanilla-base").into_iter().collect();
+        // The picker is offered every catalog key — no hardcoded list.
+        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+            assert!(
+                styles.contains_key(key),
+                "card styles must include '{key}'; got {:?}",
+                styles.keys().collect::<Vec<_>>()
+            );
+        }
+        // `minimal` is text-only (no `visual` slot); the others render the face.
+        assert_eq!(styles.get("minimal"), Some(&false), "minimal has no body");
+        assert_eq!(styles.get("dominant"), Some(&true), "dominant renders the face");
+        assert_eq!(styles.get("chapter"), Some(&true), "chapter renders the face");
     }
 }

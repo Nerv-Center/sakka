@@ -31,6 +31,32 @@ pub use appearance::{get_background, put_background, get_decoration, put_decorat
 pub use transfer::{export, import};
 
 #[derive(Serialize)]
+pub struct CardStyleInfo {
+    /// The catalog key — what a section's `card_style` stores and the
+    /// `space-card--<key>` CSS hook. The picker lists exactly these keys.
+    key: String,
+    /// Whether this style renders the space's visual body (a `visual` slot) or
+    /// is text-only (e.g. `minimal`). Drives the preview tile's content.
+    has_body: bool,
+}
+
+/// `GET /api/themes/{name}/card-styles` — the named card styles a theme's
+/// `[cards.*]` catalog offers. The single source of truth for the CMS style
+/// picker: a theme that ships a new style is offered automatically, with no
+/// hardcoded list. An unknown theme yields an empty list (no error).
+pub async fn get_card_styles(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<CardStyleInfo>> {
+    let themes_dir = state.project_dir.join("themes");
+    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, &name)
+        .into_iter()
+        .map(|(key, has_body)| CardStyleInfo { key, has_body })
+        .collect();
+    Json(styles)
+}
+
+#[derive(Serialize)]
 pub struct ThemeInfo {
     slug: String,
     templates: Vec<String>,
