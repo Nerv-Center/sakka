@@ -968,6 +968,53 @@ pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> 
         .collect()
 }
 
+/// A self-contained sample cover (an inline gradient) so preview tiles need no
+/// media fixture and every theme renders comparably.
+const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
+
+/// Render one sample card in `style` for the CMS picker's live preview tile: the
+/// real `card.html` partial with a synthetic sample space, wrapped in a minimal
+/// self-contained page that links the theme's CSS (and inlines the goo filter
+/// the `custom` style needs). Each picker tile is an iframe of this, so a tile
+/// is exactly the card a visitor would see. `theme` must already be a validated
+/// slug (the caller's boundary); `style` is validated here against the catalog.
+pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let card = build_card_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown card style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card", &card);
+    ctx.insert("sb", &serde_json::json!({
+        "name": "Sample Space",
+        "description": "A short tagline appears here",
+        "base_path": "/sample",
+        "space_type": "blog",
+        "card_visual": { "kind": "cover", "src": SAMPLE_CARD_COVER },
+        "card_label": "Featured",
+        "accent_color": "",
+        "post_count": 12,
+        "latest_post": { "title": "A recent post", "date": "2026-06-15" },
+    }));
+    let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
+
+    Ok(format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<link rel=\"stylesheet\" href=\"/static/themes/{theme}/style.css\">\
+<link rel=\"stylesheet\" href=\"/static/themes/{theme}/card-animations.css\">\
+<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
+.space-grid{{display:block;width:100%}}</style></head><body>\
+<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
+<filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
+<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"6\" result=\"b\"/>\
+<feColorMatrix in=\"b\" type=\"matrix\" values=\"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13\" result=\"g\"/>\
+<feComposite in=\"SourceGraphic\" in2=\"g\" operator=\"atop\"/></filter></svg>\
+<div class=\"space-grid space-grid--{style}\">{card_html}</div></body></html>"
+    ))
+}
+
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
@@ -2575,5 +2622,19 @@ mod scope_threading_tests {
         assert_eq!(styles.get("minimal"), Some(&false), "minimal has no body");
         assert_eq!(styles.get("dominant"), Some(&true), "dominant renders the face");
         assert_eq!(styles.get("chapter"), Some(&true), "chapter renders the face");
+    }
+
+    #[test]
+    fn render_card_style_preview_emits_the_styled_card() {
+        let html = render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "dominant")
+            .expect("dominant preview renders");
+        assert!(html.contains("space-card--dominant"), "preview carries the style class");
+        assert!(
+            html.contains("/static/themes/vanilla-base/style.css"),
+            "preview links the theme CSS so the tile is faithful",
+        );
+        assert!(html.contains("Sample Space"), "preview renders the sample card content");
+        // An unknown style errors rather than rendering a blank or wrong card.
+        assert!(render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "nope").is_err());
     }
 }

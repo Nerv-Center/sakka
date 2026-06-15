@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::response::{Html, IntoResponse, Response};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,28 @@ pub async fn get_card_styles(
         .map(|(key, has_body)| CardStyleInfo { key, has_body })
         .collect();
     Json(styles)
+}
+
+/// `GET /api/themes/{name}/card-styles/{style}/preview` — a self-contained HTML
+/// page rendering one sample card in `style`, for the picker's live tiles. The
+/// admin app loads it same-origin in an iframe; a restrictive CSP keeps it inert
+/// (no scripts — only the theme's own styles/fonts and the inline cover).
+pub async fn card_style_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, style)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
+        .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
 }
 
 #[derive(Serialize)]
