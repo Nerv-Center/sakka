@@ -8,17 +8,8 @@ import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
-import OptionSelect from '@/components/ui/OptionSelect.vue'
-import type { SelectOption } from '@/components/ui/OptionSelect.vue'
+import CardStyleGallery from '@/components/CardStyleGallery.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
-
-const CARD_STYLE_OPTIONS: SelectOption[] = [
-  { value: 'standard',  label: 'Standard' },
-  { value: 'editorial', label: 'Editorial' },
-  { value: 'gallery',   label: 'Gallery' },
-  { value: 'chapter',   label: 'Chapter' },
-  { value: 'minimal',   label: 'Minimal' },
-]
 
 const route = useRoute()
 // Mounted two ways: inside a theme workspace (/admin/themes/:slug/portal) or
@@ -689,12 +680,9 @@ function renderText(sec: Section): string {
                   />
                 </template>
                 <template v-else-if="field.field_type === 'card_style'">
-                  <OptionSelect
-                    :model-value="(sec[field.name] as string) || 'standard'"
-                    :options="CARD_STYLE_OPTIONS"
-                    :clearable="false"
-                    placeholder="Card style"
-                    size="sm"
+                  <CardStyleGallery
+                    :model-value="(sec[field.name] as string) || ''"
+                    :theme="themeSlug"
                     @update:model-value="updateField(i, field.name, $event)"
                   />
                 </template>

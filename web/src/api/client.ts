@@ -1478,6 +1478,21 @@ export function getComponentConfig(name: string, theme?: string): Promise<Compon
   return request(`/components/${e(name)}/config${q}`)
 }
 
+/** One named card style a theme's `[cards.*]` catalog offers. */
+export interface CardStyleInfo {
+  /** Catalog key — what a section's `card_style` stores and the `space-card--<key>`
+   *  CSS hook. */
+  key: string
+  /** Whether the style renders a visual body (a `visual` slot) or is text-only. */
+  has_body: boolean
+}
+/** The theme's card-style catalog — the single source of truth for the container
+ *  card-style picker. A theme that ships a new `[cards.*]` style appears here
+ *  automatically. */
+export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
+  return request(`/themes/${e(theme)}/card-styles`)
+}
+
 export function updateComponentConfig(
   name: string,
   data: ComponentConfigPatch,

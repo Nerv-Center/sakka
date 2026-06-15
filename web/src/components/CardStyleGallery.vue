@@ -1,0 +1,132 @@
+<script setup lang="ts">
+/**
+ * Catalog-sourced card-style picker: one live-preview tile per `[cards.*]` style
+ * the active theme ships. Each tile is an iframe of the real sample-card render,
+ * so you pick by seeing the actual card — and a style a theme adds appears here
+ * automatically (no hardcoded list). The theme's declared default is badged;
+ * picking another style overrides it, with a one-click reset back to inheriting.
+ */
+import { ref, computed, watch } from 'vue'
+import { getCardStyles, getComponentConfig, type CardStyleInfo } from '@/api/client'
+
+const props = defineProps<{
+  /** The section's stored card_style. '' (or a non-catalog value) = inherit the default. */
+  modelValue: string
+  /** The theme whose catalog + previews to show (the home/preview theme). */
+  theme: string
+}>()
+const emit = defineEmits<{ 'update:modelValue': [string] }>()
+
+const styles = ref<CardStyleInfo[]>([])
+const themeDefault = ref('')
+
+async function load() {
+  if (!props.theme) { styles.value = []; return }
+  try {
+    styles.value = await getCardStyles(props.theme)
+  } catch { styles.value = [] }
+  // The theme's declared default (its cards component image_style), validated
+  // against the catalog so the badge always points at a real tile.
+  let def = ''
+  try {
+    def = (await getComponentConfig('cards', props.theme)).values.image_style ?? ''
+  } catch { /* fall through to the first tile */ }
+  themeDefault.value = styles.value.some(s => s.key === def) ? def : (styles.value[0]?.key ?? '')
+}
+watch(() => props.theme, load, { immediate: true })
+
+// What is effectively selected: the override if it names a real style, else the default.
+const selected = computed(() =>
+  props.modelValue && styles.value.some(s => s.key === props.modelValue)
+    ? props.modelValue
+    : themeDefault.value,
+)
+const overridden = computed(() =>
+  !!props.modelValue && props.modelValue !== themeDefault.value && styles.value.some(s => s.key === props.modelValue),
+)
+
+function pick(key: string) {
+  // Picking the default clears the override (inherit); any other style sets it.
+  emit('update:modelValue', key === themeDefault.value ? '' : key)
+}
+function reset() { emit('update:modelValue', '') }
+
+function previewSrc(key: string) {
+  return `/api/themes/${encodeURIComponent(props.theme)}/card-styles/${encodeURIComponent(key)}/preview`
+}
+</script>
+
+<template>
+  <div class="csg" data-testid="card-style-gallery">
+    <div v-if="styles.length" class="csg-cascade">
+      <span>Theme default: <b>{{ themeDefault }}</b></span>
+      <button v-if="overridden" type="button" class="csg-reset" data-testid="card-style-reset" @click="reset">
+        Reset to theme default
+      </button>
+    </div>
+    <div class="csg-grid">
+      <button
+        v-for="s in styles"
+        :key="s.key"
+        type="button"
+        class="csg-tile"
+        :class="{ 'is-selected': s.key === selected }"
+        :aria-pressed="s.key === selected"
+        :data-style="s.key"
+        @click="pick(s.key)"
+      >
+        <span class="csg-frame">
+          <iframe
+            class="csg-preview"
+            :src="previewSrc(s.key)"
+            loading="lazy"
+            tabindex="-1"
+            scrolling="no"
+            :title="s.key + ' card preview'"
+          ></iframe>
+        </span>
+        <span class="csg-label">
+          <span class="csg-name">{{ s.key }}</span>
+          <span v-if="s.key === themeDefault" class="csg-badge">default</span>
+          <span v-if="s.key === selected" class="csg-check i-carbon-checkmark"></span>
+        </span>
+      </button>
+    </div>
+    <p v-if="!styles.length" class="csg-empty">No card styles in this theme's catalog.</p>
+  </div>
+</template>
+
+<style scoped>
+.csg { display: flex; flex-direction: column; gap: 0.5rem; }
+.csg-cascade {
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  font-size: 0.72rem; color: #6b7280;
+}
+.csg-cascade b { color: #1a1a1a; text-transform: capitalize; }
+.csg-reset {
+  margin-left: auto; background: none; border: none; cursor: pointer; padding: 0;
+  color: #6366f1; font-size: 0.72rem; text-decoration: underline;
+}
+.csg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
+.csg-tile {
+  display: flex; flex-direction: column; padding: 0; cursor: pointer;
+  border: 2px solid #e5e7eb; border-radius: 0.55rem; background: #fff;
+  overflow: hidden; text-align: left; transition: border-color .15s, box-shadow .15s;
+}
+.csg-tile:hover { border-color: #a5b4fc; }
+.csg-tile.is-selected { border-color: #6366f1; box-shadow: 0 0 0 1px #6366f1; }
+.csg-frame { display: block; aspect-ratio: 16 / 10; background: #f6f7f9; overflow: hidden; }
+.csg-preview { width: 100%; height: 100%; border: 0; pointer-events: none; display: block; }
+.csg-label {
+  display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.55rem;
+  font-size: 0.74rem; font-weight: 600; border-top: 1px solid #e5e7eb; color: #1a1a1a;
+}
+.csg-name { text-transform: capitalize; }
+.csg-tile.is-selected .csg-label { color: #4338ca; }
+.csg-badge {
+  font-size: 0.58rem; font-weight: 600; padding: 0.05rem 0.34rem; border-radius: 999px;
+  background: #eef2ff; color: #4338ca; text-transform: uppercase; letter-spacing: .02em;
+}
+.csg-check { margin-left: auto; color: #6366f1; }
+.csg-empty { font-size: 0.72rem; color: #6b7280; }
+</style>
