@@ -24,17 +24,21 @@ test('author a Chapter-like card, see it in the catalog, and persist it', async 
   // Style is its own panel now — open it to reach the CSS editor.
   await page.getByRole('button', { name: 'Style' }).click()
 
-  // Author the look: re-key chapter's CSS to the new style + a verifiable marker.
-  // The Style panel is now CodeMirror; a hidden but real <textarea
-  // data-testid="card-css"> mirrors it both ways. We read the current CSS off
-  // the mirror, then push the edited CSS back through it (set value + dispatch
-  // `input`, which the component routes into CodeMirror). This is the same path
-  // a .fill() drives, but visibility-independent for the sr-only mirror.
+  // Setting the key auto-rekeys the duplicated CSS selectors from the source
+  // style to the new one, so the rules keep matching the card the live preview
+  // renders — the author no longer hand-edits `space-card--chapter`. Wait for the
+  // rekey to land (retrying matcher), then confirm the chapter selector is gone.
   const css = page.getByTestId('card-css')
+  await expect(css).toHaveValue(/space-card--mychapter/)
   const original = await css.inputValue()
-  expect(original).toContain('space-card--chapter')
+  expect(original).not.toContain('space-card--chapter')
+  // Append a verifiable marker on top of the auto-rekeyed CSS. The Style panel is
+  // CodeMirror; a hidden but real <textarea data-testid="card-css"> mirrors it
+  // both ways. We push the edited CSS back through it (set value + dispatch
+  // `input`, which the component routes into CodeMirror) — the same path a
+  // .fill() drives, but visibility-independent for the sr-only mirror.
   const authored =
-    original.replaceAll('space-card--chapter', 'space-card--mychapter') +
+    original +
     '\n/* recreated-chapter-marker */\n.space-card--mychapter { outline: 2px solid #074db1; }'
   await css.evaluate((el, value) => {
     const ta = el as HTMLTextAreaElement

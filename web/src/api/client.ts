@@ -1523,6 +1523,37 @@ export const deleteCard = (theme: string, key: string) =>
     { method: 'DELETE' },
   )
 
+/** Render the editor's live preview from an in-progress card. Unlike the GET
+ *  catalog tile, this renders whatever the editor currently holds ({ spec, css })
+ *  so the preview reflects unsaved edits — including a brand-new card. Returns the
+ *  response **text** (a self-contained HTML page) for an iframe `srcdoc`.
+ *
+ *  `request()` is JSON-oriented (it `res.json()`s the body), so this does a direct
+ *  fetch and returns `res.text()`, mirroring `request()`'s base path + credentials
+ *  + 401 handling. */
+export async function cardPreview(
+  theme: string,
+  key: string,
+  body: { spec: CardSpec; css: string },
+): Promise<string> {
+  const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, ...body }),
+  })
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken()
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
+      throw new Error('Authentication required')
+    }
+    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(err.error)
+  }
+  return res.text()
+}
+
 export function updateComponentConfig(
   name: string,
   data: ComponentConfigPatch,

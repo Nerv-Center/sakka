@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  composeCardCss, splitCardCss, buildDimensionsBlock, DEFAULT_DIMENSIONS,
+  composeCardCss, splitCardCss, buildDimensionsBlock, rekeyCardCss, DEFAULT_DIMENSIONS,
   type CardDimensions,
 } from './dimensionsCss'
 
@@ -60,5 +60,31 @@ describe('dimensionsCss', () => {
     expect(block).toContain('.space-card--mychapter .card-media')
     expect(block).toContain('--card-min: 14rem')
     expect(block).toContain('density: compact')
+  })
+
+  describe('rekeyCardCss', () => {
+    it('rewrites every old-key selector to the new key', () => {
+      const css = '.space-card--old { color: red; }\n.space-card--old .card-title { font-weight: 700; }'
+      const out = rekeyCardCss(css, 'old', 'new')
+      expect(out).toBe('.space-card--new { color: red; }\n.space-card--new .card-title { font-weight: 700; }')
+    })
+
+    it('is a no-op when the key is unchanged or empty', () => {
+      const css = '.space-card--k { color: red; }'
+      expect(rekeyCardCss(css, 'k', 'k')).toBe(css)
+      expect(rekeyCardCss(css, '', 'k')).toBe(css)
+    })
+
+    it('only rewrites the exact key token, not a prefix match', () => {
+      // oldKey "fo" must NOT rewrite ".space-card--foo".
+      const css = '.space-card--foo { color: red; }'
+      expect(rekeyCardCss(css, 'fo', 'bar')).toBe(css)
+    })
+
+    it('handles hyphen/underscore keys and descendant selectors', () => {
+      const css = '.space-card--my-card .card-body,\n.space-card--my-card:hover { opacity: 1; }'
+      const out = rekeyCardCss(css, 'my-card', 'preview')
+      expect(out).toBe('.space-card--preview .card-body,\n.space-card--preview:hover { opacity: 1; }')
+    })
   })
 })

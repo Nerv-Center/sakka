@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getCard, putCard } from '@/api/client'
+import { getCard, putCard, cardPreview } from '@/api/client'
 import type { CardSpec, CardSlot } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
@@ -10,7 +10,7 @@ import CardCssEditor from '@/components/cards/CardCssEditor.vue'
 import CardDimensions, { type CardDimensions as CardDims } from '@/components/cards/CardDimensions.vue'
 import CardEffects from '@/components/cards/CardEffects.vue'
 import { regionBadge } from '@/components/cards/cardFriendly'
-import { composeCardCss, splitCardCss, DEFAULT_DIMENSIONS } from '@/components/cards/dimensionsCss'
+import { composeCardCss, splitCardCss, rekeyCardCss, DEFAULT_DIMENSIONS } from '@/components/cards/dimensionsCss'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
@@ -51,10 +51,8 @@ const dimensions = ref<CardDims>({ ...DEFAULT_DIMENSIONS })
 // The currently selected structure zone (drives the inline config + the
 // labelled overlay highlighting the matching region on the preview).
 const selectedZone = ref<number | null>(null)
-// True after at least one successful save of a new card (enables iframe)
+// True after at least one successful save of a new card.
 const savedOnce = ref(false)
-// Cache-bust counter for the preview iframe
-const bust = ref(0)
 // Save baseline (slots + css), serialized — drives dirty tracking + Reset.
 const baseline = ref('')
 
@@ -75,14 +73,60 @@ const composedCss = computed(() =>
   composeCardCss(userCss.value, dimensions.value, effectiveKey.value || 'mycard'),
 )
 
-// Preview iframe src: only meaningful once the card exists on disk
-const previewSrc = computed(() => {
-  const k = effectiveKey.value
-  if (!k) return ''
-  // theme-token-allow: card preview iframe renders the card style
-  return `/api/themes/${encodeURIComponent(slug)}/card-styles/${encodeURIComponent(k)}/preview?v=${bust.value}`
+// ── Live preview ──────────────────────────────────────────────────────────
+// `keyedTo` tracks the key the hand-written Style CSS selectors currently target:
+// the edited card's own key, the SOURCE key on a fresh duplicate (its loaded CSS
+// targets `.space-card--<from>`), or the temp `preview` key for a blank card. The
+// preview renders under the typed key, falling back to `keyedTo` — so a duplicate
+// previews STYLED immediately (CSS + preview agree on the source key) before any
+// key is typed, and a blank card previews under `preview`.
+const keyedTo = ref('preview')
+const previewKey = computed(() => effectiveKey.value || keyedTo.value)
+const previewCss = computed(() =>
+  composeCardCss(userCss.value, dimensions.value, previewKey.value),
+)
+// The rendered preview page (server HTML), bound to the iframe via `srcdoc`.
+const previewHtml = ref('')
+const previewError = ref('')
+
+// When a real key is typed (or changed), rewrite the Style CSS selectors from the
+// key they currently target to the new one, so the rules keep matching the card
+// the preview renders. Only fires for a non-empty key — a blank card keeps the
+// `preview` fallback until the user commits to a key.
+watch(effectiveKey, (next) => {
+  if (next && next !== keyedTo.value) {
+    userCss.value = rekeyCardCss(userCss.value, keyedTo.value, next)
+    keyedTo.value = next
+  }
 })
-const showPreview = computed(() => !isNew || savedOnce.value)
+
+// Debounced live render: POST the in-progress {key, spec, css} ~250ms after the
+// last change and show the returned page. A brand-new card previews too.
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+async function renderPreview() {
+  const key = previewKey.value
+  try {
+    const html = await cardPreview(slug, key, {
+      spec: { ...spec.value, style: key, slots: spec.value.slots },
+      css: previewCss.value,
+    })
+    previewHtml.value = html
+    previewError.value = ''
+  } catch (e) {
+    previewError.value = e instanceof Error ? e.message : 'Preview failed'
+  }
+}
+function schedulePreview() {
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = setTimeout(renderPreview, 250)
+}
+
+// Re-render whenever the structure, composed CSS, or key changes.
+watch(
+  () => [JSON.stringify(spec.value.slots), previewCss.value, previewKey.value],
+  schedulePreview,
+)
+onBeforeUnmount(() => { if (previewTimer) clearTimeout(previewTimer) })
 
 // Key validation: [A-Za-z0-9_-], 1–64 chars
 function validateKey(k: string): string | null {
@@ -105,21 +149,35 @@ const isDirty = computed(() => {
 // --- Load ---
 const { loading } = usePageLoad(async () => {
   let loadedCss = ''
+  // The key the loaded CSS selectors target: the edited card's own key, or the
+  // source card's key on a duplicate. A blank new card loads no CSS, so its
+  // selectors start at the temp `preview` key the editor previews under.
+  let sourceKey = 'preview'
   if (!isNew) {
     const payload = await getCard(slug, keyParam)
     spec.value = { ...payload.spec }
     loadedCss = payload.css
+    sourceKey = keyParam
   } else if (fromQuery) {
     const payload = await getCard(slug, fromQuery)
     spec.value = { ...payload.spec }
     loadedCss = payload.css
+    sourceKey = fromQuery
   }
   // Split the fetched CSS: the managed dimensions block populates the Size
   // panel; the remainder is the hand-written Style CSS.
   const split = splitCardCss(loadedCss)
   userCss.value = split.userCss
   dimensions.value = split.dimensions
+  // The loaded selectors target the source key as-is — DON'T rewrite them here.
+  // A fresh duplicate keeps targeting `.space-card--<from>` and previews under
+  // that same key (styled immediately); the rekey happens only once the author
+  // commits to a new key. Edit mode's source key IS the card's key, so nothing
+  // changes there either.
+  keyedTo.value = sourceKey
   baseline.value = snapshot.value
+  // Kick off the first live render (the watchers fire only on subsequent change).
+  renderPreview()
 }, loadError)
 
 // --- Save ---
@@ -140,7 +198,6 @@ function save() {
     }
     await putCard(slug, k, body)
     baseline.value = snapshot.value
-    bust.value += 1
     if (isNew) {
       savedOnce.value = true
       await router.replace(`/admin/themes/${slug}/cards/${encodeURIComponent(k)}`)
@@ -159,7 +216,7 @@ function reset() {
 }
 
 function refreshPreview() {
-  bust.value += 1
+  renderPreview()
 }
 
 function updateSlots(s: CardSlot[]) {
@@ -299,32 +356,33 @@ function updateSlots(s: CardSlot[]) {
           </div>
           <div class="style-prev preview-canvas">
             <div class="card-frame">
-              <template v-if="showPreview && effectiveKey">
-                <!-- theme-token-allow: card renders on a literal white canvas -->
-                <iframe :src="previewSrc" sandbox="allow-scripts" title="Card preview" class="card-iframe"></iframe>
-              </template>
-              <div v-else class="card-placeholder">Save to preview the card.</div>
+              <!-- theme-token-allow: card renders on a literal white canvas -->
+              <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
+                   (default-src 'none', no script-src) blocks scripts regardless. -->
+              <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" title="Card preview" class="card-iframe"></iframe>
+              <div v-if="!previewHtml" class="card-placeholder">{{ previewError || 'Rendering preview…' }}</div>
             </div>
+            <div class="prev-note prev-note--live"><span class="live-dot"></span>live preview</div>
           </div>
         </div>
 
         <!-- STRUCTURE / SIZE / EFFECTS: constrained card, checkerboard canvas -->
         <div v-else class="preview-canvas">
           <div class="card-frame">
-            <template v-if="showPreview && effectiveKey">
-              <!-- theme-token-allow: card renders on a literal white canvas -->
-              <iframe :src="previewSrc" sandbox="allow-scripts" title="Card preview" class="card-iframe"></iframe>
-              <!-- Region overlay: labels the selected zone's region on the card -->
-              <div
-                v-if="activeGroup === 'structure' && selectedZone !== null && spec.slots[selectedZone]"
-                class="region-overlay"
-              >
-                <span class="region-label">{{ regionBadge(spec.slots[selectedZone]!.region) }}</span>
-              </div>
-            </template>
-            <div v-else class="card-placeholder">Save to preview the card.</div>
+            <!-- theme-token-allow: card renders on a literal white canvas -->
+            <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
+                 (default-src 'none', no script-src) blocks scripts regardless. -->
+            <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" title="Card preview" class="card-iframe"></iframe>
+            <div v-if="!previewHtml" class="card-placeholder">{{ previewError || 'Rendering preview…' }}</div>
+            <!-- Region overlay: labels the selected zone's region on the card -->
+            <div
+              v-if="previewHtml && activeGroup === 'structure' && selectedZone !== null && spec.slots[selectedZone]"
+              class="region-overlay"
+            >
+              <span class="region-label">{{ regionBadge(spec.slots[selectedZone]!.region) }}</span>
+            </div>
           </div>
-          <div class="prev-note">constrained to a real card width — not full-pane</div>
+          <div class="prev-note"><span class="live-dot"></span>live — constrained to a real card width</div>
         </div>
       </template>
     </UiEditor>
@@ -408,12 +466,37 @@ function updateSlots(s: CardSlot[]) {
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 10.5px;
   color: var(--admin-muted);
   background: var(--admin-surface);
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--admin-border);
+}
+/* In the Style split the note sits at the bottom of the preview half. */
+.prev-note--live {
+  position: absolute;
+  bottom: 8px;
+}
+/* A small green pulse marking the preview as live (updates as you edit). */
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 0 color-mix(in srgb, #22c55e 60%, transparent);
+  animation: live-pulse 2s ease-out infinite;
+}
+@keyframes live-pulse {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, #22c55e 55%, transparent); }
+  70%  { box-shadow: 0 0 0 5px color-mix(in srgb, #22c55e 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, #22c55e 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
 }
 
 /* Region overlay highlighting the selected zone on the preview card. */

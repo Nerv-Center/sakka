@@ -63,6 +63,26 @@ function escapeRe(s: string): string {
 }
 
 /**
+ * Rewrite every `.space-card--<oldKey>` selector in a CSS string to
+ * `.space-card--<newKey>`. Used when a card's key changes (duplicate flow, or a
+ * new card whose key is still being typed) so the hand-written Style CSS keeps
+ * targeting the current key — otherwise the rules would reference a stale class
+ * and the live preview (which renders the card as `space-card--<currentKey>`)
+ * would be unstyled.
+ *
+ * Only the exact `--<oldKey>` token is replaced (anchored on a non-identifier
+ * boundary), so `.space-card--foo` is not rewritten when oldKey is `fo`. A no-op
+ * when oldKey === newKey or oldKey is empty.
+ */
+export function rekeyCardCss(css: string, oldKey: string, newKey: string): string {
+  if (!oldKey || oldKey === newKey) return css
+  // `.space-card--<oldKey>` where the key ends at a non [A-Za-z0-9_-] char (or
+  // end of string) — the same charset the key validator allows.
+  const re = new RegExp(`(\\.space-card--)${escapeRe(oldKey)}(?![A-Za-z0-9_-])`, 'g')
+  return css.replace(re, `$1${newKey}`)
+}
+
+/**
  * Split stored CSS into the hand-written part and the recovered dimensions.
  * The managed block (between the BEGIN/END markers) is removed from userCss
  * and parsed back into a CardDimensions. When no block is present (legacy CSS
