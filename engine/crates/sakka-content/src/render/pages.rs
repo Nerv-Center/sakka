@@ -1034,10 +1034,19 @@ pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     }));
     let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
 
+    // Inline the theme's source CSS rather than linking `/static/themes/<theme>/`.
+    // That static route serves the BUILD OUTPUT (builder.rs copy_theme_static_assets),
+    // so a freshly created or just-edited theme has no stylesheet there yet and the
+    // card renders unstyled. Reading the source files makes the preview correct for
+    // any theme the moment it changes — no build required.
+    let theme_dir = themes_dir.join(theme);
+    let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
+    let anim_css = std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
+
     Ok(format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<link rel=\"stylesheet\" href=\"/static/themes/{theme}/style.css\">\
-<link rel=\"stylesheet\" href=\"/static/themes/{theme}/card-animations.css\">\
+<style>{style_css}</style>\
+<style>{anim_css}</style>\
 <style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
 .space-grid{{display:block;width:100%}}</style></head><body>\
 <svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
@@ -2715,9 +2724,13 @@ mod scope_threading_tests {
         let html = render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "dominant")
             .expect("dominant preview renders");
         assert!(html.contains("space-card--dominant"), "preview carries the style class");
+        // The preview INLINES the theme's source CSS (no external /static link), so a
+        // not-yet-built / just-edited theme still styles correctly. The class appears
+        // both on the card element and in the inlined rules.
+        assert!(!html.contains("/static/themes/"), "preview is self-contained (no static link)");
         assert!(
-            html.contains("/static/themes/vanilla-base/style.css"),
-            "preview links the theme CSS so the tile is faithful",
+            html.matches("space-card--dominant").count() > 1,
+            "the inlined CSS rules are present alongside the card element",
         );
         assert!(html.contains("Sample Space"), "preview renders the sample card content");
         // An unknown style errors rather than rendering a blank or wrong card.
