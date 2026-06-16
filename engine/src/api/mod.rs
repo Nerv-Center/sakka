@@ -646,6 +646,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
+        .route("/themes/{name}/cards/{key}", axum::routing::put(themes::put_card).delete(themes::delete_card))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route("/themes/{name}/background", axum::routing::put(themes::put_background))
@@ -1037,6 +1038,18 @@ pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
         return Err(ApiError::bad_request(format!(
             "Invalid media filename: '{s}'"
         )));
+    }
+    Ok(())
+}
+
+/// A card-style key is a CSS class fragment and a TOML key — restrict to a safe
+/// identifier so it can't break either surface or escape the theme dir.
+pub(crate) fn validate_card_key(s: &str) -> Result<(), ApiError> {
+    if s.is_empty()
+        || s.len() > 64
+        || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::bad_request(format!("Invalid card key: '{s}'")));
     }
     Ok(())
 }

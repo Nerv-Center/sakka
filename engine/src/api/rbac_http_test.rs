@@ -2659,6 +2659,182 @@ async fn get_card_unknown_key_gets_404() {
     );
 }
 
+// ── Tests: PUT /themes/{name}/cards/{key} ────────────────────────────────────
+
+/// Admin PUT upserts the card spec into theme.toml and the CSS into style.css.
+#[tokio::test]
+async fn put_card_upserts_structure_and_css() {
+    let tmp = TempDir::new().unwrap();
+
+    // Build a writable non-builtin theme with theme.toml and static/style.css.
+    let theme_dir = tmp.path().join("themes").join("writable-theme");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Writable\"\n")
+        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "/* base */\n")
+        .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-put-card", sakka_db::users::Role::Admin).await;
+    let app = router(state.clone());
+
+    let body = serde_json::json!({
+        "spec": {
+            "style": "mychapter",
+            "slots": [
+                { "region": "title", "source": "name" }
+            ]
+        },
+        "css": ".space-card--mychapter .card-title { color: red; }"
+    });
+
+    let resp = app
+        .oneshot(put_request(
+            "/themes/writable-theme/cards/mychapter",
+            Some(&token),
+            body,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "admin PUT card must return 200; got {}",
+        resp.status()
+    );
+
+    // Verify the spec landed in theme.toml via the catalog reader.
+    let themes_dir = state.project_dir.join("themes");
+    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, "writable-theme");
+    assert!(
+        styles.iter().any(|(k, _)| k == "mychapter"),
+        "theme_card_styles must list 'mychapter' after PUT; got {styles:?}"
+    );
+
+    // Verify the CSS landed in style.css via the CSS reader.
+    let css = sakka_content::render::pages::read_card_css(&themes_dir, "writable-theme", "mychapter");
+    assert!(
+        css.contains("color: red"),
+        "read_card_css must contain 'color: red' after PUT; got {css:?}"
+    );
+}
+
+/// PUT with an unknown CardSource variant → 422 (serde rejects the field at
+/// deserialization, proving the allowlist security gate fires before the handler).
+#[tokio::test]
+async fn put_card_rejects_unknown_source() {
+    let tmp = TempDir::new().unwrap();
+
+    let theme_dir = tmp.path().join("themes").join("writable-theme2");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Writable2\"\n")
+        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "")
+        .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-put-card2", sakka_db::users::Role::Admin).await;
+
+    let body = serde_json::json!({
+        "spec": {
+            "style": "bad",
+            "slots": [
+                { "region": "title", "source": "secret_field" }
+            ]
+        },
+        "css": ""
+    });
+
+    let resp = router(state)
+        .oneshot(put_request(
+            "/themes/writable-theme2/cards/bad",
+            Some(&token),
+            body,
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        resp.status().is_client_error(),
+        "PUT with unknown CardSource must be rejected as 4xx; got {}",
+        resp.status()
+    );
+}
+
+// ── Tests: DELETE /themes/{name}/cards/{key} ─────────────────────────────────
+
+/// Admin DELETE removes the card's marker blocks from both files.
+#[tokio::test]
+async fn delete_card_removes_both_blocks() {
+    let tmp = TempDir::new().unwrap();
+
+    let theme_dir = tmp.path().join("themes").join("del-theme");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Del\"\n")
+        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "/* base */\n")
+        .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-del-card", sakka_db::users::Role::Admin).await;
+
+    // First PUT the card so it exists.
+    let put_body = serde_json::json!({
+        "spec": {
+            "style": "gone",
+            "slots": [{ "region": "title", "source": "name" }]
+        },
+        "css": ".space-card--gone { display: block; }"
+    });
+    let put_resp = router(state.clone())
+        .oneshot(put_request(
+            "/themes/del-theme/cards/gone",
+            Some(&token),
+            put_body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(put_resp.status(), StatusCode::OK, "setup PUT must succeed");
+
+    // Now DELETE it.
+    let del_req = Request::builder()
+        .method("DELETE")
+        .uri("/themes/del-theme/cards/gone")
+        .header("cookie", format!("sakka_session={token}"))
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let del_resp = router(state.clone())
+        .oneshot(del_req)
+        .await
+        .unwrap();
+    assert_eq!(
+        del_resp.status(),
+        StatusCode::OK,
+        "admin DELETE card must return 200; got {}",
+        del_resp.status()
+    );
+
+    // Verify the spec is gone from the catalog.
+    let themes_dir = state.project_dir.join("themes");
+    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, "del-theme");
+    assert!(
+        !styles.iter().any(|(k, _)| k == "gone"),
+        "theme_card_styles must NOT list 'gone' after DELETE; got {styles:?}"
+    );
+
+    // Verify the CSS block is gone.
+    let css = sakka_content::render::pages::read_card_css(&themes_dir, "del-theme", "gone");
+    assert!(
+        css.is_empty(),
+        "read_card_css for 'gone' must be empty after DELETE; got {css:?}"
+    );
+}
+
 /// GET /spaces/{space}/invitations by a space-admin → 200 (handler runs).
 #[tokio::test]
 async fn space_invitations_list_space_admin_gets_200() {

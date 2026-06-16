@@ -18,7 +18,7 @@ use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_slug, ApiError};
+use super::{require_admin, validate_card_key, validate_slug, ApiError};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
 pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
@@ -123,6 +123,102 @@ pub async fn get_card(
         .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
     let css = sakka_content::render::pages::read_card_css(&themes_dir, &name, &key);
     Ok(Json(CardPayload { spec, css }))
+}
+
+#[derive(Deserialize)]
+pub struct CardWrite {
+    spec: sakka_content::render::manifest::CardSpec,
+    css: String,
+}
+
+/// `PUT /api/themes/{name}/cards/{key}` — upsert a CMS-managed card style's
+/// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
+pub async fn put_card(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+    Json(body): Json<CardWrite>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_card_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks;
+
+    let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
+        .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+
+    // Ensure static/ exists before resolving its child path (resolve_theme_file
+    // canonicalizes the parent directory and fails if it is absent).
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
+    std::fs::create_dir_all(&static_dir)?;
+
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+
+    let toml_out = card_blocks::upsert_block(
+        &toml_src,
+        &format!("# >>> sakka-card:{key}"),
+        &format!("# <<< sakka-card:{key}"),
+        &toml_body,
+    );
+    let css_out = card_blocks::upsert_block(
+        &css_src,
+        &format!("/* >>> sakka-card:{key} */"),
+        &format!("/* <<< sakka-card:{key} */"),
+        body.css.trim(),
+    );
+    std::fs::write(&toml_path, toml_out)?;
+    std::fs::write(&css_path, css_out)?;
+
+    state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+}
+
+/// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
+/// blocks from both files. No-op on a key that has no marker blocks.
+pub async fn delete_card(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_card_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks::remove_block;
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    if let Ok(s) = std::fs::read_to_string(&toml_path) {
+        std::fs::write(
+            &toml_path,
+            remove_block(
+                &s,
+                &format!("# >>> sakka-card:{key}"),
+                &format!("# <<< sakka-card:{key}"),
+            ),
+        )?;
+    }
+    if let Ok(s) = std::fs::read_to_string(&css_path) {
+        std::fs::write(
+            &css_path,
+            remove_block(
+                &s,
+                &format!("/* >>> sakka-card:{key} */"),
+                &format!("/* <<< sakka-card:{key} */"),
+            ),
+        )?;
+    }
+    state.commit_queue.commit(format!("Update theme {name}: remove card style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 #[derive(Serialize)]
