@@ -644,7 +644,7 @@ export interface ThemePreset {
 }
 
 /** A card slot's CSS layout role. */
-export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta'
+export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta' | 'body'
 
 /** The public space field a card slot may surface (the allowlist). */
 export type CardSource =
@@ -656,11 +656,24 @@ export type CardSource =
   | 'post_count'
   | 'latest_title'
   | 'latest_date'
+  | 'visual'
+  | 'card_label'
+
+export type CardEffectName = 'goo'
 
 export interface ThemeCardSlot {
   region: CardRegion
   source: CardSource
 }
+
+export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName }
+export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots: CardSlot[] }
+export interface CardPayload { spec: CardSpec; css: string }
+
+/** Allowlists mirrored from manifest.rs for the editor's selectors. */
+export const CARD_REGIONS: CardRegion[] = ['chrome', 'eyebrow', 'title', 'desc', 'footer', 'meta', 'body']
+export const CARD_SOURCES: CardSource[] = ['name', 'description', 'slug', 'base_path', 'space_type', 'post_count', 'latest_title', 'latest_date', 'visual', 'card_label']
+export const CARD_EFFECTS: CardEffectName[] = ['goo']
 
 /** A theme's hub-card representation — pure data, rendered by the engine's one
  *  generic card partial. Mirrors the engine `CardSpec`. */
@@ -1492,6 +1505,23 @@ export interface CardStyleInfo {
 export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
   return request(`/themes/${e(theme)}/card-styles`)
 }
+
+// --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
+
+export const getCard = (theme: string, key: string) =>
+  request<CardPayload>(`/themes/${e(theme)}/cards/${e(key)}`)
+
+export const putCard = (theme: string, key: string, body: CardPayload) =>
+  request<{ ok: boolean; key: string }>(
+    `/themes/${e(theme)}/cards/${e(key)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+
+export const deleteCard = (theme: string, key: string) =>
+  request<{ ok: boolean }>(
+    `/themes/${e(theme)}/cards/${e(key)}`,
+    { method: 'DELETE' },
+  )
 
 export function updateComponentConfig(
   name: string,
