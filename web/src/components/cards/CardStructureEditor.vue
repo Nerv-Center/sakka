@@ -1,38 +1,45 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { CARD_REGIONS, CARD_SOURCES, CARD_EFFECTS, type CardSlot } from '@/api/client'
-import OptionSelect, { type SelectOption } from '@/components/ui/OptionSelect.vue'
+import { ref } from 'vue'
+import { CARD_REGIONS, type CardSlot, type CardRegion, type CardSource } from '@/api/client'
+import {
+  regionBadge, regionDesc, sourceLabel, sourcesForRegion, REGION_SOURCES,
+} from './cardFriendly'
 
-const props = defineProps<{ slots: CardSlot[] }>()
-const emit = defineEmits<{ 'update:slots': [CardSlot[]] }>()
+// The card's structure as a vertical stack of zone cards (top → bottom = the
+// slot order). Each zone wears a friendly region badge + the plain-language
+// name of what it shows; clicking a zone selects it and reveals an inline
+// pill row to change its source. No raw region/source enum is shown to a user
+// — the allowlist stays the safety gate, but the UI speaks prose.
 
-// Allowlist -> OptionSelect option records. The label IS the value (these are
-// developer-facing field names, not prose), so no friendly mapping is needed.
-const regionOptions = computed<SelectOption[]>(() =>
-  CARD_REGIONS.map(r => ({ value: r, label: r })),
-)
-const sourceOptions = computed<SelectOption[]>(() =>
-  CARD_SOURCES.map(s => ({ value: s, label: s })),
-)
-// '' = no effect. OptionSelect's clearable also yields '' — both map to "none".
-const effectOptions = computed<SelectOption[]>(() => [
-  { value: '', label: 'none' },
-  ...CARD_EFFECTS.map(e => ({ value: e, label: e })),
-])
+const props = defineProps<{
+  slots: CardSlot[]
+  /** The slot index currently selected (for inline config + preview overlay). */
+  selected: number | null
+}>()
 
-function updateSlot(index: number, patch: Partial<CardSlot>) {
-  const updated = props.slots.map((s, i) => {
-    if (i !== index) return { ...s }
-    const next = { ...s, ...patch }
-    // Normalise: effect '' → remove the key
-    if (next.effect === ('' as unknown)) delete next.effect
-    return next
-  })
+const emit = defineEmits<{
+  'update:slots': [CardSlot[]]
+  'update:selected': [number | null]
+}>()
+
+// "Add a zone" palette open state. Adding a region seeds the zone with that
+// region's sensible default source.
+const addOpen = ref(false)
+
+function selectZone(index: number) {
+  emit('update:selected', props.selected === index ? null : index)
+}
+
+function setSource(index: number, source: CardSource) {
+  const updated = props.slots.map((s, i) => (i === index ? { ...s, source } : { ...s }))
   emit('update:slots', updated)
 }
 
 function removeSlot(index: number) {
   emit('update:slots', props.slots.filter((_, i) => i !== index))
+  // Keep selection coherent after a removal.
+  if (props.selected === index) emit('update:selected', null)
+  else if (props.selected !== null && props.selected > index) emit('update:selected', props.selected - 1)
 }
 
 function moveSlot(index: number, dir: -1 | 1) {
@@ -44,99 +51,231 @@ function moveSlot(index: number, dir: -1 | 1) {
   arr[index] = b
   arr[swap] = a
   emit('update:slots', arr)
+  if (props.selected === index) emit('update:selected', swap)
+  else if (props.selected === swap) emit('update:selected', index)
 }
 
-function addSlot() {
-  emit('update:slots', [...props.slots.map(s => ({ ...s })), { region: 'title' as const, source: 'name' as const }])
+function addZone(region: CardRegion) {
+  const source = REGION_SOURCES[region]?.[0] ?? 'name'
+  const next: CardSlot = { region, source }
+  emit('update:slots', [...props.slots.map(s => ({ ...s })), next])
+  emit('update:selected', props.slots.length) // select the new (last) zone
+  addOpen.value = false
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5">
+  <div class="flex flex-col gap-2">
     <div
       v-for="(slot, i) in slots"
       :key="i"
       data-testid="card-slot"
-      class="flex items-center gap-2 px-2.5 py-2 rounded-md border border-admin-border bg-admin-surface"
+      class="zone"
+      :class="{ 'zone-sel': selected === i }"
+      @click="selectZone(i)"
     >
-      <!-- Region: where in the card this content lands -->
-      <OptionSelect
-        :model-value="slot.region"
-        :options="regionOptions"
-        size="sm"
-        :clearable="false"
-        aria-label="Region"
-        @update:model-value="updateSlot(i, { region: $event as CardSlot['region'] })"
-      />
+      <!-- Header row: badge + friendly name + reorder/remove grip -->
+      <div class="flex items-center gap-2">
+        <span class="zbadge">{{ regionBadge(slot.region) }}</span>
+        <span class="zname">{{ sourceLabel(slot.source) }}</span>
+        <div class="ml-auto flex items-center gap-0.5" @click.stop>
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="i === 0"
+            title="Move up"
+            aria-label="Move up"
+            @click="moveSlot(i, -1)"
+          >
+            <div class="i-carbon-arrow-up text-sm"></div>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="i === slots.length - 1"
+            title="Move down"
+            aria-label="Move down"
+            @click="moveSlot(i, 1)"
+          >
+            <div class="i-carbon-arrow-down text-sm"></div>
+          </button>
+          <button
+            type="button"
+            class="icon-btn icon-btn-danger"
+            title="Remove zone"
+            aria-label="Remove zone"
+            @click="removeSlot(i)"
+          >
+            <div class="i-carbon-trash-can text-sm"></div>
+          </button>
+        </div>
+      </div>
+      <div class="zdesc">{{ regionDesc(slot.region) }}</div>
 
-      <span class="text-[10px] text-admin-muted shrink-0">shows</span>
-
-      <!-- Source: the allowlisted field that fills the region -->
-      <OptionSelect
-        :model-value="slot.source"
-        :options="sourceOptions"
-        size="sm"
-        :clearable="false"
-        aria-label="Source"
-        @update:model-value="updateSlot(i, { source: $event as CardSlot['source'] })"
-      />
-
-      <!-- Effect: optional curated SVG filter (e.g. goo) -->
-      <OptionSelect
-        :model-value="slot.effect ?? ''"
-        :options="effectOptions"
-        size="sm"
-        :clearable="false"
-        aria-label="Effect"
-        @update:model-value="updateSlot(i, { effect: ($event || undefined) as CardSlot['effect'] })"
-      />
-
-      <!-- Reorder + remove -->
-      <div class="ml-auto flex items-center gap-0.5">
-        <button
-          type="button"
-          class="icon-btn"
-          :disabled="i === 0"
-          title="Move up"
-          aria-label="Move up"
-          @click="moveSlot(i, -1)"
-        >
-          <div class="i-carbon-arrow-up text-sm"></div>
-        </button>
-        <button
-          type="button"
-          class="icon-btn"
-          :disabled="i === slots.length - 1"
-          title="Move down"
-          aria-label="Move down"
-          @click="moveSlot(i, 1)"
-        >
-          <div class="i-carbon-arrow-down text-sm"></div>
-        </button>
-        <button
-          type="button"
-          class="icon-btn icon-btn-danger"
-          title="Remove slot"
-          aria-label="Remove slot"
-          @click="removeSlot(i)"
-        >
-          <div class="i-carbon-trash-can text-sm"></div>
-        </button>
+      <!-- Inline config: pick what the zone shows (plain-language pills) -->
+      <div v-if="selected === i" class="zconfig" @click.stop>
+        <div class="zconfig-lab">This zone shows</div>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="src in sourcesForRegion(slot.region, slot.source)"
+            :key="src"
+            type="button"
+            class="pill"
+            :class="{ 'pill-on': slot.source === src }"
+            @click="setSource(i, src)"
+          >
+            {{ sourceLabel(src) }}
+          </button>
+        </div>
       </div>
     </div>
 
-    <button
-      type="button"
-      class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-admin-border text-xs font-medium text-admin-accent bg-admin-accent-soft/40 hover:bg-admin-accent-soft cursor-pointer transition-colors"
-      @click="addSlot"
-    >
-      <div class="i-carbon-add text-sm"></div>
-      Add slot
-    </button>
+    <!-- Add a zone: a dashed tile that opens a small region palette -->
+    <div class="relative">
+      <button type="button" class="zone-add" @click="addOpen = !addOpen">
+        <div class="i-carbon-add text-sm"></div>
+        Add a zone
+      </button>
+      <div v-if="addOpen" class="add-palette" @click.stop>
+        <button
+          v-for="region in CARD_REGIONS"
+          :key="region"
+          type="button"
+          class="add-opt"
+          @click="addZone(region)"
+        >
+          <span class="zbadge">{{ regionBadge(region) }}</span>
+          <span class="add-opt-desc">{{ regionDesc(region) }}</span>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.zone {
+  border: 1px solid var(--admin-border);
+  border-radius: 9px;
+  background: var(--admin-surface);
+  padding: 0.6rem 0.7rem;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.zone:hover {
+  border-color: var(--admin-accent);
+}
+.zone-sel {
+  border-color: var(--admin-accent);
+  box-shadow: 0 0 0 1px var(--admin-accent);
+}
+.zbadge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--admin-muted);
+  background: var(--admin-bg);
+  border-radius: 5px;
+  padding: 2px 7px;
+  flex-shrink: 0;
+}
+.zname {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--admin-fg);
+}
+.zdesc {
+  font-size: 11.5px;
+  color: var(--admin-muted);
+  margin-top: 3px;
+}
+.zconfig {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--admin-border);
+}
+.zconfig-lab {
+  font-size: 10.5px;
+  color: var(--admin-muted);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.pill {
+  font-size: 11px;
+  padding: 3px 9px;
+  border: 1px solid var(--admin-border);
+  border-radius: 999px;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.pill:hover {
+  border-color: var(--admin-accent);
+  color: var(--admin-fg);
+}
+.pill-on {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+  color: var(--admin-accent);
+  font-weight: 600;
+}
+.zone-add {
+  width: 100%;
+  border: 1px dashed var(--admin-border);
+  border-radius: 9px;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0.65rem;
+  transition: background 0.12s;
+}
+.zone-add:hover {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+}
+.add-palette {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-radius: 9px;
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.add-opt {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+}
+.add-opt:hover {
+  background: var(--admin-accent-soft);
+}
+.add-opt-desc {
+  font-size: 11.5px;
+  color: var(--admin-muted);
+}
 .icon-btn {
   width: 26px;
   height: 26px;
