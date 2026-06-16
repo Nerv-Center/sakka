@@ -75,6 +75,11 @@ const backRef = computed(() =>
 
 const activeTab = ref(props.tab || 'blog')
 
+// The home preview's space cards are seeded from the server (the real
+// home_spaces.html partial) so they stay byte-identical to production. Cached
+// per theme; the home fixture falls back to static markup until/unless this loads.
+const homeSpacesHtml = ref('')
+
 const showHeader = ref(true)
 const showBody = ref(true)
 const showFooter = ref(true)
@@ -101,7 +106,7 @@ watch(activeTab, (tab) => {
   emit('update:tab', tab)
   renderPreview()
 })
-watch(() => props.theme, () => renderPreview())
+watch(() => props.theme, async () => { await loadHomeSpaces(); renderPreview() })
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 watch(() => props.cardStyle, () => renderPreview())
@@ -128,7 +133,8 @@ watch(() => props.decoLayers, (layers) => {
 watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
 watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
-onMounted(() => {
+onMounted(async () => {
+  await loadHomeSpaces()
   renderPreview()
 })
 
@@ -166,6 +172,27 @@ async function renderPreview() {
   } catch {
     // Fallback to blob URL if fetch fails
     back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+  }
+}
+
+/**
+ * Load the home page's spaces section from the server (the real partial against
+ * sample spaces) and cache it for the home fixture. Best-effort: any failure
+ * leaves the cache empty, and the fixture falls back to static markup — the
+ * preview never breaks on this.
+ */
+async function loadHomeSpaces() {
+  if (!props.theme) { homeSpacesHtml.value = ''; return }
+  try {
+    const res = await fetch(
+      `${API_BASE}/themes/${encodeURIComponent(props.theme)}/home-spaces-preview`,
+      { credentials: 'include' },
+    )
+    if (!res.ok) { homeSpacesHtml.value = ''; return }
+    const data = await res.json()
+    homeSpacesHtml.value = typeof data?.html === 'string' ? data.html : ''
+  } catch {
+    homeSpacesHtml.value = ''
   }
 }
 
@@ -440,7 +467,7 @@ function getFixtureContent(tab: string): string {
     case 'blog': return FIXTURE_BLOG
     case 'wiki': return FIXTURE_WIKI
     case 'space': return FIXTURE_SPACE
-    case 'home': return FIXTURE_HOME
+    case 'home': return fixtureHome()
     case 'login': return FIXTURE_LOGIN
     case 'register': return FIXTURE_REGISTER
     case 'invite': return FIXTURE_INVITE
@@ -654,7 +681,7 @@ const FIXTURE_SPACE = `
     </div>
 </div>`
 
-const FIXTURE_HOME = `
+const FIXTURE_HOME_HEAD = `
 <div class="home">
     <section class="home-hero">
         <div class="home-hero-inner">
@@ -697,7 +724,12 @@ const FIXTURE_HOME = `
                 </div>
             </article>
         </div>
-    </section>
+    </section>`
+
+// Static fallback for the spaces section — used only until the server fragment
+// (the real home_spaces.html partial) loads, or if it is unavailable. Keep this
+// on the universal card contract so the fallback render is faithful too.
+const FIXTURE_HOME_SPACES_FALLBACK = `
     <section class="home-spaces">
         <div class="space-grid space-grid--dominant">
             <a href="#" class="space-card sakka-card space-card--dominant" data-type="blog" data-archetype="dominant">
@@ -719,8 +751,15 @@ const FIXTURE_HOME = `
                 <span class="card-footer" data-source="space_type">wiki</span>
             </a>
         </div>
-    </section>
-</div>`
+    </section>`
+
+function fixtureHome(): string {
+  // Hero + recent-posts are static sample chrome; the spaces section is the
+  // server-rendered real partial (homeSpacesHtml) when loaded, else the static
+  // fallback. buildPage stays synchronous — the fragment is pre-fetched on
+  // theme change / mount, so the home tab always has it ready.
+  return `${FIXTURE_HOME_HEAD}\n${homeSpacesHtml.value || FIXTURE_HOME_SPACES_FALLBACK}\n</div>`
+}
 
 const AUTH_STYLES = `
     .auth-page {
