@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getCard, putCard, CARD_EFFECTS } from '@/api/client'
+import { getCard, putCard } from '@/api/client'
 import type { CardSpec, CardSlot } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import CardStructureEditor from '@/components/cards/CardStructureEditor.vue'
 import CardCssEditor from '@/components/cards/CardCssEditor.vue'
+import CardDimensions, { type CardDimensions as CardDims } from '@/components/cards/CardDimensions.vue'
+import CardEffects from '@/components/cards/CardEffects.vue'
+import { regionBadge } from '@/components/cards/cardFriendly'
+import { composeCardCss, splitCardCss, DEFAULT_DIMENSIONS } from '@/components/cards/dimensionsCss'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
@@ -21,20 +25,32 @@ const fromQuery = route.query.from as string | undefined
 // Whether this is a create flow vs an existing-card edit
 const isNew = keyParam === 'new'
 
-// --- Editor panel groups (the theme editor's rail, scoped to one card) ---
+// --- Editor panel groups (the card editor's rail) ---
 const GROUPS: UiEditorGroup[] = [
   { key: 'structure', label: 'Structure', icon: 'i-carbon-list-boxes' },
+  { key: 'size', label: 'Size', icon: 'i-carbon-fit-to-screen' },
   { key: 'style', label: 'Style', icon: 'i-carbon-code' },
   { key: 'effects', label: 'Effects', icon: 'i-carbon-magic-wand-filled' },
 ]
 const activeGroup = ref('structure')
+
+// The Style panel uses a wide editor-beside-preview split, so its config goes
+// in the preview area, not the narrow side rail. Suppress the side panel there.
+const styleActive = computed(() => activeGroup.value === 'style')
 
 // --- State ---
 const loadError = ref('')
 // Editable key (only in create flows)
 const newKey = ref('')
 const spec = ref<CardSpec>({ style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] })
-const css = ref('')
+// The user's hand-written Style CSS — kept SEPARATE from the managed
+// dimensions block. composeCardCss merges them on save; splitCardCss pulls
+// them apart on load, so Size and Style never clobber each other.
+const userCss = ref('')
+const dimensions = ref<CardDims>({ ...DEFAULT_DIMENSIONS })
+// The currently selected structure zone (drives the inline config + the
+// labelled overlay highlighting the matching region on the preview).
+const selectedZone = ref<number | null>(null)
 // True after at least one successful save of a new card (enables iframe)
 const savedOnce = ref(false)
 // Cache-bust counter for the preview iframe
@@ -45,7 +61,6 @@ const baseline = ref('')
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 // The key actually used for API calls and preview URLs.
-// Existing cards: fixed to keyParam. Create flows: what the user typed.
 const effectiveKey = computed(() =>
   isNew ? newKey.value.trim() : keyParam,
 )
@@ -54,6 +69,12 @@ const effectiveKey = computed(() =>
 const BUILTIN_SLUG = 'vanilla-base'
 const isBuiltin = slug === BUILTIN_SLUG
 
+// The persisted CSS = user CSS + managed dimensions block. This is what goes
+// to the server and what the snapshot/baseline track.
+const composedCss = computed(() =>
+  composeCardCss(userCss.value, dimensions.value, effectiveKey.value || 'mycard'),
+)
+
 // Preview iframe src: only meaningful once the card exists on disk
 const previewSrc = computed(() => {
   const k = effectiveKey.value
@@ -61,7 +82,6 @@ const previewSrc = computed(() => {
   // theme-token-allow: card preview iframe renders the card style
   return `/api/themes/${encodeURIComponent(slug)}/card-styles/${encodeURIComponent(k)}/preview?v=${bust.value}`
 })
-// Show the iframe if: editing existing card (always), OR new card that has been saved once
 const showPreview = computed(() => !isNew || savedOnce.value)
 
 // Key validation: [A-Za-z0-9_-], 1–64 chars
@@ -71,16 +91,11 @@ function validateKey(k: string): string | null {
   return null
 }
 
-// Inline key validation error (only shown in create flows)
 const keyError = computed(() => isNew ? validateKey(newKey.value.trim()) : null)
 
-// Serialized snapshot of the persistable card content (slots + css).
-const snapshot = computed(() => JSON.stringify({ slots: spec.value.slots, css: css.value }))
+// Serialized snapshot of the persistable card content (slots + composed css).
+const snapshot = computed(() => JSON.stringify({ slots: spec.value.slots, css: composedCss.value }))
 
-// Dirty when the content diverges from the last-saved baseline. A brand-new
-// card (create flow, not yet saved) is inherently savable once its key is
-// valid — it doesn't exist on disk yet, so default slots still need a first
-// save. (UiEditor disables Save on `!isDirty`, so this is the Save gate too.)
 const isDirty = computed(() => {
   if (isBuiltin) return false
   if (isNew && !savedOnce.value) return !keyError.value
@@ -89,18 +104,21 @@ const isDirty = computed(() => {
 
 // --- Load ---
 const { loading } = usePageLoad(async () => {
+  let loadedCss = ''
   if (!isNew) {
-    // Editing an existing card
     const payload = await getCard(slug, keyParam)
     spec.value = { ...payload.spec }
-    css.value = payload.css
+    loadedCss = payload.css
   } else if (fromQuery) {
-    // Duplicate from another card
     const payload = await getCard(slug, fromQuery)
     spec.value = { ...payload.spec }
-    css.value = payload.css
+    loadedCss = payload.css
   }
-  // else: blank create — defaults already set
+  // Split the fetched CSS: the managed dimensions block populates the Size
+  // panel; the remainder is the hand-written Style CSS.
+  const split = splitCardCss(loadedCss)
+  userCss.value = split.userCss
+  dimensions.value = split.dimensions
   baseline.value = snapshot.value
 }, loadError)
 
@@ -118,28 +136,34 @@ function save() {
     const k = effectiveKey.value
     const body = {
       spec: { ...spec.value, style: k, slots: spec.value.slots },
-      css: css.value,
+      css: composedCss.value,
     }
     await putCard(slug, k, body)
     baseline.value = snapshot.value
     bust.value += 1
     if (isNew) {
       savedOnce.value = true
-      // Switch to edit mode so subsequent saves hit the same key
       await router.replace(`/admin/themes/${slug}/cards/${encodeURIComponent(k)}`)
     }
   })
 }
 
-// Reset reverts unsaved edits to the loaded/last-saved content.
+// Reset reverts unsaved edits (slots + css split back into user/dimensions).
 function reset() {
   const base = JSON.parse(baseline.value) as { slots: CardSlot[]; css: string }
   spec.value = { ...spec.value, slots: base.slots }
-  css.value = base.css
+  const split = splitCardCss(base.css)
+  userCss.value = split.userCss
+  dimensions.value = split.dimensions
+  selectedZone.value = null
 }
 
 function refreshPreview() {
   bust.value += 1
+}
+
+function updateSlots(s: CardSlot[]) {
+  spec.value = { ...spec.value, slots: s }
 }
 </script>
 
@@ -180,6 +204,7 @@ function refreshPreview() {
       :is-dirty="isDirty"
       :saving="saving"
       :save-status="saveStatus"
+      :hide-config="styleActive"
       hide-filter
       @save="save"
       @reset="reset"
@@ -197,10 +222,6 @@ function refreshPreview() {
           <div class="w-px h-5 bg-admin-border mx-1.5"></div>
         </EditorToolbarNav>
 
-        <!-- Breadcrumb + card key. In edit mode the key is fixed (mono text);
-             in the create flow it's an editable field with inline validation.
-             The key input is labelled inline (not a block FormField) because the
-             44px toolbar can't fit a label-above-input layout. -->
         <nav class="flex items-center gap-1.5 text-xs text-admin-muted">
           <span>Cards</span>
           <span class="text-admin-border">/</span>
@@ -219,79 +240,232 @@ function refreshPreview() {
           <span v-else class="font-mono text-admin-fg font-medium">{{ keyParam }}</span>
         </nav>
 
-        <!-- Inline key error (create flow) -->
         <span v-if="isNew && newKey.trim() && keyError" class="text-xs text-red-600">{{ keyError }}</span>
       </template>
 
-      <!-- Config: the active panel (Structure / Style / Effects) -->
+      <!-- Config: Structure / Size / Effects (Style lives in the wide split below) -->
       <template #config>
-        <!-- Structure: ordered content slots (region ← source [+ effect]) -->
+        <!-- Structure: visual zone stack -->
         <template v-if="activeGroup === 'structure'">
-          <p class="text-[10px] text-admin-muted mb-3 leading-relaxed">
-            Ordered slots. <span class="font-medium text-admin-fg">Source</span> is an
-            allowlisted field — the one structured gate, so a card can only surface
-            data Sakka ships. Everything else is CSS.
-          </p>
           <CardStructureEditor
             :slots="spec.slots"
-            @update:slots="s => { spec = { ...spec, slots: s } }"
+            :selected="selectedZone"
+            @update:slots="updateSlots"
+            @update:selected="v => { selectedZone = v }"
           />
-        </template>
-
-        <!-- Style: the card's scoped CSS surface -->
-        <template v-else-if="activeGroup === 'style'">
-          <div class="flex items-center gap-2 mb-2">
-            <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider">Style</h3>
-            <code class="font-mono text-[11px] text-admin-muted">.space-card--{{ effectiveKey || 'mycard' }}</code>
+          <div class="anno">
+            <div class="i-carbon-information text-base text-admin-accent shrink-0 mt-px"></div>
+            <span>
+              The <b>source</b> stays the safety gate — a card can only surface
+              fields Sakka ships — but you pick from plain-language options, not
+              raw field names.
+            </span>
           </div>
-          <CardCssEditor
-            :model-value="css"
-            :style-key="effectiveKey || undefined"
-            @update:model-value="v => { css = v }"
-          />
-          <p class="text-[10px] text-admin-muted mt-3 leading-relaxed">
-            Plain CSS, scoped to this card. Read theme tokens
-            (<code class="font-mono">var(--font-display)</code>,
-            <code class="font-mono">var(--border)</code>) so it stays in the
-            theme's palette automatically.
-          </p>
         </template>
 
-        <!-- Effects: explanatory catalog of curated SVG filters -->
+        <!-- Size: aspect ratio + density -->
+        <template v-else-if="activeGroup === 'size'">
+          <CardDimensions v-model="dimensions" />
+          <div class="anno">
+            <div class="i-carbon-information text-base text-admin-accent shrink-0 mt-px"></div>
+            <span>
+              Shape (ratio) + density (a min-width floor) keep the card responsive —
+              a fixed width can't flex with the grid. These compose into a managed
+              CSS block, separate from your Style CSS.
+            </span>
+          </div>
+        </template>
+
+        <!-- Effects: pick-and-see gallery applied per zone -->
         <template v-else-if="activeGroup === 'effects'">
-          <p class="text-[10px] text-admin-muted mb-3 leading-relaxed">
-            Premade effects (SVG filters) you can't hand-write. Apply one by
-            setting a slot's <span class="font-medium text-admin-fg">effect</span>
-            in <span class="font-medium text-admin-fg">Structure</span>.
-          </p>
-          <div class="flex flex-col gap-1.5">
-            <div
-              v-for="fx in CARD_EFFECTS"
-              :key="fx"
-              class="flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-admin-border bg-admin-surface"
-            >
-              <div class="i-carbon-magic-wand-filled text-base text-admin-accent shrink-0"></div>
-              <div class="flex flex-col">
-                <span class="text-xs font-medium text-admin-fg font-mono">{{ fx }}</span>
-                <span class="text-[10px] text-admin-muted">Gooey title (SVG filter)</span>
-              </div>
-            </div>
-          </div>
+          <CardEffects
+            :slots="spec.slots"
+            @update:slots="updateSlots"
+          />
         </template>
       </template>
 
-      <!-- Preview: the live card render -->
+      <!-- Preview: constrained card render (+ Style split when style is active) -->
       <template #preview>
-        <div class="flex-1 flex flex-col min-h-0 bg-admin-bg p-4">
-          <template v-if="showPreview && effectiveKey">
-            <!-- theme-token-allow: card renders on a literal white canvas (like the component fixture) -->
-            <iframe :src="previewSrc" sandbox="allow-scripts" title="Card preview" class="flex-1 w-full rounded-lg border border-admin-border bg-white"></iframe>
-          </template>
-          <div v-else class="flex-1 flex items-center justify-center rounded-lg border border-dashed border-admin-border text-sm text-admin-muted text-center px-6">
-            Save to preview the card.
+        <!-- STYLE: editor beside the preview, full height, ~half each -->
+        <div v-if="styleActive" class="style-split">
+          <div class="style-cm">
+            <CardCssEditor
+              :model-value="userCss"
+              :style-key="effectiveKey || undefined"
+              :on-save="save"
+              @update:model-value="v => { userCss = v }"
+            />
           </div>
+          <div class="style-prev preview-canvas">
+            <div class="card-frame">
+              <template v-if="showPreview && effectiveKey">
+                <!-- theme-token-allow: card renders on a literal white canvas -->
+                <iframe :src="previewSrc" sandbox="allow-scripts" title="Card preview" class="card-iframe"></iframe>
+              </template>
+              <div v-else class="card-placeholder">Save to preview the card.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STRUCTURE / SIZE / EFFECTS: constrained card, checkerboard canvas -->
+        <div v-else class="preview-canvas">
+          <div class="card-frame">
+            <template v-if="showPreview && effectiveKey">
+              <!-- theme-token-allow: card renders on a literal white canvas -->
+              <iframe :src="previewSrc" sandbox="allow-scripts" title="Card preview" class="card-iframe"></iframe>
+              <!-- Region overlay: labels the selected zone's region on the card -->
+              <div
+                v-if="activeGroup === 'structure' && selectedZone !== null && spec.slots[selectedZone]"
+                class="region-overlay"
+              >
+                <span class="region-label">{{ regionBadge(spec.slots[selectedZone]!.region) }}</span>
+              </div>
+            </template>
+            <div v-else class="card-placeholder">Save to preview the card.</div>
+          </div>
+          <div class="prev-note">constrained to a real card width — not full-pane</div>
         </div>
       </template>
     </UiEditor>
   </template>
 </template>
+
+<style scoped>
+/* Inline annotation note used under the Structure / Size panels. */
+.anno {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-left: 3px solid var(--admin-accent);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--admin-muted);
+  line-height: 1.45;
+}
+.anno b {
+  color: var(--admin-fg);
+  font-weight: 650;
+}
+
+/* ── Preview canvas: checkerboard, with a CONSTRAINED card (the sizing fix) ── */
+.preview-canvas {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  position: relative;
+  padding: 1.5rem;
+  background-color: var(--admin-bg);
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--admin-border) 40%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--admin-border) 40%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--admin-border) 40%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--admin-border) 40%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+/* The card sits at a representative width — not the full pane. */
+.card-frame {
+  position: relative;
+  width: 360px;
+  max-width: 100%;
+  height: 420px;
+  max-height: 100%;
+  border-radius: 10px;
+  box-shadow: 0 2px 12px rgba(16, 18, 29, 0.16);
+  background: #fff;
+  overflow: hidden;
+}
+.card-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 10px;
+  background: #fff;
+}
+.card-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--admin-muted);
+  border: 1px dashed var(--admin-border);
+  border-radius: 10px;
+}
+.prev-note {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  color: var(--admin-muted);
+  background: var(--admin-surface);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--admin-border);
+}
+
+/* Region overlay highlighting the selected zone on the preview card. */
+.region-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 2px solid var(--admin-accent);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--admin-accent) 8%, transparent);
+}
+.region-label {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  background: var(--admin-accent);
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+/* ── Style: wide editor-beside-preview split (mockup section 3) ── */
+.style-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.style-cm {
+  min-width: 0;
+  min-height: 0;
+  padding: 0.75rem;
+  border-right: 1px solid var(--admin-border);
+  display: flex;
+}
+.style-prev {
+  /* inherits .preview-canvas */
+}
+
+/* Stack vertically on narrow widths. */
+@media (max-width: 880px) {
+  .style-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .style-cm {
+    border-right: none;
+    border-bottom: 1px solid var(--admin-border);
+  }
+}
+</style>

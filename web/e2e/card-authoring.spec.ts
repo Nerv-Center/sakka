@@ -21,14 +21,27 @@ test('author a Chapter-like card, see it in the catalog, and persist it', async 
 
   await page.getByTestId('card-key').fill('mychapter')
 
+  // Style is its own panel now — open it to reach the CSS editor.
+  await page.getByRole('button', { name: 'Style' }).click()
+
   // Author the look: re-key chapter's CSS to the new style + a verifiable marker.
+  // The Style panel is now CodeMirror; a hidden but real <textarea
+  // data-testid="card-css"> mirrors it both ways. We read the current CSS off
+  // the mirror, then push the edited CSS back through it (set value + dispatch
+  // `input`, which the component routes into CodeMirror). This is the same path
+  // a .fill() drives, but visibility-independent for the sr-only mirror.
   const css = page.getByTestId('card-css')
   const original = await css.inputValue()
   expect(original).toContain('space-card--chapter')
-  await css.fill(
+  const authored =
     original.replaceAll('space-card--chapter', 'space-card--mychapter') +
-      '\n/* recreated-chapter-marker */\n.space-card--mychapter { outline: 2px solid #074db1; }',
-  )
+    '\n/* recreated-chapter-marker */\n.space-card--mychapter { outline: 2px solid #074db1; }'
+  await css.evaluate((el, value) => {
+    const ta = el as HTMLTextAreaElement
+    ta.value = value
+    ta.dispatchEvent(new Event('input', { bubbles: true }))
+  }, authored)
+  await expect(css).toHaveValue(/recreated-chapter-marker/)
 
   await page.getByRole('button', { name: /^save$/i }).click()
 
@@ -49,6 +62,7 @@ test('author a Chapter-like card, see it in the catalog, and persist it', async 
   // And a hard reload of the editor restores the persisted state (edit mode).
   await page.goto('/_kanri/admin/themes/cardtest/cards/mychapter')
   await expect(page.getByTestId('card-slot')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Style' }).click()
   await expect(page.getByTestId('card-css')).toHaveValue(/recreated-chapter-marker/)
 })
 
