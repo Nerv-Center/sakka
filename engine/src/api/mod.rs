@@ -647,6 +647,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
         .route("/themes/{name}/cards/{key}", axum::routing::put(themes::put_card).delete(themes::delete_card))
+        // Live preview of an in-progress card (the editor POSTs {key, spec, css}).
+        // Admin-gated in-handler; renders unsaved edits, unlike the GET catalog tile.
+        .route("/themes/{name}/card-preview", post(themes::card_preview))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route("/themes/{name}/background", axum::routing::put(themes::put_background))

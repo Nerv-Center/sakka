@@ -2899,3 +2899,108 @@ async fn space_invitations_list_space_admin_gets_200() {
         "space-admin must get 200 on GET /spaces/{{space}}/invitations"
     );
 }
+
+// ── Tests: POST /themes/{name}/card-preview ──────────────────────────────────
+//
+// The editor's live preview: an admin POSTs the in-progress {key, spec, css} and
+// gets back a self-contained HTML page rendering that card — reflecting unsaved
+// edits, unlike the GET catalog tile. These verify the render carries the live
+// key + the supplied css, that the restrictive CSP is set, and that a non-admin
+// cannot reach it.
+
+/// Admin POST with an in-progress {key, spec, css} → 200, and the rendered body
+/// carries the live `space-card--<key>` class AND the supplied CSS inlined. The
+/// preview is driven by the POSTed spec, not by any saved catalog entry — the key
+/// "wip" is not in the theme catalog, so a styled render proves the ad-hoc path.
+#[tokio::test]
+async fn card_preview_admin_renders_inprogress_spec_and_css() {
+    let tmp = TempDir::new().unwrap();
+    // The preview needs the real card.html partial; restore the embedded
+    // vanilla-base theme (which ships partials/cards/card.html).
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-card-preview", sakka_db::users::Role::Admin).await;
+    let app = router(state);
+
+    let distinctive = ".space-card--wip{outline:7px dashed #ff00aa}";
+    let body = serde_json::json!({
+        "key": "wip",
+        "spec": {
+            "style": "ignored-by-server",
+            "slots": [
+                { "region": "title", "source": "name" },
+                { "region": "body",  "source": "visual" }
+            ]
+        },
+        "css": distinctive,
+    });
+
+    let resp = app
+        .oneshot(post_request(
+            "/themes/vanilla-base/card-preview",
+            Some(&token),
+            body,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK, "admin card-preview must return 200");
+
+    // Restrictive CSP keeps the iframe inert (no scripts).
+    let csp = resp
+        .headers()
+        .get(axum::http::header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(csp.contains("default-src 'none'"), "card-preview must set a restrictive CSP; got {csp:?}");
+    assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "no script allowance in the preview CSP");
+
+    let html = String::from_utf8(body_bytes(resp).await.to_vec()).expect("utf8 body");
+    assert!(
+        html.contains("space-card--wip"),
+        "preview must render the live key on the card root; body: {}",
+        &html[..html.len().min(400)]
+    );
+    assert!(
+        html.contains(distinctive),
+        "preview must inline the supplied in-progress CSS"
+    );
+    assert!(html.contains("Sample Space"), "preview renders the sample card content");
+}
+
+/// A viewer (non-admin) POST to card-preview must be denied (non-2xx). The editor
+/// is admin-only; the handler's require_admin gate must hold over the wire.
+#[tokio::test]
+async fn card_preview_viewer_denied() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "viewer-card-preview", sakka_db::users::Role::User).await;
+    let app = router(state);
+
+    let body = serde_json::json!({
+        "key": "wip",
+        "spec": { "style": "wip", "slots": [ { "region": "title", "source": "name" } ] },
+        "css": "",
+    });
+
+    let resp = app
+        .oneshot(post_request(
+            "/themes/vanilla-base/card-preview",
+            Some(&token),
+            body,
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-admin must not get a 2xx from card-preview; got {}",
+        resp.status()
+    );
+}

@@ -1006,6 +1006,67 @@ pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
 /// media fixture and every theme renders comparably.
 const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
 
+/// The sample space (`sb`) the card preview renders against. A self-contained
+/// blog space with an inline-gradient cover, so a preview needs no media fixture
+/// and every theme/style renders comparably. Shared by the catalog-style tile
+/// and the editor's ad-hoc live preview.
+fn card_preview_sample_sb() -> serde_json::Value {
+    serde_json::json!({
+        "name": "Sample Space",
+        "description": "A short tagline appears here",
+        "base_path": "/sample",
+        "space_type": "blog",
+        "card_visual": { "kind": "cover", "src": SAMPLE_CARD_COVER },
+        "card_label": "Featured",
+        "accent_color": "",
+        "post_count": 12,
+        "latest_post": { "title": "A recent post", "date": "2026-06-15" },
+    })
+}
+
+/// Wrap a rendered card into the self-contained preview page shared by the
+/// catalog-style tile and the editor's live preview.
+///
+/// Inlines the theme's source CSS (rather than linking `/static/themes/<theme>/`,
+/// which serves the BUILD OUTPUT — a freshly created or just-edited theme has no
+/// stylesheet there yet and would render unstyled), defines the `#sakka-goo`
+/// filter the `custom` style needs, and constrains/centers the `.space-grid` so
+/// the card sits at a representative width. `extra_css` is appended *after* the
+/// inlined theme CSS, so the editor can pass the in-progress card CSS and have it
+/// override any saved rules for the same style.
+fn wrap_card_preview_page(
+    style: &str,
+    card_html: &str,
+    style_css: &str,
+    anim_css: &str,
+    extra_css: &str,
+) -> String {
+    format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<style>{style_css}</style>\
+<style>{anim_css}</style>\
+<style>{extra_css}</style>\
+<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
+.space-grid{{display:block;width:100%}}</style></head><body>\
+<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
+<filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
+<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"6\" result=\"b\"/>\
+<feColorMatrix in=\"b\" type=\"matrix\" values=\"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13\" result=\"g\"/>\
+<feComposite in=\"SourceGraphic\" in2=\"g\" operator=\"atop\"/></filter></svg>\
+<div class=\"space-grid space-grid--{style}\">{card_html}</div></body></html>"
+    )
+}
+
+/// Read a theme's source `style.css` + `card-animations.css` for inlining into a
+/// preview page. Missing files yield empty strings (an unbuilt/partial theme
+/// still previews, just without those rules).
+fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
+    let theme_dir = themes_dir.join(theme);
+    let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
+    let anim_css = std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
+    (style_css, anim_css)
+}
+
 /// Render one sample card in `style` for the CMS picker's live preview tile: the
 /// real `card.html` partial with a synthetic sample space, wrapped in a minimal
 /// self-contained page that links the theme's CSS (and inlines the goo filter
@@ -1021,41 +1082,52 @@ pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
     ctx.insert("card", &card);
-    ctx.insert("sb", &serde_json::json!({
-        "name": "Sample Space",
-        "description": "A short tagline appears here",
-        "base_path": "/sample",
-        "space_type": "blog",
-        "card_visual": { "kind": "cover", "src": SAMPLE_CARD_COVER },
-        "card_label": "Featured",
-        "accent_color": "",
-        "post_count": 12,
-        "latest_post": { "title": "A recent post", "date": "2026-06-15" },
-    }));
+    ctx.insert("sb", &card_preview_sample_sb());
     let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
 
-    // Inline the theme's source CSS rather than linking `/static/themes/<theme>/`.
-    // That static route serves the BUILD OUTPUT (builder.rs copy_theme_static_assets),
-    // so a freshly created or just-edited theme has no stylesheet there yet and the
-    // card renders unstyled. Reading the source files makes the preview correct for
-    // any theme the moment it changes — no build required.
-    let theme_dir = themes_dir.join(theme);
-    let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
-    let anim_css = std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_card_preview_page(style, &card_html, &style_css, &anim_css, ""))
+}
 
-    Ok(format!(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<style>{style_css}</style>\
-<style>{anim_css}</style>\
-<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
-.space-grid{{display:block;width:100%}}</style></head><body>\
-<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
-<filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
-<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"6\" result=\"b\"/>\
-<feColorMatrix in=\"b\" type=\"matrix\" values=\"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13\" result=\"g\"/>\
-<feComposite in=\"SourceGraphic\" in2=\"g\" operator=\"atop\"/></filter></svg>\
-<div class=\"space-grid space-grid--{style}\">{card_html}</div></body></html>"
-    ))
+/// Render the editor's live preview from an **in-progress** card: the same
+/// self-contained preview page as [`render_card_style_preview`], but driven by a
+/// caller-supplied [`CardSpec`] + raw CSS rather than the theme's saved catalog.
+///
+/// The editor POSTs the current `{spec, css}` on every (debounced) change, so the
+/// preview reflects unsaved edits — including a brand-new card that isn't on disk
+/// yet. The spec's `style` is forced to `key` so the card root carries
+/// `space-card--<key>` and the inlined CSS targets it; `card_css` is appended
+/// after the theme's saved CSS so the in-progress rules win. The theme's source
+/// `style.css`/`card-animations.css` are still inlined underneath so the card
+/// inherits the theme's base look while the editor overrides the per-style block.
+///
+/// `theme` and `key` must already be validated slugs (the caller's boundary);
+/// `CardSpec` deserialization enforces the source/region/effect allowlists.
+pub fn render_card_preview_adhoc(
+    themes_dir: &Path,
+    theme: &str,
+    key: &str,
+    spec: &CardSpec,
+    card_css: &str,
+) -> Result<String> {
+    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+
+    // Force the style hook to the live key so the rendered card root is
+    // `space-card--<key>` and the in-progress CSS (which targets that selector)
+    // applies — independent of whatever `style` the editor happened to send.
+    let mut card = spec.clone();
+    card.style = key.to_string();
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card", &card);
+    ctx.insert("sb", &card_preview_sample_sb());
+    let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    // Append the in-progress card CSS after the theme's saved CSS so it overrides
+    // any saved `.space-card--<key>` rules for the same style.
+    Ok(wrap_card_preview_page(key, &card_html, &style_css, &anim_css, card_css))
 }
 
 /// Render the home page's spaces section for the theme editor's live preview: the
@@ -2735,6 +2807,36 @@ mod scope_threading_tests {
         assert!(html.contains("Sample Space"), "preview renders the sample card content");
         // An unknown style errors rather than rendering a blank or wrong card.
         assert!(render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "nope").is_err());
+    }
+
+    #[test]
+    fn render_card_preview_adhoc_uses_given_spec_and_inlines_css() {
+        use crate::render::manifest::{CardSlot, CardRegion, CardSource, CardSpec};
+        // An ad-hoc spec the catalog does NOT contain (key "wip"), so the preview
+        // can only render from the supplied spec — not a saved catalog entry.
+        let spec = CardSpec {
+            style: "ignored".to_string(),
+            corners: false,
+            divider: false,
+            slots: vec![
+                CardSlot { region: CardRegion::Title, source: CardSource::Name, effect: None },
+                CardSlot { region: CardRegion::Body, source: CardSource::Visual, effect: None },
+            ],
+        };
+        let distinctive = ".space-card--wip{outline:7px dashed #ff00aa}";
+        let html = render_card_preview_adhoc(&scaffold_themes_dir(), "vanilla-base", "wip", &spec, distinctive)
+            .expect("ad-hoc preview renders");
+
+        // The card root carries the live key, regardless of the spec's `style`.
+        assert!(html.contains("space-card--wip"), "card root uses the live key, not spec.style");
+        assert!(!html.contains("space-card--ignored"), "spec.style is overridden by the key");
+        // The in-progress CSS is inlined verbatim so the live edit styles the card.
+        assert!(html.contains(distinctive), "the given card CSS is inlined into the preview");
+        // The sample content + theme CSS are present (same self-contained page).
+        assert!(html.contains("Sample Space"), "renders the sample card content");
+        assert!(!html.contains("/static/themes/"), "self-contained (no external static link)");
+        // The goo filter is present for the `custom`-style effect path.
+        assert!(html.contains("id=\"sakka-goo\""), "the goo SVG filter is defined");
     }
 
     #[test]

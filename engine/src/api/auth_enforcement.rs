@@ -95,6 +95,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/themes/{name}/cards/{key}",            auth: Public },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/cards/{key}",            auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}/cards/{key}",            auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/card-preview",           auth: Admin },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },

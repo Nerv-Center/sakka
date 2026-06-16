@@ -229,6 +229,51 @@ pub async fn delete_card(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct CardPreviewRequest {
+    /// The live card-style key — what the rendered card root becomes
+    /// (`space-card--<key>`) and what the CSS targets.
+    key: String,
+    /// The in-progress card structure. `CardSpec` deserialization enforces the
+    /// region/source/effect allowlists, so the preview can never surface a field
+    /// outside the safe set.
+    spec: sakka_content::render::manifest::CardSpec,
+    /// The in-progress card CSS (`.space-card--<key>` rules), inlined after the
+    /// theme's saved CSS so unsaved edits win in the preview.
+    css: String,
+}
+
+/// `POST /api/themes/{name}/card-preview` — render the editor's live preview from
+/// an in-progress `{key, spec, css}`. Unlike the GET catalog tile (which renders
+/// the *saved* style), this renders whatever the editor currently holds, so the
+/// preview updates on every change — including for a brand-new, not-yet-saved
+/// card. Admin-gated (the editor is admin-only; the same restrictive CSP as the
+/// catalog tile keeps the returned page inert: no scripts, only the theme's own
+/// styles/fonts and the inline cover).
+pub async fn card_preview(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    Json(body): Json<CardPreviewRequest>,
+) -> Result<Response, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_card_key(&body.key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_card_preview_adhoc(
+        &themes_dir, &name, &body.key, &body.spec, &body.css,
+    )
+    .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
+
 #[derive(Serialize)]
 pub struct ThemeInfo {
     slug: String,
