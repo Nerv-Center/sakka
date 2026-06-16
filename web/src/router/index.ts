@@ -147,6 +147,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin', ownScroll: true },
   },
   {
+    path: '/admin/themes/:slug/cards/:key',
+    name: 'theme-card-editor',
+    component: () => import('../pages/CardEditorPage.vue'),
+    meta: { requiredRole: 'admin', ownScroll: true },
+  },
+  {
     path: '/admin/themes/:slug',
     name: 'theme-workspace',
     component: () => import('../pages/ThemeDetailPage.vue'),
