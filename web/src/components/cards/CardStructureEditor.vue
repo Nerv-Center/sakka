@@ -1,8 +1,24 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { CARD_REGIONS, CARD_SOURCES, CARD_EFFECTS, type CardSlot } from '@/api/client'
+import OptionSelect, { type SelectOption } from '@/components/ui/OptionSelect.vue'
 
 const props = defineProps<{ slots: CardSlot[] }>()
 const emit = defineEmits<{ 'update:slots': [CardSlot[]] }>()
+
+// Allowlist -> OptionSelect option records. The label IS the value (these are
+// developer-facing field names, not prose), so no friendly mapping is needed.
+const regionOptions = computed<SelectOption[]>(() =>
+  CARD_REGIONS.map(r => ({ value: r, label: r })),
+)
+const sourceOptions = computed<SelectOption[]>(() =>
+  CARD_SOURCES.map(s => ({ value: s, label: s })),
+)
+// '' = no effect. OptionSelect's clearable also yields '' — both map to "none".
+const effectOptions = computed<SelectOption[]>(() => [
+  { value: '', label: 'none' },
+  ...CARD_EFFECTS.map(e => ({ value: e, label: e })),
+])
 
 function updateSlot(index: number, patch: Partial<CardSlot>) {
   const updated = props.slots.map((s, i) => {
@@ -36,48 +52,114 @@ function addSlot() {
 </script>
 
 <template>
-  <div class="card-structure-editor">
+  <div class="flex flex-col gap-1.5">
     <div
       v-for="(slot, i) in slots"
       :key="i"
       data-testid="card-slot"
-      class="slot-row"
+      class="flex items-center gap-2 px-2.5 py-2 rounded-md border border-admin-border bg-admin-surface"
     >
-      <select
-        :value="slot.region"
+      <!-- Region: where in the card this content lands -->
+      <OptionSelect
+        :model-value="slot.region"
+        :options="regionOptions"
+        size="sm"
+        :clearable="false"
         aria-label="Region"
-        @change="updateSlot(i, { region: ($event.target as HTMLSelectElement).value as CardSlot['region'] })"
-      >
-        <option v-for="r in CARD_REGIONS" :key="r" :value="r">{{ r }}</option>
-      </select>
+        @update:model-value="updateSlot(i, { region: $event as CardSlot['region'] })"
+      />
 
-      <select
-        :value="slot.source"
+      <span class="text-[10px] text-admin-muted shrink-0">shows</span>
+
+      <!-- Source: the allowlisted field that fills the region -->
+      <OptionSelect
+        :model-value="slot.source"
+        :options="sourceOptions"
+        size="sm"
+        :clearable="false"
         aria-label="Source"
-        @change="updateSlot(i, { source: ($event.target as HTMLSelectElement).value as CardSlot['source'] })"
-      >
-        <option v-for="s in CARD_SOURCES" :key="s" :value="s">{{ s }}</option>
-      </select>
+        @update:model-value="updateSlot(i, { source: $event as CardSlot['source'] })"
+      />
 
-      <select
-        :value="slot.effect ?? ''"
+      <!-- Effect: optional curated SVG filter (e.g. goo) -->
+      <OptionSelect
+        :model-value="slot.effect ?? ''"
+        :options="effectOptions"
+        size="sm"
+        :clearable="false"
         aria-label="Effect"
-        @change="updateSlot(i, { effect: (($event.target as HTMLSelectElement).value || undefined) as CardSlot['effect'] })"
-      >
-        <option value="">none</option>
-        <option v-for="e in CARD_EFFECTS" :key="e" :value="e">{{ e }}</option>
-      </select>
+        @update:model-value="updateSlot(i, { effect: ($event || undefined) as CardSlot['effect'] })"
+      />
 
-      <button type="button" :disabled="i === 0" @click="moveSlot(i, -1)">up</button>
-      <button type="button" :disabled="i === slots.length - 1" @click="moveSlot(i, 1)">down</button>
-      <button type="button" @click="removeSlot(i)">remove</button>
+      <!-- Reorder + remove -->
+      <div class="ml-auto flex items-center gap-0.5">
+        <button
+          type="button"
+          class="icon-btn"
+          :disabled="i === 0"
+          title="Move up"
+          aria-label="Move up"
+          @click="moveSlot(i, -1)"
+        >
+          <div class="i-carbon-arrow-up text-sm"></div>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          :disabled="i === slots.length - 1"
+          title="Move down"
+          aria-label="Move down"
+          @click="moveSlot(i, 1)"
+        >
+          <div class="i-carbon-arrow-down text-sm"></div>
+        </button>
+        <button
+          type="button"
+          class="icon-btn icon-btn-danger"
+          title="Remove slot"
+          aria-label="Remove slot"
+          @click="removeSlot(i)"
+        >
+          <div class="i-carbon-trash-can text-sm"></div>
+        </button>
+      </div>
     </div>
 
-    <button type="button" class="add-slot" @click="addSlot">Add slot</button>
+    <button
+      type="button"
+      class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-dashed border-admin-border text-xs font-medium text-admin-accent bg-admin-accent-soft/40 hover:bg-admin-accent-soft cursor-pointer transition-colors"
+      @click="addSlot"
+    >
+      <div class="i-carbon-add text-sm"></div>
+      Add slot
+    </button>
   </div>
 </template>
 
 <style scoped>
-.card-structure-editor { display: flex; flex-direction: column; gap: 0.5rem; }
-.slot-row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--admin-muted);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.icon-btn:hover:not(:disabled) {
+  color: var(--admin-fg);
+  background: var(--admin-accent-soft);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.icon-btn-danger:hover:not(:disabled) {
+  color: #dc2626;
+  background: #fef2f2;
+}
 </style>
