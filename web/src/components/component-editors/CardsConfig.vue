@@ -1,7 +1,12 @@
 <script setup lang="ts">
-defineProps<{
+import { ref, watch } from 'vue'
+import { getCardStyles, type CardStyleInfo } from '@/api/client'
+
+const props = defineProps<{
   config: Record<string, string>
   activeGroup: string
+  /** Theme slug — used to load the catalog-driven image_style options. */
+  theme?: string
 }>()
 
 const emit = defineEmits<{
@@ -26,14 +31,21 @@ const BORDERS = [
   { value: 'visible', label: 'Visible', desc: 'Clear border — strong card definition' },
 ]
 
-const IMAGE_STYLES = [
-  { value: 'dominant', label: 'Dominant', desc: 'Large image top, text below — classic blog card' },
-  { value: 'glass', label: 'Glass', desc: 'Image fills card, frosted text overlay' },
-  { value: 'banner', label: 'Banner', desc: 'Compact image strip with gradient fade' },
-  { value: 'tint', label: 'Tint', desc: 'Full image with accent-colored overlay' },
-  { value: 'cutout', label: 'Cutout', desc: 'Circular crop beside text' },
-  { value: 'none', label: 'None', desc: 'Text-only — image hidden even if set' },
-]
+const imageStyles = ref<CardStyleInfo[]>([])
+
+async function loadStyles() {
+  if (!props.theme) {
+    imageStyles.value = []
+    return
+  }
+  try {
+    imageStyles.value = await getCardStyles(props.theme)
+  } catch {
+    imageStyles.value = []
+  }
+}
+
+watch(() => props.theme, loadStyles, { immediate: true })
 </script>
 
 <template>
@@ -93,19 +105,19 @@ const IMAGE_STYLES = [
   <template v-if="activeGroup === 'image'">
     <label class="text-xs font-medium text-admin-fg block mb-2">Image Style</label>
     <p class="text-[10px] text-admin-muted mb-3">Default cover image treatment for cards across the site. Spaces can override per-space.</p>
-    <div class="flex flex-col gap-1.5">
+    <div v-if="imageStyles.length" class="flex flex-col gap-1.5">
       <button
-        v-for="s in IMAGE_STYLES"
-        :key="s.value"
+        v-for="s in imageStyles"
+        :key="s.key"
         class="flex flex-col items-start px-3 py-2 rounded-md border transition-colors cursor-pointer text-left"
-        :class="(config.image_style ?? 'dominant') === s.value
+        :class="(config.image_style ?? imageStyles[0]?.key) === s.key
           ? 'bg-admin-accent-soft border-admin-accent text-admin-accent'
           : 'bg-admin-surface border-admin-border text-admin-fg hover:border-admin-muted'"
-        @click="emit('update', 'image_style', s.value)"
+        @click="emit('update', 'image_style', s.key)"
       >
-        <span class="text-xs font-medium">{{ s.label }}</span>
-        <span class="text-[10px] opacity-70">{{ s.desc }}</span>
+        <span class="text-xs font-medium capitalize">{{ s.key }}</span>
       </button>
     </div>
+    <p v-else class="text-[10px] text-admin-muted">No card styles available for this theme.</p>
   </template>
 </template>

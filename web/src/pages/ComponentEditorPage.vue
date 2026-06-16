@@ -214,6 +214,7 @@ function onCustomVideo(e: Event) {
           :is="editor?.component"
           :config="config"
           :active-group="activeGroup"
+          :theme="themeSlug"
           @update="updateConfig"
         />
 
