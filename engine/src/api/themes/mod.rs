@@ -80,6 +80,29 @@ pub async fn card_style_preview(
 }
 
 #[derive(Serialize)]
+pub struct HomeSpacesPreview {
+    /// The `<section class="home-spaces">` fragment from the real partial.
+    html: String,
+}
+
+/// `GET /api/themes/{name}/home-spaces-preview` — the homepage's spaces section
+/// rendered from the real `home_spaces.html` partial against sample spaces, as an
+/// HTML fragment. The CMS theme editor splices this into its live preview so the
+/// space cards are byte-identical to production — there is no hand-written fixture
+/// left to drift. An unknown theme yields a 404 (the preview falls back to its
+/// static markup), never a broken preview.
+pub async fn home_spaces_preview(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<HomeSpacesPreview>, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_home_spaces_preview(&themes_dir, &name)
+        .map_err(|e| ApiError::not_found(format!("home-spaces preview unavailable: {e}")))?;
+    Ok(Json(HomeSpacesPreview { html }))
+}
+
+#[derive(Serialize)]
 pub struct ThemeInfo {
     slug: String,
     templates: Vec<String>,

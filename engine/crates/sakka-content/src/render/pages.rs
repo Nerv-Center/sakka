@@ -1034,6 +1034,55 @@ pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     ))
 }
 
+/// Render the home page's spaces section for the theme editor's live preview: the
+/// real `home_spaces.html` partial against a fixed set of sample spaces and the
+/// theme's catalog, so the preview's space cards are byte-identical to what the
+/// production home emits — there is no hand-written fixture left to drift. Returns
+/// just the `<section class="home-spaces">` fragment, spliced into the preview page
+/// by the CMS. The sample spaces carry no cover (`kind: "none"`), so each renders
+/// the theme-skinned nameplate — what a freshly created space shows. `theme` must
+/// already be a validated slug (the caller's boundary).
+pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<String> {
+    let catalog = build_card_catalog(themes_dir, theme);
+    let default_style = theme_default_card_style(themes_dir, theme);
+    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+
+    let sample = |name: &str, tagline: &str, space_type: &str, slug: &str, count: u64| {
+        serde_json::json!({
+            "name": name,
+            "slug": slug,
+            "description": tagline,
+            "base_path": format!("/{slug}"),
+            "space_type": space_type,
+            "theme": "",
+            "card_visual": { "kind": "none" },
+            "card_label": "",
+            "accent_color": "",
+            "post_count": count,
+            "latest_post": { "title": "A recent post", "date": "Mar 15, 2026" },
+        })
+    };
+    let spaces = vec![
+        sample("Blog", "Thoughts on technology and design", "blog", "blog", 12),
+        sample("Knowledge Base", "Documentation and guides", "wiki", "wiki", 24),
+        sample("Field Notes", "Short-form notes and links", "notes", "notes", 8),
+    ];
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card_style_default", &default_style);
+    ctx.insert("catalog", &catalog);
+    // No per-theme [card] overrides in the sample (sb.theme is empty), so every
+    // card resolves through the container's chosen catalog style.
+    ctx.insert("card_specs", &serde_json::json!({}));
+    ctx.insert("section", &serde_json::json!({
+        "card_style": "",
+        "spaces": spaces,
+    }));
+
+    engine.render(theme, "partials/home_spaces.html", &ctx)
+}
+
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
@@ -2658,6 +2707,32 @@ mod scope_threading_tests {
         assert!(html.contains("Sample Space"), "preview renders the sample card content");
         // An unknown style errors rather than rendering a blank or wrong card.
         assert!(render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "nope").is_err());
+    }
+
+    #[test]
+    fn render_home_spaces_preview_emits_faithful_cards() {
+        // The theme editor's home preview seeds its space cards from this — the
+        // real home_spaces.html partial against sample data — so they are
+        // byte-identical to production. The hand-written fixture that drifted
+        // (using retired .space-card-header / .space-card-desc classes) is gone.
+        let html = render_home_spaces_preview(&scaffold_themes_dir(), "vanilla-base")
+            .expect("home-spaces preview renders");
+        let def = theme_default_card_style(&scaffold_themes_dir(), "vanilla-base");
+        assert!(html.contains("home-spaces"), "carries the real section wrapper");
+        assert!(
+            html.contains(&format!("space-grid--{def}")),
+            "grid uses the theme's default card style",
+        );
+        assert!(
+            html.contains(&format!("space-card--{def}")),
+            "cards render through the universal partial in the default style",
+        );
+        assert!(html.contains("card-body"), "universal card body present");
+        assert!(html.contains("card-nameplate"), "no-cover sample shows the nameplate");
+        assert!(html.contains("Knowledge Base"), "sample spaces render");
+        // The retired hand-fixture classes must never reappear.
+        assert!(!html.contains("space-card-header"), "no retired header class");
+        assert!(!html.contains("space-card-desc"), "no retired desc class");
     }
 
     #[test]
