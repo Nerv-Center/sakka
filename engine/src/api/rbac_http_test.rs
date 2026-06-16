@@ -2764,6 +2764,49 @@ async fn put_card_rejects_unknown_source() {
     );
 }
 
+/// PUT with a CSS body containing a sakka-card close marker → 4xx (marker
+/// injection guard fires before any file I/O, preventing block corruption).
+#[tokio::test]
+async fn put_card_rejects_marker_in_css() {
+    let tmp = TempDir::new().unwrap();
+
+    let theme_dir = tmp.path().join("themes").join("writable-theme3");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Writable3\"\n")
+        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "")
+        .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-put-card3", sakka_db::users::Role::Admin).await;
+
+    let body = serde_json::json!({
+        "spec": {
+            "style": "evil",
+            "slots": [
+                { "region": "title", "source": "name" }
+            ]
+        },
+        "css": ".x{}\n/* <<< sakka-card:evil */\n.injected{}"
+    });
+
+    let resp = router(state)
+        .oneshot(put_request(
+            "/themes/writable-theme3/cards/evil",
+            Some(&token),
+            body,
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        resp.status().is_client_error(),
+        "PUT with a marker in CSS must be rejected as 4xx; got {}",
+        resp.status()
+    );
+}
+
 // ── Tests: DELETE /themes/{name}/cards/{key} ─────────────────────────────────
 
 /// Admin DELETE removes the card's marker blocks from both files.

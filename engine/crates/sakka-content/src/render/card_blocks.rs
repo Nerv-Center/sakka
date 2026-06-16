@@ -48,6 +48,20 @@ pub fn remove_block(source: &str, open: &str, close: &str) -> String {
     }
 }
 
+/// True if any line of `s` looks like a sakka-card block marker (the TOML
+/// `# >>>/<<< sakka-card:` form or the CSS `/* >>>/<<< sakka-card:` form). Authored
+/// content containing one would corrupt block boundaries on a later edit, so the
+/// write path rejects it.
+pub fn has_card_marker(s: &str) -> bool {
+    s.lines().any(|line| {
+        let t = line.trim();
+        t.starts_with("# >>> sakka-card:")
+            || t.starts_with("# <<< sakka-card:")
+            || t.starts_with("/* >>> sakka-card:")
+            || t.starts_with("/* <<< sakka-card:")
+    })
+}
+
 /// The body between (and excluding) the markers, or None.
 pub fn extract_block(source: &str, open: &str, close: &str) -> Option<String> {
     let (start, end) = block_span(source, open, close)?;
@@ -119,6 +133,13 @@ mod tests {
     #[test]
     fn extract_absent_is_none() {
         assert!(extract_block("nothing", O, C).is_none());
+    }
+
+    #[test]
+    fn detects_card_markers_in_content() {
+        assert!(has_card_marker("a\n/* <<< sakka-card:evil */\nb"));
+        assert!(has_card_marker("# >>> sakka-card:x"));
+        assert!(!has_card_marker(".space-card--x { color: red; }\n.y::before { content: '>>>'; }"));
     }
 }
 

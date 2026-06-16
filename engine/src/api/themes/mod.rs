@@ -117,7 +117,7 @@ pub async fn get_card(
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<CardPayload>, ApiError> {
     validate_slug(&name)?;
-    validate_slug(&key)?;
+    validate_card_key(&key)?;
     let themes_dir = state.project_dir.join("themes");
     let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
         .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
@@ -147,6 +147,12 @@ pub async fn put_card(
     }
     use sakka_content::render::card_blocks;
 
+    if sakka_content::render::card_blocks::has_card_marker(&body.css) {
+        return Err(ApiError::bad_request(
+            "card CSS must not contain editor markers (lines with 'sakka-card:')",
+        ));
+    }
+
     let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
         .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
 
@@ -172,8 +178,9 @@ pub async fn put_card(
         &format!("/* <<< sakka-card:{key} */"),
         body.css.trim(),
     );
-    std::fs::write(&toml_path, toml_out)?;
+    // Write CSS first (unreferenced if TOML write fails = inert rather than broken).
     std::fs::write(&css_path, css_out)?;
+    std::fs::write(&toml_path, toml_out)?;
 
     state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
 
@@ -196,6 +203,7 @@ pub async fn delete_card(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    // Unreference from catalog first (inert orphan CSS beats a broken referenced block).
     if let Ok(s) = std::fs::read_to_string(&toml_path) {
         std::fs::write(
             &toml_path,
