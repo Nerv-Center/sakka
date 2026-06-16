@@ -8,6 +8,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { EDITORS } from '@/components/component-editors'
+import CardStyleLibrary from '@/components/cards/CardStyleLibrary.vue'
 
 const route = useRoute()
 const componentName = route.params.name as string
@@ -217,6 +218,15 @@ function onCustomVideo(e: Event) {
           :theme="themeSlug"
           @update="updateConfig"
         />
+
+        <!-- Style library — tile grid of all [cards.*] styles in the theme,
+             with Edit / Duplicate / New affordances. Cards component only. -->
+        <template v-if="componentName === 'cards'">
+          <div class="cascade-panel">
+            <div class="cascade-title">Style library</div>
+            <CardStyleLibrary :theme="themeSlug" />
+          </div>
+        </template>
 
         <!-- Inheritance — the cascade made visible: every key shows where its
              value comes from, with reset back to the theme/builtin default.
