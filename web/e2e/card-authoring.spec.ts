@@ -1,0 +1,60 @@
+// Card-style authoring: a theme author recreates a Chapter-like card entirely in
+// the CMS — duplicate the built-in `chapter` into a new key, author the look as
+// CSS, save, and confirm it lands in the theme's catalog and persists.
+//
+// Uses the per-worker isolated server (e2e/fixtures.ts): the admin session is
+// pre-authenticated via storageState, and the scaffold ships `vanilla-base`
+// (read-only) — so the test first creates a WRITABLE copy to author into.
+import { test, expect } from './fixtures'
+
+test('author a Chapter-like card, see it in the catalog, and persist it', async ({ page, baseURL }) => {
+  // vanilla-base is the read-only built-in; author into a writable copy.
+  const created = await page.request.post(`${baseURL}/api/themes`, {
+    data: { name: 'cardtest', from: 'vanilla-base' },
+  })
+  expect(created.ok()).toBeTruthy()
+
+  // Duplicate the built-in `chapter` into a fresh key.
+  await page.goto('/_kanri/admin/themes/cardtest/cards/new?from=chapter')
+  // Chapter's structure carried over: eyebrow / body / title.
+  await expect(page.getByTestId('card-slot')).toHaveCount(3)
+
+  await page.getByTestId('card-key').fill('mychapter')
+
+  // Author the look: re-key chapter's CSS to the new style + a verifiable marker.
+  const css = page.getByTestId('card-css')
+  const original = await css.inputValue()
+  expect(original).toContain('space-card--chapter')
+  await css.fill(
+    original.replaceAll('space-card--chapter', 'space-card--mychapter') +
+      '\n/* recreated-chapter-marker */\n.space-card--mychapter { outline: 2px solid #074db1; }',
+  )
+
+  await page.getByRole('button', { name: /^save$/i }).click()
+
+  // A successful save transitions the URL new -> the saved key.
+  await expect(page).toHaveURL(/\/cards\/mychapter$/)
+
+  // It is now in the theme's catalog (the side effect that makes it pickable in Layout).
+  const styles = await (await page.request.get(`${baseURL}/api/themes/cardtest/card-styles`)).json()
+  expect((styles as Array<{ key: string }>).some(s => s.key === 'mychapter')).toBeTruthy()
+
+  // The authored CSS persisted to disk (read it straight back through the API).
+  const card = await (await page.request.get(`${baseURL}/api/themes/cardtest/cards/mychapter`)).json()
+  expect(card.spec.style).toBe('mychapter')
+  expect(card.spec.slots).toHaveLength(3)
+  expect(card.css).toContain('recreated-chapter-marker')
+  expect(card.css).toContain('space-card--mychapter')
+
+  // And a hard reload of the editor restores the persisted state (edit mode).
+  await page.goto('/_kanri/admin/themes/cardtest/cards/mychapter')
+  await expect(page.getByTestId('card-slot')).toHaveCount(3)
+  await expect(page.getByTestId('card-css')).toHaveValue(/recreated-chapter-marker/)
+})
+
+test('the built-in theme is read-only in the card editor', async ({ page }) => {
+  // Authoring into vanilla-base must be blocked (it ships with the engine).
+  await page.goto('/_kanri/admin/themes/vanilla-base/cards/chapter')
+  // A read-only banner is shown and the Save action is disabled.
+  await expect(page.getByText(/read-only/i)).toBeVisible()
+})
