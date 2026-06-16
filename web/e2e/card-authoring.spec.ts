@@ -76,3 +76,54 @@ test('the built-in theme is read-only in the card editor', async ({ page }) => {
   // A read-only banner is shown and the Save action is disabled.
   await expect(page.getByText(/read-only/i)).toBeVisible()
 })
+
+test('the preview frame fits a tall card and shrinks for a short one (no scroll)', async ({ page, baseURL }) => {
+  // The preview frame auto-sizes to the rendered card so it never scrolls. The
+  // trap this guards against: measuring `documentElement.scrollHeight` ratchets —
+  // the root element's scrollHeight is clamped to at least the iframe viewport, so
+  // the frame would grow for a tall card but never shrink back for a short one,
+  // leaving a tall frame wrapped around a short card (the scroll-overflow the user
+  // hit). We measure the body instead; this proves the frame tracks both ways.
+  const created = await page.request.post(`${baseURL}/api/themes`, {
+    data: { name: 'cardsizetest', from: 'vanilla-base' },
+  })
+  expect(created.ok()).toBeTruthy()
+
+  await page.goto('/_kanri/admin/themes/cardsizetest/cards/new?from=chapter')
+  await expect(page.getByTestId('card-slot')).toHaveCount(3)
+
+  // Open the Size panel (the normal layout — one .card-frame — renders the preview).
+  // `exact` so the activity-bar "Size" button isn't confused with the back-button
+  // breadcrumb, whose name (the theme) can contain "size" as a substring.
+  await page.getByRole('button', { name: 'Size', exact: true }).click()
+
+  // Reads the live frame + iframe-content geometry. The srcdoc is same-origin, so
+  // the body's true content height is readable from the parent document.
+  const geom = () =>
+    page.evaluate(() => {
+      const frame = document.querySelector('.card-frame') as HTMLElement | null
+      const iframe = document.querySelector('.card-iframe') as HTMLIFrameElement | null
+      const body = iframe?.contentDocument?.body
+      return {
+        frameH: frame ? Math.round(frame.getBoundingClientRect().height) : 0,
+        contentH: body ? body.scrollHeight : 0,
+        iframeClientH: iframe ? iframe.clientHeight : 0,
+      }
+    })
+
+  // Portrait (3:4): a tall card. The frame must grow to wrap it with no overflow.
+  await page.getByRole('button', { name: /Portrait/ }).click()
+  await expect.poll(async () => (await geom()).frameH, { timeout: 5000 }).toBeGreaterThan(450)
+  const portrait = await geom()
+  // No overflow: the content fits inside the iframe viewport (the +8 buffer means
+  // contentH is never larger than the frame).
+  expect(portrait.contentH).toBeLessThanOrEqual(portrait.iframeClientH + 1)
+
+  // Landscape (16:9): a short card. The frame must SHRINK back — the ratchet bug
+  // would have kept it at the portrait height with the card stranded in empty space.
+  await page.getByRole('button', { name: /Landscape/ }).click()
+  await expect.poll(async () => (await geom()).frameH, { timeout: 5000 }).toBeLessThan(400)
+  const landscape = await geom()
+  expect(landscape.frameH).toBeLessThan(portrait.frameH - 100)
+  expect(landscape.contentH).toBeLessThanOrEqual(landscape.iframeClientH + 1)
+})

@@ -89,6 +89,33 @@ const previewCss = computed(() =>
 const previewHtml = ref('')
 const previewError = ref('')
 
+// The preview frame auto-sizes to the rendered card so it never scrolls. The card
+// height varies with the aspect ratio + content, so a fixed frame would clip a
+// portrait card or scroll a tall one. The srcdoc is same-origin, so we read its
+// content height on load (and once more after layout settles).
+const previewHeight = ref(420)
+function onPreviewLoad(e: Event) {
+  const iframe = e.target as HTMLIFrameElement | null
+  const measure = () => {
+    try {
+      const body = iframe?.contentDocument?.body
+      if (!body) return
+      // Measure the BODY, not documentElement: the root element's scrollHeight is
+      // clamped to at least the iframe's own viewport height, so sizing the frame
+      // from it ratchets — the frame could grow but never shrink (a short card
+      // after a tall one would keep the tall frame). The body is auto-height, so
+      // it reports the true content height in both directions.
+      const h = body.scrollHeight
+      if (h > 0) previewHeight.value = Math.min(700, Math.max(180, h + 8))
+    } catch { /* cross-origin — never for srcdoc, but stay safe */ }
+  }
+  // Layout settles in stages (inlined CSS, then aspect-ratio media): measure on
+  // load, next frame, and once more after a beat to catch the final height.
+  measure()
+  requestAnimationFrame(measure)
+  setTimeout(measure, 150)
+}
+
 // When a real key is typed (or changed), rewrite the Style CSS selectors from the
 // key they currently target to the new one, so the rules keep matching the card
 // the preview renders. Only fires for a non-empty key — a blank card keeps the
@@ -355,11 +382,11 @@ function updateSlots(s: CardSlot[]) {
             />
           </div>
           <div class="style-prev preview-canvas">
-            <div class="card-frame">
+            <div class="card-frame" :style="{ height: previewHeight + 'px' }">
               <!-- theme-token-allow: card renders on a literal white canvas -->
               <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
                    (default-src 'none', no script-src) blocks scripts regardless. -->
-              <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" title="Card preview" class="card-iframe"></iframe>
+              <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" title="Card preview" class="card-iframe" @load="onPreviewLoad"></iframe>
               <div v-if="!previewHtml" class="card-placeholder">{{ previewError || 'Rendering preview…' }}</div>
             </div>
             <div class="prev-note prev-note--live"><span class="live-dot"></span>live preview</div>
@@ -368,11 +395,11 @@ function updateSlots(s: CardSlot[]) {
 
         <!-- STRUCTURE / SIZE / EFFECTS: constrained card, checkerboard canvas -->
         <div v-else class="preview-canvas">
-          <div class="card-frame">
+          <div class="card-frame" :style="{ height: previewHeight + 'px' }">
             <!-- theme-token-allow: card renders on a literal white canvas -->
             <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
                  (default-src 'none', no script-src) blocks scripts regardless. -->
-            <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" title="Card preview" class="card-iframe"></iframe>
+            <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" title="Card preview" class="card-iframe" @load="onPreviewLoad"></iframe>
             <div v-if="!previewHtml" class="card-placeholder">{{ previewError || 'Rendering preview…' }}</div>
             <!-- Region overlay: labels the selected zone's region on the card -->
             <div
@@ -434,8 +461,9 @@ function updateSlots(s: CardSlot[]) {
   position: relative;
   width: 360px;
   max-width: 100%;
-  height: 420px;
+  min-height: 180px;
   max-height: 100%;
+  transition: height 0.12s ease;
   border-radius: 10px;
   box-shadow: 0 2px 12px rgba(16, 18, 29, 0.16);
   background: #fff;
