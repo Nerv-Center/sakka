@@ -1,0 +1,64 @@
+import { describe, it, expect } from 'vitest'
+import {
+  composeCardCss, splitCardCss, buildDimensionsBlock, DEFAULT_DIMENSIONS,
+  type CardDimensions,
+} from './dimensionsCss'
+
+describe('dimensionsCss', () => {
+  it('composes user CSS + a clearly-marked managed block', () => {
+    const dims: CardDimensions = { ratioW: 16, ratioH: 9, density: 'spacious' }
+    const out = composeCardCss('.space-card--x { color: red; }', dims, 'x')
+    expect(out).toContain('.space-card--x { color: red; }')
+    expect(out).toContain('/* sakka:dimensions */')
+    expect(out).toContain('/* /sakka:dimensions */')
+    expect(out).toContain('.space-card--x .card-media { aspect-ratio: 16/9; }')
+    expect(out).toContain('--card-min: 24rem')
+    // The user CSS precedes the managed block.
+    expect(out.indexOf('color: red')).toBeLessThan(out.indexOf('sakka:dimensions'))
+  })
+
+  it('round-trips dimensions through compose → split losslessly', () => {
+    const cases: CardDimensions[] = [
+      { ratioW: 1, ratioH: 1, density: 'compact' },
+      { ratioW: 16, ratioH: 9, density: 'comfortable' },
+      { ratioW: 3, ratioH: 4, density: 'spacious' },
+      { ratioW: 21, ratioH: 9, density: 'comfortable' }, // arbitrary custom ratio
+    ]
+    for (const dims of cases) {
+      const css = composeCardCss('.space-card--k { font-weight: 600; }', dims, 'k')
+      const split = splitCardCss(css)
+      expect(split.dimensions).toEqual(dims)
+      // The hand-written CSS survives, the managed block is stripped from it.
+      expect(split.userCss).toContain('font-weight: 600')
+      expect(split.userCss).not.toContain('sakka:dimensions')
+      expect(split.userCss).not.toContain('aspect-ratio')
+    }
+  })
+
+  it('leaves legacy CSS (no managed block) untouched, defaults the dimensions', () => {
+    const legacy = '.space-card--chapter { background: #e7e1d2; }\n.space-card--chapter .card-title { position: absolute; }'
+    const split = splitCardCss(legacy)
+    expect(split.dimensions).toEqual(DEFAULT_DIMENSIONS)
+    // No marker present → the full CSS is the user's, byte-for-byte (trailing ws aside).
+    expect(split.userCss).toBe(legacy)
+  })
+
+  it('save → load → re-save is idempotent (Style CSS is not duplicated)', () => {
+    const dims: CardDimensions = { ratioW: 3, ratioH: 4, density: 'comfortable' }
+    const first = composeCardCss('.space-card--k { color: blue; }', dims, 'k')
+    const reloaded = splitCardCss(first)
+    const second = composeCardCss(reloaded.userCss, reloaded.dimensions, 'k')
+    // A second round-trip yields the same managed-block output and a single
+    // copy of the user CSS — no accumulation.
+    expect(second).toBe(first)
+    expect(second.match(/sakka:dimensions \*\//g)).toHaveLength(2) // BEGIN + END once each
+    expect(second.match(/color: blue/g)).toHaveLength(1)
+  })
+
+  it('buildDimensionsBlock keys the selector to the card', () => {
+    const block = buildDimensionsBlock({ ratioW: 1, ratioH: 1, density: 'compact' }, 'mychapter')
+    expect(block).toContain('.space-card--mychapter .card-media')
+    expect(block).toContain('--card-min: 14rem')
+    expect(block).toContain('density: compact')
+  })
+})

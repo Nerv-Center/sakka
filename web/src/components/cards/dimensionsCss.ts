@@ -1,0 +1,95 @@
+// The dimensions ↔ CSS bridge.
+//
+// The Size panel (aspect ratio + density) and the Style panel (hand-written
+// CSS) must never clobber each other. They live in one stored `css` string,
+// so we keep the Size output in a clearly-marked managed block:
+//
+//   /* sakka:dimensions */
+//   .space-card--<key> .card-media { aspect-ratio: 16/9; }
+//   .space-card--<key> { --card-min: 18rem; }
+//   /* /sakka:dimensions */
+//
+// composeCardCss(userCss, dims, key)  — user CSS + the managed block (for save)
+// splitCardCss(storedCss)             — { userCss, dimensions } (for load)
+//
+// The round-trip is lossless for the managed block: whatever splitCardCss
+// pulls out, composeCardCss can regenerate from the structured dimensions.
+
+import type { CardDimensions, DensityKey } from './CardDimensions.vue'
+
+export type { CardDimensions }
+
+export const DEFAULT_DIMENSIONS: CardDimensions = {
+  ratioW: 1,
+  ratioH: 1,
+  density: 'comfortable',
+}
+
+const BEGIN = '/* sakka:dimensions */'
+const END = '/* /sakka:dimensions */'
+
+/** Density → the responsive min card-width floor (a rem string). */
+const DENSITY_MIN: Record<DensityKey, string> = {
+  compact: '14rem',
+  comfortable: '18rem',
+  spacious: '24rem',
+}
+
+/** Build just the managed dimensions block for a card key. */
+export function buildDimensionsBlock(dims: CardDimensions, key: string): string {
+  const sel = `.space-card--${key}`
+  const min = DENSITY_MIN[dims.density] ?? DENSITY_MIN.comfortable
+  return [
+    BEGIN,
+    `${sel} .card-media { aspect-ratio: ${dims.ratioW}/${dims.ratioH}; }`,
+    // --card-min is the responsive grid floor (consumed where the grid template
+    // reads it); exposing it as a custom property keeps it a floor, not a fixed
+    // width. The density label is recorded so split-on-load can recover it.
+    `${sel} { --card-min: ${min}; } /* density: ${dims.density} */`,
+    END,
+  ].join('\n')
+}
+
+/** Compose the persisted CSS = user CSS + the managed dimensions block. */
+export function composeCardCss(userCss: string, dims: CardDimensions, key: string): string {
+  const trimmed = userCss.replace(/\s+$/, '')
+  const block = buildDimensionsBlock(dims, key)
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`
+}
+
+/** Escape a string for use inside a RegExp. */
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Split stored CSS into the hand-written part and the recovered dimensions.
+ * The managed block (between the BEGIN/END markers) is removed from userCss
+ * and parsed back into a CardDimensions. When no block is present (legacy CSS
+ * authored before Size existed), userCss is returned untouched and dimensions
+ * fall back to the defaults — so existing cards load cleanly.
+ */
+export function splitCardCss(storedCss: string): { userCss: string; dimensions: CardDimensions } {
+  const blockRe = new RegExp(`${escapeRe(BEGIN)}[\\s\\S]*?${escapeRe(END)}`, 'g')
+  const match = storedCss.match(blockRe)
+
+  const dimensions: CardDimensions = { ...DEFAULT_DIMENSIONS }
+  if (match && match[0]) {
+    const block = match[0]
+    // aspect-ratio: W/H
+    const ar = block.match(/aspect-ratio:\s*([0-9.]+)\s*\/\s*([0-9.]+)/)
+    if (ar) {
+      const w = Number(ar[1])
+      const h = Number(ar[2])
+      if (Number.isFinite(w) && w > 0) dimensions.ratioW = Math.round(w)
+      if (Number.isFinite(h) && h > 0) dimensions.ratioH = Math.round(h)
+    }
+    // density recorded in the trailing comment
+    const den = block.match(/density:\s*(compact|comfortable|spacious)/)
+    if (den && den[1]) dimensions.density = den[1] as DensityKey
+  }
+
+  // Remove the managed block(s) from the user-facing CSS, then tidy blank tails.
+  const userCss = storedCss.replace(blockRe, '').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '')
+  return { userCss, dimensions }
+}
