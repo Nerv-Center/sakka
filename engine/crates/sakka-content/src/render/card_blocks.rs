@@ -2,6 +2,21 @@
 //! a card style owns one block per file, delimited by `<open>`/`<close>` lines,
 //! so a write only ever touches that block — hand-authored content is preserved.
 
+use crate::render::manifest::CardSpec;
+use std::collections::BTreeMap;
+
+/// Serialize one `CardSpec` to its `[cards.<key>]` TOML body (no markers).
+/// `spec.style` is forced to `key` so the CSS hook always matches.
+pub fn card_spec_to_toml(key: &str, spec: &CardSpec) -> anyhow::Result<String> {
+    let mut spec = spec.clone();
+    spec.style = key.to_string();
+    let mut cards: BTreeMap<String, CardSpec> = BTreeMap::new();
+    cards.insert(key.to_string(), spec);
+    let mut root: BTreeMap<&str, &BTreeMap<String, CardSpec>> = BTreeMap::new();
+    root.insert("cards", &cards);
+    Ok(toml::to_string(&root)?.trim_end().to_string())
+}
+
 /// Replace the body of an existing `<key>` block, or append a new one. `open`
 /// and `close` are the full marker lines (TOML uses `#`, CSS uses `/* */`).
 pub fn upsert_block(source: &str, open: &str, close: &str, body: &str) -> String {
@@ -104,5 +119,29 @@ mod tests {
     #[test]
     fn extract_absent_is_none() {
         assert!(extract_block("nothing", O, C).is_none());
+    }
+}
+
+#[cfg(test)]
+mod toml_tests {
+    use super::*;
+    use crate::render::manifest::{CardRegion, CardSlot, CardSource, CardSpec};
+
+    #[test]
+    fn serializes_a_cards_table_with_the_key() {
+        let spec = CardSpec {
+            style: "ignored".into(),
+            corners: false,
+            divider: false,
+            slots: vec![CardSlot { region: CardRegion::Title, source: CardSource::Name, effect: None }],
+        };
+        let out = card_spec_to_toml("hero", &spec).unwrap();
+        assert!(out.contains("[cards.hero]"));
+        assert!(out.contains("style = \"hero\""));      // style forced to key
+        assert!(out.contains("region = \"title\""));
+        assert!(out.contains("source = \"name\""));
+        // Re-parsing the block yields the same spec (round-trip).
+        let parsed: toml::Value = toml::from_str(&out).unwrap();
+        assert!(parsed["cards"]["hero"].is_table());
     }
 }

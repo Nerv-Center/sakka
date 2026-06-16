@@ -987,6 +987,16 @@ pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> 
         .collect()
 }
 
+/// The CSS block an authored/built-in card style owns in `static/style.css`,
+/// or an empty string if the style has no marker block (e.g. an inline-only style).
+pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-card:{key} */");
+    let close = format!("/* <<< sakka-card:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
 /// A self-contained sample cover (an inline gradient) so preview tiles need no
 /// media fixture and every theme renders comparably.
 const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
@@ -2787,5 +2797,12 @@ mod scope_threading_tests {
             let block = extract_block(&css, &copen, &cclose).unwrap_or_default();
             assert!(block.contains(&format!(".space-card--{key}")), "{key} css block");
         }
+    }
+
+    #[test]
+    fn read_card_css_returns_the_marker_block() {
+        let css = read_card_css(&scaffold_themes_dir(), "vanilla-base", "chapter");
+        assert!(css.contains(".space-card--chapter"));
+        assert!(read_card_css(&scaffold_themes_dir(), "vanilla-base", "nope").is_empty());
     }
 }
