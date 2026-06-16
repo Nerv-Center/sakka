@@ -2772,4 +2772,20 @@ mod scope_threading_tests {
         assert!(u.contains("space-grid--dominant"), "unknown style falls back to the default");
         assert!(!u.contains("space-grid--nope"), "the unknown class is not emitted");
     }
+
+    #[test]
+    fn builtin_card_styles_are_marker_wrapped() {
+        use crate::render::card_blocks::extract_block;
+        let toml = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/theme.toml")).unwrap();
+        let css = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/static/style.css")).unwrap();
+        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+            let topen = format!("# >>> sakka-card:{key}");
+            let tclose = format!("# <<< sakka-card:{key}");
+            assert!(extract_block(&toml, &topen, &tclose).is_some(), "{key} toml block");
+            let copen = format!("/* >>> sakka-card:{key} */");
+            let cclose = format!("/* <<< sakka-card:{key} */");
+            let block = extract_block(&css, &copen, &cclose).unwrap_or_default();
+            assert!(block.contains(&format!(".space-card--{key}")), "{key} css block");
+        }
+    }
 }

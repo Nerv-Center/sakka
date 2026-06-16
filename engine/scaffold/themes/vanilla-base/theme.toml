@@ -80,6 +80,7 @@ borders = "hairline"
 # Named CardSpec catalog for the home grid's uniform card styles.
 # Each entry defines the slot layout for one section-level card_style value.
 # Picked by home_spaces.html via catalog[section.card_style].
+# >>> sakka-card:dominant
 [cards.dominant]
 style = "dominant"
 slots = [
@@ -90,7 +91,9 @@ slots = [
   { region = "footer",  source = "post_count" },
   { region = "footer",  source = "space_type" },
 ]
+# <<< sakka-card:dominant
 
+# >>> sakka-card:glass
 [cards.glass]
 style = "glass"
 slots = [
@@ -100,7 +103,9 @@ slots = [
   { region = "footer", source = "post_count" },
   { region = "footer", source = "space_type" },
 ]
+# <<< sakka-card:glass
 
+# >>> sakka-card:chapter
 [cards.chapter]
 style = "chapter"
 slots = [
@@ -108,7 +113,9 @@ slots = [
   { region = "body",    source = "visual" },
   { region = "title",   source = "name" },
 ]
+# <<< sakka-card:chapter
 
+# >>> sakka-card:minimal
 [cards.minimal]
 style = "minimal"
 slots = [
@@ -118,9 +125,11 @@ slots = [
   { region = "footer", source = "post_count" },
   { region = "footer", source = "space_type" },
 ]
+# <<< sakka-card:minimal
 
 # The goo poster: the name sits over the face as a gooey title (effect = goo,
 # fused by the #sakka-goo filter). The completed home of the old card_custom goo.
+# >>> sakka-card:custom
 [cards.custom]
 style = "custom"
 slots = [
@@ -130,3 +139,4 @@ slots = [
   { region = "footer", source = "post_count" },
   { region = "footer", source = "space_type" },
 ]
+# <<< sakka-card:custom

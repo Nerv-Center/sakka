@@ -462,6 +462,7 @@ main {
 .space-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
 .space-card[data-type="blog"] { border-top-color: var(--accent); }
 
+/* >>> sakka-card:dominant */
 /* ── Dominant card (catalog card_style="standard", style="dominant") ───────
    Rendered by the universal partial: the space's face as a 12rem image band
    with a soft bleed into a text block (kicker / name / blurb); the footer pair
@@ -603,9 +604,11 @@ main {
 .space-card--dominant .card-body[data-face="none"] ~ .card-title,
 .space-card--dominant .card-body[data-face="none"] ~ .card-desc { display: none; }
 .space-card--dominant .card-body[data-face="none"] ~ .card-footer { padding-top: 0.6rem; }
+/* <<< sakka-card:dominant */
 
 
 
+/* >>> sakka-card:minimal */
 /* ── Minimal card (catalog card_style="minimal") ──────────────────────────
    Text-only rows rendered by the universal partial: optional kicker, name,
    blurb, and the footer pair (count left, type right) on the last grid row.
@@ -657,6 +660,7 @@ main {
 .space-card--minimal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
 .space-card--minimal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:minimal */
 
 /* Animation face container — the universal card partial emits
    .card-media.feature-anim.fx-<id> for the card_animation face; the .fx-<id>
@@ -668,6 +672,7 @@ main {
     background: var(--card-bg, #111);
 }
 
+/* >>> sakka-card:glass */
 /* ── Gallery card (catalog card_style="gallery", style="glass") ────────────
    Rendered by the universal partial: the space's face fills the tile (.card-body)
    with a frosted panel of name / desc / count over it; the type sits as a pill at
@@ -757,7 +762,9 @@ main {
 .space-card--glass[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--glass[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
 .space-card--glass:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:glass */
 
+/* >>> sakka-card:custom */
 /* ── Custom card (catalog card_style="custom") — the goo poster ───────────
    The space's face fills a 3:4 poster; the name sits top-left as a gooey title
    (the .card-fx-goo effect fuses the per-line white boxes via the #sakka-goo
@@ -833,6 +840,7 @@ main {
 .space-card--custom[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--custom[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
 .space-card--custom:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:custom */
 
 /* ── The goo effect (CardEffect::Goo) ─────────────────────────────────────
    A slot with effect=goo (card.html nests .card-fx-goo inside the slot span)
@@ -848,6 +856,7 @@ main {
     filter: url(#sakka-goo);
 }
 
+/* >>> sakka-card:chapter */
 /* ── Chapter card (catalog card_style="chapter") ──────────────────────────
    A framed panel rendered by the universal CardSpec partial: an optional kicker
    (.card-eyebrow <- card_label), the space's face in a square media frame
@@ -953,6 +962,7 @@ main {
 .space-card--chapter:hover .card-body[data-face="none"] .card-nameplate {
     background: color-mix(in srgb, #000 6%, var(--card-bg));
 }
+/* <<< sakka-card:chapter */
 
 
 /* Post */
