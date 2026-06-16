@@ -2563,6 +2563,102 @@ async fn space_invitations_create_space_admin_reaches_handler() {
     );
 }
 
+// ── Tests: GET /themes/{name}/cards/{key} ─────────────────────────────────────
+
+/// Public endpoint returns the card's `CardSpec` and its CSS block for an
+/// existing card style. No authentication required.
+#[tokio::test]
+async fn get_card_returns_spec_and_css() {
+    let tmp = TempDir::new().unwrap();
+
+    // Seed a minimal theme with a `chapter` card entry and its CSS marker block.
+    let theme_dir = tmp.path().join("themes").join("fixture-theme");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+
+    // Minimal theme.toml with a [cards.chapter] entry (style field is required).
+    std::fs::write(
+        theme_dir.join("theme.toml"),
+        concat!(
+            "name = \"Fixture\"\n",
+            "\n",
+            "[cards.chapter]\n",
+            "style = \"chapter\"\n",
+            "slots = [\n",
+            "  { region = \"eyebrow\", source = \"card_label\" },\n",
+            "  { region = \"body\",    source = \"visual\" },\n",
+            "  { region = \"title\",   source = \"name\" },\n",
+            "]\n",
+        ),
+    )
+    .expect("write theme.toml");
+
+    // Minimal style.css with the chapter sakka-card marker block.
+    std::fs::write(
+        theme_dir.join("static").join("style.css"),
+        concat!(
+            "/* >>> sakka-card:chapter */\n",
+            ".space-card--chapter { display: block; }\n",
+            "/* <<< sakka-card:chapter */\n",
+        ),
+    )
+    .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let resp = app
+        .oneshot(get_request(
+            "/themes/fixture-theme/cards/chapter",
+            None, // Public endpoint — no auth required
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK, "get_card must return 200 for a known card style");
+
+    let body = body_bytes(resp).await;
+    let parsed: serde_json::Value = serde_json::from_slice(&body).expect("response must be valid JSON");
+
+    assert_eq!(
+        parsed["spec"]["style"].as_str(),
+        Some("chapter"),
+        "spec.style must be \"chapter\"; got: {}",
+        parsed["spec"]["style"]
+    );
+
+    let css = parsed["css"].as_str().expect("css field must be a string");
+    assert!(
+        css.contains(".space-card--chapter"),
+        "css must contain the chapter card selector; got: {css:?}"
+    );
+}
+
+/// Unknown card key → 404.
+#[tokio::test]
+async fn get_card_unknown_key_gets_404() {
+    let tmp = TempDir::new().unwrap();
+
+    // Theme dir with no cards in its manifest.
+    let theme_dir = tmp.path().join("themes").join("empty-theme");
+    std::fs::create_dir_all(&theme_dir).expect("create theme dir");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"Empty\"\n")
+        .expect("write theme.toml");
+
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+
+    let resp = app
+        .oneshot(get_request("/themes/empty-theme/cards/nonexistent", None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::NOT_FOUND,
+        "get_card must return 404 for an unknown card key"
+    );
+}
+
 /// GET /spaces/{space}/invitations by a space-admin → 200 (handler runs).
 #[tokio::test]
 async fn space_invitations_list_space_admin_gets_200() {

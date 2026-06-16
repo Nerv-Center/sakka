@@ -987,6 +987,11 @@ pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> 
         .collect()
 }
 
+/// One card style's `CardSpec` from the theme's `[cards.*]` catalog, or None.
+pub fn theme_card_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<CardSpec> {
+    build_card_catalog(themes_dir, theme).remove(key)
+}
+
 /// The CSS block an authored/built-in card style owns in `static/style.css`,
 /// or an empty string if the style has no marker block (e.g. an inline-only style).
 pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {

@@ -92,6 +92,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/card-styles",          auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/card-styles/{style}/preview", auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/home-spaces-preview",  auth: Public },
+    RoutePolicy { method: Method::GET,  path: "/themes/{name}/cards/{key}",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },

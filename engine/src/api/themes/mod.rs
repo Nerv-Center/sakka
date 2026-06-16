@@ -103,6 +103,29 @@ pub async fn home_spaces_preview(
 }
 
 #[derive(Serialize)]
+pub struct CardPayload {
+    /// The card's structure (the `[cards.<key>]` CardSpec).
+    spec: sakka_content::render::manifest::CardSpec,
+    /// The card's CSS block (`.space-card--<key>` rules), or "" if none.
+    css: String,
+}
+
+/// `GET /api/themes/{name}/cards/{key}` — a card style's structure + CSS, for the
+/// editor. 404 if the theme's catalog has no such style.
+pub async fn get_card(
+    State(state): State<Arc<AppState>>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<CardPayload>, ApiError> {
+    validate_slug(&name)?;
+    validate_slug(&key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
+        .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
+    let css = sakka_content::render::pages::read_card_css(&themes_dir, &name, &key);
+    Ok(Json(CardPayload { spec, css }))
+}
+
+#[derive(Serialize)]
 pub struct ThemeInfo {
     slug: String,
     templates: Vec<String>,
