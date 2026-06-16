@@ -60,6 +60,9 @@ export default defineConfig({
     'i-carbon-fit-to-screen',
     'i-carbon-touch-interaction',
     'i-carbon-movement',
+    // Card editor panel-rail icons (applied via dynamic :class in UiEditor)
+    'i-carbon-list-boxes',
+    'i-carbon-magic-wand-filled',
     // Media type icons (applied via dynamic :class from mediaTypes.ts)
     'i-carbon-video',
     'i-carbon-music',
