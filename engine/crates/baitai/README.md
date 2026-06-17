@@ -1,12 +1,12 @@
-# sakka-convert
+# baitai
 
 Standalone media encoder worker for Sakka. Polls a Sakka instance over HTTP
-for AVIF/JXL conversion jobs, encodes them using the built-in `sakka-media`
+for AVIF/JXL/video encoding jobs, encodes them using the built-in `sakka-media`
 encoders, and uploads the produced variants back. It never touches Sakka's
-database or storage directly — pure HTTP over the versioned `/api/v1/convert`
-contract, authenticated with a `convert`-scoped API token.
+database or storage directly — pure HTTP over the versioned `/api/v1/baitai`
+contract, authenticated with a `baitai`-scoped API token.
 
-If no worker is running, heavy variants (AVIF, JXL) simply wait in the queue;
+If no worker is running, heavy variants (AVIF, JXL, video) simply wait in the queue;
 Sakka itself only ever produces WebP inline.
 
 ## Architecture
@@ -16,7 +16,7 @@ Sakka itself only ever produces WebP inline.
             │
             ▼
     ┌───────────────┐          ┌─────────────────────┐
-    │ Sakka server  │◄─────────│  sakka-convert      │
+    │ Sakka server  │◄─────────│  baitai             │
     │               │  HTTP    │  (this binary)      │
     │ WebP inline   │◄─────────│                     │
     │ AVIF/JXL      │  poll +  │  sakka-media        │
@@ -25,8 +25,8 @@ Sakka itself only ever produces WebP inline.
 ```
 
 **No-DB / no-storage invariant.** The worker holds no credentials to Sakka's
-database or backing storage. It authenticates with a single `convert`-scoped
-API token that is only valid on the `/api/v1/convert/*` endpoints. It cannot
+database or backing storage. It authenticates with a single `baitai`-scoped
+API token that is only valid on the `/api/v1/baitai/*` endpoints. It cannot
 read or write arbitrary paths — variant upload destinations are derived
 server-side from the job record; the worker only supplies the bytes.
 
@@ -37,33 +37,34 @@ server-side from the job record; the worker only supplies the bytes.
 - **JXL:** prefers the optional `cjxl` (libjxl) CLI if on `PATH`, with a
   pure-Rust `zune-jpegxl` fallback — so JXL works with no external dependency,
   but installing `cjxl` yields better output.
-- **Video transcoding:** not supported in this version. Video jobs will be
-  rejected with an error; they will be retried up to three times and then
-  marked `failed`.
+- **Video transcoding:** `ffmpeg` must be on `PATH`. Video jobs normalize the
+  source to a web-safe MP4/H.264 baseline, optimize at a configurable CRF,
+  optionally emit an AV1 variant, and optionally cap resolution. Without
+  `ffmpeg`, video jobs fail (retried up to three times, then marked `failed`).
 
 ## Building
 
 ```sh
-cargo build -p sakka-convert --release
-# binary at: target/release/sakka-convert
+cargo build -p baitai --release
+# binary at: target/release/baitai
 ```
 
 Or run directly from the workspace during development:
 
 ```sh
-cargo run -p sakka-convert -- --sakka-url http://localhost:4444/api --token <convert-token>
+cargo run -p baitai -- --sakka-url http://localhost:4444/api --token <baitai-token>
 ```
 
-## Minting a convert token
+## Minting a baitai token
 
-Only admins can mint `convert`-scoped tokens. Use your admin session cookie
+Only admins can mint `baitai`-scoped tokens. Use your admin session cookie
 or an existing admin API token:
 
 ```sh
 curl -X POST http://localhost:4444/api/auth/tokens \
   -H 'content-type: application/json' \
   --cookie 'sakka_session=<your-session-cookie>' \
-  -d '{"name":"local-encoder","scope":"convert"}'
+  -d '{"name":"local-encoder","scope":"baitai"}'
 ```
 
 Copy the raw `token` value from the response — Sakka stores only the hash, so
@@ -75,9 +76,9 @@ Tokens** once that surface is wired for scope selection.
 ## Running the worker
 
 ```sh
-sakka-convert \
+baitai \
   --sakka-url http://HOST:PORT/api \
-  --token <convert-scoped-token> \
+  --token <baitai-scoped-token> \
   --jobs 2 \
   --poll-interval 5
 ```
@@ -90,7 +91,7 @@ next claimable job, encodes it, and reports progress/completion back.
 | Flag              | Env var                | Default | Description                                             |
 |-------------------|------------------------|---------|---------------------------------------------------------|
 | `--sakka-url`     | `SAKKA_URL`            | —       | API base URL. Job paths are joined onto this.           |
-| `--token`         | `SAKKA_CONVERT_TOKEN`  | —       | A `convert`-scoped API token (required).                |
+| `--token`         | `SAKKA_BAITAI_TOKEN`   | —       | A `baitai`-scoped API token (required).                 |
 | `--jobs`          | —                      | `2`     | Number of concurrent encode threads.                    |
 | `--poll-interval` | —                      | `5`     | Seconds to wait between polls when the queue is empty.  |
 
@@ -114,15 +115,15 @@ python devrun.py
 # 2. In the Sakka admin UI:
 #    Settings > Media > enable AVIF (and optionally JXL).
 
-# 3. Mint a convert token (admin session required)
+# 3. Mint a baitai token (admin session required)
 curl -X POST http://localhost:4444/api/auth/tokens \
   -H 'content-type: application/json' \
   --cookie 'sakka_session=<your-session-cookie>' \
-  -d '{"name":"local-encoder","scope":"convert"}'
+  -d '{"name":"local-encoder","scope":"baitai"}'
 # -> copy the returned "token" value
 
 # 4. Start the worker
-cargo run -p sakka-convert -- \
+cargo run -p baitai -- \
   --sakka-url http://localhost:4444/api \
   --token <token-from-step-3> \
   --jobs 1 \
@@ -144,9 +145,7 @@ without any external tool.
 
 ## What is NOT in this version
 
-- **Video transcoding** — `VideoKind` is present in the wire contract but
-  the worker rejects video jobs. Video support is planned for Increment 2.
-- **Admin queue page** — the `convert_jobs` table is queryable but no UI
+- **Admin queue page** — the `baitai_jobs` table is queryable but no UI
   surfaces it yet.
 - **Content negotiation** — the server always serves the original; browsers
   receive AVIF/JXL based on their own Accept header handling once the variant

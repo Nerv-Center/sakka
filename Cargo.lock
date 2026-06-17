@@ -414,6 +414,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "baitai"
+version = "1.0.0-rc.11"
+dependencies = [
+ "anyhow",
+ "baitai-types",
+ "clap",
+ "image",
+ "sakka-media",
+ "ureq 3.3.0",
+]
+
+[[package]]
+name = "baitai-types"
+version = "1.0.0-rc.11"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "base32"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5307,6 +5328,7 @@ version = "1.0.0-rc.11"
 dependencies = [
  "anyhow",
  "axum",
+ "baitai-types",
  "brotli",
  "bs58",
  "bytes",
@@ -5329,7 +5351,6 @@ dependencies = [
  "sakka-analytics",
  "sakka-auth",
  "sakka-content",
- "sakka-convert-types",
  "sakka-db",
  "sakka-git",
  "sakka-media",
@@ -5406,27 +5427,6 @@ dependencies = [
  "typst",
  "typst-as-lib",
  "typst-html",
-]
-
-[[package]]
-name = "sakka-convert"
-version = "1.0.0-rc.11"
-dependencies = [
- "anyhow",
- "clap",
- "image",
- "sakka-convert-types",
- "sakka-media",
- "ureq 3.3.0",
-]
-
-[[package]]
-name = "sakka-convert-types"
-version = "1.0.0-rc.11"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]

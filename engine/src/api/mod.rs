@@ -89,7 +89,7 @@ mod token_scope_tests {
     #[test]
     fn only_user_scope_authenticates_user_routes() {
         assert!(token_authenticates_user_routes("user"));
-        assert!(!token_authenticates_user_routes("convert"));
+        assert!(!token_authenticates_user_routes("baitai"));
         assert!(!token_authenticates_user_routes("anything-else"));
     }
 }
@@ -126,7 +126,7 @@ pub mod pages_handler;
 pub mod remix_handler;
 pub mod media;
 pub mod media_config;
-pub mod convert_handler;
+pub mod baitai_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -269,7 +269,7 @@ pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Optio
 
 /// Whether a personal API token of the given scope may authenticate ordinary
 /// (user/session) routes. Only `"user"`-scoped tokens carry the owner's full
-/// privilege; machine scopes (e.g. `"convert"`) are valid ONLY on their own
+/// privilege; machine scopes (e.g. `"baitai"`) are valid ONLY on their own
 /// sub-router and must not impersonate the owner elsewhere.
 fn token_authenticates_user_routes(scope: &str) -> bool {
     scope == "user"
@@ -854,7 +854,7 @@ pub fn router(state: ApiState) -> Router {
 
     public
         .merge(protected)
-        .merge(convert_handler::convert_routes(state.clone()))
+        .merge(baitai_handler::baitai_routes(state.clone()))
         // Unknown paths and wrong-method requests both return the same 401 as
         // missing-token requests on protected routes. Without this, an attacker
         // can probe `/api/admin/foo` (returns 401 from the auth middleware on

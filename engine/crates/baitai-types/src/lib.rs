@@ -1,14 +1,13 @@
-//! Versioned control-plane DTOs for the media convert contract
-//! (`/api/v1/convert`). Shared by the engine (serializes) and the
-//! `sakka-convert` worker (deserializes). These are WIRE types — keep them
+//! Versioned control-plane DTOs for the baitai worker contract
+//! (`/api/v1/baitai`). Shared by the engine (serializes) and the
+//! `baitai` worker (deserializes). These are WIRE types — keep them
 //! stable; within v1 make additive changes only.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Which heavy variant a job produces. Increment 1 enqueues only `Avif`/`Jxl`;
-/// `Video` exists in the contract but is not enqueued or processed until
-/// Increment 2.
+/// Which heavy variant a job produces. `Avif`/`Jxl` are image variants;
+/// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum JobKind {
@@ -36,25 +35,46 @@ impl JobKind {
     }
 }
 
+/// Per-job video transcoding parameters. Snapshotted at enqueue time from the
+/// instance settings so the worker has a stable spec even if settings change
+/// mid-flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct VideoParams {
+    /// Re-encode even if already MP4/H.264 to normalise container/codec.
+    pub normalize: bool,
+    /// Apply size-optimising CRF encode (vs. copy-through).
+    pub optimize: bool,
+    /// CRF quality (lower = better; H.264 typical 18–28, AV1 typical 30–50).
+    pub crf: u8,
+    /// Encode with libsvtav1 instead of libx264 when true.
+    pub av1: bool,
+    /// Maximum output height in pixels; 0 = unlimited.
+    pub max_height: u32,
+}
+
 /// A claimed job handed to the worker. `download_url`/`upload_url` are paths
 /// relative to the Sakka API base (the worker joins them with `--sakka-url`),
 /// which keeps a future signed-absolute-URL swap transparent to the worker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConvertJob {
+pub struct Job {
     pub id: i64,
     pub media_filename: String,
     pub kind: JobKind,
     /// Encoder quality on a 1–100 scale (the engine clamps before enqueue).
     /// Used by AVIF; JXL ignores it in v1.
     pub quality: u8,
+    /// Video transcoding parameters; `None` for image jobs. Additive — image
+    /// jobs omit this field and deserialize cleanly via `#[serde(default)]`.
+    #[serde(default)]
+    pub video: Option<VideoParams>,
     pub download_url: String,
     pub upload_url: String,
 }
 
-/// Response to `GET /v1/convert/jobs/next`: a job, or `None` when idle.
+/// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NextJobResponse {
-    pub job: Option<ConvertJob>,
+    pub job: Option<Job>,
 }
 
 /// Worker → engine: incremental progress (0–100) for a claimed job.
@@ -74,6 +94,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn video_params_round_trip() {
+        let p = VideoParams { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 };
+        let j = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
+        // A video Job carries Some(params); an image Job carries None.
+        let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
+            video: Some(p), download_url: "/v1/baitai/jobs/1/source".into(),
+            upload_url: "/v1/baitai/jobs/1/variant/mp4".into() };
+        assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
+    }
+
+    #[test]
     fn job_kind_round_trips_through_json() {
         for k in [JobKind::Avif, JobKind::Jxl, JobKind::Video] {
             let json = serde_json::to_string(&k).unwrap();
@@ -85,19 +117,20 @@ mod tests {
     }
 
     #[test]
-    fn convert_job_serializes_with_expected_fields() {
-        let job = ConvertJob {
+    fn job_serializes_with_expected_fields() {
+        let job = Job {
             id: 7,
             media_filename: "blog/photo.png".into(),
             kind: JobKind::Avif,
             quality: 80,
-            download_url: "/v1/convert/jobs/7/source".into(),
-            upload_url: "/v1/convert/jobs/7/variant/avif".into(),
+            video: None,
+            download_url: "/v1/baitai/jobs/7/source".into(),
+            upload_url: "/v1/baitai/jobs/7/variant/avif".into(),
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
         assert_eq!(v["media_filename"], "blog/photo.png");
-        let back: ConvertJob = serde_json::from_value(v).unwrap();
+        let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
     }
 }

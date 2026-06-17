@@ -1,5 +1,5 @@
 [package]
-name    = "sakka-convert"
+name    = "baitai"
 version.workspace = true
 edition.workspace = true
 publish = false
@@ -8,11 +8,11 @@ publish = false
 workspace = true
 
 [[bin]]
-name = "sakka-convert"
+name = "baitai"
 path = "src/main.rs"
 
 [dependencies]
-sakka-convert-types = { path = "../sakka-convert-types" }
+baitai-types = { path = "../baitai-types" }
 sakka-media         = { path = "../sakka-media" }
 
 clap   = { version = "4", features = ["derive", "env"] }

@@ -18,7 +18,7 @@ sakka-git     = { path = "crates/sakka-git" }
 # Serve-only — gated by the serve feature (mirrors current #[cfg] pattern)
 sakka-db             = { path = "crates/sakka-db",             optional = true, default-features = false }
 sakka-media          = { path = "crates/sakka-media",          optional = true }
-sakka-convert-types  = { path = "crates/sakka-convert-types",  optional = true }
+baitai-types  = { path = "crates/baitai-types",  optional = true }
 
 # Opt-in analytics injection (--features analytics)
 sakka-analytics = { path = "crates/sakka-analytics", optional = true }
@@ -90,7 +90,7 @@ postgres = ["sakka-db?/postgres"]
 serve = [
     "dep:sakka-db",
     "dep:sakka-media",
-    "dep:sakka-convert-types",
+    "dep:baitai-types",
     "dep:axum",
     "dep:tokio",
     "dep:notify",

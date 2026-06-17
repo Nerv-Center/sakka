@@ -15,8 +15,8 @@ pub struct ApiTokenRow {
 
 /// Insert a new API token. Returns the auto-assigned id.
 /// `token_hash` must be hex(sha256(raw_token)) — never store raw tokens.
-/// `scope` is `"user"` (full owner privilege) or `"convert"` (machine token,
-/// valid only on the convert API).
+/// `scope` is `"user"` (full owner privilege) or `"baitai"` (machine token,
+/// valid only on the baitai API).
 pub async fn create(
     pool:       &Pool,
     user_id:    i64,
@@ -238,11 +238,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_create_with_convert_scope_round_trips() {
+    async fn test_create_with_baitai_scope_round_trips() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "ivan").await;
-        create(&pool, uid, "encoder", "convhash", "convert", None).await.unwrap();
+        create(&pool, uid, "encoder", "convhash", "baitai", None).await.unwrap();
         let tok = find_by_hash(&pool, "convhash").await.unwrap().expect("token");
-        assert_eq!(tok.scope, "convert");
+        assert_eq!(tok.scope, "baitai");
     }
 }
