@@ -675,6 +675,19 @@ export const CARD_REGIONS: CardRegion[] = ['chrome', 'eyebrow', 'title', 'desc',
 export const CARD_SOURCES: CardSource[] = ['name', 'description', 'slug', 'base_path', 'space_type', 'post_count', 'latest_title', 'latest_date', 'visual', 'card_label']
 export const CARD_EFFECTS: CardEffectName[] = ['goo']
 
+/** The public post field a section's per-item slot may surface (the allowlist).
+ *  Mirrored from manifest.rs PostSource — kept in sync by the engine's
+ *  card_allowlists_are_mirrored_in_typescript drift tripwire. */
+export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read_time' | 'space_name'
+
+/** One per-post item slot of a section style: a region (reused from cards) + the
+ *  post field it shows (+ optional effect). The section analogue of CardSlot. */
+export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName }
+export interface SectionSpec { style: string; slots: SectionSlot[] }
+export interface SectionPayload { spec: SectionSpec; css: string }
+
+export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
+
 /** A theme's hub-card representation — pure data, rendered by the engine's one
  *  generic card partial. Mirrors the engine `CardSpec`. */
 export interface ThemeCardSpec {
@@ -1506,6 +1519,15 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
   return request(`/themes/${e(theme)}/card-styles`)
 }
 
+/** The theme's section-style catalog (every `[sections.*]` key). The single
+ *  source of truth for the section-style library + the in-page section picker:
+ *  a theme that ships a new `[sections.*]` style appears here automatically.
+ *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
+ *  catalog is a flat key list). */
+export function getSectionStyles(theme: string): Promise<string[]> {
+  return request(`/themes/${e(theme)}/section-styles`)
+}
+
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
 export const getCard = (theme: string, key: string) =>
@@ -1537,6 +1559,49 @@ export async function cardPreview(
   body: { spec: CardSpec; css: string },
 ): Promise<string> {
   const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, ...body }),
+  })
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken()
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
+      throw new Error('Authentication required')
+    }
+    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(err.error)
+  }
+  return res.text()
+}
+
+// --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
+
+export const getSection = (theme: string, key: string) =>
+  request<SectionPayload>(`/themes/${e(theme)}/sections/${e(key)}`)
+
+export const putSection = (theme: string, key: string, body: SectionPayload) =>
+  request<{ ok: boolean; key: string }>(
+    `/themes/${e(theme)}/sections/${e(key)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+
+export const deleteSection = (theme: string, key: string) =>
+  request<{ ok: boolean }>(
+    `/themes/${e(theme)}/sections/${e(key)}`,
+    { method: 'DELETE' },
+  )
+
+/** Live preview from an in-progress section ({ spec, css }) — the section
+ *  analogue of cardPreview. Returns the response **text** (a self-contained HTML
+ *  page) for an iframe `srcdoc`. */
+export async function sectionPreview(
+  theme: string,
+  key: string,
+  body: { spec: SectionSpec; css: string },
+): Promise<string> {
+  const res = await fetch(`${API_BASE}/themes/${e(theme)}/section-preview`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
