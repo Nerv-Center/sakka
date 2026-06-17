@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 
-import type { DecorationLayer } from '@/types/decoration'
+import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
 
 export interface BgEffectConfig {
   effect: string
@@ -203,7 +203,9 @@ function injectDecoStyles() {
     if (!container) return
 
     const layerEls = container.querySelectorAll('.sakka-deco-wallpaper, .sakka-deco-floating') as NodeListOf<HTMLElement>
-    const visibleLayers = props.decoLayers.filter(l => l.visible)
+    // Same set + order as buildDecoLayersHTML emits — grain produces no deco
+    // div, so it must not shift the element/layer index pairing here.
+    const visibleLayers = domDecoLayers(props.decoLayers)
 
     for (let i = 0; i < layerEls.length && i < visibleLayers.length; i++) {
       const el = layerEls[i]!
@@ -397,8 +399,7 @@ function buildPageBgStyle(): string {
 function buildDecoLayersHTML(): string {
   if (!props.decoLayers || props.decoLayers.length === 0) return ''
 
-  const layerDivs = props.decoLayers
-    .filter(l => l.visible)
+  const layerDivs = domDecoLayers(props.decoLayers)
     .map((layer, i) => {
       const vis = `data-deco-vis="${layer.visibility || 'both'}"`
       const url = layer.url
