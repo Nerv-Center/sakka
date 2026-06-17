@@ -1,5 +1,5 @@
 [package]
-name    = "sakka-convert-types"
+name    = "baitai-types"
 version.workspace = true
 edition.workspace = true
 publish = false
@@ -8,7 +8,7 @@ publish = false
 workspace = true
 
 [lib]
-name = "sakka_convert_types"
+name = "baitai_types"
 path = "src/lib.rs"
 
 [dependencies]

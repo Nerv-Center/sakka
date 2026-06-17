@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use sakka_convert_types::{ConvertJob, FailRequest, JobKind, NextJobResponse, ProgressRequest};
+use baitai_types::{FailRequest, Job, JobKind, NextJobResponse, ProgressRequest};
 
 /// Encode the source bytes for a job's kind, reusing the sakka-media encoders.
 /// Returns the variant bytes, or `None` if the encoder produced nothing (e.g.
 /// the variant would be larger / unsupported). `Video` is not handled in
 /// Increment 1.
-fn encode(job: &ConvertJob, source: &[u8]) -> Result<Option<Vec<u8>>> {
+fn encode(job: &Job, source: &[u8]) -> Result<Option<Vec<u8>>> {
     match job.kind {
         JobKind::Avif => Ok(sakka_media::convert::image::to_avif(source, job.quality)?),
         JobKind::Jxl => Ok(sakka_media::convert::image::to_jxl(source)?),
@@ -34,8 +34,8 @@ impl Client {
     }
 
     /// Claim the next job, or `None` if the queue is empty.
-    fn claim(&self) -> Result<Option<ConvertJob>> {
-        let mut resp = ureq::get(&join(&self.base, "/v1/convert/jobs/next"))
+    fn claim(&self) -> Result<Option<Job>> {
+        let mut resp = ureq::get(&join(&self.base, "/v1/baitai/jobs/next"))
             .header("authorization", &self.auth)
             .call()
             .context("claim request failed")?;
@@ -43,7 +43,7 @@ impl Client {
         Ok(parsed.job)
     }
 
-    fn download(&self, job: &ConvertJob) -> Result<Vec<u8>> {
+    fn download(&self, job: &Job) -> Result<Vec<u8>> {
         let mut resp = ureq::get(&join(&self.base, &job.download_url))
             .header("authorization", &self.auth)
             .call()
@@ -51,7 +51,7 @@ impl Client {
         resp.body_mut().read_to_vec().context("read original bytes")
     }
 
-    fn upload_variant(&self, job: &ConvertJob, bytes: &[u8]) -> Result<()> {
+    fn upload_variant(&self, job: &Job, bytes: &[u8]) -> Result<()> {
         ureq::put(&join(&self.base, &job.upload_url))
             .header("authorization", &self.auth)
             .header("content-type", "application/octet-stream")
@@ -60,24 +60,24 @@ impl Client {
         Ok(())
     }
 
-    fn progress(&self, job: &ConvertJob, percent: u8) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/convert/jobs/{}/progress", job.id)))
+    fn progress(&self, job: &Job, percent: u8) -> Result<()> {
+        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/progress", job.id)))
             .header("authorization", &self.auth)
             .send_json(ProgressRequest { percent })
             .context("progress report failed")?;
         Ok(())
     }
 
-    fn complete(&self, job: &ConvertJob) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/convert/jobs/{}/complete", job.id)))
+    fn complete(&self, job: &Job) -> Result<()> {
+        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/complete", job.id)))
             .header("authorization", &self.auth)
             .send_empty()
             .context("complete report failed")?;
         Ok(())
     }
 
-    fn fail(&self, job: &ConvertJob, error: &str) -> Result<()> {
-        ureq::post(&join(&self.base, &format!("/v1/convert/jobs/{}/fail", job.id)))
+    fn fail(&self, job: &Job, error: &str) -> Result<()> {
+        ureq::post(&join(&self.base, &format!("/v1/baitai/jobs/{}/fail", job.id)))
             .header("authorization", &self.auth)
             .send_json(FailRequest { error: error.to_string() })
             .context("fail report failed")?;
@@ -85,7 +85,7 @@ impl Client {
     }
 }
 
-fn process_one(client: &Client, job: &ConvertJob) {
+fn process_one(client: &Client, job: &Job) {
     let outcome = (|| -> Result<()> {
         let source = client.download(job)?;
         let _ = client.progress(job, 25);
@@ -108,7 +108,7 @@ fn process_one(client: &Client, job: &ConvertJob) {
 
 pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) -> Result<()> {
     let client = Arc::new(Client::new(sakka_url, token));
-    println!("sakka-convert: polling {} with {jobs} worker thread(s)", client.base);
+    println!("baitai: polling {} with {jobs} worker thread(s)", client.base);
 
     let mut handles = Vec::new();
     for _ in 0..jobs.max(1) {
@@ -129,7 +129,7 @@ pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) ->
                 Err(e) => {
                     match e.downcast_ref::<ureq::Error>() {
                         Some(ureq::Error::StatusCode(401)) => eprintln!(
-                            "convert token rejected (HTTP 401) — rotate --token / SAKKA_CONVERT_TOKEN; retrying every {poll_interval}s"
+                            "baitai token rejected (HTTP 401) — rotate --token / SAKKA_BAITAI_TOKEN; retrying every {poll_interval}s"
                         ),
                         _ => eprintln!("claim error (retrying after backoff): {e:#}"),
                     }
@@ -151,14 +151,14 @@ pub fn run(sakka_url: String, token: String, jobs: usize, poll_interval: u64) ->
 mod tests {
     use super::*;
 
-    fn job(kind: JobKind) -> ConvertJob {
-        ConvertJob {
+    fn job(kind: JobKind) -> Job {
+        Job {
             id: 1,
             media_filename: "x.png".into(),
             kind,
             quality: 80,
-            download_url: "/v1/convert/jobs/1/source".into(),
-            upload_url: "/v1/convert/jobs/1/variant/avif".into(),
+            download_url: "/v1/baitai/jobs/1/source".into(),
+            upload_url: "/v1/baitai/jobs/1/variant/avif".into(),
         }
     }
 
@@ -173,8 +173,8 @@ mod tests {
 
     #[test]
     fn join_builds_full_urls() {
-        assert_eq!(join("http://h/api/", "/v1/convert/jobs/next"), "http://h/api/v1/convert/jobs/next");
-        assert_eq!(join("http://h/api", "/v1/convert/jobs/next"), "http://h/api/v1/convert/jobs/next");
+        assert_eq!(join("http://h/api/", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
+        assert_eq!(join("http://h/api", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
     }
 
     #[test]

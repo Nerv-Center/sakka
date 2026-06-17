@@ -1,5 +1,5 @@
-//! Heavy media-conversion job queue. The main process enqueues; the
-//! standalone `sakka-convert` worker claims and processes. Claiming is atomic
+//! Heavy media-encoding job queue. The main process enqueues; the
+//! standalone `baitai` worker claims and processes. Claiming is atomic
 //! (no double-claim) and lease-based (a worker that dies mid-job lets the job
 //! be reclaimed after `lease_secs`). `set_progress` renews the lease so a slow
 //! job isn't stolen while genuinely in flight.
@@ -9,7 +9,7 @@ use anyhow::Result;
 use super::{q, Pool};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct ConvertJobRow {
+pub struct JobRow {
     pub id: i64,
     pub media_filename: String,
     pub space: Option<String>,
@@ -37,7 +37,7 @@ pub async fn enqueue(
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
-        "INSERT INTO convert_jobs
+        "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, status, progress, attempts, created_at)
          VALUES ($1, $2, $3, $4, $5, 'pending', 0, 0, $6)
          RETURNING id",
@@ -56,7 +56,7 @@ pub async fn enqueue(
 /// Atomically claim the oldest claimable job for `token_id`. A job is
 /// claimable if it is `pending`, or `processing` but its lease expired
 /// (`claimed_at < now - lease_secs`). Returns `None` if nothing is claimable.
-pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<Option<ConvertJobRow>> {
+pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<Option<JobRow>> {
     let now = chrono::Utc::now().timestamp();
     let cutoff = now - lease_secs;
 
@@ -68,10 +68,10 @@ pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<O
     // concurrently never select the same row.
     #[cfg(feature = "sqlite")]
     let sql = q(
-        "UPDATE convert_jobs
+        "UPDATE baitai_jobs
             SET status='processing', claimed_by=$1, claimed_at=$2
           WHERE id = (
-              SELECT id FROM convert_jobs
+              SELECT id FROM baitai_jobs
                WHERE status='pending'
                   OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
                ORDER BY created_at, id
@@ -80,10 +80,10 @@ pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<O
     );
     #[cfg(feature = "postgres")]
     let sql = q(
-        "UPDATE convert_jobs
+        "UPDATE baitai_jobs
             SET status='processing', claimed_by=$1, claimed_at=$2
           WHERE id = (
-              SELECT id FROM convert_jobs
+              SELECT id FROM baitai_jobs
                WHERE status='pending'
                   OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
                ORDER BY created_at, id
@@ -92,7 +92,7 @@ pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<O
           RETURNING *",
     );
 
-    let row = sqlx::query_as::<_, ConvertJobRow>(&sql)
+    let row = sqlx::query_as::<_, JobRow>(&sql)
         .bind(token_id)
         .bind(now)
         .bind(cutoff)
@@ -106,7 +106,7 @@ pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<O
 pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(&q(
-        "UPDATE convert_jobs SET progress=$1, claimed_at=$2
+        "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
           WHERE id=$3 AND status='processing'",
     ))
     .bind(percent)
@@ -121,7 +121,7 @@ pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(&q(
-        "UPDATE convert_jobs SET status='done', progress=100, completed_at=$1
+        "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
           WHERE id=$2 AND status='processing'",
     ))
     .bind(now)
@@ -136,7 +136,7 @@ pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
 /// `failed`.
 pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
     sqlx::query(&q(
-        "UPDATE convert_jobs
+        "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
                 status = CASE WHEN attempts + 1 >= $2 THEN 'failed' ELSE 'pending' END,
@@ -153,8 +153,8 @@ pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -
 }
 
 /// Fetch one job by id.
-pub async fn get(pool: &Pool, id: i64) -> Result<Option<ConvertJobRow>> {
-    let row = sqlx::query_as::<_, ConvertJobRow>(&q("SELECT * FROM convert_jobs WHERE id=$1"))
+pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
+    let row = sqlx::query_as::<_, JobRow>(&q("SELECT * FROM baitai_jobs WHERE id=$1"))
         .bind(id)
         .fetch_optional(pool)
         .await?;
@@ -162,9 +162,9 @@ pub async fn get(pool: &Pool, id: i64) -> Result<Option<ConvertJobRow>> {
 }
 
 /// Most recent jobs first (for the admin queue page in a later increment).
-pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<ConvertJobRow>> {
-    let rows = sqlx::query_as::<_, ConvertJobRow>(&q(
-        "SELECT * FROM convert_jobs ORDER BY created_at DESC, id DESC LIMIT $1",
+pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
+    let rows = sqlx::query_as::<_, JobRow>(&q(
+        "SELECT * FROM baitai_jobs ORDER BY created_at DESC, id DESC LIMIT $1",
     ))
     .bind(limit)
     .fetch_all(pool)
@@ -181,7 +181,7 @@ mod tests {
     const MAX_ATTEMPTS: i64 = 3;
 
     /// Create a real api_tokens row so claimed_by satisfies the FK constraint.
-    /// The convert_jobs.claimed_by column is REFERENCES api_tokens(id).
+    /// The baitai_jobs.claimed_by column is REFERENCES api_tokens(id).
     async fn make_token(pool: &Pool, suffix: &str) -> i64 {
         // api_tokens requires a user; users requires a username.
         let uid = crate::users::create(
@@ -255,7 +255,7 @@ mod tests {
 
         // Backdate claimed_at well past the lease window to simulate a dead worker.
         let stale = chrono::Utc::now().timestamp() - LEASE - 100;
-        sqlx::query(&q("UPDATE convert_jobs SET claimed_at=$1 WHERE id=$2"))
+        sqlx::query(&q("UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2"))
             .bind(stale)
             .bind(id)
             .execute(&pool)

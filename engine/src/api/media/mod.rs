@@ -539,7 +539,7 @@ pub async fn upload(
 
         // WebP stays inline (fast, libwebp, no external CLI) so every image gets
         // an immediate optimized variant. AVIF/JXL are offloaded to the
-        // standalone sakka-convert worker via the job queue — the main process
+        // standalone baitai worker via the job queue — the main process
         // never spends CPU on them. No worker connected → those jobs simply wait.
         if media::convert::is_image_convertible(&scoped_name) {
             let full_config = load_convert_config(&state.pool).await;
@@ -573,7 +573,7 @@ pub async fn upload(
 
             let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
             for (kind, quality) in jobs_to_enqueue(&full_config) {
-                if let Err(e) = sakka_db::convert_jobs::enqueue(
+                if let Err(e) = sakka_db::baitai_jobs::enqueue(
                     &state.pool,
                     &scoped_name,
                     space.as_deref(),

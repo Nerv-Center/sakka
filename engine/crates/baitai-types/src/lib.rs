@@ -1,6 +1,6 @@
-//! Versioned control-plane DTOs for the media convert contract
-//! (`/api/v1/convert`). Shared by the engine (serializes) and the
-//! `sakka-convert` worker (deserializes). These are WIRE types — keep them
+//! Versioned control-plane DTOs for the baitai worker contract
+//! (`/api/v1/baitai`). Shared by the engine (serializes) and the
+//! `baitai` worker (deserializes). These are WIRE types — keep them
 //! stable; within v1 make additive changes only.
 
 use schemars::JsonSchema;
@@ -40,7 +40,7 @@ impl JobKind {
 /// relative to the Sakka API base (the worker joins them with `--sakka-url`),
 /// which keeps a future signed-absolute-URL swap transparent to the worker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ConvertJob {
+pub struct Job {
     pub id: i64,
     pub media_filename: String,
     pub kind: JobKind,
@@ -51,10 +51,10 @@ pub struct ConvertJob {
     pub upload_url: String,
 }
 
-/// Response to `GET /v1/convert/jobs/next`: a job, or `None` when idle.
+/// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NextJobResponse {
-    pub job: Option<ConvertJob>,
+    pub job: Option<Job>,
 }
 
 /// Worker → engine: incremental progress (0–100) for a claimed job.
@@ -85,19 +85,19 @@ mod tests {
     }
 
     #[test]
-    fn convert_job_serializes_with_expected_fields() {
-        let job = ConvertJob {
+    fn job_serializes_with_expected_fields() {
+        let job = Job {
             id: 7,
             media_filename: "blog/photo.png".into(),
             kind: JobKind::Avif,
             quality: 80,
-            download_url: "/v1/convert/jobs/7/source".into(),
-            upload_url: "/v1/convert/jobs/7/variant/avif".into(),
+            download_url: "/v1/baitai/jobs/7/source".into(),
+            upload_url: "/v1/baitai/jobs/7/variant/avif".into(),
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
         assert_eq!(v["media_filename"], "blog/photo.png");
-        let back: ConvertJob = serde_json::from_value(v).unwrap();
+        let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
     }
 }

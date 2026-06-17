@@ -556,7 +556,7 @@ async fn admin_routes_accept_admin() {
     );
 }
 
-/// A `convert`-scoped API token must be refused (401) on ordinary user
+/// A `baitai`-scoped API token must be refused (401) on ordinary user
 /// routes even when the token is valid and the owning user exists.
 ///
 /// This exercises the real `auth_middleware` on an `AppState` with
@@ -564,7 +564,7 @@ async fn admin_routes_accept_admin() {
 /// skipped.  The positive control confirms that a `user`-scoped token
 /// created the same way DOES authenticate the same route (not 401).
 #[tokio::test]
-async fn convert_scoped_token_is_rejected_on_user_routes() {
+async fn baitai_scoped_token_is_rejected_on_user_routes() {
     let tmp = TempDir::new().unwrap();
     let state = make_state(tmp.path()).await;
 
@@ -572,41 +572,41 @@ async fn convert_scoped_token_is_rejected_on_user_routes() {
     let password_hash = auth::hash_password("test-password-12345").expect("hash");
     let uid = sakka_db::users::create(
         &state.pool,
-        "convert-test-user",
+        "baitai-test-user",
         &password_hash,
         sakka_db::users::Role::User,
     )
     .await
     .expect("create user");
 
-    // Mint a convert-scoped token.
-    let raw_convert = "convert-rejection-test-token";
-    let hash_convert = auth::sha256_hex(raw_convert);
+    // Mint a baitai-scoped token.
+    let raw_baitai = "baitai-rejection-test-token";
+    let hash_baitai = auth::sha256_hex(raw_baitai);
     sakka_db::api_tokens::create(
         &state.pool,
         uid,
         "encoder",
-        &hash_convert,
-        "convert",
+        &hash_baitai,
+        "baitai",
         None,
     )
     .await
-    .expect("create convert token");
+    .expect("create baitai token");
 
     let app = router(state.clone());
 
-    // The convert token must be rejected on /auth/me.
+    // The baitai token must be rejected on /auth/me.
     let req = Request::builder()
         .method(Method::GET)
         .uri("/auth/me")
-        .header("authorization", format!("Bearer {raw_convert}"))
+        .header("authorization", format!("Bearer {raw_baitai}"))
         .body(Body::empty())
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     assert_eq!(
         resp.status(),
         StatusCode::UNAUTHORIZED,
-        "convert-scoped token must not authenticate /auth/me"
+        "baitai-scoped token must not authenticate /auth/me"
     );
 
     // Positive control: a user-scoped token for the same user must pass auth.

@@ -1,21 +1,21 @@
-//! sakka-convert — the standalone media encoder worker.
+//! baitai — the standalone media encoder worker.
 //!
-//! Polls a Sakka instance for AVIF/JXL conversion jobs, downloads the original,
+//! Polls a Sakka instance for AVIF/JXL/video encoding jobs, downloads the original,
 //! encodes it (reusing the sakka-media encoders), and PUTs the variant back. It
 //! never touches Sakka's database or storage directly — pure HTTP, authenticated
-//! with a `convert`-scoped API token.
+//! with a `baitai`-scoped API token.
 
 use clap::Parser;
 
 #[derive(Parser, Debug, Clone)]
-#[command(name = "sakka-convert", about = "Standalone media encoder worker for Sakka")]
+#[command(name = "baitai", about = "Standalone media encoder worker for Sakka")]
 struct Args {
     /// Sakka API base URL (e.g. http://localhost:4444/api). Job paths are joined onto this.
     #[arg(long, env = "SAKKA_URL")]
     sakka_url: String,
 
-    /// A convert-scoped API token (mint via POST /api/auth/tokens with scope=convert).
-    #[arg(long, env = "SAKKA_CONVERT_TOKEN")]
+    /// A baitai-scoped API token (mint via POST /api/auth/tokens with scope=baitai).
+    #[arg(long, env = "SAKKA_BAITAI_TOKEN")]
     token: String,
 
     /// Number of concurrent encode workers.
@@ -41,7 +41,7 @@ mod tests {
     #[test]
     fn parses_required_args_with_defaults() {
         let a = Args::try_parse_from([
-            "sakka-convert",
+            "baitai",
             "--sakka-url",
             "http://localhost:4444/api",
             "--token",

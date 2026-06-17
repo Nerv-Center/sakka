@@ -51,7 +51,7 @@ pub struct CreateTokenResponse {
 pub struct CreateTokenRequest {
     pub name:              String,
     pub expires_in_days:   Option<u32>,
-    /// "user" (default) or "convert". Non-"user" scopes require admin.
+    /// "user" (default) or "baitai". Non-"user" scopes require admin.
     pub scope:             Option<String>,
 }
 
@@ -83,8 +83,8 @@ pub async fn create(
     }
 
     let scope = payload.scope.as_deref().unwrap_or("user");
-    if scope != "user" && scope != "convert" {
-        return Err(ApiError::bad_request("scope must be 'user' or 'convert'"));
+    if scope != "user" && scope != "baitai" {
+        return Err(ApiError::bad_request("scope must be 'user' or 'baitai'"));
     }
     // Minting a machine (non-user) token is an admin-only capability.
     if scope != "user" && !access::is_system_admin(&auth_user) {
@@ -450,7 +450,7 @@ mod tests {
     // -- scope authorization -------------------------------------------------
 
     #[tokio::test]
-    async fn test_create_convert_scope_rejected_for_non_admin() {
+    async fn test_create_baitai_scope_rejected_for_non_admin() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state, "testuser").await;
@@ -462,7 +462,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "encoder".to_string(),
                 expires_in_days: None,
-                scope: Some("convert".to_string()),
+                scope: Some("baitai".to_string()),
             }),
         )
         .await
