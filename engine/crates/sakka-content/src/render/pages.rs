@@ -1081,9 +1081,20 @@ fn neutralize_style_close(css: &str) -> std::borrow::Cow<'_, str> {
     STYLE_CLOSE_RE.replace_all(css, r"\3c/$1")
 }
 
-fn wrap_card_preview_page(
-    style: &str,
-    card_html: &str,
+/// Wrap `inner_html` into a minimal self-contained preview page.
+///
+/// Used by both the card and section preview paths. Card callers pass
+/// `<div class=\"space-grid space-grid--{style}\">{card_html}</div>` as
+/// `inner_html` so the card output is byte-identical to before; section callers
+/// pass the rendered `section.html` fragment directly (it already emits its own
+/// `.section.section--<style>` container).
+///
+/// Inlines the theme's source CSS rather than linking `/static/themes/<theme>/`
+/// (which only exists after a build), defines the `#sakka-goo` filter, and
+/// constrains the `.space-grid` for card previews. `extra_css` is appended after
+/// the theme CSS so in-progress edits win.
+fn wrap_preview_page(
+    inner_html: &str,
     style_css: &str,
     anim_css: &str,
     extra_css: &str,
@@ -1106,8 +1117,22 @@ fn wrap_card_preview_page(
 <feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"6\" result=\"b\"/>\
 <feColorMatrix in=\"b\" type=\"matrix\" values=\"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13\" result=\"g\"/>\
 <feComposite in=\"SourceGraphic\" in2=\"g\" operator=\"atop\"/></filter></svg>\
-<div class=\"space-grid space-grid--{style}\">{card_html}</div></body></html>"
+{inner_html}</body></html>"
     )
+}
+
+// Keep the old name as a thin shim so the existing card callers stay unchanged.
+// Card previews still wrap the card in the `.space-grid` div; section previews
+// bypass this and call `wrap_preview_page` directly with the section fragment.
+fn wrap_card_preview_page(
+    style: &str,
+    card_html: &str,
+    style_css: &str,
+    anim_css: &str,
+    extra_css: &str,
+) -> String {
+    let inner = format!("<div class=\"space-grid space-grid--{style}\">{card_html}</div>");
+    wrap_preview_page(&inner, style_css, anim_css, extra_css)
 }
 
 /// Read a theme's source `style.css` + `card-animations.css` for inlining into a
@@ -1181,6 +1206,111 @@ pub fn render_card_preview_adhoc(
     // Append the in-progress card CSS after the theme's saved CSS so it overrides
     // any saved `.space-card--<key>` rules for the same style.
     Ok(wrap_card_preview_page(key, &card_html, &style_css, &anim_css, card_css))
+}
+
+// ── Section preview (the section analogue of the card preview above) ─────────
+
+/// 2–3 self-contained sample posts for the section preview: no media fixture
+/// required — the cover is an inline gradient, so every theme renders comparably.
+fn section_preview_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "url": "/b/blog/hello-world/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Hello World",
+            "summary": "A short summary of the first sample post.",
+            "tags": ["rust", "web"],
+            "date": "2026-06-15",
+            "read_time": 3,
+            "space_name": "Sample Blog",
+        },
+        {
+            "url": "/b/blog/second-post/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Second Post",
+            "summary": "Another short summary for the section layout.",
+            "tags": ["design"],
+            "date": "2026-06-10",
+            "read_time": 5,
+            "space_name": "Sample Blog",
+        },
+        {
+            "url": "/b/blog/third-post/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Third Post",
+            "summary": "A third sample entry so the grid has something to wrap.",
+            "tags": ["css"],
+            "date": "2026-06-01",
+            "read_time": 2,
+            "space_name": "Sample Blog",
+        },
+    ])
+}
+
+/// Render one sample section in `style` for the CMS picker's live preview tile:
+/// the real `section.html` partial with synthetic sample posts, wrapped in a
+/// minimal self-contained page. Each picker tile is an iframe of this, so a tile
+/// shows exactly what a visitor would see. `theme` and `style` must already be
+/// validated slugs (the caller's boundary); `style` is validated here against the
+/// catalog.
+pub fn render_section_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let section_spec = build_section_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown section style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    let slots = serde_json::to_value(&section_spec.slots)?;
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("section", &serde_json::json!({
+        "style": section_spec.style,
+        "slots": slots,
+        "posts": section_preview_sample(),
+    }));
+    let section_html = engine.render(theme, "partials/section.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&section_html, &style_css, &anim_css, ""))
+}
+
+/// Render the editor's live preview from an **in-progress** section: the same
+/// self-contained preview page as [`render_section_style_preview`], but driven by
+/// a caller-supplied [`SectionSpec`] + raw CSS rather than the theme's saved
+/// catalog.
+///
+/// The spec's `style` is forced to `key` so the section container carries
+/// `section--<key>` and the inlined CSS targets it; `section_css` is appended
+/// after the theme's saved CSS so in-progress rules win. `theme` and `key` must
+/// already be validated slugs (the caller's boundary); `SectionSpec`
+/// deserialization enforces the source/region/effect allowlists.
+pub fn render_section_preview_adhoc(
+    themes_dir: &Path,
+    theme: &str,
+    key: &str,
+    spec: &SectionSpec,
+    section_css: &str,
+) -> Result<String> {
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    // Force the style hook to the live key so the container is `section--<key>`
+    // and the in-progress CSS (which targets that selector) applies.
+    let mut section = spec.clone();
+    section.style = key.to_string();
+
+    let slots = serde_json::to_value(&section.slots)?;
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("section", &serde_json::json!({
+        "style": section.style,
+        "slots": slots,
+        "posts": section_preview_sample(),
+    }));
+    let section_html = engine.render(theme, "partials/section.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    // Append the in-progress section CSS after the theme's saved CSS so it
+    // overrides any saved `.section--<key>` rules for the same style.
+    Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
 }
 
 /// Render the home page's spaces section for the theme editor's live preview: the
@@ -2941,6 +3071,46 @@ mod scope_threading_tests {
         // A different case still neutralizes (the match is case-insensitive).
         let upper = wrap_card_preview_page("x", "", "</STYLE><b>", "", "");
         assert!(!upper.contains("</STYLE><b>"));
+    }
+
+    #[test]
+    fn render_section_preview_adhoc_uses_given_spec_and_inlines_css() {
+        use crate::render::manifest::{CardRegion, PostSource, SectionSlot, SectionSpec};
+        // An ad-hoc spec the catalog does NOT contain (key "wip-section"), so the
+        // preview can only render from the supplied spec — not a saved catalog entry.
+        let spec = SectionSpec {
+            style: "ignored".to_string(),
+            slots: vec![
+                SectionSlot { region: CardRegion::Title, source: PostSource::Title, effect: None },
+                SectionSlot { region: CardRegion::Eyebrow, source: PostSource::Tags, effect: None },
+            ],
+        };
+        let distinctive = ".section--wip-section{outline:7px dashed #ff00aa}";
+        let html = render_section_preview_adhoc(
+            &scaffold_themes_dir(), "vanilla-base", "wip-section", &spec, distinctive,
+        )
+        .expect("ad-hoc section preview renders");
+
+        // The section container carries the live key, regardless of spec.style.
+        assert!(
+            html.contains("section--wip-section"),
+            "section container uses the live key, not spec.style; html: {}",
+            &html[..html.len().min(500)]
+        );
+        assert!(
+            !html.contains("section--ignored"),
+            "spec.style is overridden by the key"
+        );
+        // The in-progress CSS is inlined so the live edit styles the section.
+        assert!(html.contains(distinctive), "the given section CSS is inlined into the preview");
+        // Tera autoescapes '/' to '&#x2F;' in attribute values; assert the
+        // filename fragment rather than the raw URL string.
+        let has_title = html.contains("Hello World") || html.contains("item-title");
+        assert!(has_title, "renders a sample post title or its item-title slot");
+        // The preview is self-contained — no links to the static build output.
+        assert!(!html.contains("/static/themes/"), "self-contained (no external static link)");
+        // The goo filter is defined for styles that use the goo effect.
+        assert!(html.contains("id=\"sakka-goo\""), "the goo SVG filter is defined");
     }
 
     #[test]

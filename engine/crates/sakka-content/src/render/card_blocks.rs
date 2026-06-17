@@ -75,6 +75,21 @@ pub fn has_card_marker(s: &str) -> bool {
     })
 }
 
+/// True if any line of `s` looks like a sakka-section block marker (the TOML
+/// `# >>>/<<< sakka-section:` form or the CSS `/* >>>/<<< sakka-section:` form).
+/// Authored content containing one would corrupt block boundaries on a later edit,
+/// so the section write path rejects it — the section analogue of
+/// [`has_card_marker`].
+pub fn has_section_marker(s: &str) -> bool {
+    s.lines().any(|line| {
+        let t = line.trim();
+        t.starts_with("# >>> sakka-section:")
+            || t.starts_with("# <<< sakka-section:")
+            || t.starts_with("/* >>> sakka-section:")
+            || t.starts_with("/* <<< sakka-section:")
+    })
+}
+
 /// The body between (and excluding) the markers, or None.
 pub fn extract_block(source: &str, open: &str, close: &str) -> Option<String> {
     let (start, end) = block_span(source, open, close)?;
