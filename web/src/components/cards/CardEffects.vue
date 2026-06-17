@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { CARD_EFFECTS, type CardSlot, type CardEffectName } from '@/api/client'
-import { regionBadge, sourceLabel } from './cardFriendly'
+import { regionBadge } from './cardFriendly'
+import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 
 // Effects panel — pick a premade effect (an SVG filter you can't hand-write)
 // and see it on the card. "Apply to:" chooses which zone receives it; the
@@ -11,15 +12,23 @@ import { regionBadge, sourceLabel } from './cardFriendly'
 const props = defineProps<{ slots: CardSlot[] }>()
 const emit = defineEmits<{ 'update:slots': [CardSlot[]] }>()
 
-// Which zone the gallery applies to. Defaults to the first slot that already
-// carries an effect, else the first slot.
+// Which zone the gallery applies to.
 const applyIndex = ref(0)
-watch(() => props.slots, (slots) => {
-  if (applyIndex.value >= slots.length) applyIndex.value = Math.max(0, slots.length - 1)
-}, { immediate: true })
+// Reset the target whenever zones are added or removed: their indices shift, so
+// keeping applyIndex would silently point it at a DIFFERENT zone than the one
+// the author last chose. (Editing a slot's source doesn't change the count, so
+// the target is preserved there — only the length is watched.)
+watch(() => props.slots.length, () => { applyIndex.value = 0 })
 
 const targetSlot = computed<CardSlot | undefined>(() => props.slots[applyIndex.value])
 const currentEffect = computed<CardEffectName | ''>(() => targetSlot.value?.effect ?? '')
+
+// Zones as segmented-control options. The control is string-keyed, so the value
+// is the index; the label is the short region badge (the heading already names
+// the selected zone in full).
+const applyOptions = computed<SegmentOption[]>(() =>
+  props.slots.map((slot, i) => ({ value: String(i), label: regionBadge(slot.region) })),
+)
 
 // Friendly per-effect presentation (swatch class + display name).
 interface FxTile { value: CardEffectName | ''; name: string; swatch: string }
@@ -43,9 +52,6 @@ function applyEffect(value: CardEffectName | '') {
   emit('update:slots', updated)
 }
 
-function zoneLabel(slot: CardSlot): string {
-  return `${regionBadge(slot.region)} · ${sourceLabel(slot.source)}`
-}
 </script>
 
 <template>
@@ -74,18 +80,12 @@ function zoneLabel(slot: CardSlot): string {
       <!-- Apply-to zone selector -->
       <div class="applyrow">
         <span class="apply-lab">Apply to:</span>
-        <div class="seg">
-          <button
-            v-for="(slot, i) in slots"
-            :key="i"
-            type="button"
-            class="seg-btn"
-            :class="{ 'seg-btn-active': applyIndex === i }"
-            @click="applyIndex = i"
-          >
-            {{ zoneLabel(slot) }}
-          </button>
-        </div>
+        <SegmentedControl
+          :model-value="String(applyIndex)"
+          :options="applyOptions"
+          aria-label="Apply effect to zone"
+          @update:model-value="v => applyIndex = Number(v)"
+        />
       </div>
 
       <div class="fx-note">
@@ -173,37 +173,6 @@ function zoneLabel(slot: CardSlot): string {
 }
 .apply-lab {
   flex-shrink: 0;
-}
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--admin-border);
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--admin-surface);
-  flex-wrap: wrap;
-}
-.seg-btn {
-  border: none;
-  border-right: 1px solid var(--admin-border);
-  background: var(--admin-surface);
-  color: var(--admin-muted);
-  padding: 0.3rem 0.6rem;
-  font: inherit;
-  font-size: 0.68rem;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.seg-btn:last-child {
-  border-right: none;
-}
-.seg-btn:hover:not(.seg-btn-active) {
-  background: var(--admin-accent-soft);
-  color: var(--admin-fg);
-}
-.seg-btn-active {
-  background: var(--admin-accent);
-  color: #fff;
-  font-weight: 600;
 }
 .fx-note {
   display: flex;
