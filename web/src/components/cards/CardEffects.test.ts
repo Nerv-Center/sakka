@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CardEffects from './CardEffects.vue'
-import type { CardSlot } from '@/api/client'
+import { POST_SOURCES, type CardSlot, type SectionSlot } from '@/api/client'
 
 const slots3: CardSlot[] = [
   { region: 'eyebrow', source: 'card_label' },
@@ -38,5 +38,29 @@ describe('CardEffects', () => {
     await none.trigger('click')
     const emitted = w.emitted('update:slots')!.at(-1)![0] as CardSlot[]
     expect(emitted[0]!.effect).toBeUndefined()
+  })
+
+  // ── Parameterized for section authoring: SectionSlot[] + POST_SOURCES ───────
+  //
+  // The panel is generic over the slot type, so a section editor passing
+  // SectionSlot[] (post-field sources) gets SectionSlot[] back. Effects are
+  // source-agnostic, so the gallery is unchanged — `sources` is accepted only to
+  // share one prop contract with the structure editor.
+
+  it('applies an effect to a SectionSlot[] and emits the section slot type', async () => {
+    const sectionSlots: SectionSlot[] = [
+      { region: 'title', source: 'title' },
+      { region: 'body', source: 'cover' },
+    ]
+    const w = mount(CardEffects, { props: { slots: sectionSlots, sources: POST_SOURCES } })
+    // One apply-to segment per section zone — proves it rendered against sections.
+    expect(w.findAll('[role="radio"]')).toHaveLength(2)
+    const goo = w.findAll('button.fx').find(t => t.text().toLowerCase().includes('goo'))!
+    await goo.trigger('click')
+    const emitted = w.emitted('update:slots')!.at(-1)![0] as SectionSlot[]
+    expect(emitted[0]!.effect).toBe('goo')
+    // The post-field source is preserved untouched (only `effect` changed).
+    expect(emitted[0]!.source).toBe('title')
+    expect(emitted[1]!.source).toBe('cover')
   })
 })

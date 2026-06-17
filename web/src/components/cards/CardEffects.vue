@@ -1,16 +1,29 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName }">
 import { computed, ref, watch } from 'vue'
-import { CARD_EFFECTS, type CardSlot, type CardEffectName } from '@/api/client'
-import { regionBadge } from './cardFriendly'
+import { CARD_EFFECTS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'
+import { regionBadge, type EditorSource } from './cardFriendly'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 
 // Effects panel — pick a premade effect (an SVG filter you can't hand-write)
-// and see it on the card. "Apply to:" chooses which zone receives it; the
-// chosen zone's `effect` is set on the slots array, so the live preview
+// and see it on the card/section. "Apply to:" chooses which zone receives it;
+// the chosen zone's `effect` is set on the slots array, so the live preview
 // updates. Effects are curated (CARD_EFFECTS); None clears the zone's effect.
+//
+// Generic over the slot type `S` so the emitted array matches the parent's slot
+// type exactly (CardSlot[] for cards, SectionSlot[] for sections) — the same
+// reuse the structure editor uses. Effects are source-agnostic (the same SVG
+// filter set applies to either), so `sources` is accepted for a uniform
+// editing-component contract but does not change the gallery.
 
-const props = defineProps<{ slots: CardSlot[] }>()
-const emit = defineEmits<{ 'update:slots': [CardSlot[]] }>()
+const props = withDefaults(defineProps<{
+  slots: S[]
+  /** The source allowlist of the editor hosting this panel. Accepted so the two
+   *  editing components share one prop contract; effects don't branch on it. */
+  sources?: readonly EditorSource[]
+}>(), {
+  sources: () => CARD_SOURCES,
+})
+const emit = defineEmits<{ 'update:slots': [S[]] }>()
 
 // Which zone the gallery applies to.
 const applyIndex = ref(0)
@@ -20,7 +33,7 @@ const applyIndex = ref(0)
 // the target is preserved there — only the length is watched.)
 watch(() => props.slots.length, () => { applyIndex.value = 0 })
 
-const targetSlot = computed<CardSlot | undefined>(() => props.slots[applyIndex.value])
+const targetSlot = computed<S | undefined>(() => props.slots[applyIndex.value])
 const currentEffect = computed<CardEffectName | ''>(() => targetSlot.value?.effect ?? '')
 
 // Zones as segmented-control options. The control is string-keyed, so the value
@@ -48,7 +61,7 @@ function applyEffect(value: CardEffectName | '') {
     if (value) next.effect = value
     else delete next.effect
     return next
-  })
+  }) as S[]
   emit('update:slots', updated)
 }
 

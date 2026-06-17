@@ -7,7 +7,12 @@
 // enum into prose the editor shows, so no raw `card_label` / `eyebrow` ever
 // reaches a user. Keep these maps in sync with CARD_REGIONS / CARD_SOURCES.
 
-import type { CardRegion, CardSource } from '@/api/client'
+import type { CardRegion, CardSource, PostSource } from '@/api/client'
+
+/** Either allowlist a slot's source may come from: a space field (cards) or a
+ *  post field (sections). The structure/effects editors are parameterized over
+ *  this union so one component serves both card and section authoring. */
+export type EditorSource = CardSource | PostSource
 
 /** Region → the short badge worn at the top-left of a zone card. */
 export const REGION_BADGE: Record<CardRegion, string> = {
@@ -31,8 +36,12 @@ export const REGION_DESC: Record<CardRegion, string> = {
   chrome: 'Decorative frame around the whole card',
 }
 
-/** Source → the plain-language name shown as a zone's "what it shows". */
-export const SOURCE_LABEL: Record<CardSource, string> = {
+/** Source → the plain-language name shown as a zone's "what it shows".
+ *  Covers BOTH allowlists: the space fields a card surfaces and the post fields
+ *  a section's per-item slot surfaces, so one map serves both editors. Keep in
+ *  sync with CARD_SOURCES + POST_SOURCES. */
+export const SOURCE_LABEL: Record<EditorSource, string> = {
+  // Card sources (space fields)
   card_label: 'Category label',
   visual: 'Space image',
   name: 'Space name',
@@ -43,6 +52,14 @@ export const SOURCE_LABEL: Record<CardSource, string> = {
   slug: 'Link',
   base_path: 'Link',
   latest_date: 'Latest date',
+  // Post sources (section per-item fields)
+  title: 'Post title',
+  summary: 'Summary',
+  cover: 'Cover image',
+  tags: 'Tags',
+  date: 'Date',
+  read_time: 'Read time',
+  space_name: 'Space name',
 }
 
 /** Friendly label for a region badge, with a safe fallback. */
@@ -55,8 +72,8 @@ export function regionDesc(region: CardRegion): string {
   return REGION_DESC[region] ?? ''
 }
 
-/** Friendly label for a source, with a safe fallback. */
-export function sourceLabel(source: CardSource): string {
+/** Friendly label for a source (card or post), with a safe fallback. */
+export function sourceLabel(source: EditorSource): string {
   return SOURCE_LABEL[source] ?? source
 }
 
@@ -78,9 +95,34 @@ export const REGION_SOURCES: Record<CardRegion, CardSource[]> = {
   chrome: ['name'],
 }
 
+/** Section per-region post-field palettes — the section analogue of
+ *  REGION_SOURCES. A section's slots surface POST fields (title, summary, …)
+ *  rather than space fields, so the region→source mapping differs from cards.
+ *  The first entry is the sensible default when a zone is added. Every
+ *  POST_SOURCES value appears in at least one region so none is orphaned. */
+export const SECTION_REGION_SOURCES: Record<CardRegion, PostSource[]> = {
+  eyebrow: ['tags', 'space_name', 'date'],
+  body: ['cover', 'title'],
+  title: ['title', 'space_name'],
+  desc: ['summary', 'title'],
+  footer: ['date', 'read_time', 'tags', 'space_name'],
+  meta: ['date', 'read_time', 'space_name'],
+  chrome: ['title'],
+}
+
 /** The sources offered for a region's pill row (falls back to the one the slot
- *  already uses so an unusual existing config still shows its own value). */
-export function sourcesForRegion(region: CardRegion, current: CardSource): CardSource[] {
-  const base = REGION_SOURCES[region] ?? [current]
+ *  already uses so an unusual existing config still shows its own value).
+ *
+ *  `palette` selects which region→source map to read: the card map (default)
+ *  or the section map. This is the single parameterization point that lets the
+ *  structure editor serve both card and section authoring — the offered set is
+ *  still presentation, never a new gate (every value stays in the global
+ *  allowlist the editor was handed). */
+export function sourcesForRegion(
+  region: CardRegion,
+  current: EditorSource,
+  palette: Record<CardRegion, EditorSource[]> = REGION_SOURCES,
+): EditorSource[] {
+  const base = palette[region] ?? [current]
   return base.includes(current) ? base : [current, ...base]
 }

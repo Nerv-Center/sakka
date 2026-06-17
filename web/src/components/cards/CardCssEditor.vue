@@ -13,12 +13,18 @@ import { useCardCssEditor } from '@/composables/useCardCssEditor'
 // the mirror's value via the parent v-model. The mirror is invisible and
 // inert to real users (sr-only, tabindex -1, aria-hidden).
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: string
   styleKey?: string
+  /** The CSS-hook prefix shown in the title bar before the key. Defaults to the
+   *  card hook `.space-card--`; the section editor passes `.section--`. Purely
+   *  the displayed selector chrome — the editor body is source-agnostic. */
+  selectorPrefix?: string
   /** Save hook for the editor's Mod-S keybinding. */
   onSave?: () => void
-}>()
+}>(), {
+  selectorPrefix: '.space-card--',
+})
 
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 
@@ -50,7 +56,7 @@ onBeforeUnmount(destroy)
       <span class="cce-dot" style="background:#ff5f57"></span>
       <span class="cce-dot" style="background:#febc2e"></span>
       <span class="cce-dot" style="background:#28c840"></span>
-      <code class="cce-selector">.space-card--{{ styleKey || 'mycard' }}</code>
+      <code class="cce-selector">{{ selectorPrefix }}{{ styleKey || 'mycard' }}</code>
     </div>
 
     <!-- The real editor -->

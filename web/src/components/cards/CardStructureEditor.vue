@@ -1,26 +1,59 @@
-<script setup lang="ts">
-import { ref, onBeforeUnmount } from 'vue'
-import { CARD_REGIONS, type CardSlot, type CardRegion, type CardSource } from '@/api/client'
+<script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName }">
+import { ref, computed, onBeforeUnmount } from 'vue'
+import { CARD_REGIONS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'
 import {
-  regionBadge, regionDesc, sourceLabel, sourcesForRegion, REGION_SOURCES,
+  regionBadge, regionDesc, sourceLabel, sourcesForRegion,
+  REGION_SOURCES, SECTION_REGION_SOURCES, type EditorSource,
 } from './cardFriendly'
 
-// The card's structure as a vertical stack of zone cards (top → bottom = the
-// slot order). Each zone wears a friendly region badge + the plain-language
-// name of what it shows; clicking a zone selects it and reveals an inline
-// pill row to change its source. No raw region/source enum is shown to a user
-// — the allowlist stays the safety gate, but the UI speaks prose.
+// The structure as a vertical stack of zone cards (top → bottom = the slot
+// order). Each zone wears a friendly region badge + the plain-language name of
+// what it shows; clicking a zone selects it and reveals an inline pill row to
+// change its source. No raw region/source enum is shown to a user — the
+// allowlist stays the safety gate, but the UI speaks prose.
+//
+// Parameterized: the same component edits a card's zones (sources = the space
+// fields, the default) or a section's per-item zones (sources = the post
+// fields). The `sources` prop is the allowlist offered; the palette of
+// per-region defaults follows from it. Card behavior is identical when the prop
+// is omitted (defaults to CARD_SOURCES + the card region→source map).
+//
+// Generic over the slot type `S` so the emitted array matches the parent's own
+// slot type exactly: a CardEditorPage passing CardSlot[] gets CardSlot[] back,
+// a SectionEditorPage passing SectionSlot[] gets SectionSlot[] back. Without the
+// generic, a widened EditorSlot[] emit would not be assignable to the card
+// editor's CardSlot[] handler — breaking its (unchanged) typecheck.
 
-const props = defineProps<{
-  slots: CardSlot[]
+const props = withDefaults(defineProps<{
+  slots: S[]
   /** The slot index currently selected (for inline config + preview overlay). */
   selected: number | null
-}>()
+  /** The allowlist of sources this editor may offer. CARD_SOURCES (space
+   *  fields) by default; POST_SOURCES for section authoring. */
+  sources?: readonly EditorSource[]
+}>(), {
+  sources: () => CARD_SOURCES,
+})
 
 const emit = defineEmits<{
-  'update:slots': [CardSlot[]]
+  'update:slots': [S[]]
   'update:selected': [number | null]
 }>()
+
+// Which per-region default palette to read: the section map when the offered
+// allowlist is the post-field set, else the card map. Detected by membership
+// (the prop is the contract; this just picks sensible per-region defaults).
+const isSectionSources = computed(() => props.sources.includes('title') && props.sources.includes('summary'))
+const regionPalette = computed<Record<CardRegion, EditorSource[]>>(() =>
+  isSectionSources.value ? SECTION_REGION_SOURCES : REGION_SOURCES,
+)
+
+// The sources offered for a zone's pill row, intersected with the allowlist this
+// editor was handed (presentation only — the allowlist remains the gate).
+function offeredSources(region: CardRegion, current: EditorSource): EditorSource[] {
+  return sourcesForRegion(region, current, regionPalette.value)
+    .filter(s => props.sources.includes(s) || s === current)
+}
 
 // "Add a zone" palette open state. Adding a region seeds the zone with that
 // region's sensible default source.
@@ -77,8 +110,10 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', handleAddPaletteOutsideClick)
 })
 
-function setSource(index: number, source: CardSource) {
-  const updated = props.slots.map((s, i) => (i === index ? { ...s, source } : { ...s }))
+function setSource(index: number, source: EditorSource) {
+  // `source` is constrained to the allowlist `S` accepts, so the override is a
+  // valid `S`; the cast is the generic-boundary annotation, not a widening.
+  const updated = props.slots.map((s, i) => (i === index ? { ...s, source } : { ...s })) as S[]
   emit('update:slots', updated)
 }
 
@@ -90,7 +125,7 @@ function removeSlot(index: number) {
 }
 
 function moveSlot(index: number, dir: -1 | 1) {
-  const arr = props.slots.map(s => ({ ...s }))
+  const arr = props.slots.map(s => ({ ...s })) as S[]
   const swap = index + dir
   if (swap < 0 || swap >= arr.length) return
   const a = arr[index]!
@@ -103,9 +138,13 @@ function moveSlot(index: number, dir: -1 | 1) {
 }
 
 function addZone(region: CardRegion) {
-  const source = REGION_SOURCES[region]?.[0] ?? 'name'
-  const next: CardSlot = { region, source }
-  emit('update:slots', [...props.slots.map(s => ({ ...s })), next])
+  // Seed the new zone with the region's sensible default (from the active
+  // palette), falling back to the first allowed source so it is always valid.
+  const source = regionPalette.value[region]?.[0] ?? props.sources[0] ?? 'name'
+  // The new slot carries only region + source; an effect-bearing `S` keeps
+  // `effect` optional, so this is a valid `S`.
+  const next = { region, source } as S
+  emit('update:slots', [...props.slots.map(s => ({ ...s })), next] as S[])
   emit('update:selected', props.slots.length) // select the new (last) zone
   addOpen.value = false
 }
@@ -168,7 +207,7 @@ function addZone(region: CardRegion) {
         <div class="zconfig-lab">This zone shows</div>
         <div class="flex flex-wrap gap-1.5">
           <button
-            v-for="src in sourcesForRegion(slot.region, slot.source)"
+            v-for="src in offeredSources(slot.region, slot.source)"
             :key="src"
             type="button"
             class="pill"
