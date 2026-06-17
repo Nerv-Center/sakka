@@ -5365,6 +5365,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakka-convert"
+version = "1.0.0-rc.11"
+dependencies = [
+ "anyhow",
+ "clap",
+ "sakka-convert-types",
+ "sakka-media",
+ "serde",
+ "serde_json",
+ "ureq 3.3.0",
+]
+
+[[package]]
 name = "sakka-convert-types"
 version = "1.0.0-rc.11"
 dependencies = [
