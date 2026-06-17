@@ -301,6 +301,169 @@ pub async fn card_preview(
     Ok(resp)
 }
 
+// ── Section style API (the post-section analogue of the card API above) ──────
+
+#[derive(Serialize)]
+pub struct SectionPayload {
+    /// The section's structure (the `[sections.<key>]` SectionSpec).
+    spec: sakka_content::render::manifest::SectionSpec,
+    /// The section's CSS block (`.section--<key>` rules), or "" if none.
+    css: String,
+}
+
+/// `GET /api/themes/{name}/sections/{key}` — a section style's structure + CSS,
+/// for the editor. 404 if the theme's catalog has no such style.
+pub async fn get_section(
+    State(state): State<Arc<AppState>>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<SectionPayload>, ApiError> {
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let spec = sakka_content::render::pages::theme_section_spec(&themes_dir, &name, &key)
+        .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
+    let css = sakka_content::render::pages::read_section_css(&themes_dir, &name, &key);
+    Ok(Json(SectionPayload { spec, css }))
+}
+
+#[derive(Deserialize)]
+pub struct SectionWrite {
+    spec: sakka_content::render::manifest::SectionSpec,
+    css: String,
+}
+
+/// `PUT /api/themes/{name}/sections/{key}` — upsert a CMS-managed section style's
+/// structure (`[sections.<key>]`) + CSS (`.section--<key>`) as marker blocks.
+pub async fn put_section(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+    Json(body): Json<SectionWrite>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks;
+
+    if card_blocks::has_card_marker(&body.css) || card_blocks::has_section_marker(&body.css) {
+        return Err(ApiError::bad_request(
+            "section CSS must not contain editor markers (lines with 'sakka-card:' or 'sakka-section:')",
+        ));
+    }
+
+    let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
+        .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
+    std::fs::create_dir_all(&static_dir)?;
+
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+
+    let toml_out = card_blocks::upsert_block(
+        &toml_src,
+        &format!("# >>> sakka-section:{key}"),
+        &format!("# <<< sakka-section:{key}"),
+        &toml_body,
+    );
+    let css_out = card_blocks::upsert_block(
+        &css_src,
+        &format!("/* >>> sakka-section:{key} */"),
+        &format!("/* <<< sakka-section:{key} */"),
+        body.css.trim(),
+    );
+    // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
+    atomic_write(&css_path, &css_out)?;
+    atomic_write(&toml_path, &toml_out)?;
+
+    state.commit_queue.commit(format!("Update theme {name}: section style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+}
+
+/// `DELETE /api/themes/{name}/sections/{key}` — remove a CMS-managed section
+/// style's blocks from both files. No-op on a key that has no marker blocks.
+pub async fn delete_section(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks::remove_block;
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    // Unreference from catalog first (inert orphan CSS beats a broken referenced
+    // block), and write each file atomically so a torn write can't corrupt it.
+    if let Ok(s) = std::fs::read_to_string(&toml_path) {
+        let out = remove_block(
+            &s,
+            &format!("# >>> sakka-section:{key}"),
+            &format!("# <<< sakka-section:{key}"),
+        );
+        atomic_write(&toml_path, &out)?;
+    }
+    if let Ok(s) = std::fs::read_to_string(&css_path) {
+        let out = remove_block(
+            &s,
+            &format!("/* >>> sakka-section:{key} */"),
+            &format!("/* <<< sakka-section:{key} */"),
+        );
+        atomic_write(&css_path, &out)?;
+    }
+    state.commit_queue.commit(format!("Update theme {name}: remove section style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct SectionPreviewRequest {
+    /// The live section-style key — what the rendered container becomes
+    /// (`section--<key>`) and what the CSS targets.
+    key: String,
+    /// The in-progress section structure. `SectionSpec` deserialization enforces
+    /// the region/source/effect allowlists.
+    spec: sakka_content::render::manifest::SectionSpec,
+    /// The in-progress section CSS (`.section--<key>` rules), inlined after the
+    /// theme's saved CSS so unsaved edits win in the preview.
+    css: String,
+}
+
+/// `POST /api/themes/{name}/section-preview` — render the editor's live preview
+/// from an in-progress `{key, spec, css}`. Admin-gated; the same restrictive CSP
+/// as the card-preview keeps the returned page inert.
+pub async fn section_preview(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    Json(body): Json<SectionPreviewRequest>,
+) -> Result<Response, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&body.key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_section_preview_adhoc(
+        &themes_dir, &name, &body.key, &body.spec, &body.css,
+    )
+    .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
 
 #[derive(Serialize)]
 pub struct ThemeInfo {

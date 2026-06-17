@@ -559,6 +559,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/card-styles/{style}/preview", get(themes::card_style_preview))
         .route("/themes/{name}/home-spaces-preview", get(themes::home_spaces_preview))
         .route("/themes/{name}/cards/{key}", get(themes::get_card))
+        .route("/themes/{name}/sections/{key}", get(themes::get_section))
         .route("/themes/{name}/background", get(themes::get_background))
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
@@ -650,6 +651,10 @@ pub fn router(state: ApiState) -> Router {
         // Live preview of an in-progress card (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; renders unsaved edits, unlike the GET catalog tile.
         .route("/themes/{name}/card-preview", post(themes::card_preview))
+        .route("/themes/{name}/sections/{key}", axum::routing::put(themes::put_section).delete(themes::delete_section))
+        // Live preview of an in-progress section (the editor POSTs {key, spec, css}).
+        // Admin-gated in-handler; the same restrictive CSP as the card-preview.
+        .route("/themes/{name}/section-preview", post(themes::section_preview))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route("/themes/{name}/background", axum::routing::put(themes::put_background))
