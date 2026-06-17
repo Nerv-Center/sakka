@@ -57,6 +57,32 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
     }
 }
 
+/// Load video transcoding settings from DB, falling back to documented defaults:
+/// normalize=true, optimize=true, crf=23, av1=false, max_height=0.
+async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
+    use sakka_db::settings as s;
+
+    let bool_setting = |v: Option<String>, default: bool| -> bool {
+        v.map(|s| s == "true").unwrap_or(default)
+    };
+
+    let crf = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF).await.ok().flatten()
+        .and_then(|v| v.parse::<u8>().ok())
+        .unwrap_or(23);
+
+    let max_height = s::get(pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT).await.ok().flatten()
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+
+    baitai_types::VideoParams {
+        normalize:  bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE).await.ok().flatten(), true),
+        optimize:   bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE).await.ok().flatten(), true),
+        crf,
+        av1:        bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1).await.ok().flatten(), false),
+        max_height,
+    }
+}
+
 /// Decide which heavy variants to enqueue for an image upload, given the
 /// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
 /// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
@@ -76,6 +102,20 @@ fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str,
 #[cfg(test)]
 mod enqueue_policy_tests {
     use super::*;
+
+    #[test]
+    fn video_params_snapshot_serializes() {
+        let p = baitai_types::VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 23,
+            av1: false,
+            max_height: 1080,
+        };
+        let s = serde_json::to_string(&p).unwrap();
+        assert!(s.contains("\"crf\":23"), "snapshot must contain crf: got {s}");
+        assert!(s.contains("\"max_height\":1080"), "snapshot must contain max_height: got {s}");
+    }
 
     fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
         media::convert::ConvertConfig {
@@ -610,6 +650,27 @@ pub async fn upload(
                         }
                     }
                 });
+            }
+
+            // Enqueue a video transcode job when any transcoding flag is on.
+            // The sanitized `scoped_name` (same as the image enqueue uses) is
+            // the canonical filename; params are snapshotted at enqueue time so
+            // the worker has a stable spec even if settings change mid-flight.
+            let v = load_video_params(&state.pool).await;
+            if v.normalize || v.optimize || v.av1 {
+                let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
+                let params = serde_json::to_string(&v).ok();
+                if let Err(e) = sakka_db::baitai_jobs::enqueue(
+                    &state.pool,
+                    &scoped_name,
+                    space.as_deref(),
+                    target_backend,
+                    "video",
+                    0,
+                    params.as_deref(),
+                ).await {
+                    eprintln!("enqueue video job for '{scoped_name}' failed: {e}");
+                }
             }
         }
 

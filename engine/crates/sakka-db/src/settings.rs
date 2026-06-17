@@ -135,6 +135,13 @@ pub const MEDIA_CONVERT_JXL:     &str = "media.convert.jxl";
 pub const MEDIA_CONVERT_QUALITY: &str = "media.convert.quality";
 pub const MEDIA_CONVERT_VIDEO_THUMBNAILS: &str = "media.convert.video_thumbnails";
 
+// Video transcoding settings (read by the baitai worker via params_json snapshot)
+pub const MEDIA_CONVERT_VIDEO_NORMALIZE:  &str = "media.convert.video.normalize";
+pub const MEDIA_CONVERT_VIDEO_OPTIMIZE:   &str = "media.convert.video.optimize";
+pub const MEDIA_CONVERT_VIDEO_CRF:        &str = "media.convert.video.crf";
+pub const MEDIA_CONVERT_VIDEO_AV1:        &str = "media.convert.video.av1";
+pub const MEDIA_CONVERT_VIDEO_MAX_HEIGHT: &str = "media.convert.video.max_height";
+
 /// Load current mutable site settings from the DB.
 pub async fn get_site_overrides(pool: &Pool) -> Result<SiteOverrides> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
