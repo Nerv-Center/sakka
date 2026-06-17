@@ -99,6 +99,14 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub cards: BTreeMap<String, CardSpec>,
 
+    /// Named SectionSpec catalog for post-section styles (`editorial`, `grid`,
+    /// `masonry`, …). Read from `[sections.<name>]` TOML tables; a `posts`
+    /// section picks a style by its `section_style` key, and the generic section
+    /// partial renders the container + per-post items from the spec's slots. The
+    /// arrangement itself lives in the matching `.section--<name>` CSS.
+    #[serde(default)]
+    pub sections: BTreeMap<String, SectionSpec>,
+
     /// The theme's layout posture defaults (widths, sticky nav, post meta).
     /// Instance overrides win; absent fields fall to engine builtins.
     #[serde(default)]
@@ -339,6 +347,59 @@ pub enum CardEffect {
     Goo,
 }
 
+/// The public POST field a section's per-item slot surfaces — the safety
+/// allowlist, the post-side analogue of [`CardSource`]. A section can only ever
+/// read one of these off a post; `deny_unknown_fields` plus this enum reject any
+/// other source at manifest-parse time. Variants map to the fields the bespoke
+/// `section_post_*` partials surfaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PostSource {
+    /// The post's title.
+    Title,
+    /// The post's summary / blurb.
+    Summary,
+    /// The post's cover image (rendered as media in a `body` region).
+    Cover,
+    /// The post's tags (the first reads as a kicker).
+    Tags,
+    /// The post's published date.
+    Date,
+    /// The estimated read time, in minutes.
+    ReadTime,
+    /// The owning space's display name.
+    SpaceName,
+}
+
+/// One slot of a section's per-post item: a [`region`](SectionSlot::region)
+/// layout role paired with the post field that fills it. Reuses [`CardRegion`]
+/// and [`CardEffect`]; only the source is post-scoped rather than space-scoped.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionSlot {
+    /// The CSS layout role — emitted as `item-<region>` on the per-post item.
+    pub region: CardRegion,
+    /// Which public post field supplies this slot.
+    pub source: PostSource,
+    /// Optional visual effect (the same fixed allowlist as cards).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CardEffect>,
+}
+
+/// A CMS-authored post-section style: a `style` hook + the per-post item slots.
+/// The arrangement (grid / masonry / columns / …) is CSS on `.section--<style>`,
+/// not data — inherited when an author duplicates a built-in, then editable. One
+/// generic partial renders the container + a per-post item from these slots.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionSpec {
+    /// CSS hook — emitted as `section--<style>` on the section container.
+    pub style: String,
+    /// Ordered per-post item slots (region + post source [+ effect]).
+    #[serde(default)]
+    pub slots: Vec<SectionSlot>,
+}
+
 /// Authoring metadata about a theme — informational, not load-bearing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -516,6 +577,24 @@ mod tests {
         }
         for e in [CardEffect::Goo] {
             assert_eq!(serde_str(serde_json::to_value(e).unwrap()), effect(e));
+        }
+        // PostSource is mirrored in client.ts as POST_SOURCES (section authoring).
+        fn post_source(s: PostSource) -> &'static str {
+            match s {
+                PostSource::Title => "title",
+                PostSource::Summary => "summary",
+                PostSource::Cover => "cover",
+                PostSource::Tags => "tags",
+                PostSource::Date => "date",
+                PostSource::ReadTime => "read_time",
+                PostSource::SpaceName => "space_name",
+            }
+        }
+        for s in [
+            PostSource::Title, PostSource::Summary, PostSource::Cover, PostSource::Tags,
+            PostSource::Date, PostSource::ReadTime, PostSource::SpaceName,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(s).unwrap()), post_source(s));
         }
     }
 

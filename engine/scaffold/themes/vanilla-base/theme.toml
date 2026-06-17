@@ -140,3 +140,21 @@ slots = [
   { region = "footer", source = "space_type" },
 ]
 # <<< sakka-card:custom
+
+# ── Post-section styles ([sections.*]) — CMS-authorable, like cards. Built-in
+# arrangements ship read-only + duplicatable; the arrangement lives in the
+# matching `.section--<key>` CSS. The generic partials/section.html renders the
+# container + a per-post item from these slots.
+
+# Editorial: borderless stacked cards in a responsive grid — tall cover, first-tag
+# kicker, title + summary. The display-font title gives serif themes a magazine look.
+# >>> sakka-section:editorial
+[sections.editorial]
+style = "editorial"
+slots = [
+  { region = "body",    source = "cover" },
+  { region = "eyebrow", source = "tags" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+]
+# <<< sakka-section:editorial

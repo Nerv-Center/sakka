@@ -1355,6 +1355,55 @@ pre:hover .code-copy { opacity: 100%; }
     margin: 0;
 }
 
+/* >>> sakka-section:editorial */
+/* Editorial post-section style ([sections.editorial]). The CMS-authorable form
+   of the editorial arrangement: the same magazine grid, keyed to the generic
+   `.section--editorial` / `.section-item` / `.item-*` structure section.html emits. */
+.section--editorial {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1.75rem 1.5rem;
+}
+.section--editorial .section-item { display: block; text-decoration: none; color: var(--fg); }
+.section--editorial .section-item:hover { text-decoration: none; }
+.section--editorial .item-body { display: block; }
+.section--editorial .item-media {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.9rem;
+    background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
+    transition: opacity var(--transition-fast);
+}
+.section--editorial .section-item:hover .item-media { opacity: 0.88; }
+.section--editorial .item-eyebrow {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+}
+.section--editorial .item-title {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.25;
+    margin: 0 0 0.35rem;
+    color: var(--fg);
+}
+.section--editorial .item-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+}
+/* <<< sakka-section:editorial */
+
 /* Sections */
 .categories ul { list-style: none; margin-top: 0.5rem; }
 .categories li { padding: 0.25rem 0; }

@@ -2,7 +2,7 @@
 //! a card style owns one block per file, delimited by `<open>`/`<close>` lines,
 //! so a write only ever touches that block — hand-authored content is preserved.
 
-use crate::render::manifest::CardSpec;
+use crate::render::manifest::{CardSpec, SectionSpec};
 use std::collections::BTreeMap;
 
 /// Serialize one `CardSpec` to its `[cards.<key>]` TOML body (no markers).
@@ -14,6 +14,19 @@ pub fn card_spec_to_toml(key: &str, spec: &CardSpec) -> anyhow::Result<String> {
     cards.insert(key.to_string(), spec);
     let mut root: BTreeMap<&str, &BTreeMap<String, CardSpec>> = BTreeMap::new();
     root.insert("cards", &cards);
+    Ok(toml::to_string(&root)?.trim_end().to_string())
+}
+
+/// Serialize one `SectionSpec` to its `[sections.<key>]` TOML body (no markers).
+/// `spec.style` is forced to `key` so the `.section--<key>` CSS hook always
+/// matches — the section analogue of [`card_spec_to_toml`].
+pub fn section_spec_to_toml(key: &str, spec: &SectionSpec) -> anyhow::Result<String> {
+    let mut spec = spec.clone();
+    spec.style = key.to_string();
+    let mut sections: BTreeMap<String, SectionSpec> = BTreeMap::new();
+    sections.insert(key.to_string(), spec);
+    let mut root: BTreeMap<&str, &BTreeMap<String, SectionSpec>> = BTreeMap::new();
+    root.insert("sections", &sections);
     Ok(toml::to_string(&root)?.trim_end().to_string())
 }
 
@@ -146,7 +159,28 @@ mod tests {
 #[cfg(test)]
 mod toml_tests {
     use super::*;
-    use crate::render::manifest::{CardRegion, CardSlot, CardSource, CardSpec};
+    use crate::render::manifest::{
+        CardRegion, CardSlot, CardSource, CardSpec, PostSource, SectionSlot, SectionSpec,
+    };
+
+    #[test]
+    fn serializes_a_sections_table_with_the_key() {
+        let spec = SectionSpec {
+            style: "ignored".into(),
+            slots: vec![SectionSlot {
+                region: CardRegion::Title,
+                source: PostSource::Title,
+                effect: None,
+            }],
+        };
+        let out = section_spec_to_toml("editorial", &spec).unwrap();
+        assert!(out.contains("[sections.editorial]"));
+        assert!(out.contains("style = \"editorial\"")); // style forced to key
+        assert!(out.contains("region = \"title\""));
+        assert!(out.contains("source = \"title\""));
+        let parsed: toml::Value = toml::from_str(&out).unwrap();
+        assert!(parsed["sections"]["editorial"].is_table());
+    }
 
     #[test]
     fn serializes_a_cards_table_with_the_key() {

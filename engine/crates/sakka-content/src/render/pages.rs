@@ -11,7 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSource, CardSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, SectionSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -999,6 +999,40 @@ pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
     let open = format!("/* >>> sakka-card:{key} */");
     let close = format!("/* <<< sakka-card:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+// ── Post-section style catalog (Increment 3) — the section analogue of the card
+//    catalog above. A `posts` section picks a style by `section_style`; the
+//    generic `section.html` renders the container + per-post items from the spec.
+
+/// The theme's `[sections.*]` catalog. Error-tolerant like [`build_card_catalog`].
+fn build_section_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, SectionSpec> {
+    ThemeManifest::load(&themes_dir.join(theme))
+        .ok()
+        .flatten()
+        .map(|m| m.sections)
+        .unwrap_or_default()
+}
+
+/// One section style's `SectionSpec` from the `[sections.*]` catalog, or None.
+pub fn theme_section_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<SectionSpec> {
+    build_section_catalog(themes_dir, theme).remove(key)
+}
+
+/// The named section styles a theme's catalog offers, for the CMS picker (every
+/// `[sections.*]` key, sorted). The catalog is the single source of truth.
+pub fn theme_section_styles(themes_dir: &Path, theme: &str) -> Vec<String> {
+    build_section_catalog(themes_dir, theme).into_keys().collect()
+}
+
+/// The CSS block a section style owns in `static/style.css` (the
+/// `/* >>> sakka-section:<key> */` block), or an empty string if none.
+pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-section:{key} */");
+    let close = format!("/* <<< sakka-section:{key} */");
     super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
 }
 
@@ -2790,6 +2824,43 @@ mod scope_threading_tests {
                 catalog.keys().collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn editorial_section_built_in_renders_via_the_generic_partial() {
+        use tera::Context;
+        let themes_dir = scaffold_themes_dir();
+        // The built-in is in the [sections.*] catalog and owns a CSS block.
+        let spec = theme_section_spec(&themes_dir, "vanilla-base", "editorial")
+            .expect("editorial section is in the catalog");
+        assert_eq!(spec.style, "editorial");
+        assert!(
+            read_section_css(&themes_dir, "vanilla-base", "editorial").contains(".section--editorial"),
+            "editorial owns a sakka-section CSS block keyed to .section--editorial",
+        );
+        // Render the ONE generic partial with the spec + a sample post — the proof
+        // that the card model carries a real arrangement with no bespoke partial.
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).unwrap();
+        let slots = serde_json::to_value(&spec.slots).unwrap();
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "style": spec.style,
+            "slots": slots,
+            "posts": [{
+                "url": "/b/blog/hello/", "cover": "/media/c.jpg", "title": "Hello World",
+                "summary": "A first post.", "tags": ["rust", "web"], "date": "2026-06-17",
+                "read_time": 3, "space_name": "Blog",
+            }],
+        }));
+        let html = engine.render("vanilla-base", "partials/section.html", &ctx).unwrap();
+        assert!(html.contains("section--editorial"), "container carries the style hook");
+        assert!(html.contains("class=\"section-item\""), "one item per post");
+        assert!(html.contains("Hello World") && html.contains("item-title"), "title slot");
+        assert!(html.contains("rust") && html.contains("item-eyebrow"), "first tag -> kicker");
+        assert!(html.contains("A first post.") && html.contains("item-desc"), "summary slot");
+        // The cover slot renders the post media (Tera autoescapes the `/` in the
+        // src to &#x2F;, same as card.html — assert the class + the filename).
+        assert!(html.contains("item-media") && html.contains("c.jpg"), "cover media");
     }
 
     #[test]
