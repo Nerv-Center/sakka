@@ -178,13 +178,43 @@ pub async fn put_card(
         &format!("/* <<< sakka-card:{key} */"),
         body.css.trim(),
     );
-    // Write CSS first (unreferenced if TOML write fails = inert rather than broken).
-    std::fs::write(&css_path, css_out)?;
-    std::fs::write(&toml_path, toml_out)?;
+    // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
+    // can't leave a half-written style.css — it carries EVERY card's rules, not
+    // just this one, so a torn write would corrupt them all. CSS first: if the
+    // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
+    // than a broken reference.
+    atomic_write(&css_path, &css_out)?;
+    atomic_write(&toml_path, &toml_out)?;
 
     state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
 
     Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+}
+
+/// Write `content` to `path` atomically: stage it in a uniquely-named sibling
+/// temp file, flush to disk, then rename over the target. A same-filesystem
+/// rename is atomic, so a reader (or a crash) never sees a truncated file — only
+/// the old or the new content. The temp name carries the pid + a per-call
+/// counter so concurrent writers (two cards, or admin-races-admin) can't collide.
+fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".tmp.{}.{}", std::process::id(), n));
+    let tmp = std::path::PathBuf::from(tmp);
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+    }
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            std::fs::remove_file(&tmp).ok();
+            Err(e)
+        }
+    }
 }
 
 /// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
@@ -203,26 +233,23 @@ pub async fn delete_card(
     use sakka_content::render::card_blocks::remove_block;
     let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
     let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
-    // Unreference from catalog first (inert orphan CSS beats a broken referenced block).
+    // Unreference from catalog first (inert orphan CSS beats a broken referenced
+    // block), and write each file atomically so a torn write can't corrupt it.
     if let Ok(s) = std::fs::read_to_string(&toml_path) {
-        std::fs::write(
-            &toml_path,
-            remove_block(
-                &s,
-                &format!("# >>> sakka-card:{key}"),
-                &format!("# <<< sakka-card:{key}"),
-            ),
-        )?;
+        let out = remove_block(
+            &s,
+            &format!("# >>> sakka-card:{key}"),
+            &format!("# <<< sakka-card:{key}"),
+        );
+        atomic_write(&toml_path, &out)?;
     }
     if let Ok(s) = std::fs::read_to_string(&css_path) {
-        std::fs::write(
-            &css_path,
-            remove_block(
-                &s,
-                &format!("/* >>> sakka-card:{key} */"),
-                &format!("/* <<< sakka-card:{key} */"),
-            ),
-        )?;
+        let out = remove_block(
+            &s,
+            &format!("/* >>> sakka-card:{key} */"),
+            &format!("/* <<< sakka-card:{key} */"),
+        );
+        atomic_write(&css_path, &out)?;
     }
     state.commit_queue.commit(format!("Update theme {name}: remove card style {key}")).await;
 
