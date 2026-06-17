@@ -112,6 +112,16 @@ describe('domDecoLayers', () => {
     expect(result.map(l => l.id)).toEqual(['f', 'w'])
   })
 
+  it('excludes a non-visible grain layer (placement AND visibility both filter)', () => {
+    const hiddenGrain = { ...createGrainLayer('g'), visible: false }
+    const wall = createWallpaperLayer('w', '/a.jpg', 'a.jpg')
+    expect(domDecoLayers([hiddenGrain, wall]).map(l => l.id)).toEqual(['w'])
+  })
+
+  it('yields an empty list when every layer is grain (no deco div is built)', () => {
+    expect(domDecoLayers([createGrainLayer('g1'), createGrainLayer('g2')])).toEqual([])
+  })
+
   it('regression: a visible grain layer before a wallpaper does not shift the pairing', () => {
     // The build (HTML) and inject (style fast-path) both iterate this list, so
     // grain must drop out of BOTH or the wallpaper element below it gets the
