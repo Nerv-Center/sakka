@@ -34,7 +34,9 @@ server-side from the job record; the worker only supplies the bytes.
 
 - **AVIF:** `avifenc` (from [libavif](https://github.com/AOMediaCodec/libavif))
   must be on `PATH`. AVIF jobs will fail without it.
-- **JXL:** built in (pure-Rust `zune-jpegxl`). No external dependency.
+- **JXL:** prefers the optional `cjxl` (libjxl) CLI if on `PATH`, with a
+  pure-Rust `zune-jpegxl` fallback — so JXL works with no external dependency,
+  but installing `cjxl` yields better output.
 - **Video transcoding:** not supported in this version. Video jobs will be
   rejected with an error; they will be retried up to three times and then
   marked `failed`.

@@ -66,6 +66,8 @@ fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str,
         jobs.push(("avif", config.avif_quality as i64));
     }
     if config.jxl_enabled {
+        // ConvertConfig has a single shared quality (avif_quality); JXL ignores quality in v1,
+        // so this is a uniform placeholder.
         jobs.push(("jxl", config.avif_quality as i64));
     }
     jobs

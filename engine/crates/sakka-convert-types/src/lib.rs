@@ -44,7 +44,8 @@ pub struct ConvertJob {
     pub id: i64,
     pub media_filename: String,
     pub kind: JobKind,
-    /// Encoder quality 1–100 (used by AVIF; ignored by JXL in v1).
+    /// Encoder quality on a 1–100 scale (the engine clamps before enqueue).
+    /// Used by AVIF; JXL ignores it in v1.
     pub quality: u8,
     pub download_url: String,
     pub upload_url: String,
@@ -56,11 +57,13 @@ pub struct NextJobResponse {
     pub job: Option<ConvertJob>,
 }
 
+/// Worker → engine: incremental progress (0–100) for a claimed job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProgressRequest {
     pub percent: u8,
 }
 
+/// Worker → engine: the job failed; `error` is a concise human-readable message (no stack traces).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FailRequest {
     pub error: String,
