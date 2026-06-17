@@ -67,4 +67,37 @@ describe('CardStructureEditor', () => {
     await w.find('[data-testid="card-slot"]').trigger('click')
     expect(w.emitted('update:selected')!.at(-1)![0]).toBe(0)
   })
+
+  // ── Keyboard-accessibility fixes ─────────────────────────────────────────
+
+  it('zone element has role="button" and tabindex="0"', () => {
+    const w = mountWith([{ region: 'title', source: 'name' }], null)
+    const zone = w.find('[data-testid="card-slot"]')
+    expect(zone.attributes('role')).toBe('button')
+    expect(zone.attributes('tabindex')).toBe('0')
+  })
+
+  it('keydown Enter on a zone emits the same update:selected as a click', async () => {
+    const w = mountWith([{ region: 'title', source: 'name' }], null)
+    const zone = w.find('[data-testid="card-slot"]')
+    await zone.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('update:selected')!.at(-1)![0]).toBe(0)
+  })
+
+  it('keydown Space on a zone emits update:selected', async () => {
+    const w = mountWith([{ region: 'title', source: 'name' }], null)
+    const zone = w.find('[data-testid="card-slot"]')
+    await zone.trigger('keydown', { key: ' ' })
+    expect(w.emitted('update:selected')!.at(-1)![0]).toBe(0)
+  })
+
+  it('add-zone palette closes on Escape', async () => {
+    const w = mountWith([])
+    // Open the palette by clicking the trigger.
+    await w.find('button.zone-add').trigger('click')
+    expect(w.find('.add-palette').exists()).toBe(true)
+    // Press Escape inside the wrapper to close it.
+    await w.find('.relative').trigger('keydown', { key: 'Escape' })
+    expect(w.find('.add-palette').exists()).toBe(false)
+  })
 })

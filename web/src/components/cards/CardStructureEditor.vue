@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onBeforeUnmount } from 'vue'
 import { CARD_REGIONS, type CardSlot, type CardRegion, type CardSource } from '@/api/client'
 import {
   regionBadge, regionDesc, sourceLabel, sourcesForRegion, REGION_SOURCES,
@@ -25,10 +25,57 @@ const emit = defineEmits<{
 // "Add a zone" palette open state. Adding a region seeds the zone with that
 // region's sensible default source.
 const addOpen = ref(false)
+const addWrapEl = ref<HTMLElement | null>(null)
 
 function selectZone(index: number) {
   emit('update:selected', props.selected === index ? null : index)
 }
+
+function handleZoneKeydown(e: KeyboardEvent, index: number) {
+  if (e.key === 'Enter') {
+    selectZone(index)
+  } else if (e.key === ' ') {
+    e.preventDefault() // prevent page scroll
+    selectZone(index)
+  }
+}
+
+// Outside-click dismissal for the add-zone palette.
+// Pattern matches OptionSelect.vue: document mousedown listener added on open,
+// removed on close and onBeforeUnmount.
+function handleAddPaletteOutsideClick(e: MouseEvent) {
+  if (addWrapEl.value && !addWrapEl.value.contains(e.target as Node)) {
+    closeAddPalette()
+  }
+}
+
+function openAddPalette() {
+  addOpen.value = true
+  document.addEventListener('mousedown', handleAddPaletteOutsideClick)
+}
+
+function closeAddPalette() {
+  addOpen.value = false
+  document.removeEventListener('mousedown', handleAddPaletteOutsideClick)
+}
+
+function toggleAddPalette() {
+  if (addOpen.value) {
+    closeAddPalette()
+  } else {
+    openAddPalette()
+  }
+}
+
+function handleAddPaletteKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    closeAddPalette()
+  }
+}
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', handleAddPaletteOutsideClick)
+})
 
 function setSource(index: number, source: CardSource) {
   const updated = props.slots.map((s, i) => (i === index ? { ...s, source } : { ...s }))
@@ -72,7 +119,11 @@ function addZone(region: CardRegion) {
       data-testid="card-slot"
       class="zone"
       :class="{ 'zone-sel': selected === i }"
+      role="button"
+      tabindex="0"
+      :aria-pressed="selected === i"
       @click="selectZone(i)"
+      @keydown="handleZoneKeydown($event, i)"
     >
       <!-- Header row: badge + friendly name + reorder/remove grip -->
       <div class="flex items-center gap-2">
@@ -131,8 +182,13 @@ function addZone(region: CardRegion) {
     </div>
 
     <!-- Add a zone: a dashed tile that opens a small region palette -->
-    <div class="relative">
-      <button type="button" class="zone-add" @click="addOpen = !addOpen">
+    <div ref="addWrapEl" class="relative" @keydown="handleAddPaletteKeydown">
+      <button
+        type="button"
+        class="zone-add"
+        :aria-expanded="addOpen"
+        @click="toggleAddPalette"
+      >
         <div class="i-carbon-add text-sm"></div>
         Add a zone
       </button>
