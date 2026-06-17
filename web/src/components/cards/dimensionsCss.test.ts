@@ -55,6 +55,18 @@ describe('dimensionsCss', () => {
     expect(second.match(/color: blue/g)).toHaveLength(1)
   })
 
+  it('strips only the first managed block, so an anomalous extra is not lost', () => {
+    const dims: CardDimensions = { ratioW: 16, ratioH: 9, density: 'comfortable' }
+    const first = composeCardCss('.x{color:red}', dims, 'x')
+    // A second managed block (shouldn't normally happen, but a hand-merged theme
+    // file could). The reader must take dims from the first and keep the rest.
+    const doubled = `${first}\n/* sakka:dimensions */\n.x .card-media { aspect-ratio: 1/1; }\n/* /sakka:dimensions */\n`
+    const split = splitCardCss(doubled)
+    expect(split.dimensions).toEqual(dims) // read from the FIRST block
+    expect(split.userCss).toContain('color:red') // user CSS survives
+    expect(split.userCss).toContain('aspect-ratio: 1/1') // 2nd block survives, not silently dropped
+  })
+
   it('buildDimensionsBlock keys the selector to the card', () => {
     const block = buildDimensionsBlock({ ratioW: 1, ratioH: 1, density: 'compact' }, 'mychapter')
     expect(block).toContain('.space-card--mychapter .card-media')

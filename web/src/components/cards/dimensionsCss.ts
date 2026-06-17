@@ -102,7 +102,12 @@ export function rekeyCardCss(css: string, oldKey: string, newKey: string): strin
  * fall back to the defaults — so existing cards load cleanly.
  */
 export function splitCardCss(storedCss: string): { userCss: string; dimensions: CardDimensions } {
-  const blockRe = new RegExp(`${escapeRe(BEGIN)}[\\s\\S]*?${escapeRe(END)}`, 'g')
+  // Non-global on purpose: we read the dimensions from the FIRST managed block,
+  // so we must strip exactly that one. A global regex would strip EVERY block
+  // while reading only the first — silently dropping any anomalous extra block
+  // (e.g. a hand-merged theme file) the author never knew was "managed". With a
+  // single match, an extra block instead survives as visible CSS.
+  const blockRe = new RegExp(`${escapeRe(BEGIN)}[\\s\\S]*?${escapeRe(END)}`)
   const match = storedCss.match(blockRe)
 
   const dimensions: CardDimensions = { ...DEFAULT_DIMENSIONS }
@@ -121,7 +126,8 @@ export function splitCardCss(storedCss: string): { userCss: string; dimensions: 
     if (den && den[1]) dimensions.density = den[1] as DensityKey
   }
 
-  // Remove the managed block(s) from the user-facing CSS, then tidy blank tails.
+  // Strip the one block we read (replace acts on the first match only, matching
+  // the non-global regex above), then tidy blank tails.
   const userCss = storedCss.replace(blockRe, '').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '')
   return { userCss, dimensions }
 }
