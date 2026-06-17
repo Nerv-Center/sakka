@@ -84,6 +84,7 @@ async fn next_job(
             media_filename: r.media_filename,
             kind,
             quality: r.quality.clamp(1, 100) as u8,
+            video: None,
             download_url: format!("/v1/baitai/jobs/{}/source", r.id),
             upload_url: format!("/v1/baitai/jobs/{}/variant/{}", r.id, kind.as_str()),
         }

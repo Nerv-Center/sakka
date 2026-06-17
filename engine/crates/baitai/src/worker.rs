@@ -157,6 +157,7 @@ mod tests {
             media_filename: "x.png".into(),
             kind,
             quality: 80,
+            video: None,
             download_url: "/v1/baitai/jobs/1/source".into(),
             upload_url: "/v1/baitai/jobs/1/variant/avif".into(),
         }
