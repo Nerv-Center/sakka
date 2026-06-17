@@ -82,6 +82,18 @@ mod rate_limit_burst_tests {
     }
 }
 
+#[cfg(test)]
+mod token_scope_tests {
+    use super::token_authenticates_user_routes;
+
+    #[test]
+    fn only_user_scope_authenticates_user_routes() {
+        assert!(token_authenticates_user_routes("user"));
+        assert!(!token_authenticates_user_routes("convert"));
+        assert!(!token_authenticates_user_routes("anything-else"));
+    }
+}
+
 pub mod access;
 pub mod addons;
 pub mod api_tokens_handler;
@@ -254,6 +266,14 @@ fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// Whether a personal API token of the given scope may authenticate ordinary
+/// (user/session) routes. Only `"user"`-scoped tokens carry the owner's full
+/// privilege; machine scopes (e.g. `"convert"`) are valid ONLY on their own
+/// sub-router and must not impersonate the owner elsewhere.
+fn token_authenticates_user_routes(scope: &str) -> bool {
+    scope == "user"
+}
+
 /// Extract session token from the `sakka_session` cookie.
 /// Checked before Bearer tokens so browser clients use cookies automatically.
 fn cookie_token(req: &axum::http::Request<axum::body::Body>) -> Option<String> {
@@ -351,6 +371,7 @@ async fn auth_middleware(
     {
         let hash = auth::sha256_hex(token);
         if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
+            && token_authenticates_user_routes(&tok.scope)
             && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
                 let pool = state.pool.clone();
                 tokio::spawn(async move {
