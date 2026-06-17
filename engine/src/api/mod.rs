@@ -1045,14 +1045,15 @@ pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// A card-style key is a CSS class fragment and a TOML key — restrict to a safe
-/// identifier so it can't break either surface or escape the theme dir.
-pub(crate) fn validate_card_key(s: &str) -> Result<(), ApiError> {
+/// A card/section style key is a CSS class fragment and a TOML key — restrict to
+/// a safe identifier so it can't break either surface or escape the theme dir.
+/// Used for both `[cards.<key>]` and `[sections.<key>]`.
+pub(crate) fn validate_style_key(s: &str) -> Result<(), ApiError> {
     if s.is_empty()
         || s.len() > 64
         || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(ApiError::bad_request(format!("Invalid card key: '{s}'")));
+        return Err(ApiError::bad_request(format!("Invalid style key: '{s}'")));
     }
     Ok(())
 }

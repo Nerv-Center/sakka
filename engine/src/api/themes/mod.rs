@@ -18,7 +18,7 @@ use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_card_key, validate_slug, ApiError};
+use super::{require_admin, validate_style_key, validate_slug, ApiError};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
 pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
@@ -117,7 +117,7 @@ pub async fn get_card(
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<CardPayload>, ApiError> {
     validate_slug(&name)?;
-    validate_card_key(&key)?;
+    validate_style_key(&key)?;
     let themes_dir = state.project_dir.join("themes");
     let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
         .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
@@ -141,7 +141,7 @@ pub async fn put_card(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth_user)?;
     validate_slug(&name)?;
-    validate_card_key(&key)?;
+    validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
         return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
@@ -226,7 +226,7 @@ pub async fn delete_card(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_admin(&auth_user)?;
     validate_slug(&name)?;
-    validate_card_key(&key)?;
+    validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
         return Err(ApiError::forbidden("The built-in theme is read-only"));
     }
@@ -285,7 +285,7 @@ pub async fn card_preview(
 ) -> Result<Response, ApiError> {
     require_admin(&auth_user)?;
     validate_slug(&name)?;
-    validate_card_key(&body.key)?;
+    validate_style_key(&body.key)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_card_preview_adhoc(
         &themes_dir, &name, &body.key, &body.spec, &body.css,
@@ -300,6 +300,7 @@ pub async fn card_preview(
     );
     Ok(resp)
 }
+
 
 #[derive(Serialize)]
 pub struct ThemeInfo {
