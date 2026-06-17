@@ -8,6 +8,8 @@ members = [
     "engine/crates/sakka-content",
     "engine/crates/sakka-git",
     "engine/crates/sakka-media",
+    "engine/crates/sakka-convert-types",
+    # "engine/crates/sakka-convert",   # created in a later task
     "engine/crates/sakka-analytics",
     "engine/crates/sakka-monitor",
     "engine/crates/sakka-security",

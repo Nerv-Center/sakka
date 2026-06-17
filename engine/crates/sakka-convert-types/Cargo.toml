@@ -1,0 +1,19 @@
+[package]
+name    = "sakka-convert-types"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "sakka_convert_types"
+path = "src/lib.rs"
+
+[dependencies]
+serde    = { version = "1", features = ["derive"] }
+schemars = "1"
+
+[dev-dependencies]
+serde_json = "1"
