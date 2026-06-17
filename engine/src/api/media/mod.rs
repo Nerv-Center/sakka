@@ -57,6 +57,55 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
     }
 }
 
+/// Decide which heavy variants to enqueue for an image upload, given the
+/// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
+/// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
+fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
+    let mut jobs = Vec::new();
+    if config.avif_enabled {
+        jobs.push(("avif", config.avif_quality as i64));
+    }
+    if config.jxl_enabled {
+        jobs.push(("jxl", config.avif_quality as i64));
+    }
+    jobs
+}
+
+#[cfg(test)]
+mod enqueue_policy_tests {
+    use super::*;
+
+    fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
+        media::convert::ConvertConfig {
+            webp_enabled: true,
+            webp_quality: 80.0,
+            avif_enabled: avif,
+            avif_quality: 80,
+            jxl_enabled: jxl,
+            generate_video_thumbnails: true,
+        }
+    }
+
+    #[test]
+    fn webp_is_never_enqueued() {
+        // Even with everything on, the list contains only avif/jxl.
+        let jobs = jobs_to_enqueue(&cfg(true, true));
+        assert_eq!(jobs, vec![("avif", 80), ("jxl", 80)]);
+        assert!(!jobs.iter().any(|(k, _)| *k == "webp"));
+    }
+
+    #[test]
+    fn nothing_enqueued_when_heavy_formats_disabled() {
+        assert!(jobs_to_enqueue(&cfg(false, false)).is_empty());
+    }
+
+    #[test]
+    fn only_enabled_formats_enqueue() {
+        assert_eq!(jobs_to_enqueue(&cfg(true, false)), vec![("avif", 80)]);
+        assert_eq!(jobs_to_enqueue(&cfg(false, true)), vec![("jxl", 80)]);
+    }
+}
+
 /// Derive the default `is_private` flag for a newly-uploaded file from the
 /// home space's `visibility`.
 ///
@@ -486,37 +535,55 @@ pub async fn upload(
             Some("media"), Some(&scoped_name), None, None,
         ).await;
 
-        // Generate optimized image variants in the background.
-        // CPU-bound conversion runs in spawn_blocking; async uploads run
-        // in a separate tokio task. Semaphore caps concurrency to avoid
-        // exhausting the blocking thread pool under upload bursts.
+        // WebP stays inline (fast, libwebp, no external CLI) so every image gets
+        // an immediate optimized variant. AVIF/JXL are offloaded to the
+        // standalone sakka-convert worker via the job queue — the main process
+        // never spends CPU on them. No worker connected → those jobs simply wait.
         if media::convert::is_image_convertible(&scoped_name) {
-            let backend = media_backend.clone();
-            let name = scoped_name.clone();
-            let source = data.to_vec();
-            let config = load_convert_config(&state.pool).await;
-            let sem = state.conversion_semaphore.clone();
-            tokio::spawn(async move {
-                let Ok(_permit) = sem.acquire().await else { return };
-                let name2 = name.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    media::convert::generate_image_variants(&source, &config)
-                }).await;
-                let Ok(variants) = result else { return };
-                let paths = media::convert::image_variant_paths(&name2);
-                let uploads: [(Option<Vec<u8>>, String, &str); 3] = [
-                    (variants.webp, paths.webp, "image/webp"),
-                    (variants.avif, paths.avif, "image/avif"),
-                    (variants.jxl,  paths.jxl,  "image/jxl"),
-                ];
-                for (bytes, path, ct) in uploads {
-                    if let Some(data) = bytes {
-                        if let Err(e) = backend.upload(&path, &data, ct).await {
-                            eprintln!("{ct} variant for '{name2}' failed: {e}");
+            let full_config = load_convert_config(&state.pool).await;
+
+            if full_config.webp_enabled {
+                let backend = media_backend.clone();
+                let name = scoped_name.clone();
+                let source = data.to_vec();
+                let webp_only = media::convert::ConvertConfig {
+                    avif_enabled: false,
+                    jxl_enabled: false,
+                    ..full_config.clone()
+                };
+                let sem = state.conversion_semaphore.clone();
+                tokio::spawn(async move {
+                    let Ok(_permit) = sem.acquire().await else { return };
+                    let name2 = name.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        media::convert::generate_image_variants(&source, &webp_only)
+                    })
+                    .await;
+                    if let Ok(variants) = result
+                        && let Some(webp) = variants.webp {
+                            let path = media::convert::image_variant_paths(&name2).webp;
+                            if let Err(e) = backend.upload(&path, &webp, "image/webp").await {
+                                eprintln!("webp variant for '{name2}' failed: {e}");
+                            }
                         }
-                    }
+                });
+            }
+
+            let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
+            for (kind, quality) in jobs_to_enqueue(&full_config) {
+                if let Err(e) = sakka_db::convert_jobs::enqueue(
+                    &state.pool,
+                    &scoped_name,
+                    space.as_deref(),
+                    target_backend,
+                    kind,
+                    quality,
+                )
+                .await
+                {
+                    eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}");
                 }
-            });
+            }
         }
 
         // Generate video thumbnail in the background (same semaphore).
