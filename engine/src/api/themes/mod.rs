@@ -303,6 +303,42 @@ pub async fn card_preview(
 
 // ── Section style API (the post-section analogue of the card API above) ──────
 
+/// `GET /api/themes/{name}/section-styles` — the named section styles a theme's
+/// `[sections.*]` catalog offers. The single source of truth for the CMS
+/// section-style picker: a theme that ships a new style is offered automatically,
+/// with no hardcoded list. An unknown theme yields an empty list (no error). The
+/// card analogue is `get_card_styles`.
+pub async fn get_section_styles(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<String>> {
+    let themes_dir = state.project_dir.join("themes");
+    Json(sakka_content::render::pages::theme_section_styles(&themes_dir, &name))
+}
+
+/// `GET /api/themes/{name}/section-styles/{style}/preview` — a self-contained HTML
+/// page rendering one sample section in `style`, for the picker's live tiles. The
+/// admin app loads it same-origin in an iframe; the same restrictive CSP as the
+/// card-style preview tile keeps it inert (no scripts — only the theme's own
+/// styles/fonts and the inline cover). The card analogue is `card_style_preview`.
+pub async fn section_style_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, style)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
+        .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
+
 #[derive(Serialize)]
 pub struct SectionPayload {
     /// The section's structure (the `[sections.<key>]` SectionSpec).

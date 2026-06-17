@@ -3415,6 +3415,124 @@ async fn section_preview_viewer_denied() {
     );
 }
 
+// ── Tests: GET /themes/{name}/section-styles[ /{style}/preview ] ─────────────
+//
+// The catalog GET + its live tile preview, the section analogue of the
+// card-styles routes. Both are Public (the picker is read-only); the tile
+// carries the same restrictive CSP as the card-style tile.
+
+/// GET /themes/{name}/section-styles lists every `[sections.*]` key the catalog
+/// offers — including a freshly-PUT style — and is reachable anonymously.
+#[tokio::test]
+async fn get_section_styles_lists_catalog_keys() {
+    let tmp = TempDir::new().unwrap();
+
+    let theme_dir = tmp.path().join("themes").join("catalog-section-theme");
+    std::fs::create_dir_all(theme_dir.join("static")).expect("create theme/static");
+    std::fs::write(theme_dir.join("theme.toml"), "name = \"CatalogSection\"\n")
+        .expect("write theme.toml");
+    std::fs::write(theme_dir.join("static").join("style.css"), "/* base */\n")
+        .expect("write style.css");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-catalog-section", sakka_db::users::Role::Admin).await;
+
+    // Author a style so the catalog has something to list.
+    let put_body = serde_json::json!({
+        "spec": {
+            "style": "editorial",
+            "slots": [ { "region": "title", "source": "title" } ]
+        },
+        "css": ".section--editorial .item-title { color: green; }"
+    });
+    let put_resp = router(state.clone())
+        .oneshot(put_request(
+            "/themes/catalog-section-theme/sections/editorial",
+            Some(&token),
+            put_body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(put_resp.status(), StatusCode::OK, "PUT section must succeed");
+
+    // The catalog GET is Public — no token — and lists the authored key.
+    let resp = router(state)
+        .oneshot(get_request("/themes/catalog-section-theme/section-styles", None))
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "GET section-styles must be Public-reachable (200); got {}",
+        resp.status()
+    );
+    let keys: Vec<String> = serde_json::from_slice(&body_bytes(resp).await).expect("json array");
+    assert!(
+        keys.iter().any(|k| k == "editorial"),
+        "section-styles must list 'editorial' after PUT; got {keys:?}"
+    );
+}
+
+/// GET /themes/{name}/section-styles/{style}/preview returns a self-contained HTML
+/// tile rendering the named section, with the same restrictive CSP as the
+/// card-style tile (no scripts), reachable anonymously.
+#[tokio::test]
+async fn section_style_preview_tile_renders_with_restrictive_csp() {
+    let tmp = TempDir::new().unwrap();
+    // The tile needs the real section.html partial; restore the embedded
+    // vanilla-base theme (which ships partials/section.html + a section catalog).
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let themes_dir = state.project_dir.join("themes");
+    // Pick the first section style the built-in theme actually ships, so the test
+    // tracks the theme's catalog rather than hardcoding a key that may be renamed.
+    let styles = sakka_content::render::pages::theme_section_styles(&themes_dir, "vanilla-base");
+    let style = styles
+        .first()
+        .cloned()
+        .expect("vanilla-base must ship at least one section style");
+
+    let resp = router(state)
+        .oneshot(get_request(
+            &format!("/themes/vanilla-base/section-styles/{style}/preview"),
+            None,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "section-style preview tile must return 200 for a catalog style; got {}",
+        resp.status()
+    );
+
+    // Restrictive CSP keeps the iframe inert (no scripts) — mirrors the card tile.
+    let csp = resp
+        .headers()
+        .get(axum::http::header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        csp.contains("default-src 'none'"),
+        "section-style preview must set a restrictive CSP; got: {csp}"
+    );
+    assert!(
+        !csp.contains("script-src 'self' 'unsafe-inline'"),
+        "no script allowance in the section preview CSP; got: {csp}"
+    );
+
+    let html = String::from_utf8(body_bytes(resp).await.to_vec()).expect("utf8 body");
+    assert!(
+        html.contains(&format!("section--{style}")),
+        "tile must render the section container class; body: {}",
+        &html[..html.len().min(400)]
+    );
+}
+
 /// PUT section with built-in theme → 403 (built-in is read-only).
 #[tokio::test]
 async fn put_section_builtin_theme_is_403() {

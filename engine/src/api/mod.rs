@@ -557,6 +557,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/structure", get(themes::get_structure))
         .route("/themes/{name}/card-styles", get(themes::get_card_styles))
         .route("/themes/{name}/card-styles/{style}/preview", get(themes::card_style_preview))
+        .route("/themes/{name}/section-styles", get(themes::get_section_styles))
+        .route("/themes/{name}/section-styles/{style}/preview", get(themes::section_style_preview))
         .route("/themes/{name}/home-spaces-preview", get(themes::home_spaces_preview))
         .route("/themes/{name}/cards/{key}", get(themes::get_card))
         .route("/themes/{name}/sections/{key}", get(themes::get_section))
