@@ -82,6 +82,7 @@ function previewSrc(key: string) {
             loading="lazy"
             tabindex="-1"
             scrolling="no"
+            sandbox="allow-same-origin"
             :title="s.key + ' card preview'"
           ></iframe>
         </span>

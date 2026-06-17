@@ -1034,6 +1034,19 @@ fn card_preview_sample_sb() -> serde_json::Value {
 /// the card sits at a representative width. `extra_css` is appended *after* the
 /// inlined theme CSS, so the editor can pass the in-progress card CSS and have it
 /// override any saved rules for the same style.
+/// Neutralize any `</style` sequence in CSS bound for an inline `<style>` block so
+/// it cannot close the tag and break out into markup. `\3c` is the CSS escape for
+/// `<`, so a rule still parses identically (a literal `</style>` inside a
+/// `content: "…"` string round-trips) while the HTML parser never sees `</style`.
+/// The preview inlines the theme's `style.css` + the in-progress card CSS; without
+/// this, admin-authored CSS containing `</style>` injects DOM into the same-origin
+/// preview page. The strict CSP blocks scripts, but the breakout is closed here at
+/// the source rather than leaning on CSP alone.
+fn neutralize_style_close(css: &str) -> std::borrow::Cow<'_, str> {
+    static STYLE_CLOSE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</(style)").unwrap());
+    STYLE_CLOSE_RE.replace_all(css, r"\3c/$1")
+}
+
 fn wrap_card_preview_page(
     style: &str,
     card_html: &str,
@@ -1041,6 +1054,12 @@ fn wrap_card_preview_page(
     anim_css: &str,
     extra_css: &str,
 ) -> String {
+    // The three CSS inputs are theme- or author-supplied; neutralize any `</style`
+    // before inlining so it can't close the tag. The static blocks below are
+    // engine-controlled and need no escaping.
+    let style_css = neutralize_style_close(style_css);
+    let anim_css = neutralize_style_close(anim_css);
+    let extra_css = neutralize_style_close(extra_css);
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <style>{style_css}</style>\
@@ -2837,6 +2856,20 @@ mod scope_threading_tests {
         assert!(!html.contains("/static/themes/"), "self-contained (no external static link)");
         // The goo filter is present for the `custom`-style effect path.
         assert!(html.contains("id=\"sakka-goo\""), "the goo SVG filter is defined");
+    }
+
+    #[test]
+    fn preview_neutralizes_style_close_breakout() {
+        // CSS containing `</style>` must not close the inline <style> block and
+        // break out into markup in the same-origin preview page. The `<` is
+        // CSS-escaped so the HTML parser never sees `</style`.
+        let evil = ".x{}</style><img src=x onerror=alert(1)>";
+        let page = wrap_card_preview_page("x", "<div></div>", evil, "", "");
+        assert!(!page.contains("</style><img"), "the breakout payload must be neutralized");
+        assert!(page.contains(r"\3c/style><img"), "the < is CSS-escaped (\\3c) so the tag can't close");
+        // A different case still neutralizes (the match is case-insensitive).
+        let upper = wrap_card_preview_page("x", "", "</STYLE><b>", "", "");
+        assert!(!upper.contains("</STYLE><b>"));
     }
 
     #[test]
