@@ -1,0 +1,23 @@
+[package]
+name    = "sakka-convert"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "sakka-convert"
+path = "src/main.rs"
+
+[dependencies]
+sakka-convert-types = { path = "../sakka-convert-types" }
+sakka-media         = { path = "../sakka-media" }
+
+clap   = { version = "4", features = ["derive", "env"] }
+ureq   = { version = "3", features = ["json"] }
+anyhow = "1"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

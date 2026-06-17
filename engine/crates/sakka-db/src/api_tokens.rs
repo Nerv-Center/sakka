@@ -7,6 +7,7 @@ pub struct ApiTokenRow {
     pub user_id:      i64,
     pub name:         String,
     pub token_hash:   String,
+    pub scope:        String,
     pub created_at:   i64,
     pub last_used_at: Option<i64>,
     pub expires_at:   Option<i64>,
@@ -14,23 +15,27 @@ pub struct ApiTokenRow {
 
 /// Insert a new API token. Returns the auto-assigned id.
 /// `token_hash` must be hex(sha256(raw_token)) — never store raw tokens.
+/// `scope` is `"user"` (full owner privilege) or `"convert"` (machine token,
+/// valid only on the convert API).
 pub async fn create(
     pool:       &Pool,
     user_id:    i64,
     name:       &str,
     token_hash: &str,
+    scope:      &str,
     expires_at: Option<i64>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
 
     let id = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO api_tokens (user_id, name, token_hash, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5)
+        &q("INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id"),
     )
     .bind(user_id)
     .bind(name)
     .bind(token_hash)
+    .bind(scope)
     .bind(now)
     .bind(expires_at)
     .fetch_one(pool)
@@ -112,7 +117,7 @@ mod tests {
     async fn test_create_and_find_by_hash() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "alice").await;
-        let id = create(&pool, uid, "CI token", "deadbeef", None).await.unwrap();
+        let id = create(&pool, uid, "CI token", "deadbeef", "user", None).await.unwrap();
         assert!(id > 0);
 
         let tok = find_by_hash(&pool, "deadbeef").await.unwrap().expect("must find token");
@@ -127,7 +132,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "bob").await;
         let past = chrono::Utc::now().timestamp() - 1;
-        create(&pool, uid, "old", "expiredhash", Some(past)).await.unwrap();
+        create(&pool, uid, "old", "expiredhash", "user", Some(past)).await.unwrap();
         assert!(find_by_hash(&pool, "expiredhash").await.unwrap().is_none());
     }
 
@@ -135,7 +140,7 @@ mod tests {
     async fn test_non_expiring_token_always_valid() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "carol").await;
-        create(&pool, uid, "forever", "foreverhash", None).await.unwrap();
+        create(&pool, uid, "forever", "foreverhash", "user", None).await.unwrap();
         assert!(find_by_hash(&pool, "foreverhash").await.unwrap().is_some());
     }
 
@@ -150,9 +155,9 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
-        create(&pool, u1, "tok1", "hash1", None).await.unwrap();
-        create(&pool, u1, "tok2", "hash2", None).await.unwrap();
-        create(&pool, u2, "tok3", "hash3", None).await.unwrap();
+        create(&pool, u1, "tok1", "hash1", "user", None).await.unwrap();
+        create(&pool, u1, "tok2", "hash2", "user", None).await.unwrap();
+        create(&pool, u2, "tok3", "hash3", "user", None).await.unwrap();
 
         let u1_tokens = list_for_user(&pool, u1).await.unwrap();
         assert_eq!(u1_tokens.len(), 2);
@@ -166,7 +171,7 @@ mod tests {
     async fn test_touch_last_used() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "dave").await;
-        let id = create(&pool, uid, "tok", "touchhash", None).await.unwrap();
+        let id = create(&pool, uid, "tok", "touchhash", "user", None).await.unwrap();
 
         let before = chrono::Utc::now().timestamp();
         touch_last_used(&pool, id).await.unwrap();
@@ -181,7 +186,7 @@ mod tests {
     async fn test_delete_removes_token() {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "eve").await;
-        let id = create(&pool, uid, "tok", "delhash", None).await.unwrap();
+        let id = create(&pool, uid, "tok", "delhash", "user", None).await.unwrap();
         delete(&pool, id).await.unwrap();
         assert!(find_by_hash(&pool, "delhash").await.unwrap().is_none());
     }
@@ -198,9 +203,9 @@ mod tests {
         let uid = make_user(&pool, "frank").await;
         let past = chrono::Utc::now().timestamp() - 1;
         let future = chrono::Utc::now().timestamp() + 9999;
-        create(&pool, uid, "expired", "exphash", Some(past)).await.unwrap();
-        create(&pool, uid, "valid", "validhash", Some(future)).await.unwrap();
-        create(&pool, uid, "forever", "forhash", None).await.unwrap();
+        create(&pool, uid, "expired", "exphash", "user", Some(past)).await.unwrap();
+        create(&pool, uid, "valid", "validhash", "user", Some(future)).await.unwrap();
+        create(&pool, uid, "forever", "forhash", "user", None).await.unwrap();
 
         delete_expired(&pool).await.unwrap();
 
@@ -214,7 +219,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "grace").await;
         let injection = "'; DROP TABLE api_tokens; --";
-        let id = create(&pool, uid, "tok", injection, None).await.unwrap();
+        let id = create(&pool, uid, "tok", injection, "user", None).await.unwrap();
         let tok = find_by_hash(&pool, injection).await.unwrap().expect("must survive injection");
         assert_eq!(tok.id, id);
         assert!(find_by_hash(&pool, "legit").await.unwrap().is_none());
@@ -225,10 +230,19 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let uid = make_user(&pool, "heidi").await;
         let name = "CI 🦀 日本語";
-        let id = create(&pool, uid, name, "unihash", None).await.unwrap();
+        let id = create(&pool, uid, name, "unihash", "user", None).await.unwrap();
         let toks = list_for_user(&pool, uid).await.unwrap();
         assert_eq!(toks.len(), 1);
         assert_eq!(toks[0].id, id);
         assert_eq!(toks[0].name, name);
+    }
+
+    #[tokio::test]
+    async fn test_create_with_convert_scope_round_trips() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "ivan").await;
+        create(&pool, uid, "encoder", "convhash", "convert", None).await.unwrap();
+        let tok = find_by_hash(&pool, "convhash").await.unwrap().expect("token");
+        assert_eq!(tok.scope, "convert");
     }
 }

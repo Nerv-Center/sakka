@@ -1,0 +1,322 @@
+//! Heavy media-conversion job queue. The main process enqueues; the
+//! standalone `sakka-convert` worker claims and processes. Claiming is atomic
+//! (no double-claim) and lease-based (a worker that dies mid-job lets the job
+//! be reclaimed after `lease_secs`). `set_progress` renews the lease so a slow
+//! job isn't stolen while genuinely in flight.
+
+use anyhow::Result;
+
+use super::{q, Pool};
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ConvertJobRow {
+    pub id: i64,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub kind: String,
+    pub quality: i64,
+    pub status: String,
+    pub progress: i64,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub claimed_by: Option<i64>,
+    pub claimed_at: Option<i64>,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+}
+
+/// Enqueue a pending job. Returns the new job id.
+pub async fn enqueue(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+) -> Result<i64> {
+    let now = chrono::Utc::now().timestamp();
+    let id = sqlx::query_scalar::<_, i64>(&q(
+        "INSERT INTO convert_jobs
+            (media_filename, space, backend, kind, quality, status, progress, attempts, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'pending', 0, 0, $6)
+         RETURNING id",
+    ))
+    .bind(media_filename)
+    .bind(space)
+    .bind(backend)
+    .bind(kind)
+    .bind(quality)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Atomically claim the oldest claimable job for `token_id`. A job is
+/// claimable if it is `pending`, or `processing` but its lease expired
+/// (`claimed_at < now - lease_secs`). Returns `None` if nothing is claimable.
+pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<Option<ConvertJobRow>> {
+    let now = chrono::Utc::now().timestamp();
+    let cutoff = now - lease_secs;
+
+    // Atomicity is reasoning-backed (single UPDATE...RETURNING; SQLite serializes
+    // writers, Postgres uses FOR UPDATE SKIP LOCKED), not covered by a concurrency
+    // test — the test pools are single-connection by convention.
+    // SQLite serializes writers (WAL + busy_timeout), so the subquery-claim is
+    // race-free. Postgres needs FOR UPDATE SKIP LOCKED so two workers polling
+    // concurrently never select the same row.
+    #[cfg(feature = "sqlite")]
+    let sql = q(
+        "UPDATE convert_jobs
+            SET status='processing', claimed_by=$1, claimed_at=$2
+          WHERE id = (
+              SELECT id FROM convert_jobs
+               WHERE status='pending'
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
+               ORDER BY created_at, id
+               LIMIT 1)
+          RETURNING *",
+    );
+    #[cfg(feature = "postgres")]
+    let sql = q(
+        "UPDATE convert_jobs
+            SET status='processing', claimed_by=$1, claimed_at=$2
+          WHERE id = (
+              SELECT id FROM convert_jobs
+               WHERE status='pending'
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
+               ORDER BY created_at, id
+               FOR UPDATE SKIP LOCKED
+               LIMIT 1)
+          RETURNING *",
+    );
+
+    let row = sqlx::query_as::<_, ConvertJobRow>(&sql)
+        .bind(token_id)
+        .bind(now)
+        .bind(cutoff)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row)
+}
+
+/// Update progress and renew the lease (so a slow but live job isn't reclaimed).
+/// No-op if the job is not currently `processing`.
+pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(&q(
+        "UPDATE convert_jobs SET progress=$1, claimed_at=$2
+          WHERE id=$3 AND status='processing'",
+    ))
+    .bind(percent)
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Mark a job done.
+pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    sqlx::query(&q(
+        "UPDATE convert_jobs SET status='done', progress=100, completed_at=$1
+          WHERE id=$2 AND status='processing'",
+    ))
+    .bind(now)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Record a failure. Increments `attempts`; requeues to `pending` (clearing the
+/// claim) until `max_attempts` is reached, after which the job is terminal
+/// `failed`.
+pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
+    sqlx::query(&q(
+        "UPDATE convert_jobs
+            SET attempts = attempts + 1,
+                last_error = $1,
+                status = CASE WHEN attempts + 1 >= $2 THEN 'failed' ELSE 'pending' END,
+                claimed_by = NULL,
+                claimed_at = NULL
+          WHERE id = $3 AND status='processing'",
+    ))
+    .bind(error)
+    .bind(max_attempts)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Fetch one job by id.
+pub async fn get(pool: &Pool, id: i64) -> Result<Option<ConvertJobRow>> {
+    let row = sqlx::query_as::<_, ConvertJobRow>(&q("SELECT * FROM convert_jobs WHERE id=$1"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row)
+}
+
+/// Most recent jobs first (for the admin queue page in a later increment).
+pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<ConvertJobRow>> {
+    let rows = sqlx::query_as::<_, ConvertJobRow>(&q(
+        "SELECT * FROM convert_jobs ORDER BY created_at DESC, id DESC LIMIT $1",
+    ))
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::init_in_memory;
+
+    const LEASE: i64 = 600;
+    const MAX_ATTEMPTS: i64 = 3;
+
+    /// Create a real api_tokens row so claimed_by satisfies the FK constraint.
+    /// The convert_jobs.claimed_by column is REFERENCES api_tokens(id).
+    async fn make_token(pool: &Pool, suffix: &str) -> i64 {
+        // api_tokens requires a user; users requires a username.
+        let uid = crate::users::create(
+            pool,
+            &format!("worker-{suffix}"),
+            "$2b$hash",
+            crate::users::Role::User,
+        )
+        .await
+        .unwrap();
+        crate::api_tokens::create(
+            pool,
+            uid,
+            &format!("token-{suffix}"),
+            &format!("hash-{suffix}"),
+            "user",
+            None,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn enqueue_one(pool: &Pool) -> i64 {
+        enqueue(pool, "blog/photo.png", Some("blog"), "local", "avif", 80)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn enqueue_then_claim_transitions_to_processing() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "a").await;
+        let id = enqueue_one(&pool).await;
+
+        let claimed = claim_next(&pool, tid, LEASE).await.unwrap().expect("a job");
+        assert_eq!(claimed.id, id);
+        assert_eq!(claimed.status, "processing");
+        assert_eq!(claimed.claimed_by, Some(tid));
+        assert_eq!(claimed.media_filename, "blog/photo.png");
+        assert_eq!(claimed.backend, "local");
+        assert_eq!(claimed.kind, "avif");
+    }
+
+    #[tokio::test]
+    async fn claim_returns_none_when_empty() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "b").await;
+        assert!(claim_next(&pool, tid, LEASE).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_claimed_job_is_not_reclaimed_while_lease_is_fresh() {
+        let pool = init_in_memory().await.unwrap();
+        let tid1 = make_token(&pool, "c1").await;
+        let tid2 = make_token(&pool, "c2").await;
+        enqueue_one(&pool).await;
+        let first = claim_next(&pool, tid1, LEASE).await.unwrap();
+        assert!(first.is_some());
+        // Second claim finds nothing — the only job is processing with a fresh lease.
+        let second = claim_next(&pool, tid2, LEASE).await.unwrap();
+        assert!(second.is_none(), "fresh-lease processing job must not be reclaimed");
+    }
+
+    #[tokio::test]
+    async fn a_stale_processing_job_is_reclaimed() {
+        let pool = init_in_memory().await.unwrap();
+        let tid1 = make_token(&pool, "d1").await;
+        let tid2 = make_token(&pool, "d2").await;
+        let id = enqueue_one(&pool).await;
+        let _ = claim_next(&pool, tid1, LEASE).await.unwrap().unwrap();
+
+        // Backdate claimed_at well past the lease window to simulate a dead worker.
+        let stale = chrono::Utc::now().timestamp() - LEASE - 100;
+        sqlx::query(&q("UPDATE convert_jobs SET claimed_at=$1 WHERE id=$2"))
+            .bind(stale)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let reclaimed = claim_next(&pool, tid2, LEASE).await.unwrap().expect("reclaim");
+        assert_eq!(reclaimed.id, id);
+        assert_eq!(reclaimed.claimed_by, Some(tid2));
+    }
+
+    #[tokio::test]
+    async fn mark_failed_requeues_until_max_then_fails_terminally() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "e").await;
+        let id = enqueue_one(&pool).await;
+
+        // Attempt 1 → back to pending.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "pending");
+        assert_eq!(j.attempts, 1);
+        assert_eq!(j.last_error.as_deref(), Some("boom"));
+        assert!(j.claimed_by.is_none());
+
+        // Attempt 2 → pending. Attempt 3 → terminal failed.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "failed");
+        assert_eq!(j.attempts, 3);
+    }
+
+    #[tokio::test]
+    async fn mark_done_sets_done_and_progress() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "f").await;
+        let id = enqueue_one(&pool).await;
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_done(&pool, id).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "done");
+        assert_eq!(j.progress, 100);
+        assert!(j.completed_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn set_progress_only_affects_processing_jobs() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "g").await;
+        let id = enqueue_one(&pool).await;
+        // Pending job: set_progress is a no-op.
+        set_progress(&pool, id, 50).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().unwrap().progress, 0);
+        // Processing job: progress sticks.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        set_progress(&pool, id, 50).await.unwrap();
+        assert_eq!(get(&pool, id).await.unwrap().unwrap().progress, 50);
+    }
+}

@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use super::{is_meta_path, is_scoped_path, MediaBackend, MediaEntry};
+use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 struct Manifest {
@@ -121,7 +121,7 @@ impl LocalBackend {
 #[async_trait]
 impl MediaBackend for LocalBackend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -148,7 +148,7 @@ impl MediaBackend for LocalBackend {
         data: &[u8],
         _content_type: &str,
     ) -> Result<MediaEntry> {
-        let safe_name = if is_meta_path(filename) || is_scoped_path(filename) {
+        let safe_name = if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
             filename.to_string()
         } else {
             let name = filename.replace(['/', '\\'], "_");
@@ -195,7 +195,7 @@ impl MediaBackend for LocalBackend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -837,5 +837,61 @@ mod tests {
         let result = backend.rename("a.png", "blog/b.png").await;
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("already exists"));
+    }
+
+    // --- Variant path round-trip tests ---
+    // These are regression tests proving that .variants/ paths are stored at
+    // the correct subdirectory path (not flattened/mangled) and are fully
+    // retrievable and deletable. Prior to the is_variant_path fix, these paths
+    // were either sanitised into mangled names or rejected as invalid.
+
+    #[tokio::test]
+    async fn variant_scoped_upload_get_delete_round_trip() {
+        let (tmp, backend) = setup();
+        let path = "blog/.variants/photo.png.webp";
+        let data = b"WEBPDATA_SCOPED";
+
+        // Upload must succeed and return the correct path (not mangled).
+        let entry = backend.upload(path, data, "image/webp").await.unwrap();
+        assert_eq!(entry.name, path);
+        assert_eq!(entry.url, format!("/media/{path}"));
+        assert_eq!(entry.size, data.len() as u64);
+
+        // The file must exist on disk at the SUBDIRECTORY path, not flattened.
+        let on_disk = tmp.path().join("media").join("blog").join(".variants").join("photo.png.webp");
+        assert!(on_disk.exists(), "variant must be stored at subdirectory path, not flattened");
+        assert_eq!(std::fs::read(&on_disk).unwrap(), data);
+
+        // get() must return the same bytes.
+        let got = backend.get(path).await.unwrap();
+        assert_eq!(got, data);
+
+        // delete() must remove the file.
+        backend.delete(path).await.unwrap();
+        assert!(!on_disk.exists(), "delete must remove the variant file");
+    }
+
+    #[tokio::test]
+    async fn variant_flat_upload_get_delete_round_trip() {
+        let (tmp, backend) = setup();
+        let path = ".variants/photo.png.avif";
+        let data = b"AVIFDATA_FLAT";
+
+        // Upload must succeed.
+        let entry = backend.upload(path, data, "image/avif").await.unwrap();
+        assert_eq!(entry.name, path);
+
+        // File must be at <root>/.variants/photo.png.avif, NOT at <root>/_variants_photo.png.avif.
+        let on_disk = tmp.path().join("media").join(".variants").join("photo.png.avif");
+        assert!(on_disk.exists(), "flat variant must be stored inside .variants/ subdir");
+        assert_eq!(std::fs::read(&on_disk).unwrap(), data);
+
+        // Round-trip: get returns the same bytes.
+        let got = backend.get(path).await.unwrap();
+        assert_eq!(got, data);
+
+        // Delete removes it.
+        backend.delete(path).await.unwrap();
+        assert!(!on_disk.exists());
     }
 }
