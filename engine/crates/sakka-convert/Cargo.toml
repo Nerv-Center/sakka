@@ -15,8 +15,9 @@ path = "src/main.rs"
 sakka-convert-types = { path = "../sakka-convert-types" }
 sakka-media         = { path = "../sakka-media" }
 
-clap       = { version = "4", features = ["derive", "env"] }
-ureq       = "3"
-serde      = { version = "1", features = ["derive"] }
-serde_json = "1"
-anyhow     = "1"
+clap   = { version = "4", features = ["derive", "env"] }
+ureq   = { version = "3", features = ["json"] }
+anyhow = "1"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
