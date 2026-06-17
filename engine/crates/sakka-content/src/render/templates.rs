@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{anyhow, Result};
 use tera::{Context, Tera};
@@ -78,6 +79,30 @@ impl TemplateEngine {
         Ok(TemplateEngine { engines })
     }
 
+    /// Like [`load`](Self::load) for a single theme, but reuses a cached parsed
+    /// engine while the theme's template files are unchanged. The live-preview
+    /// endpoints render on a per-keystroke debounce; without this each request
+    /// re-reads and re-parses every `.html` in the theme (and its inherited
+    /// base). The cache is self-invalidating: it keys on a signature over each
+    /// template file's path + mtime + size, so any edit/add/remove rebuilds it —
+    /// no write-site invalidation hooks to keep in sync. The build path keeps
+    /// using [`load`](Self::load) (one-shot, always fresh).
+    pub fn load_cached(themes_dir: &Path, theme: &str) -> Result<Arc<Self>> {
+        let key = format!("{}\0{}", themes_dir.display(), theme);
+        let sig = template_signature(themes_dir, theme);
+        if let Some(c) = ENGINE_CACHE.lock().unwrap().get(&key) {
+            if c.signature == sig {
+                return Ok(Arc::clone(&c.engine));
+            }
+        }
+        let engine = Arc::new(Self::load(themes_dir, &[theme])?);
+        ENGINE_CACHE
+            .lock()
+            .unwrap()
+            .insert(key, CachedEngine { signature: sig, engine: Arc::clone(&engine) });
+        Ok(engine)
+    }
+
     pub fn render(&self, theme: &str, template: &str, context: &Context) -> Result<String> {
         let engine = self
             .engines
@@ -92,6 +117,59 @@ impl TemplateEngine {
             .map(|t| t.get_template_names().any(|n| n == template))
             .unwrap_or(false)
     }
+}
+
+/// One cached, parsed engine plus the signature it was valid for.
+struct CachedEngine {
+    signature: u64,
+    engine: Arc<TemplateEngine>,
+}
+
+/// Cache of parsed engines for [`TemplateEngine::load_cached`], keyed by
+/// `themes_dir` + theme so two instances (or test temp dirs) that share a theme
+/// NAME never collide.
+static ENGINE_CACHE: LazyLock<Mutex<HashMap<String, CachedEngine>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// A signature over every template file (`theme` + its inherited base): each
+/// file's relative path, mtime, and size. Any add / remove / content edit
+/// changes it, so a cached engine is reused only while the templates are
+/// untouched. Walking + statting is far cheaper than re-reading and re-parsing
+/// every template, which is the cost this avoids on a cache hit.
+fn template_signature(themes_dir: &Path, theme: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let theme_path = themes_dir.join(theme);
+    let mut roots = vec![theme_path.clone()];
+    if let Some(base) = theme_inherits(&theme_path) {
+        roots.push(themes_dir.join(base));
+    }
+    let mut entries: Vec<(String, u64, u64)> = Vec::new();
+    for root in &roots {
+        for path in collect_html_files(root) {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let (mtime, size) = std::fs::metadata(&path)
+                .map(|m| {
+                    let mt = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_nanos() as u64)
+                        .unwrap_or(0);
+                    (mt, m.len())
+                })
+                .unwrap_or((0, 0));
+            entries.push((rel, mtime, size));
+        }
+    }
+    // Deterministic regardless of directory-walk order.
+    entries.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Read a theme's parent from `<theme_dir>/theme.toml`'s `inherits` key, if any.
@@ -776,5 +854,26 @@ mod inheritance_tests {
             manifest.editable.contains_key("color.accent"),
             "terminal declares its own editable surface"
         );
+    }
+
+    #[test]
+    fn load_cached_reuses_until_templates_change() {
+        // A unique temp theme dir (not the shared scaffold) so we can mutate it.
+        let tmp = std::env::temp_dir().join(format!("sakka-tmpl-cache-{}", std::process::id()));
+        let theme = tmp.join("t");
+        std::fs::remove_dir_all(&tmp).ok();
+        std::fs::create_dir_all(&theme).unwrap();
+        std::fs::write(theme.join("page.html"), "<p>one</p>").unwrap();
+
+        let e1 = TemplateEngine::load_cached(&tmp, "t").unwrap();
+        let e2 = TemplateEngine::load_cached(&tmp, "t").unwrap();
+        assert!(Arc::ptr_eq(&e1, &e2), "unchanged templates reuse the cached engine");
+
+        // A content edit (different size, so robust to coarse mtime) must rebuild.
+        std::fs::write(theme.join("page.html"), "<p>two — longer than before</p>").unwrap();
+        let e3 = TemplateEngine::load_cached(&tmp, "t").unwrap();
+        assert!(!Arc::ptr_eq(&e1, &e3), "a template edit invalidates the cache");
+
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }

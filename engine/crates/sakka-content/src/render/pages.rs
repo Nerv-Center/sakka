@@ -1096,7 +1096,7 @@ pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     let card = build_card_catalog(themes_dir, theme)
         .remove(style)
         .ok_or_else(|| anyhow::anyhow!("unknown card style '{style}' for theme '{theme}'"))?;
-    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
 
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
@@ -1129,7 +1129,7 @@ pub fn render_card_preview_adhoc(
     spec: &CardSpec,
     card_css: &str,
 ) -> Result<String> {
-    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
 
     // Force the style hook to the live key so the rendered card root is
     // `space-card--<key>` and the in-progress CSS (which targets that selector)
@@ -1160,7 +1160,7 @@ pub fn render_card_preview_adhoc(
 pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<String> {
     let catalog = build_card_catalog(themes_dir, theme);
     let default_style = theme_default_card_style(themes_dir, theme);
-    let engine = TemplateEngine::load(themes_dir, &[theme])?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
 
     let sample = |name: &str, tagline: &str, space_type: &str, slug: &str, count: u64| {
         serde_json::json!({
