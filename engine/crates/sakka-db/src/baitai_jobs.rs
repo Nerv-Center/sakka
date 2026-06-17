@@ -16,6 +16,7 @@ pub struct JobRow {
     pub backend: String,
     pub kind: String,
     pub quality: i64,
+    pub params_json: Option<String>,
     pub status: String,
     pub progress: i64,
     pub attempts: i64,
@@ -34,12 +35,13 @@ pub async fn enqueue(
     backend: &str,
     kind: &str,
     quality: i64,
+    params_json: Option<&str>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, status, progress, attempts, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'pending', 0, 0, $6)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -47,6 +49,7 @@ pub async fn enqueue(
     .bind(backend)
     .bind(kind)
     .bind(quality)
+    .bind(params_json)
     .bind(now)
     .fetch_one(pool)
     .await?;
@@ -205,7 +208,7 @@ mod tests {
     }
 
     async fn enqueue_one(pool: &Pool) -> i64 {
-        enqueue(pool, "blog/photo.png", Some("blog"), "local", "avif", 80)
+        enqueue(pool, "blog/photo.png", Some("blog"), "local", "avif", 80, None)
             .await
             .unwrap()
     }
@@ -318,5 +321,16 @@ mod tests {
         claim_next(&pool, tid, LEASE).await.unwrap();
         set_progress(&pool, id, 50).await.unwrap();
         assert_eq!(get(&pool, id).await.unwrap().unwrap().progress, 50);
+    }
+
+    #[tokio::test]
+    async fn enqueue_persists_params_json() {
+        let pool = init_in_memory().await.unwrap();
+        let id = enqueue(&pool, "clip.mp4", Some("blog"), "local", "video", 0, Some("{\"crf\":23}"))
+            .await
+            .unwrap();
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.params_json.as_deref(), Some("{\"crf\":23}"));
+        assert_eq!(row.kind, "video");
     }
 }

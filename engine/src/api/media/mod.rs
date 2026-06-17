@@ -580,6 +580,7 @@ pub async fn upload(
                     target_backend,
                     kind,
                     quality,
+                    None,
                 )
                 .await
                 {

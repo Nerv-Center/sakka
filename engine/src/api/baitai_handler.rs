@@ -279,7 +279,7 @@ mod tests {
         let backend = state.backend(&state.default_backend).unwrap();
         backend.upload("blog/photo.png", b"PNGDATA", "image/png").await.unwrap();
         // Enqueue an AVIF job for it.
-        sakka_db::baitai_jobs::enqueue(&state.pool, "blog/photo.png", Some("blog"), &state.default_backend, "avif", 80)
+        sakka_db::baitai_jobs::enqueue(&state.pool, "blog/photo.png", Some("blog"), &state.default_backend, "avif", 80, None)
             .await
             .unwrap();
 
@@ -331,7 +331,7 @@ mod tests {
         let (state, raw) = state_with_baitai_token(tmp.path()).await;
         state.backend(&state.default_backend).unwrap()
             .upload("a.png", b"x", "image/png").await.unwrap();
-        sakka_db::baitai_jobs::enqueue(&state.pool, "a.png", None, &state.default_backend, "avif", 80)
+        sakka_db::baitai_jobs::enqueue(&state.pool, "a.png", None, &state.default_backend, "avif", 80, None)
             .await.unwrap();
         let app = crate::api::router(state.clone());
         let auth = format!("Bearer {raw}");
@@ -359,7 +359,7 @@ mod tests {
         state.backend(&state.default_backend).unwrap()
             .upload("blog/photo.png", b"PNGDATA", "image/png").await.unwrap();
         sakka_db::baitai_jobs::enqueue(
-            &state.pool, "blog/photo.png", Some("blog"), &state.default_backend, "avif", 80,
+            &state.pool, "blog/photo.png", Some("blog"), &state.default_backend, "avif", 80, None,
         ).await.unwrap();
 
         let app = crate::api::router(state.clone());
