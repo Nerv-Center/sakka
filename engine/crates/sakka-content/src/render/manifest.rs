@@ -458,6 +458,67 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn card_allowlists_are_mirrored_in_typescript() {
+        // CardRegion / CardSource / CardEffect are hand-mirrored in
+        // web/src/api/client.ts as the runtime arrays CARD_REGIONS / CARD_SOURCES
+        // / CARD_EFFECTS — there is no codegen for them. A new or renamed Rust
+        // variant would otherwise silently drift the editor's allowlist. The
+        // exhaustive matches below make that a COMPILE error here, and the asserts
+        // pin each variant's serde form. If either trips, update the matching
+        // CARD_* array in web/src/api/client.ts (and any selector UI) in the same
+        // change.
+        fn region(r: CardRegion) -> &'static str {
+            match r {
+                CardRegion::Chrome => "chrome",
+                CardRegion::Eyebrow => "eyebrow",
+                CardRegion::Title => "title",
+                CardRegion::Desc => "desc",
+                CardRegion::Footer => "footer",
+                CardRegion::Meta => "meta",
+                CardRegion::Body => "body",
+            }
+        }
+        fn source(s: CardSource) -> &'static str {
+            match s {
+                CardSource::Name => "name",
+                CardSource::Description => "description",
+                CardSource::Slug => "slug",
+                CardSource::BasePath => "base_path",
+                CardSource::SpaceType => "space_type",
+                CardSource::PostCount => "post_count",
+                CardSource::LatestTitle => "latest_title",
+                CardSource::LatestDate => "latest_date",
+                CardSource::Visual => "visual",
+                CardSource::CardLabel => "card_label",
+            }
+        }
+        fn effect(e: CardEffect) -> &'static str {
+            match e {
+                CardEffect::Goo => "goo",
+            }
+        }
+        // The serde representation must equal the mirrored string (catches a serde
+        // rename diverging from the TS array).
+        let serde_str = |v: serde_json::Value| v.as_str().unwrap().to_string();
+        for r in [
+            CardRegion::Chrome, CardRegion::Eyebrow, CardRegion::Title, CardRegion::Desc,
+            CardRegion::Footer, CardRegion::Meta, CardRegion::Body,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(r).unwrap()), region(r));
+        }
+        for s in [
+            CardSource::Name, CardSource::Description, CardSource::Slug, CardSource::BasePath,
+            CardSource::SpaceType, CardSource::PostCount, CardSource::LatestTitle,
+            CardSource::LatestDate, CardSource::Visual, CardSource::CardLabel,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(s).unwrap()), source(s));
+        }
+        for e in [CardEffect::Goo] {
+            assert_eq!(serde_str(serde_json::to_value(e).unwrap()), effect(e));
+        }
+    }
+
     fn tmp_dir(suffix: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
             .join(format!("sakka_manifest_test_{suffix}_{}", std::process::id()));
