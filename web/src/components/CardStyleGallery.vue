@@ -101,33 +101,33 @@ function previewSrc(key: string) {
 .csg { display: flex; flex-direction: column; gap: 0.5rem; }
 .csg-cascade {
   display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
-  font-size: 0.72rem; color: #6b7280;
+  font-size: 0.72rem; color: var(--admin-muted);
 }
-.csg-cascade b { color: #1a1a1a; text-transform: capitalize; }
+.csg-cascade b { color: var(--admin-fg); text-transform: capitalize; }
 .csg-reset {
   margin-left: auto; background: none; border: none; cursor: pointer; padding: 0;
-  color: #6366f1; font-size: 0.72rem; text-decoration: underline;
+  color: var(--admin-accent); font-size: 0.72rem; text-decoration: underline;
 }
 .csg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
 .csg-tile {
   display: flex; flex-direction: column; padding: 0; cursor: pointer;
-  border: 2px solid #e5e7eb; border-radius: 0.55rem; background: #fff;
+  border: 2px solid var(--admin-border); border-radius: 0.55rem; background: var(--admin-surface);
   overflow: hidden; text-align: left; transition: border-color .15s, box-shadow .15s;
 }
-.csg-tile:hover { border-color: #a5b4fc; }
-.csg-tile.is-selected { border-color: #6366f1; box-shadow: 0 0 0 1px #6366f1; }
-.csg-frame { display: block; aspect-ratio: 16 / 10; background: #f6f7f9; overflow: hidden; }
+.csg-tile:hover { border-color: var(--admin-accent); }
+.csg-tile.is-selected { border-color: var(--admin-accent); box-shadow: 0 0 0 1px var(--admin-accent); }
+.csg-frame { display: block; aspect-ratio: 16 / 10; background: var(--admin-bg); overflow: hidden; }
 .csg-preview { width: 100%; height: 100%; border: 0; pointer-events: none; display: block; }
 .csg-label {
   display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.55rem;
-  font-size: 0.74rem; font-weight: 600; border-top: 1px solid #e5e7eb; color: #1a1a1a;
+  font-size: 0.74rem; font-weight: 600; border-top: 1px solid var(--admin-border); color: var(--admin-fg);
 }
 .csg-name { text-transform: capitalize; }
-.csg-tile.is-selected .csg-label { color: #4338ca; }
+.csg-tile.is-selected .csg-label { color: var(--admin-accent); }
 .csg-badge {
   font-size: 0.58rem; font-weight: 600; padding: 0.05rem 0.34rem; border-radius: 999px;
-  background: #eef2ff; color: #4338ca; text-transform: uppercase; letter-spacing: .02em;
+  background: var(--admin-accent-soft); color: var(--admin-accent); text-transform: uppercase; letter-spacing: .02em;
 }
-.csg-check { margin-left: auto; color: #6366f1; }
-.csg-empty { font-size: 0.72rem; color: #6b7280; }
+.csg-check { margin-left: auto; color: var(--admin-accent); }
+.csg-empty { font-size: 0.72rem; color: var(--admin-muted); }
 </style>

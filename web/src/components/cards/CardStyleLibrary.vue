@@ -107,20 +107,20 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
 .csl-tile {
   display: flex;
   flex-direction: column;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--admin-border);
   border-radius: 0.55rem;
-  background: #fff;
+  background: var(--admin-surface);
   overflow: hidden;
   transition: border-color .15s, box-shadow .15s;
   text-decoration: none;
 }
-.csl-tile:hover { border-color: #a5b4fc; }
+.csl-tile:hover { border-color: var(--admin-accent); }
 
 .csl-frame-link { display: block; }
 .csl-frame {
   display: block;
   aspect-ratio: 16 / 10;
-  background: #f6f7f9;
+  background: var(--admin-bg);
   overflow: hidden;
 }
 .csl-preview {
@@ -136,32 +136,32 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
   align-items: center;
   gap: 0.35rem;
   padding: 0.4rem 0.55rem;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--admin-border);
 }
 .csl-name {
   flex: 1;
   font-size: 0.74rem;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--admin-fg);
   text-decoration: none;
   text-transform: capitalize;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.csl-name:hover { color: #4338ca; }
+.csl-name:hover { color: var(--admin-accent); }
 
 .csl-dup {
   display: flex;
   align-items: center;
   gap: 0.2rem;
   font-size: 0.66rem;
-  color: #6b7280;
+  color: var(--admin-muted);
   text-decoration: none;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.csl-dup:hover { color: #4338ca; }
+.csl-dup:hover { color: var(--admin-accent); }
 
 /* New style tile */
 .csl-tile--new {
@@ -169,19 +169,19 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f9fafb;
+  background: var(--admin-surface);
   border-style: dashed;
   cursor: pointer;
 }
-.csl-tile--new:hover { border-color: #6366f1; background: #eef2ff; }
+.csl-tile--new:hover { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 .csl-new-inner {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
 }
-.csl-new-icon { font-size: 1.25rem; color: #6366f1; }
-.csl-new-label { font-size: 0.72rem; font-weight: 600; color: #6366f1; }
+.csl-new-icon { font-size: 1.25rem; color: var(--admin-accent); }
+.csl-new-label { font-size: 0.72rem; font-weight: 600; color: var(--admin-accent); }
 
-.csl-empty { font-size: 0.72rem; color: #6b7280; margin-top: 0.25rem; }
+.csl-empty { font-size: 0.72rem; color: var(--admin-muted); margin-top: 0.25rem; }
 </style>
