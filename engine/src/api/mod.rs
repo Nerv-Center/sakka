@@ -126,6 +126,7 @@ pub mod pages_handler;
 pub mod remix_handler;
 pub mod media;
 pub mod media_config;
+pub mod convert_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -259,7 +260,7 @@ async fn rate_limit_middleware(
     next.run(req).await
 }
 
-fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
+pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
     req.headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -853,6 +854,7 @@ pub fn router(state: ApiState) -> Router {
 
     public
         .merge(protected)
+        .merge(convert_handler::convert_routes(state.clone()))
         // Unknown paths and wrong-method requests both return the same 401 as
         // missing-token requests on protected routes. Without this, an attacker
         // can probe `/api/admin/foo` (returns 401 from the auth middleware on
