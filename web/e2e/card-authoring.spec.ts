@@ -52,6 +52,15 @@ test('author a Chapter-like card, see it in the catalog, and persist it', async 
   // A successful save transitions the URL new -> the saved key.
   await expect(page).toHaveURL(/\/cards\/mychapter$/)
 
+  // ...and the editor switches to edit mode IN PLACE, no reload. The route param
+  // goes new -> mychapter on the SAME route, so the component is reused; if its
+  // identity were read once in setup it would stay stuck in "create" mode. The
+  // editable key field must be gone and the committed key shown statically.
+  await expect(page.getByTestId('card-key')).toHaveCount(0)
+  // `exact` so the breadcrumb's committed key isn't confused with the CodeMirror
+  // CSS lines that mention `.space-card--mychapter` as a substring.
+  await expect(page.getByText('mychapter', { exact: true })).toBeVisible()
+
   // It is now in the theme's catalog (the side effect that makes it pickable in Layout).
   const styles = await (await page.request.get(`${baseURL}/api/themes/cardtest/card-styles`)).json()
   expect((styles as Array<{ key: string }>).some(s => s.key === 'mychapter')).toBeTruthy()

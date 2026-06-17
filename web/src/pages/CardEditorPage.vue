@@ -18,12 +18,17 @@ import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 const route = useRoute()
 const router = useRouter()
 
-const slug = route.params.slug as string
-const keyParam = route.params.key as string
+// Reactive route identity. Vue Router reuses this component across a same-route
+// param change (e.g. saving a new card replaces the `new` key with the saved
+// one), so reading these once in setup would leave the editor stuck in "create"
+// mode — the editable key field and `new` breadcrumb until a hard reload. Derive
+// them from the live route instead, so the switch to edit mode is reactive.
+const slug = computed(() => route.params.slug as string)
+const keyParam = computed(() => route.params.key as string)
 const fromQuery = route.query.from as string | undefined
 
-// Whether this is a create flow vs an existing-card edit
-const isNew = keyParam === 'new'
+// Whether this is a create flow vs an existing-card edit.
+const isNew = computed(() => keyParam.value === 'new')
 
 // --- Editor panel groups (the card editor's rail) ---
 const GROUPS: UiEditorGroup[] = [
@@ -51,8 +56,6 @@ const dimensions = ref<CardDims>({ ...DEFAULT_DIMENSIONS })
 // The currently selected structure zone (drives the inline config + the
 // labelled overlay highlighting the matching region on the preview).
 const selectedZone = ref<number | null>(null)
-// True after at least one successful save of a new card.
-const savedOnce = ref(false)
 // Save baseline (slots + css), serialized — drives dirty tracking + Reset.
 const baseline = ref('')
 
@@ -60,12 +63,12 @@ const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 // The key actually used for API calls and preview URLs.
 const effectiveKey = computed(() =>
-  isNew ? newKey.value.trim() : keyParam,
+  isNew.value ? newKey.value.trim() : keyParam.value,
 )
 
 // Built-in slug detection — the API returns 403 on write; surface proactively too
 const BUILTIN_SLUG = 'vanilla-base'
-const isBuiltin = slug === BUILTIN_SLUG
+const isBuiltin = computed(() => slug.value === BUILTIN_SLUG)
 
 // The persisted CSS = user CSS + managed dimensions block. This is what goes
 // to the server and what the snapshot/baseline track.
@@ -133,7 +136,7 @@ let previewTimer: ReturnType<typeof setTimeout> | undefined
 async function renderPreview() {
   const key = previewKey.value
   try {
-    const html = await cardPreview(slug, key, {
+    const html = await cardPreview(slug.value, key, {
       spec: { ...spec.value, style: key, slots: spec.value.slots },
       css: previewCss.value,
     })
@@ -162,14 +165,16 @@ function validateKey(k: string): string | null {
   return null
 }
 
-const keyError = computed(() => isNew ? validateKey(newKey.value.trim()) : null)
+const keyError = computed(() => isNew.value ? validateKey(newKey.value.trim()) : null)
 
 // Serialized snapshot of the persistable card content (slots + composed css).
 const snapshot = computed(() => JSON.stringify({ slots: spec.value.slots, css: composedCss.value }))
 
 const isDirty = computed(() => {
-  if (isBuiltin) return false
-  if (isNew && !savedOnce.value) return !keyError.value
+  if (isBuiltin.value) return false
+  // A new card is saveable as soon as it has a valid key (even a bare duplicate);
+  // once saved, isNew flips to false and dirty tracks edits against the baseline.
+  if (isNew.value) return !keyError.value
   return snapshot.value !== baseline.value
 })
 
@@ -180,13 +185,13 @@ const { loading } = usePageLoad(async () => {
   // source card's key on a duplicate. A blank new card loads no CSS, so its
   // selectors start at the temp `preview` key the editor previews under.
   let sourceKey = 'preview'
-  if (!isNew) {
-    const payload = await getCard(slug, keyParam)
+  if (!isNew.value) {
+    const payload = await getCard(slug.value, keyParam.value)
     spec.value = { ...payload.spec }
     loadedCss = payload.css
-    sourceKey = keyParam
+    sourceKey = keyParam.value
   } else if (fromQuery) {
-    const payload = await getCard(slug, fromQuery)
+    const payload = await getCard(slug.value, fromQuery)
     spec.value = { ...payload.spec }
     loadedCss = payload.css
     sourceKey = fromQuery
@@ -209,8 +214,8 @@ const { loading } = usePageLoad(async () => {
 
 // --- Save ---
 function save() {
-  if (isBuiltin) return
-  if (isNew) {
+  if (isBuiltin.value) return
+  if (isNew.value) {
     const err = validateKey(newKey.value.trim())
     if (err) {
       saveError.value = err
@@ -223,11 +228,10 @@ function save() {
       spec: { ...spec.value, style: k, slots: spec.value.slots },
       css: composedCss.value,
     }
-    await putCard(slug, k, body)
+    await putCard(slug.value, k, body)
     baseline.value = snapshot.value
-    if (isNew) {
-      savedOnce.value = true
-      await router.replace(`/admin/themes/${slug}/cards/${encodeURIComponent(k)}`)
+    if (isNew.value) {
+      await router.replace(`/admin/themes/${slug.value}/cards/${encodeURIComponent(k)}`)
     }
   })
 }
