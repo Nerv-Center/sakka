@@ -6,9 +6,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Which heavy variant a job produces. Increment 1 enqueues only `Avif`/`Jxl`;
-/// `Video` exists in the contract but is not enqueued or processed until
-/// Increment 2.
+/// Which heavy variant a job produces. `Avif`/`Jxl` are image variants;
+/// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum JobKind {

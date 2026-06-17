@@ -37,9 +37,10 @@ server-side from the job record; the worker only supplies the bytes.
 - **JXL:** prefers the optional `cjxl` (libjxl) CLI if on `PATH`, with a
   pure-Rust `zune-jpegxl` fallback — so JXL works with no external dependency,
   but installing `cjxl` yields better output.
-- **Video transcoding:** not supported in this version. Video jobs will be
-  rejected with an error; they will be retried up to three times and then
-  marked `failed`.
+- **Video transcoding:** `ffmpeg` must be on `PATH`. Video jobs normalize the
+  source to a web-safe MP4/H.264 baseline, optimize at a configurable CRF,
+  optionally emit an AV1 variant, and optionally cap resolution. Without
+  `ffmpeg`, video jobs fail (retried up to three times, then marked `failed`).
 
 ## Building
 
@@ -144,8 +145,6 @@ without any external tool.
 
 ## What is NOT in this version
 
-- **Video transcoding** — `VideoKind` is present in the wire contract but
-  the worker rejects video jobs. Video support is planned for Increment 2.
 - **Admin queue page** — the `baitai_jobs` table is queryable but no UI
   surfaces it yet.
 - **Content negotiation** — the server always serves the original; browsers
