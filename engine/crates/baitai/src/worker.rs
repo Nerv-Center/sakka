@@ -3,18 +3,31 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use baitai_types::{FailRequest, Job, JobKind, NextJobResponse, ProgressRequest};
 
 /// Encode the source bytes for a job's kind, reusing the sakka-media encoders.
 /// Returns the variant bytes, or `None` if the encoder produced nothing (e.g.
-/// the variant would be larger / unsupported). `Video` is not handled in
-/// Increment 1.
+/// the variant would be larger / unsupported).
 fn encode(job: &Job, source: &[u8]) -> Result<Option<Vec<u8>>> {
     match job.kind {
         JobKind::Avif => Ok(sakka_media::convert::image::to_avif(source, job.quality)?),
         JobKind::Jxl => Ok(sakka_media::convert::image::to_jxl(source)?),
-        JobKind::Video => Err(anyhow!("video transcoding is not supported in this worker version")),
+        JobKind::Video => {
+            let p = job.video.unwrap_or(baitai_types::VideoParams {
+                normalize: true,
+                optimize: true,
+                crf: 23,
+                av1: false,
+                max_height: 0,
+            });
+            let opts = sakka_media::convert::video::VideoOpts {
+                crf: p.crf,
+                max_height: p.max_height,
+                av1: p.av1,
+            };
+            Ok(sakka_media::convert::video::transcode(source, &job.media_filename, &opts)?)
+        }
     }
 }
 
@@ -189,7 +202,45 @@ mod tests {
     }
 
     #[test]
-    fn encode_video_is_unsupported_in_this_increment() {
-        assert!(encode(&job(JobKind::Video), &tiny_png()).is_err());
+    fn encode_video_transcodes_when_ffmpeg_present() {
+        if !sakka_media::convert::video::is_available() {
+            return; // ffmpeg-gated: skip cleanly when absent
+        }
+        // Build a tiny test clip via ffmpeg so we have real video bytes.
+        let uid = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir()
+            .join(format!("baitai_worker_test_{uid}.mkv"));
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=10",
+                   "-pix_fmt", "yuv420p"])
+            .arg(&tmp)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return; // lavfi testsrc unavailable in this build; skip
+        }
+        let src = std::fs::read(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        let mut video_job = job(JobKind::Video);
+        video_job.media_filename = "test_clip.mkv".into();
+        video_job.video = Some(baitai_types::VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 28,
+            av1: false,
+            max_height: 0,
+        });
+
+        let out = encode(&video_job, &src).unwrap();
+        assert!(out.is_some(), "video encode should produce MP4 bytes when ffmpeg is present");
+        assert!(!out.unwrap().is_empty());
     }
 }
