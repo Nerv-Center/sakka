@@ -5,12 +5,13 @@ import { getCard, putCard, cardPreview } from '@/api/client'
 import type { CardSpec, CardSlot } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
+import { toErrorMessage } from '@/utils/error'
 import CardStructureEditor from '@/components/cards/CardStructureEditor.vue'
 import CardCssEditor from '@/components/cards/CardCssEditor.vue'
 import CardDimensions, { type CardDimensions as CardDims } from '@/components/cards/CardDimensions.vue'
 import CardEffects from '@/components/cards/CardEffects.vue'
 import { regionBadge } from '@/components/cards/cardFriendly'
-import { composeCardCss, splitCardCss, rekeyCardCss, DEFAULT_DIMENSIONS } from '@/components/cards/dimensionsCss'
+import { composeCardCss, splitCardCss, rekeyCardCss, hasManagedMarker, DEFAULT_DIMENSIONS } from '@/components/cards/dimensionsCss'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
@@ -25,7 +26,7 @@ const router = useRouter()
 // them from the live route instead, so the switch to edit mode is reactive.
 const slug = computed(() => route.params.slug as string)
 const keyParam = computed(() => route.params.key as string)
-const fromQuery = route.query.from as string | undefined
+const fromQuery = computed(() => route.query.from as string | undefined)
 
 // Whether this is a create flow vs an existing-card edit.
 const isNew = computed(() => keyParam.value === 'new')
@@ -178,8 +179,8 @@ const isDirty = computed(() => {
   return snapshot.value !== baseline.value
 })
 
-// --- Load ---
-const { loading } = usePageLoad(async () => {
+// --- Load (factored so a route-param change can re-run it) ---
+async function loadCard() {
   let loadedCss = ''
   // The key the loaded CSS selectors target: the edited card's own key, or the
   // source card's key on a duplicate. A blank new card loads no CSS, so its
@@ -190,11 +191,15 @@ const { loading } = usePageLoad(async () => {
     spec.value = { ...payload.spec }
     loadedCss = payload.css
     sourceKey = keyParam.value
-  } else if (fromQuery) {
-    const payload = await getCard(slug.value, fromQuery)
+  } else if (fromQuery.value) {
+    const payload = await getCard(slug.value, fromQuery.value)
     spec.value = { ...payload.spec }
     loadedCss = payload.css
-    sourceKey = fromQuery
+    sourceKey = fromQuery.value
+  } else {
+    // A blank new card (no ?from): reset to the single default title slot, so a
+    // navigation in from another card doesn't carry its structure over.
+    spec.value = { style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] }
   }
   // Split the fetched CSS: the managed dimensions block populates the Size
   // panel; the remainder is the hand-written Style CSS.
@@ -207,10 +212,33 @@ const { loading } = usePageLoad(async () => {
   // commits to a new key. Edit mode's source key IS the card's key, so nothing
   // changes there either.
   keyedTo.value = sourceKey
+  selectedZone.value = null
   baseline.value = snapshot.value
-  // Kick off the first live render (the watchers fire only on subsequent change).
+  // Kick off the live render (the change-watchers fire only on subsequent edits).
   renderPreview()
-}, loadError)
+}
+
+const { loading } = usePageLoad(loadCard, loadError)
+
+// Vue Router REUSES this component across a same-route param change, so going
+// from …/cards/a to …/cards/b would otherwise keep card `a`'s state under `b`'s
+// key. Reload on a genuine key change — but skip the save-driven new→saved-key
+// transition: there the editor is committing in place (the data is already
+// correct), and reloading would refetch + flash. `savedKey` is set by save()
+// just before it navigates.
+let savedKey = ''
+watch(keyParam, async (next, prev) => {
+  if (next === prev || next === savedKey) {
+    savedKey = ''
+    return
+  }
+  newKey.value = ''
+  try {
+    await loadCard()
+  } catch (e) {
+    loadError.value = toErrorMessage(e, 'Failed to load card')
+  }
+})
 
 // --- Save ---
 function save() {
@@ -222,6 +250,13 @@ function save() {
       return
     }
   }
+  // The Size panel owns the /* sakka:dimensions */ block; if the author typed
+  // those markers into the Style CSS, the split-on-reload would mistake their
+  // text for the managed block and strip it. Reject rather than silently lose it.
+  if (hasManagedMarker(userCss.value)) {
+    saveError.value = 'Card CSS must not contain the /* sakka:dimensions */ markers — the Size panel manages that block.'
+    return
+  }
   doSave(async () => {
     const k = effectiveKey.value
     const body = {
@@ -231,6 +266,7 @@ function save() {
     await putCard(slug.value, k, body)
     baseline.value = snapshot.value
     if (isNew.value) {
+      savedKey = k
       await router.replace(`/admin/themes/${slug.value}/cards/${encodeURIComponent(k)}`)
     }
   })

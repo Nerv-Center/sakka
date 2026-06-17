@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  composeCardCss, splitCardCss, buildDimensionsBlock, rekeyCardCss, DEFAULT_DIMENSIONS,
+  composeCardCss, splitCardCss, buildDimensionsBlock, rekeyCardCss, hasManagedMarker, DEFAULT_DIMENSIONS,
   type CardDimensions,
 } from './dimensionsCss'
 
@@ -60,6 +60,21 @@ describe('dimensionsCss', () => {
     expect(block).toContain('.space-card--mychapter .card-media')
     expect(block).toContain('--card-min: 14rem')
     expect(block).toContain('density: compact')
+  })
+
+  describe('hasManagedMarker', () => {
+    it('detects the managed dimensions markers in hand-written CSS', () => {
+      expect(hasManagedMarker('.space-card--x { color: red; }')).toBe(false)
+      // The BEGIN marker alone trips it (would corrupt the split on reload).
+      expect(hasManagedMarker('.x{}\n/* sakka:dimensions */\n.y{}')).toBe(true)
+      // The END marker too.
+      expect(hasManagedMarker('/* /sakka:dimensions */')).toBe(true)
+    })
+
+    it('does not false-positive on similar-but-different comments', () => {
+      expect(hasManagedMarker('/* dimensions: see sakka docs */')).toBe(false)
+      expect(hasManagedMarker('/* sakka card styling */')).toBe(false)
+    })
   })
 
   describe('rekeyCardCss', () => {

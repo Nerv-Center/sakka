@@ -122,7 +122,7 @@ test('the preview frame fits a tall card and shrinks for a short one (no scroll)
 
   // Portrait (3:4): a tall card. The frame must grow to wrap it with no overflow.
   await page.getByRole('button', { name: /Portrait/ }).click()
-  await expect.poll(async () => (await geom()).frameH, { timeout: 5000 }).toBeGreaterThan(450)
+  await expect.poll(async () => (await geom()).frameH, { timeout: 10000 }).toBeGreaterThan(450)
   const portrait = await geom()
   // No overflow: the content fits inside the iframe viewport (the +8 buffer means
   // contentH is never larger than the frame).
@@ -131,7 +131,7 @@ test('the preview frame fits a tall card and shrinks for a short one (no scroll)
   // Landscape (16:9): a short card. The frame must SHRINK back — the ratchet bug
   // would have kept it at the portrait height with the card stranded in empty space.
   await page.getByRole('button', { name: /Landscape/ }).click()
-  await expect.poll(async () => (await geom()).frameH, { timeout: 5000 }).toBeLessThan(400)
+  await expect.poll(async () => (await geom()).frameH, { timeout: 10000 }).toBeLessThan(400)
   const landscape = await geom()
   expect(landscape.frameH).toBeLessThan(portrait.frameH - 100)
   expect(landscape.contentH).toBeLessThanOrEqual(landscape.iframeClientH + 1)

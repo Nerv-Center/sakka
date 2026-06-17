@@ -57,6 +57,18 @@ export function composeCardCss(userCss: string, dims: CardDimensions, key: strin
   return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`
 }
 
+/**
+ * True if hand-written CSS already contains the managed dimensions markers.
+ * Those markers are owned by the Size panel; if the author types them into the
+ * Style CSS, splitCardCss on the next load would treat that hand-written region
+ * as the managed block and strip it — silent loss of the author's own content.
+ * The editor rejects a save that trips this, mirroring the engine's block-marker
+ * guard.
+ */
+export function hasManagedMarker(css: string): boolean {
+  return css.includes(BEGIN) || css.includes(END)
+}
+
 /** Escape a string for use inside a RegExp. */
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
