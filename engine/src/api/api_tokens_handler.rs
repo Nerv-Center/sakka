@@ -5,6 +5,7 @@ use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::access;
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
@@ -16,6 +17,7 @@ pub struct ApiTokenEntry {
     pub id:           i64,
     pub name:         String,
     pub token_hash:   String,
+    pub scope:        String,
     pub created_at:   i64,
     pub last_used_at: Option<i64>,
     pub expires_at:   Option<i64>,
@@ -27,6 +29,7 @@ impl From<sakka_db::api_tokens::ApiTokenRow> for ApiTokenEntry {
             id:           r.id,
             name:         r.name,
             token_hash:   r.token_hash,
+            scope:        r.scope,
             created_at:   r.created_at,
             last_used_at: r.last_used_at,
             expires_at:   r.expires_at,
@@ -39,6 +42,7 @@ pub struct CreateTokenResponse {
     pub token:      String,   // raw token — shown once
     pub id:         i64,
     pub name:       String,
+    pub scope:      String,
     pub created_at: i64,
     pub expires_at: Option<i64>,
 }
@@ -47,6 +51,8 @@ pub struct CreateTokenResponse {
 pub struct CreateTokenRequest {
     pub name:              String,
     pub expires_in_days:   Option<u32>,
+    /// "user" (default) or "convert". Non-"user" scopes require admin.
+    pub scope:             Option<String>,
 }
 
 /// `GET /api/auth/tokens`
@@ -76,6 +82,15 @@ pub async fn create(
         return Err(ApiError::bad_request("token name must be at most 64 characters"));
     }
 
+    let scope = payload.scope.as_deref().unwrap_or("user");
+    if scope != "user" && scope != "convert" {
+        return Err(ApiError::bad_request("scope must be 'user' or 'convert'"));
+    }
+    // Minting a machine (non-user) token is an admin-only capability.
+    if scope != "user" && !access::is_system_admin(&auth_user) {
+        return Err(ApiError::forbidden("only admins can mint non-user tokens"));
+    }
+
     let raw_token = uuid::Uuid::new_v4().to_string();
     let token_hash = sha256_hex(&raw_token);
 
@@ -88,6 +103,7 @@ pub async fn create(
         auth_user.id,
         &name,
         &token_hash,
+        scope,
         expires_at,
     ).await?;
 
@@ -95,6 +111,7 @@ pub async fn create(
         token: raw_token,
         id,
         name,
+        scope: scope.to_string(),
         created_at: now,
         expires_at,
     }))
@@ -203,6 +220,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "ci-deploy".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -226,6 +244,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -239,6 +258,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "   ".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -259,6 +279,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: long_name,
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -278,6 +299,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "short-lived".to_string(),
                 expires_in_days: Some(30),
+                scope: None,
             }),
         )
         .await
@@ -300,6 +322,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "permanent".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -323,6 +346,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "my-token".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -350,6 +374,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "disposable".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -389,6 +414,7 @@ mod tests {
             Json(CreateTokenRequest {
                 name: "alice-secret".to_string(),
                 expires_in_days: None,
+                scope: None,
             }),
         )
         .await
@@ -419,5 +445,44 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    // -- scope authorization -------------------------------------------------
+
+    #[tokio::test]
+    async fn test_create_convert_scope_rejected_for_non_admin() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state, "testuser").await;
+        let non_admin = AuthUser { id: uid, username: "testuser".to_string(), role: "user".to_string() };
+
+        let err = create(
+            State(state),
+            Extension(non_admin),
+            Json(CreateTokenRequest {
+                name: "encoder".to_string(),
+                expires_in_days: None,
+                scope: Some("convert".to_string()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_create_unknown_scope_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let uid = create_user(&state, "testuser").await;
+        let admin = make_auth_user(uid); // role = admin
+        for bad in ["Convert", "USER", " user", ""] {
+            let err = create(
+                State(state.clone()),
+                Extension(admin.clone()),
+                Json(CreateTokenRequest { name: "t".to_string(), expires_in_days: None, scope: Some(bad.to_string()) }),
+            ).await.unwrap_err();
+            assert_eq!(err.0, StatusCode::BAD_REQUEST, "scope {bad:?} must be rejected");
+        }
     }
 }

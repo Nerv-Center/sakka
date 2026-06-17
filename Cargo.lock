@@ -5364,6 +5364,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sakka-convert-types"
+version = "1.0.0-rc.11"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sakka-css"
 version = "1.0.0-rc.11"
 dependencies = [

@@ -197,6 +197,7 @@ mod tests {
             uid,
             &format!("token-{suffix}"),
             &format!("hash-{suffix}"),
+            "user",
             None,
         )
         .await
