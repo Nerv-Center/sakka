@@ -180,6 +180,18 @@ export function createGrainLayer(id: string): GrainLayer {
   }
 }
 
+/** Layers that render as a DOM element in the preview's deco container.
+ *  Grain renders via a separate canvas (no deco div), so it is excluded —
+ *  this is the single source of truth that keeps the HTML build and the
+ *  style-injection fast path on the SAME index ordering. A visible grain
+ *  layer must never shift the element/layer pairing of the wallpaper and
+ *  floating layers around it. */
+export function domDecoLayers(layers: DecorationLayer[]): DecorationLayer[] {
+  return layers.filter(
+    l => l.visible && (l.placement === 'wallpaper' || l.placement === 'floating'),
+  )
+}
+
 /** All 9-point positions for the grid selector */
 export const BG_POSITIONS: BgPosition[] = [
   'top left', 'top center', 'top right',
