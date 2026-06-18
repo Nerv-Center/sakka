@@ -279,7 +279,7 @@ pub fn build(
 
         let admin = format!("spaces/{}", space_data.slug);
         let space_path = format!("/{}/{}", prefix, space_data.slug);
-        let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
+        let index_html = pages::render_space_index(&templates, &graph, &themes_dir, sub_id)?;
         // Notes spaces get a sakka-new meta so reader.js can show an "Add note" link.
         let new_note_path = (space_data.config.space_type == "notes")
             .then(|| format!("write/{}", space_data.slug));

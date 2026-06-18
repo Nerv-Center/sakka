@@ -43,22 +43,10 @@
         {% set bg = section.props.background_image | default(value="") %}
         {% set bg_color = section.props.background_color | default(value="") %}
         <div class="section-wrap{% if bleed %} section-full-bleed{% endif %}"{% if bg or bg_color %} style="{% if bg %}background-image:url('/media/{{ bg }}');background-size:cover;background-position:center;{% endif %}{% if bg_color %}background-color:{{ bg_color }};{% endif %}"{% endif %}>
-        {% if section.section_type == "post_grid" %}
-            {% include "partials/section_post_grid.html" %}
-        {% elif section.section_type == "post_hero" %}
-            {% include "partials/section_post_hero.html" %}
-        {% elif section.section_type == "post_masonry" %}
-            {% include "partials/section_post_masonry.html" %}
-        {% elif section.section_type == "post_list" %}
-            {% include "partials/section_post_list.html" %}
-        {% elif section.section_type == "post_lead" %}
-            {% include "partials/section_post_lead.html" %}
-        {% elif section.section_type == "post_columns" %}
-            {% include "partials/section_post_columns.html" %}
-        {% elif section.section_type == "post_editorial" %}
-            {% include "partials/section_post_editorial.html" %}
-        {% elif section.section_type == "masthead" %}
+        {% if section.section_type == "masthead" %}
             {% include "partials/section_masthead.html" %}
+        {% elif section.style %}
+            {% include "partials/section.html" %}
         {% endif %}
         </div>
     {% endfor %}

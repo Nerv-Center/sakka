@@ -70,23 +70,24 @@ test.describe('Card patterns', { tag: '@heavy' }, () => {
 
     // 4. Public space page: editorial section rendered.
     //    The scaffold "example" space is a blog → URL = /blogs/example/
-    //    space_index.html includes section_post_editorial.html when
-    //    section.section_type == "post_editorial", which emits .section-editorial.
-    //    The scaffold ships with at least one post, so at least one .editorial-card exists.
+    //    space_index.html dispatches a `post_editorial` section through the
+    //    generic partials/section.html (no bespoke partial), which emits the
+    //    `.section--editorial` container + a `.section-item` per post with an
+    //    `.item-title` slot. The scaffold ships posts, so an item exists.
     await page.goto('/blogs/example/')
-    const section = page.locator('.section-editorial')
+    const section = page.locator('.section--editorial')
     await expect(section).toBeVisible({ timeout: 10_000 })
-    // The editorial card renders if there are posts; scaffold has real posts.
-    await expect(section.locator('.editorial-card').first()).toBeVisible()
+    // The item renders if there are posts; scaffold has real posts.
+    await expect(section.locator('.section-item').first()).toBeVisible()
     // Assert the title has actual content — `.toBeVisible()` alone would pass
     // even if `{{ post.title }}` rendered empty. /\S/ = at least one non-space char.
-    const title = section.locator('.editorial-title').first()
+    const title = section.locator('.item-title').first()
     await expect(title).toHaveText(/\S/)
 
-    // Regression: the whole card is an <a>, so the theme's a:hover underline and
+    // Regression: the whole item is an <a>, so the theme's a:hover underline and
     // accent color used to bleed into the title — it read as a plain blue link.
-    // Editorial type must stay editorial: dark title, no underline, even on hover.
-    const card = section.locator('.editorial-card').first()
+    // Editorial must stay editorial: dark title, no underline, even on hover.
+    const card = section.locator('.section-item').first()
     await card.hover()
     await expect(title).toHaveCSS('text-decoration-line', 'none')
     await expect(title).toHaveCSS('color', 'rgb(34, 34, 34)') // --fg, not the accent link color

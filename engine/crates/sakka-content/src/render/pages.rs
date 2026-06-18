@@ -11,7 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSource, CardSpec, SectionSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, SectionSlot, SectionSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -132,6 +132,14 @@ struct SectionView {
     section_type: String,
     posts: Vec<PostView>,
     props: HashMap<String, serde_json::Value>,
+    /// For a post-collection section: the resolved section-style key (the
+    /// `.section--<style>` hook) and its per-post item slots, so the section
+    /// renders through the ONE generic `partials/section.html`. `None`/empty for
+    /// `masthead`, which keeps its bespoke banner partial.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    slots: Vec<SectionSlot>,
 }
 
 /// Lightweight post card for home page sections (no body/toc).
@@ -1542,6 +1550,7 @@ pub fn render_home(
 pub fn render_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     space: SpaceId,
 ) -> Result<String> {
     let space_type = graph.space(space).config.space_type.clone();
@@ -1552,7 +1561,7 @@ pub fn render_space_index(
         "notes" if engine.has_template(theme_for_space(graph, space), "notes_index.html") => {
             render_notes_index(engine, graph, space)
         }
-        _ => render_blog_space_index(engine, graph, space),
+        _ => render_blog_space_index(engine, graph, themes_dir, space),
     }
 }
 
@@ -1568,11 +1577,57 @@ fn toml_props_to_json(
         .collect()
 }
 
+/// Resolve a post-section's display style against the theme's `[sections.*]`
+/// catalog — the Increment-3 render-time compatibility seam. A stored
+/// `section_type` of `post_<arr>` maps to the matching built-in `[sections.<arr>]`
+/// style with **no data migration**; an explicit `section_style` prop overrides it
+/// (the forward path — any catalog style). `masthead` has no style (it keeps its
+/// bespoke banner). If the requested style isn't in the catalog, fall back to
+/// `grid`, then to any available style, so a renamed/missing style never blanks a
+/// section. Returns `(style_key, item_slots)`, or `None` for masthead / an empty
+/// catalog.
+///
+/// Note: this resolves the *skin* only. Post *count* still comes from
+/// [`section_post_demand`], keyed off `section_type` — `post_hero`/`post_lead`
+/// allocate `1 + sidebar_count`, the rest a limit-or-all. So a `section_style`
+/// override is skin-only; the special-allocation arrangements (hero/lead, which
+/// assume one feature + N sidebar) need the matching `post_hero`/`post_lead`
+/// `section_type` to get the right number of posts.
+fn resolve_section_style(
+    section_type: &str,
+    props: &HashMap<String, toml::Value>,
+    catalog: &BTreeMap<String, SectionSpec>,
+) -> Option<(String, Vec<SectionSlot>)> {
+    if section_type == "masthead" {
+        return None;
+    }
+    let requested = props
+        .get("section_style")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| section_type.strip_prefix("post_").map(str::to_string))
+        .unwrap_or_else(|| section_type.to_string());
+    let key = if catalog.contains_key(&requested) {
+        requested
+    } else if catalog.contains_key("grid") {
+        "grid".to_string()
+    } else {
+        catalog.keys().next().cloned()?
+    };
+    let slots = catalog.get(&key).map(|s| s.slots.clone()).unwrap_or_default();
+    Some((key, slots))
+}
+
 /// Allocate posts across sections from a shared pool.
 /// Each section consumes posts sequentially; earlier sections get first pick.
+/// `catalog` is the theme's `[sections.*]` set, used to resolve each
+/// post-collection section's display style + item slots (see
+/// [`resolve_section_style`]).
 fn allocate_posts_to_sections(
     sections: &[crate::content::space::Section],
     mut posts: Vec<PostView>,
+    catalog: &BTreeMap<String, SectionSpec>,
 ) -> Vec<SectionView> {
     sections
         .iter()
@@ -1586,10 +1641,16 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
+            let (style, slots) = match resolve_section_style(&sec.section_type, &sec.props, catalog) {
+                Some((s, sl)) => (Some(s), sl),
+                None => (None, Vec::new()),
+            };
             SectionView {
                 section_type: sec.section_type.clone(),
                 posts: allocated,
                 props: toml_props_to_json(&sec.props),
+                style,
+                slots,
             }
         })
         .collect()
@@ -1598,6 +1659,7 @@ fn allocate_posts_to_sections(
 fn render_blog_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     space: SpaceId,
 ) -> Result<String> {
     let theme = theme_for_space(graph, space);
@@ -1658,8 +1720,11 @@ fn render_blog_space_index(
         .collect();
     sort_sticky_then_date(&mut posts);
 
-    // Allocate posts across sections
-    let section_views = allocate_posts_to_sections(&sections, posts);
+    // Allocate posts across sections, resolving each post-collection section's
+    // display style + item slots from the theme's [sections.*] catalog so they
+    // render through the generic partials/section.html.
+    let section_catalog = build_section_catalog(themes_dir, &theme);
+    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog);
     ctx.insert("sections", &section_views);
 
     // Admin bar: link to space editor
@@ -2361,7 +2426,7 @@ mod tests {
     fn allocate_cards_gets_all_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("cards");
-        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].section_type, "post_grid");
         assert_eq!(views[0].posts.len(), 10);
@@ -2371,7 +2436,7 @@ mod tests {
     fn allocate_magazine_splits_hero_and_grid() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 2);
         assert_eq!(views[0].section_type, "post_hero");
         assert_eq!(views[0].posts.len(), 4); // 1 hero + 3 sidebar
@@ -2383,7 +2448,7 @@ mod tests {
     fn allocate_broadsheet_three_sections() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, make_posts(12));
+        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default());
         assert_eq!(views.len(), 3);
         assert_eq!(views[0].section_type, "masthead");
         assert_eq!(views[0].posts.len(), 0);
@@ -2397,7 +2462,7 @@ mod tests {
     fn allocate_fewer_posts_than_demand() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(2));
+        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default());
         // Hero wants 4 but only 2 available
         assert_eq!(views[0].posts.len(), 2);
         // Grid gets nothing
@@ -2408,7 +2473,7 @@ mod tests {
     fn allocate_empty_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, Vec::new());
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default());
         assert_eq!(views[0].posts.len(), 0);
         assert_eq!(views[1].posts.len(), 0);
         assert_eq!(views[2].posts.len(), 0);
@@ -2419,7 +2484,7 @@ mod tests {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
         let posts = make_posts(8);
-        let views = allocate_posts_to_sections(&sections, posts);
+        let views = allocate_posts_to_sections(&sections, posts, &Default::default());
         // Hero gets first 4, grid gets next 4
         assert_eq!(views[0].posts[0].title, "Post 0");
         assert_eq!(views[0].posts[3].title, "Post 3");
@@ -2921,13 +2986,61 @@ mod scope_threading_tests {
     fn space_pages_request_their_space_scope() {
         let graph = build_test_graph();
         let space = anime_space(&graph);
-        let out = render_space_index(&scaffold_engine(), &graph, space).expect("render space index");
+        let out = render_space_index(&scaffold_engine(), &graph, &scaffold_themes_dir(), space).expect("render space index");
         let link = token_link(&out);
         assert!(
             link.contains("scope=space.anime"),
             "a space's pages should request that space's scope; got `{link}`",
         );
         assert!(out.contains(r#"data-scope="space.anime""#), "<body> should carry the space scope");
+    }
+
+    #[test]
+    fn post_sections_resolve_style_from_catalog() {
+        use crate::content::space::Section;
+        let catalog = build_section_catalog(&scaffold_themes_dir(), "vanilla-base");
+        let none = HashMap::new();
+
+        // A legacy `post_<arr>` type maps to the matching built-in [sections.<arr>]
+        // with no data migration; the resolved style carries its item slots.
+        let (style, slots) = resolve_section_style("post_editorial", &none, &catalog).unwrap();
+        assert_eq!(style, "editorial");
+        assert!(!slots.is_empty(), "resolved style carries its item slots");
+        assert_eq!(resolve_section_style("post_grid", &none, &catalog).unwrap().0, "grid");
+
+        // An explicit `section_style` prop overrides the arrangement (forward path).
+        let mut over = HashMap::new();
+        over.insert("section_style".to_string(), toml::Value::String("list".into()));
+        assert_eq!(resolve_section_style("post_grid", &over, &catalog).unwrap().0, "list");
+
+        // An unknown style falls back to grid; masthead stays styleless.
+        assert_eq!(resolve_section_style("post_nope", &none, &catalog).unwrap().0, "grid");
+        assert!(resolve_section_style("masthead", &none, &catalog).is_none());
+
+        // Threaded into the view: masthead keeps its bespoke banner (no style), a
+        // post section carries style + slots so partials/section.html can render it.
+        let sections = vec![
+            Section { section_type: "masthead".into(), props: HashMap::new() },
+            Section { section_type: "post_lead".into(), props: HashMap::new() },
+        ];
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog);
+        assert_eq!(views[0].style, None);
+        assert_eq!(views[1].style.as_deref(), Some("lead"));
+        assert!(!views[1].slots.is_empty());
+    }
+
+    #[test]
+    fn space_index_dispatches_post_sections_through_section_html() {
+        // A scaffold blog space renders its post collection via partials/section.html
+        // (the `.section--<style>` hook), not a bespoke section_post_*.html.
+        let graph = build_test_graph();
+        let space = anime_space(&graph);
+        let out = render_space_index(&scaffold_engine(), &graph, &scaffold_themes_dir(), space)
+            .expect("render space index");
+        assert!(
+            out.contains("section section--"),
+            "a post section must render the generic .section--<style> container",
+        );
     }
 
     #[test]
@@ -2991,6 +3104,47 @@ mod scope_threading_tests {
         // The cover slot renders the post media (Tera autoescapes the `/` in the
         // src to &#x2F;, same as card.html — assert the class + the filename).
         assert!(html.contains("item-media") && html.contains("c.jpg"), "cover media");
+    }
+
+    #[test]
+    fn builtin_sections_round_trip_through_the_generic_partial() {
+        use tera::Context;
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).unwrap();
+        // Every built-in [sections.*] arrangement must be in the catalog, own a
+        // `.section--<key>` CSS block, and surface the post fields through the ONE
+        // generic partials/section.html — no bespoke section_post_*.html. This list
+        // grows as arrangements migrate; a missing CSS block or catalog entry, or a
+        // partial that drops a slot, fails here.
+        for key in ["editorial", "grid", "list", "masonry", "columns", "hero", "lead"] {
+            let spec = theme_section_spec(&themes_dir, "vanilla-base", key)
+                .unwrap_or_else(|| panic!("section '{key}' is in the catalog"));
+            assert_eq!(spec.style, key, "{key}: spec.style is forced to the key");
+            assert!(
+                read_section_css(&themes_dir, "vanilla-base", key)
+                    .contains(&format!(".section--{key}")),
+                "{key}: owns a sakka-section CSS block keyed to .section--{key}",
+            );
+            let mut ctx = Context::new();
+            ctx.insert("section", &serde_json::json!({
+                "style": spec.style,
+                "slots": serde_json::to_value(&spec.slots).unwrap(),
+                "posts": [{
+                    "url": "/b/blog/hello/", "cover": "/media/c.jpg", "title": "Hello World",
+                    "summary": "A first post.", "tags": ["rust", "web"], "date": "2026-06-17",
+                    "read_time": 3, "space_name": "Blog",
+                }],
+            }));
+            let html = engine
+                .render("vanilla-base", "partials/section.html", &ctx)
+                .unwrap();
+            assert!(html.contains(&format!("section--{key}")), "{key}: container style hook");
+            assert!(html.contains("class=\"section-item\""), "{key}: one item per post");
+            assert!(
+                html.contains("Hello World") && html.contains("item-title"),
+                "{key}: title slot renders",
+            );
+        }
     }
 
     #[test]

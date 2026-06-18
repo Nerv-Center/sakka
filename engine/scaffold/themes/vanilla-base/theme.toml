@@ -158,3 +158,85 @@ slots = [
   { region = "desc",    source = "summary" },
 ]
 # <<< sakka-section:editorial
+
+# Grid: bordered cards in a responsive grid — cover, title, summary, then a meta
+# line of date + read time. The neutral default; the index-page card chrome.
+# >>> sakka-section:grid
+[sections.grid]
+style = "grid"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:grid
+
+# List: a dense vertical list — fixed date column, title + summary stacked, and a
+# tag badge pinned to the right. Coverless; the compact archive arrangement.
+# >>> sakka-section:list
+[sections.list]
+style = "list"
+slots = [
+  { region = "meta",    source = "date" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+  { region = "eyebrow", source = "tags" },
+]
+# <<< sakka-section:list
+
+# Masonry: a 3-column overlay grid — each item a 4:3 cover with title + meta
+# (read time, first tag) floated over a bottom gradient.
+# >>> sakka-section:masonry
+[sections.masonry]
+style = "masonry"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "meta",  source = "read_time" },
+  { region = "meta",  source = "tags" },
+]
+# <<< sakka-section:masonry
+
+# Columns: a three-column broadsheet grid under a "More Stories" rule (drawn by
+# CSS, not a post field) — cover, serif title, clamped summary.
+# >>> sakka-section:columns
+[sections.columns]
+style = "columns"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+]
+# <<< sakka-section:columns
+
+# Hero: one feature article beside a stack of smaller cards. The first item is the
+# feature (cover, title, summary, date + read time); the rest are the sidebar
+# (cover thumb, title, summary, read time) — the split is CSS :first-child, not data.
+# >>> sakka-section:hero
+[sections.hero]
+style = "hero"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:hero
+
+# Lead: a broadsheet lead — one big story (cover, serif headline, summary) beside a
+# "Latest" sidebar list (headline + date·read-time, no cover/summary). The lead vs
+# sidebar split and the labels are all CSS; every item carries the same slots.
+# >>> sakka-section:lead
+[sections.lead]
+style = "lead"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:lead
