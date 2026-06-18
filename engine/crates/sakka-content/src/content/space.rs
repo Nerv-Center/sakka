@@ -147,7 +147,14 @@ pub struct Section {
 }
 
 /// Known section types for validation.
+///
+/// `posts` is the post-collection section: its arrangement is a `section_style`
+/// catalog pick, not the type. The seven `post_<arr>` entries are the legacy
+/// arrangement types — kept valid so stored sections still load and render (the
+/// renderer maps `post_<arr>` to the matching built-in style), but no longer
+/// offered in the authoring menu (see `api::spaces::section_types`).
 pub const SECTION_TYPES: &[&str] = &[
+    "posts",
     "post_grid",
     "post_hero",
     "post_masonry",
@@ -179,7 +186,9 @@ pub fn section_post_demand(section: &Section) -> Option<usize> {
                 .unwrap_or(4) as usize;
             Some(1 + sidebar)
         }
-        // Grid, masonry, list, columns: consume a limit or all remaining
+        // posts (and the legacy grid/masonry/list/columns/editorial arrangements):
+        // a `limit` or all remaining. The arrangement's feature/sidebar split, if
+        // any, is pure CSS (:first-child), so the count is just how many to show.
         _ => section
             .props
             .get("limit")
@@ -198,22 +207,38 @@ fn section(section_type: &str, props: &[(&str, i64)]) -> Section {
     }
 }
 
-/// Expand a preset name into its section array.
+/// A `posts` section in a given `section_style` (the catalog arrangement), with
+/// an optional post `limit`. The feature/sidebar split of hero/lead is CSS, so a
+/// limit is just the total post count.
+fn posts_section(style: &str, limit: Option<i64>) -> Section {
+    let mut props = HashMap::new();
+    props.insert(
+        "section_style".to_string(),
+        toml::Value::String(style.to_string()),
+    );
+    if let Some(n) = limit {
+        props.insert("limit".to_string(), toml::Value::Integer(n));
+    }
+    Section { section_type: "posts".to_string(), props }
+}
+
+/// Expand a preset name into its section array. Presets now compose `posts`
+/// sections by `section_style` (the arrangement); `masthead` stays its own type.
 pub fn expand_preset(name: &str) -> Vec<Section> {
     match name {
-        "cards" => vec![section("post_grid", &[])],
+        "cards" => vec![posts_section("grid", None)],
         "magazine" => vec![
-            section("post_hero", &[("sidebar_count", 3)]),
-            section("post_grid", &[]),
+            posts_section("hero", Some(4)),
+            posts_section("grid", None),
         ],
-        "masonry" => vec![section("post_masonry", &[("columns", 3)])],
-        "list" => vec![section("post_list", &[])],
+        "masonry" => vec![posts_section("masonry", None)],
+        "list" => vec![posts_section("list", None)],
         "broadsheet" => vec![
             section("masthead", &[]),
-            section("post_lead", &[("sidebar_count", 4)]),
-            section("post_columns", &[("columns", 3)]),
+            posts_section("lead", Some(5)),
+            posts_section("columns", None),
         ],
-        _ => vec![section("post_grid", &[])],
+        _ => vec![posts_section("grid", None)],
     }
 }
 
@@ -279,19 +304,19 @@ mod tests {
     fn expand_preset_cards() {
         let sections = expand_preset("cards");
         assert_eq!(sections.len(), 1);
-        assert_eq!(sections[0].section_type, "post_grid");
+        assert_eq!(sections[0].section_type, "posts");
+        assert_eq!(sections[0].props["section_style"].as_str(), Some("grid"));
     }
 
     #[test]
     fn expand_preset_magazine() {
         let sections = expand_preset("magazine");
         assert_eq!(sections.len(), 2);
-        assert_eq!(sections[0].section_type, "post_hero");
-        assert_eq!(sections[1].section_type, "post_grid");
-        assert_eq!(
-            sections[0].props["sidebar_count"].as_integer(),
-            Some(3)
-        );
+        assert_eq!(sections[0].section_type, "posts");
+        assert_eq!(sections[0].props["section_style"].as_str(), Some("hero"));
+        assert_eq!(sections[0].props["limit"].as_integer(), Some(4));
+        assert_eq!(sections[1].section_type, "posts");
+        assert_eq!(sections[1].props["section_style"].as_str(), Some("grid"));
     }
 
     #[test]
@@ -299,15 +324,18 @@ mod tests {
         let sections = expand_preset("broadsheet");
         assert_eq!(sections.len(), 3);
         assert_eq!(sections[0].section_type, "masthead");
-        assert_eq!(sections[1].section_type, "post_lead");
-        assert_eq!(sections[2].section_type, "post_columns");
+        assert_eq!(sections[1].section_type, "posts");
+        assert_eq!(sections[1].props["section_style"].as_str(), Some("lead"));
+        assert_eq!(sections[2].section_type, "posts");
+        assert_eq!(sections[2].props["section_style"].as_str(), Some("columns"));
     }
 
     #[test]
     fn expand_unknown_falls_back_to_cards() {
         let sections = expand_preset("nonexistent");
         assert_eq!(sections.len(), 1);
-        assert_eq!(sections[0].section_type, "post_grid");
+        assert_eq!(sections[0].section_type, "posts");
+        assert_eq!(sections[0].props["section_style"].as_str(), Some("grid"));
     }
 
     // ── validate_sections ──
@@ -451,7 +479,7 @@ mod tests {
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 1);
-        assert_eq!(resolved[0].section_type, "post_grid");
+        assert_eq!(resolved[0].section_type, "posts");
     }
 
     #[test]
@@ -478,7 +506,7 @@ mod tests {
         };
         let resolved = resolve_sections(&config);
         assert_eq!(resolved.len(), 2);
-        assert_eq!(resolved[0].section_type, "post_hero");
+        assert_eq!(resolved[0].section_type, "posts");
     }
 
     #[test]
@@ -515,6 +543,19 @@ mod tests {
     fn section_demand_grid_with_limit() {
         let s = section("post_grid", &[("limit", 6)]);
         assert_eq!(section_post_demand(&s), Some(6));
+    }
+
+    #[test]
+    fn section_demand_posts_is_limit_or_all() {
+        // A `posts` section's count is just `limit` (or all) regardless of its
+        // section_style — the arrangement's feature/sidebar split is CSS.
+        let mut props = HashMap::new();
+        props.insert("section_style".into(), toml::Value::String("hero".into()));
+        let all = Section { section_type: "posts".into(), props: props.clone() };
+        assert_eq!(section_post_demand(&all), None);
+        props.insert("limit".into(), toml::Value::Integer(5));
+        let capped = Section { section_type: "posts".into(), props };
+        assert_eq!(section_post_demand(&capped), Some(5));
     }
 
     #[test]

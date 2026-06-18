@@ -589,40 +589,34 @@ pub async fn update_settings(
     Ok(Json(space_info_from_row(row, theme)))
 }
 
-/// `GET /api/spaces/section-types` — the space landing-page section
-/// vocabulary for the Portal editor. Static metadata, same shape as the
-/// home-sections catalog. Only fields the engine actually consumes are
-/// declared: `limit` drives post allocation on the collection types,
-/// `sidebar_count` on hero/lead ([`section_post_demand`]); `masthead`
-/// renders the space identity and takes nothing. (Preset expansions also
-/// store `columns`, which nothing consumes — deliberately not exposed.)
+/// `GET /api/spaces/section-types` — the space landing-page section vocabulary
+/// for the Portal editor. Static metadata, same shape as the home-sections
+/// catalog. Two types: `posts` — a post collection whose arrangement is a
+/// `section_style` catalog pick (grid / editorial / a custom authored style) with
+/// a `limit` count — and `masthead`, the space identity banner (no fields). The
+/// legacy `post_<arr>` arrangement types still render (the engine maps them to the
+/// matching built-in style) but are no longer offered here.
 ///
 /// [`section_post_demand`]: sakka_content::content::space::section_post_demand
 pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> {
     use super::home_sections::{FieldDef, SectionTypeDef};
 
-    fn limit_field() -> FieldDef {
-        // No default: an absent limit means "all remaining posts".
-        FieldDef { name: "limit", label: "Max posts", field_type: "number", default: None }
-    }
-    fn sidebar_field(default: i64) -> FieldDef {
-        FieldDef {
-            name: "sidebar_count",
-            label: "Sidebar posts",
-            field_type: "number",
-            default: Some(serde_json::json!(default)),
-        }
-    }
-
     Json(vec![
+        SectionTypeDef {
+            name: "posts",
+            label: "Posts",
+            fields: vec![
+                FieldDef {
+                    name: "section_style",
+                    label: "Style",
+                    field_type: "section_style",
+                    default: Some(serde_json::json!("grid")),
+                },
+                // No default: an absent limit means "all remaining posts".
+                FieldDef { name: "limit", label: "Posts to show", field_type: "number", default: None },
+            ],
+        },
         SectionTypeDef { name: "masthead", label: "Masthead", fields: vec![] },
-        SectionTypeDef { name: "post_hero", label: "Hero Feature", fields: vec![sidebar_field(3)] },
-        SectionTypeDef { name: "post_lead", label: "Lead Story", fields: vec![sidebar_field(4)] },
-        SectionTypeDef { name: "post_grid", label: "Card Grid", fields: vec![limit_field()] },
-        SectionTypeDef { name: "post_masonry", label: "Masonry Gallery", fields: vec![limit_field()] },
-        SectionTypeDef { name: "post_list", label: "Dense List", fields: vec![limit_field()] },
-        SectionTypeDef { name: "post_columns", label: "Story Columns", fields: vec![limit_field()] },
-        SectionTypeDef { name: "post_editorial", label: "Editorial", fields: vec![limit_field()] },
     ])
 }
 
@@ -1018,16 +1012,13 @@ mod tests {
         assert!(row.sections_json.is_none());
     }
 
-    /// The catalog exposes exactly the engine-consumed knobs: allocation
-    /// fields only, no `columns` (stored by presets, consumed by nothing).
+    /// The collapsed catalog offers `posts` (section_style + limit) and
+    /// `masthead` (nothing), and exposes only engine-consumed knobs.
     #[tokio::test]
     async fn section_types_catalog_matches_engine_vocabulary() {
         let catalog = section_types().await.0;
         let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
-        assert_eq!(
-            names,
-            vec!["masthead", "post_hero", "post_lead", "post_grid", "post_masonry", "post_list", "post_columns", "post_editorial"],
-        );
+        assert_eq!(names, vec!["posts", "masthead"]);
         for t in &catalog {
             assert!(
                 sakka_content::content::space::SECTION_TYPES.contains(&t.name),
@@ -1035,15 +1026,17 @@ mod tests {
             );
             for f in &t.fields {
                 assert!(
-                    matches!(f.name, "limit" | "sidebar_count"),
+                    matches!(f.name, "limit" | "section_style"),
                     "field '{}' is not consumed by the engine", f.name
                 );
             }
         }
-        let masthead = &catalog[0];
+        let posts = catalog.iter().find(|t| t.name == "posts").unwrap();
+        let style = posts.fields.iter().find(|f| f.name == "section_style").unwrap();
+        assert_eq!(style.field_type, "section_style");
+        assert_eq!(style.default, Some(serde_json::json!("grid")));
+        let masthead = catalog.iter().find(|t| t.name == "masthead").unwrap();
         assert!(masthead.fields.is_empty());
-        let hero = catalog.iter().find(|t| t.name == "post_hero").unwrap();
-        assert_eq!(hero.fields[0].default, Some(serde_json::json!(3)));
     }
 
     #[tokio::test]

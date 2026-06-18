@@ -1604,21 +1604,18 @@ fn toml_props_to_json(
 }
 
 /// Resolve a post-section's display style against the theme's `[sections.*]`
-/// catalog — the Increment-3 render-time compatibility seam. A stored
-/// `section_type` of `post_<arr>` maps to the matching built-in `[sections.<arr>]`
-/// style with **no data migration**; an explicit `section_style` prop overrides it
-/// (the forward path — any catalog style). `masthead` has no style (it keeps its
-/// bespoke banner). If the requested style isn't in the catalog, fall back to
-/// `grid`, then to any available style, so a renamed/missing style never blanks a
-/// section. Returns `(style_key, item_slots)`, or `None` for masthead / an empty
-/// catalog.
+/// catalog. A `posts` section takes its arrangement straight from the
+/// `section_style` prop (any catalog style — a built-in or an authored one). A
+/// legacy `post_<arr>` section maps to the matching built-in `[sections.<arr>]`
+/// with **no data migration**, unless a `section_style` prop overrides it.
+/// `masthead` has no style (it keeps its bespoke banner). An unknown or missing
+/// style falls back to `grid`, then to any available style, so a renamed style
+/// never blanks a section. Returns `(style_key, item_slots)`, or `None` for
+/// masthead / an empty catalog.
 ///
-/// Note: this resolves the *skin* only. Post *count* still comes from
-/// [`section_post_demand`], keyed off `section_type` — `post_hero`/`post_lead`
-/// allocate `1 + sidebar_count`, the rest a limit-or-all. So a `section_style`
-/// override is skin-only; the special-allocation arrangements (hero/lead, which
-/// assume one feature + N sidebar) need the matching `post_hero`/`post_lead`
-/// `section_type` to get the right number of posts.
+/// Resolves the *skin* only; the post *count* comes from [`section_post_demand`]
+/// (`limit` or all for a `posts` section). The feature/sidebar split of hero/lead
+/// is pure CSS (`:first-child`), so the count is simply how many posts to show.
 fn resolve_section_style(
     section_type: &str,
     props: &HashMap<String, toml::Value>,
@@ -2444,7 +2441,7 @@ mod tests {
         }
     }
 
-    fn make_posts(n: usize) -> Vec<PostView> {
+    pub(super) fn make_posts(n: usize) -> Vec<PostView> {
         (0..n).map(|i| dummy_post(&format!("Post {}", i))).collect()
     }
 
@@ -2454,7 +2451,7 @@ mod tests {
         let sections = expand_preset("cards");
         let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 1);
-        assert_eq!(views[0].section_type, "post_grid");
+        assert_eq!(views[0].section_type, "posts");
         assert_eq!(views[0].posts.len(), 10);
     }
 
@@ -2464,10 +2461,10 @@ mod tests {
         let sections = expand_preset("magazine");
         let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 2);
-        assert_eq!(views[0].section_type, "post_hero");
-        assert_eq!(views[0].posts.len(), 4); // 1 hero + 3 sidebar
-        assert_eq!(views[1].section_type, "post_grid");
-        assert_eq!(views[1].posts.len(), 6); // remaining
+        assert_eq!(views[0].section_type, "posts"); // hero style, limit 4
+        assert_eq!(views[0].posts.len(), 4);
+        assert_eq!(views[1].section_type, "posts"); // grid style, the rest
+        assert_eq!(views[1].posts.len(), 6);
     }
 
     #[test]
@@ -2478,10 +2475,10 @@ mod tests {
         assert_eq!(views.len(), 3);
         assert_eq!(views[0].section_type, "masthead");
         assert_eq!(views[0].posts.len(), 0);
-        assert_eq!(views[1].section_type, "post_lead");
-        assert_eq!(views[1].posts.len(), 5); // 1 lead + 4 sidebar
-        assert_eq!(views[2].section_type, "post_columns");
-        assert_eq!(views[2].posts.len(), 7); // remaining
+        assert_eq!(views[1].section_type, "posts"); // lead style, limit 5
+        assert_eq!(views[1].posts.len(), 5);
+        assert_eq!(views[2].section_type, "posts"); // columns style, the rest
+        assert_eq!(views[2].posts.len(), 7);
     }
 
     #[test]
@@ -3043,6 +3040,15 @@ mod scope_threading_tests {
         assert_eq!(resolve_section_style("post_nope", &none, &catalog).unwrap().0, "grid");
         assert!(resolve_section_style("masthead", &none, &catalog).is_none());
 
+        // The collapsed `posts` type takes its arrangement straight from
+        // section_style; an unset style falls back to grid.
+        let mut posts = HashMap::new();
+        posts.insert("section_style".to_string(), toml::Value::String("editorial".into()));
+        let (pstyle, pslots) = resolve_section_style("posts", &posts, &catalog).unwrap();
+        assert_eq!(pstyle, "editorial");
+        assert!(!pslots.is_empty());
+        assert_eq!(resolve_section_style("posts", &none, &catalog).unwrap().0, "grid");
+
         // Threaded into the view: masthead keeps its bespoke banner (no style), a
         // post section carries style + slots so partials/section.html can render it.
         let sections = vec![
@@ -3053,6 +3059,49 @@ mod scope_threading_tests {
         assert_eq!(views[0].style, None);
         assert_eq!(views[1].style.as_deref(), Some("lead"));
         assert!(!views[1].slots.is_empty());
+    }
+
+    #[test]
+    fn many_posts_sections_each_get_their_style_and_share() {
+        use crate::content::space::Section;
+        // A page can stack several `posts` sections, each a different arrangement
+        // with its own `limit`. They drain the post pool in order, so a later
+        // section must still receive its share — the regression guard against a
+        // collapse that starves everything after the first one or two sections.
+        let catalog = build_section_catalog(&scaffold_themes_dir(), "vanilla-base");
+        let posts_section = |style: &str, limit: i64| Section {
+            section_type: "posts".into(),
+            props: HashMap::from([
+                ("section_style".to_string(), toml::Value::String(style.into())),
+                ("limit".to_string(), toml::Value::Integer(limit)),
+            ]),
+        };
+        let sections = vec![
+            posts_section("lead", 3),
+            posts_section("columns", 3),
+            posts_section("masonry", 3),
+            posts_section("list", 4),
+            posts_section("grid", 4),
+        ];
+        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog);
+
+        assert_eq!(views.len(), 5);
+        let expected: [(&str, usize); 5] = [
+            ("lead", 3),
+            ("columns", 3),
+            ("masonry", 3),
+            ("list", 4),
+            ("grid", 4),
+        ];
+        for (view, (style, count)) in views.iter().zip(expected) {
+            assert_eq!(view.style.as_deref(), Some(style), "section style");
+            assert_eq!(view.posts.len(), count, "{style} post count");
+            assert!(!view.slots.is_empty(), "{style} carries item slots");
+        }
+        // The last section (grid) gets the 17th..=20th posts, proving the
+        // sequential drain reaches the tail rather than running dry early.
+        assert_eq!(views[4].posts[0].title, "Post 13");
+        assert_eq!(views[4].posts[3].title, "Post 16");
     }
 
     #[test]
