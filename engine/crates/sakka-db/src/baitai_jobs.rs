@@ -175,6 +175,23 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
     Ok(rows)
 }
 
+/// Reset a terminally-`failed` job back to `pending` so the worker re-processes
+/// it (clears the claim, error, progress, and attempt count). Returns `true`
+/// only if a failed job with this id was reset — guarded so it never resurrects
+/// a `pending`/`processing`/`done` job. Used by the admin retry action.
+pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
+    let res = sqlx::query(&q(
+        "UPDATE baitai_jobs
+            SET status='pending', attempts=0, progress=0,
+                claimed_by=NULL, claimed_at=NULL, last_error=NULL
+          WHERE id=$1 AND status='failed'",
+    ))
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,5 +349,62 @@ mod tests {
         let row = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(row.params_json.as_deref(), Some("{\"crf\":23}"));
         assert_eq!(row.kind, "video");
+    }
+
+    #[tokio::test]
+    async fn retry_resets_failed_job_to_pending() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "r1").await;
+        let id = enqueue_one(&pool).await;
+
+        // Drive to terminal failed (max_attempts=1 means one strike and it's done).
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed(&pool, id, "boom", 1).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "failed", "precondition: job must be terminal failed");
+
+        // retry must return true and reset all fields.
+        let reset = retry(&pool, id).await.unwrap();
+        assert!(reset, "retry should return true for a failed job");
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "pending");
+        assert_eq!(j.attempts, 0);
+        assert_eq!(j.progress, 0);
+        assert!(j.claimed_by.is_none());
+        assert!(j.last_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_is_noop_on_non_failed() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "r2").await;
+        let id = enqueue_one(&pool).await;
+
+        // Pending job: retry is a no-op.
+        let result = retry(&pool, id).await.unwrap();
+        assert!(!result, "retry on a pending job must return false");
+        assert_eq!(
+            get(&pool, id).await.unwrap().unwrap().status,
+            "pending",
+            "pending job must remain pending"
+        );
+
+        // Processing job: retry is also a no-op.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        let result = retry(&pool, id).await.unwrap();
+        assert!(!result, "retry on a processing job must return false");
+        assert_eq!(
+            get(&pool, id).await.unwrap().unwrap().status,
+            "processing",
+            "processing job must remain processing"
+        );
+    }
+
+    #[tokio::test]
+    async fn retry_is_noop_on_missing_id() {
+        let pool = init_in_memory().await.unwrap();
+        let result = retry(&pool, 9999).await.unwrap();
+        assert!(!result, "retry on a missing id must return false");
     }
 }
