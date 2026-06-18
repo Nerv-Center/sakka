@@ -661,7 +661,7 @@ version = "0.14.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.git2]]
-version = "0.20.4"
+version = "0.21.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.glidesort]]
