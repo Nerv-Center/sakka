@@ -202,13 +202,13 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
       <span
         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
         :class="polling
-          ? 'border-blue-200 bg-blue-50 text-blue-700'
+          ? 'border-admin-accent/40 bg-admin-accent-soft text-admin-accent'
           : 'border-admin-border bg-admin-surface text-admin-muted'"
         :title="polling ? 'Polling every 8s while jobs are active' : 'Queue is idle — polling stopped'"
       >
         <span
           class="w-2 h-2 rounded-full flex-none"
-          :class="polling ? 'bg-blue-500 animate-pulse' : 'bg-admin-muted'"
+          :class="polling ? 'bg-admin-accent animate-pulse' : 'bg-admin-muted'"
         />
         <template v-if="polling">live · {{ syncedAgoLabel }}</template>
         <template v-else>{{ syncedAgoLabel }}</template>
@@ -259,7 +259,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
               :key="s"
               class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5"
               :class="statusFilter === s
-                ? 'bg-blue-50 text-admin-accent'
+                ? 'bg-admin-accent-soft text-admin-accent'
                 : 'text-admin-muted hover:text-admin-fg'"
               :aria-pressed="statusFilter === s"
               @click="statusFilter = s"
@@ -281,7 +281,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                 :key="k"
                 class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
                 :class="kindFilter === k
-                  ? 'bg-blue-50 text-admin-accent'
+                  ? 'bg-admin-accent-soft text-admin-accent'
                   : 'text-admin-muted hover:text-admin-fg'"
                 :aria-pressed="kindFilter === k"
                 @click="kindFilter = k"
@@ -301,7 +301,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                 <button
                   class="px-2 py-1 rounded-md text-sm transition-colors"
                   :class="dockPosition === 'right'
-                    ? 'bg-blue-50 text-admin-accent'
+                    ? 'bg-admin-accent-soft text-admin-accent'
                     : 'text-admin-muted hover:text-admin-fg'"
                   :aria-pressed="dockPosition === 'right'"
                   title="Dock right"
@@ -310,7 +310,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                 <button
                   class="px-2 py-1 rounded-md text-sm transition-colors"
                   :class="dockPosition === 'bottom'
-                    ? 'bg-blue-50 text-admin-accent'
+                    ? 'bg-admin-accent-soft text-admin-accent'
                     : 'text-admin-muted hover:text-admin-fg'"
                   :aria-pressed="dockPosition === 'bottom'"
                   title="Dock bottom"
@@ -433,7 +433,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
               <div class="flex items-center gap-2">
                 <!-- Preview toggle -->
                 <button
-                  class="text-admin-muted hover:text-admin-fg text-sm transition-colors"
+                  class="inline-flex items-center justify-center w-6 h-6 text-admin-muted hover:text-admin-fg text-base transition-colors rounded"
                   :class="showPreview ? 'text-admin-accent' : ''"
                   :title="showPreview ? 'Hide preview' : 'Show preview'"
                   :aria-pressed="showPreview"
@@ -536,7 +536,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   <!-- Live elapsed for the selected job when processing -->
                   <template v-if="selectedJob.status === 'processing' && elapsedByJobId.get(selectedJob.id)">
                     <dt class="text-admin-muted">Elapsed</dt>
-                    <dd class="text-blue-600 font-mono m-0 tabular-nums">{{ elapsedByJobId.get(selectedJob.id) }}</dd>
+                    <dd class="text-admin-accent font-mono m-0 tabular-nums">{{ elapsedByJobId.get(selectedJob.id) }}</dd>
                   </template>
                 </dl>
               </div>

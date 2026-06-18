@@ -4,6 +4,7 @@
 // server (fixtures.ts `workerServer()`), so the same helper works on any worker
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
+import { execSync } from 'child_process'
 import { workerServer } from './fixtures'
 
 /** Base API URL for the current worker's server (e.g. http://localhost:4703/api). */
@@ -81,4 +82,71 @@ export async function seedSpaceRole(userId: number, role: string, space = 'examp
     method: 'PUT',
     body: JSON.stringify({ role }),
   })
+}
+
+// ── Baitai (media encoder queue) seed helpers ─────────────────────────────────
+//
+// baitai_jobs has no CREATE API — jobs come from media uploads processed by
+// the encoder worker. For e2e seeding we insert directly into the worker's
+// SQLite DB via the sqlite3 CLI (available in PATH on both CI and dev machines).
+// This function runs synchronously in beforeAll/beforeEach so the rows are in
+// place before the page load.
+
+export interface BaitaiSeedJob {
+  media_filename: string
+  space: string | null
+  backend: string
+  kind: 'avif' | 'jxl' | 'video'
+  quality: number
+  params_json: string | null
+  status: 'pending' | 'processing' | 'done' | 'failed'
+  progress: number
+  attempts: number
+  last_error: string | null
+  /** JSON string for the error_log column (array of AttemptFailure objects). */
+  error_log: string | null
+  /** Unix timestamp for created_at (default: now). */
+  created_at?: number
+  /** Unix timestamp for claimed_at (set for processing jobs). */
+  claimed_at?: number | null
+  /** Unix timestamp for completed_at (set for done jobs). */
+  completed_at?: number | null
+}
+
+/** Escape a SQL string value (single-quote → two single-quotes). */
+function sqlStr(v: string | null): string {
+  if (v === null) return 'NULL'
+  return `'${v.replace(/'/g, "''")}'`
+}
+
+/**
+ * Seed baitai_jobs rows directly into the worker's SQLite DB.
+ * Must be called inside beforeAll/beforeEach (the per-worker fixture is already
+ * set up at that point). Existing rows for the given filenames are deleted first
+ * to keep each test run clean.
+ */
+export function seedBaitaiJobs(jobs: BaitaiSeedJob[]): void {
+  const { dbPath } = workerServer()
+  const now = Math.floor(Date.now() / 1000)
+
+  const statements = jobs.flatMap(j => {
+    const fn = j.media_filename
+    const deleteStmt = `DELETE FROM baitai_jobs WHERE media_filename = ${sqlStr(fn)};`
+    const insertStmt = [
+      'INSERT INTO baitai_jobs',
+      '  (media_filename, space, backend, kind, quality, params_json,',
+      '   status, progress, attempts, last_error, error_log,',
+      '   created_at, claimed_at, completed_at)',
+      'VALUES',
+      `  (${sqlStr(fn)}, ${sqlStr(j.space)}, ${sqlStr(j.backend)}, ${sqlStr(j.kind)},`,
+      `   ${j.quality}, ${sqlStr(j.params_json)},`,
+      `   ${sqlStr(j.status)}, ${j.progress}, ${j.attempts},`,
+      `   ${sqlStr(j.last_error)}, ${sqlStr(j.error_log)},`,
+      `   ${j.created_at ?? now}, ${j.claimed_at ?? 'NULL'}, ${j.completed_at ?? 'NULL'});`,
+    ].join('\n')
+    return [deleteStmt, insertStmt]
+  })
+
+  const sql = statements.join('\n')
+  execSync(`sqlite3 "${dbPath}"`, { input: sql })
 }
