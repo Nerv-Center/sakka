@@ -1,38 +1,33 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
-import { usePageLoad } from '@/composables/usePageLoad'
-import { listBaitaiJobs, retryBaitaiJob } from '@/api/client'
+import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
+import { retryBaitaiJob } from '@/api/client'
 import type { BaitaiJobView, BaitaiErrorLogEntry } from '@/api/types'
 
-// ── Data ───────────────────────────────────────────────────────────────────
+// ── Live queue composable ──────────────────────────────────────────────────
 
-const jobs = ref<BaitaiJobView[]>([])
-const encoderOnline = ref(false)
-const error = ref('')
-const retryError = ref('')
+const {
+  jobs,
+  encoderOnline,
+  loading,
+  error,
+  polling,
+  elapsedByJobId,
+  syncedAgoLabel,
+  refresh,
+  initialLoad,
+} = useBaitaiQueue()
 
-const { loading } = usePageLoad(async () => {
-  await doFetch()
-}, error)
-
-async function doFetch() {
-  const res = await listBaitaiJobs(100)
-  jobs.value = res.jobs
-  encoderOnline.value = res.encoder_online
-}
+onMounted(() => { void initialLoad() })
 
 async function handleRefresh() {
-  error.value = ''
-  try {
-    await doFetch()
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Refresh failed'
-  }
+  // refresh() resets the poll timer internally; error is cleared inside refresh()
+  await refresh()
 }
 
 // ── Filters ─────────────────────────────────────────────────────────────────
@@ -64,7 +59,6 @@ const filteredJobs = computed(() => {
 
 // ── Detail panel ─────────────────────────────────────────────────────────────
 
-// Persist dock position across page loads
 const DOCK_KEY = 'baitai-panel-dock'
 const dockPosition = ref<'bottom' | 'right'>(
   (localStorage.getItem(DOCK_KEY) as 'bottom' | 'right') ?? 'bottom',
@@ -80,8 +74,64 @@ function selectJob(job: BaitaiJobView) {
   selectedJob.value = selectedJob.value?.id === job.id ? null : job
 }
 
+// ── Preview toggle (persisted) ────────────────────────────────────────────────
+
+const PREVIEW_KEY = 'baitai-preview-on'
+const showPreview = ref(localStorage.getItem(PREVIEW_KEY) !== 'false')
+
+function togglePreview() {
+  showPreview.value = !showPreview.value
+  localStorage.setItem(PREVIEW_KEY, String(showPreview.value))
+  // Hide the video player when preview is turned off
+  if (!showPreview.value) videoExpanded.value = false
+}
+
+/** Whether the user clicked "play" to expand the video player. */
+const videoExpanded = ref(false)
+
+function handlePreviewError(ev: Event) {
+  const img = ev.target as HTMLImageElement
+  img.style.display = 'none'
+}
+
+// When selection changes, reset video expanded state
+function selectJobAndResetVideo(job: BaitaiJobView) {
+  if (selectedJob.value?.id !== job.id) videoExpanded.value = false
+  selectJob(job)
+}
+
+// ── Media URL helpers ──────────────────────────────────────────────────────
+
+/** URL for the primary media file — the original image or transcoded video. */
+function mediaUrl(job: BaitaiJobView): string {
+  return `/media/${encodeURIComponent(job.media_filename)}`
+}
+
+/**
+ * URL for the video poster thumbnail.
+ *
+ * The baitai convert worker writes a poster next to the source file under
+ * `.variants/` with the same stem + `_poster.jpg`. The space prefix for
+ * space-scoped files is part of `media_filename` already (e.g.
+ * `my-space/clip.mp4`), so `.variants/` is relative to the media root.
+ *
+ * Result: `/media/.variants/<encoded-stem>_poster.jpg`
+ * May 404 if the poster hasn't been generated yet — the `onerror` handler
+ * hides the `<img>` gracefully.
+ */
+function videoPosterUrl(job: BaitaiJobView): string {
+  const stem = job.media_filename.replace(/\.[^.]+$/, '')
+  return `/media/.variants/${encodeURIComponent(stem)}_poster.jpg`
+}
+
+/** Preview source for image jobs (avif / jxl) — the original file. */
+function imageSrc(job: BaitaiJobView): string {
+  return mediaUrl(job)
+}
+
 // ── Retry ────────────────────────────────────────────────────────────────────
 
+const retryError = ref('')
 const retrying = ref(false)
 
 async function handleRetry(job: BaitaiJobView) {
@@ -89,9 +139,7 @@ async function handleRetry(job: BaitaiJobView) {
   retrying.value = true
   try {
     await retryBaitaiJob(job.id)
-    // Read back the updated list so the row leaves "failed"
-    await doFetch()
-    // If the selected job was retried, update the selection to the new state
+    await refresh()
     if (selectedJob.value?.id === job.id) {
       const updated = jobs.value.find(j => j.id === job.id)
       selectedJob.value = updated ?? null
@@ -141,22 +189,8 @@ function kindLabel(kind: string): string {
   }
 }
 
-/** Best-effort thumbnail URL: media files live at /media/<filename>. For video
- *  we look for a poster thumbnail; for images we serve the original.
- *  Full on-demand toggling is B2. */
-function previewSrc(job: BaitaiJobView): string | null {
-  if (!job.media_filename) return null
-  if (job.kind === 'video') {
-    // Attempt the `.variants/<stem>_poster.jpg` path (may 404 if not yet generated)
-    const stem = job.media_filename.replace(/\.[^.]+$/, '')
-    return `/media/.variants/${encodeURIComponent(stem)}_poster.jpg`
-  }
-  return `/media/${encodeURIComponent(job.media_filename)}`
-}
-
 function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
   if (!job.error_log || job.error_log.length === 0) return null
-  // Highest attempt number is last
   return [...job.error_log].sort((a, b) => b.attempt - a.attempt)[0] ?? null
 }
 </script>
@@ -164,6 +198,22 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
 <template>
   <PageHeader title="Media encoder queue">
     <template #actions>
+      <!-- Live indicator: pulsing when polling, static when idle -->
+      <span
+        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
+        :class="polling
+          ? 'border-blue-200 bg-blue-50 text-blue-700'
+          : 'border-admin-border bg-admin-surface text-admin-muted'"
+        :title="polling ? 'Polling every 8s while jobs are active' : 'Queue is idle — polling stopped'"
+      >
+        <span
+          class="w-2 h-2 rounded-full flex-none"
+          :class="polling ? 'bg-blue-500 animate-pulse' : 'bg-admin-muted'"
+        />
+        <template v-if="polling">live · {{ syncedAgoLabel }}</template>
+        <template v-else>{{ syncedAgoLabel }}</template>
+      </span>
+
       <span
         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
         :class="encoderOnline
@@ -176,6 +226,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
         />
         {{ encoderOnline ? 'Encoder online' : 'Encoder offline' }}
       </span>
+
       <button
         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-admin-border bg-admin-surface text-admin-fg text-sm font-medium hover:bg-admin-hover transition-colors"
         title="Refresh"
@@ -255,7 +306,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   :aria-pressed="dockPosition === 'right'"
                   title="Dock right"
                   @click="setDock('right')"
-                >▥</button>
+                >&#x25A5;</button>
                 <button
                   class="px-2 py-1 rounded-md text-sm transition-colors"
                   :class="dockPosition === 'bottom'
@@ -264,7 +315,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   :aria-pressed="dockPosition === 'bottom'"
                   title="Dock bottom"
                   @click="setDock('bottom')"
-                >⬓</button>
+                >&#x2BD3;</button>
               </div>
             </div>
           </div>
@@ -303,7 +354,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   :class="selectedJob?.id === job.id
                     ? 'bg-red-50/40 [box-shadow:inset_3px_0_0_theme(colors.red.400)]'
                     : 'hover:bg-admin-hover'"
-                  @click="selectJob(job)"
+                  @click="selectJobAndResetVideo(job)"
                 >
                   <td class="px-4 py-2.5">
                     <span class="font-mono text-xs font-medium text-admin-fg">{{ job.media_filename }}</span>
@@ -319,15 +370,26 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   </td>
                   <td class="px-4 py-2.5">
                     <div class="flex items-center gap-2 min-w-[100px]">
-                      <div class="flex-1 h-1.5 rounded-full bg-admin-border overflow-hidden">
+                      <div class="relative flex-1 h-1.5 rounded-full bg-admin-border overflow-hidden">
+                        <!-- Server-truth progress bar with smooth CSS transition.
+                             For processing jobs a subtle shimmer conveys activity
+                             without fabricating progress numbers. -->
                         <div
                           class="h-full rounded-full transition-all duration-700"
-                          :class="job.status === 'done' ? 'bg-emerald-500' : 'bg-admin-accent'"
+                          :class="[
+                            job.status === 'done' ? 'bg-emerald-500' : 'bg-admin-accent',
+                            job.status === 'processing' ? 'baitai-bar-shimmer' : '',
+                          ]"
                           :style="{ width: `${job.progress}%` }"
                         />
                       </div>
-                      <span class="text-xs text-admin-muted tabular-nums w-8 text-right">
-                        {{ job.status === 'failed' ? '—' : `${job.progress}%` }}
+                      <!-- Live elapsed for processing jobs; static % otherwise -->
+                      <span class="text-xs text-admin-muted tabular-nums w-14 text-right">
+                        <template v-if="job.status === 'processing' && elapsedByJobId.get(job.id)">
+                          {{ elapsedByJobId.get(job.id) }}
+                        </template>
+                        <template v-else-if="job.status === 'failed'">—</template>
+                        <template v-else>{{ job.progress }}%</template>
                       </span>
                     </div>
                   </td>
@@ -368,11 +430,23 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                 <Badge :variant="statusVariant(selectedJob.status)" size="xs">{{ selectedJob.status }}</Badge>
                 <span class="text-admin-muted font-normal normal-case tracking-normal">job #{{ selectedJob.id }}</span>
               </span>
-              <button
-                class="text-admin-muted hover:text-admin-fg text-xs"
-                aria-label="Close detail panel"
-                @click="selectedJob = null"
-              >✕</button>
+              <div class="flex items-center gap-2">
+                <!-- Preview toggle -->
+                <button
+                  class="text-admin-muted hover:text-admin-fg text-sm transition-colors"
+                  :class="showPreview ? 'text-admin-accent' : ''"
+                  :title="showPreview ? 'Hide preview' : 'Show preview'"
+                  :aria-pressed="showPreview"
+                  @click="togglePreview"
+                >
+                  <span :class="showPreview ? 'i-carbon-view' : 'i-carbon-view-off'" />
+                </button>
+                <button
+                  class="text-admin-muted hover:text-admin-fg text-xs"
+                  aria-label="Close detail panel"
+                  @click="selectedJob = null"
+                >&#x2715;</button>
+              </div>
             </div>
 
             <!-- Panel body -->
@@ -383,22 +457,63 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
             >
               <!-- Col 1: Preview + identity -->
               <div class="flex flex-col gap-3">
-                <!-- Static preview -->
-                <div class="relative rounded-lg overflow-hidden bg-gradient-to-br from-slate-700 to-slate-800 aspect-video flex items-center justify-center">
-                  <img
-                    v-if="previewSrc(selectedJob)"
-                    :src="previewSrc(selectedJob)!"
-                    class="absolute inset-0 w-full h-full object-cover"
-                    :alt="selectedJob.media_filename"
-                    loading="lazy"
-                    @error="($event.target as HTMLImageElement).style.display = 'none'"
-                  >
-                  <span v-if="selectedJob.kind === 'video'" class="relative z-10 w-9 h-9 rounded-full bg-black/40 flex items-center justify-center">
-                    <span class="i-carbon-play-filled text-white text-base ml-0.5" />
-                  </span>
-                  <span v-else class="relative z-10 i-carbon-image text-white/40 text-3xl" />
+                <!-- Preview area -->
+                <div
+                  class="relative rounded-lg overflow-hidden bg-gradient-to-br from-slate-700 to-slate-800 aspect-video flex items-center justify-center"
+                >
+                  <!-- Preview hidden state -->
+                  <template v-if="!showPreview">
+                    <span class="i-carbon-view-off text-white/30 text-2xl" />
+                    <span class="absolute bottom-2 text-white/40 text-[11px]">preview hidden</span>
+                  </template>
+
+                  <!-- Image preview (avif / jxl) -->
+                  <template v-else-if="selectedJob.kind !== 'video'">
+                    <img
+                      :src="imageSrc(selectedJob)"
+                      class="absolute inset-0 w-full h-full object-cover"
+                      :alt="selectedJob.media_filename"
+                      loading="lazy"
+                      @error="handlePreviewError"
+                    >
+                    <!-- Fallback icon shown when img loads (it'll be covered by img) or on error -->
+                    <span class="relative z-10 i-carbon-image text-white/40 text-3xl" />
+                  </template>
+
+                  <!-- Video preview -->
+                  <template v-else>
+                    <!-- Poster + play button; clicking swaps in the actual player -->
+                    <template v-if="!videoExpanded">
+                      <!-- Poster thumbnail (may 404 → hidden by onerror) -->
+                      <img
+                        :src="videoPosterUrl(selectedJob)"
+                        class="absolute inset-0 w-full h-full object-cover"
+                        :alt="`Poster for ${selectedJob.media_filename}`"
+                        loading="lazy"
+                        @error="handlePreviewError"
+                      >
+                      <!-- Play button overlay -->
+                      <button
+                        class="relative z-10 w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center transition-colors"
+                        title="Load and play video"
+                        @click="videoExpanded = true"
+                      >
+                        <span class="i-carbon-play-filled text-white text-lg ml-0.5" />
+                      </button>
+                    </template>
+
+                    <!-- On-demand video player — only mounted when user clicks play -->
+                    <video
+                      v-else
+                      class="absolute inset-0 w-full h-full object-cover"
+                      controls
+                      autoplay
+                      :src="mediaUrl(selectedJob)"
+                    />
+                  </template>
                 </div>
 
+                <!-- Identity -->
                 <div>
                   <div class="font-mono text-[13px] font-semibold text-admin-fg break-all">{{ selectedJob.media_filename }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
@@ -418,6 +533,11 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.claimed_at) }}</dd>
                   <dt class="text-admin-muted">Completed</dt>
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.completed_at) }}</dd>
+                  <!-- Live elapsed for the selected job when processing -->
+                  <template v-if="selectedJob.status === 'processing' && elapsedByJobId.get(selectedJob.id)">
+                    <dt class="text-admin-muted">Elapsed</dt>
+                    <dd class="text-blue-600 font-mono m-0 tabular-nums">{{ elapsedByJobId.get(selectedJob.id) }}</dd>
+                  </template>
                 </dl>
               </div>
 
@@ -453,7 +573,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                       :key="entry.attempt"
                       class="flex gap-2 py-1.5 text-xs"
                     >
-                      <span class="w-4 h-4 rounded-full flex-none bg-red-500 flex items-center justify-center text-white text-[9px] mt-0.5">✕</span>
+                      <span class="w-4 h-4 rounded-full flex-none bg-red-500 flex items-center justify-center text-white text-[9px] mt-0.5">&#x2715;</span>
                       <div>
                         <span class="font-medium text-admin-fg">Attempt {{ entry.attempt }}</span>
                         <span class="text-admin-muted"> · {{ entry.summary }}</span>
@@ -518,3 +638,26 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
     </div>
   </div>
 </template>
+
+<style scoped>
+/**
+ * Shimmer stripe on processing progress bars.
+ * Conveys activity without fabricating numeric progress — the bar width
+ * is always the server-reported value, only the texture animates.
+ */
+@keyframes baitai-shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+.baitai-bar-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-admin-accent, #3b82f6) 25%,
+    color-mix(in srgb, var(--color-admin-accent, #3b82f6) 60%, white) 50%,
+    var(--color-admin-accent, #3b82f6) 75%
+  );
+  background-size: 200% 100%;
+  animation: baitai-shimmer 1.8s linear infinite;
+}
+</style>
