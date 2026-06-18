@@ -11,7 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSource, CardSpec, SectionSlot, SectionSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, HeroDecoratorSpec, HeroSpec, SectionSlot, SectionSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -1067,6 +1067,65 @@ pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
     let open = format!("/* >>> sakka-section:{key} */");
     let close = format!("/* <<< sakka-section:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+// ── Hero catalog (Inc 1) — the two-layer analogue of the section catalog. A
+//    `hero` section picks an inner style (`[heroes.*]`) + an outer decorator
+//    (`[hero_decorators.*]`); `partials/hero.html` renders them.
+
+fn build_hero_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, HeroSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.heroes);
+    }
+    catalog
+}
+
+fn build_hero_decorator_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, HeroDecoratorSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.hero_decorators);
+    }
+    catalog
+}
+
+/// One hero style's `HeroSpec`, or None.
+pub fn theme_hero_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<HeroSpec> {
+    build_hero_catalog(themes_dir, theme).remove(key)
+}
+
+/// Hero styles for the picker: `(key, mode)` where mode is `"carousel"`/`"focus"`.
+pub fn theme_hero_styles(themes_dir: &Path, theme: &str) -> Vec<(String, String)> {
+    build_hero_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(k, s)| (k, format!("{:?}", s.mode).to_lowercase()))
+        .collect()
+}
+
+/// Hero decorators for the picker: `(key, accepts_image)`.
+pub fn theme_hero_decorators(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> {
+    build_hero_decorator_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(k, d)| (k, d.accepts_image))
+        .collect()
+}
+
+/// The CSS block a hero style owns (`/* >>> sakka-hero:<key> */`), or "".
+pub fn read_hero_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-hero:{key} */");
+    let close = format!("/* <<< sakka-hero:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+/// The CSS block a hero decorator owns (`/* >>> sakka-hero-deco:<key> */`), or "".
+pub fn read_hero_deco_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-hero-deco:{key} */");
+    let close = format!("/* <<< sakka-hero-deco:{key} */");
     super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
 }
 
@@ -3446,5 +3505,32 @@ mod scope_threading_tests {
         let css = read_card_css(&scaffold_themes_dir(), "vanilla-base", "chapter");
         assert!(css.contains(".space-card--chapter"));
         assert!(read_card_css(&scaffold_themes_dir(), "vanilla-base", "nope").is_empty());
+    }
+
+    #[test]
+    fn hero_catalog_resolves_across_inheritance() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        std::fs::create_dir_all(base.join("static")).unwrap();
+        std::fs::write(
+            base.join("theme.toml"),
+            "name=\"base\"\n[heroes.focus]\nstyle=\"focus\"\nmode=\"focus\"\n[hero_decorators.rune]\nstyle=\"rune\"\naccepts_image=true\n"
+        ).unwrap();
+        std::fs::write(
+            base.join("static/style.css"),
+            "/* >>> sakka-hero:focus */\n.hero--focus{display:grid}\n/* <<< sakka-hero:focus */\n"
+        ).unwrap();
+        let child = dir.path().join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(
+            child.join("theme.toml"),
+            "name=\"child\"\ninherits=\"base\"\n"
+        ).unwrap();
+
+        let heroes = build_hero_catalog(dir.path(), "child");
+        assert!(heroes.contains_key("focus"), "child inherits base hero");
+        let decos = build_hero_decorator_catalog(dir.path(), "child");
+        assert!(decos["rune"].accepts_image);
+        assert!(read_hero_css(dir.path(), "base", "focus").contains(".hero--focus"));
     }
 }
