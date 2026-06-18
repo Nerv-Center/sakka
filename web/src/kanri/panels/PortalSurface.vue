@@ -27,6 +27,7 @@ import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
+import SectionStyleGallery from '@/components/SectionStyleGallery.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 
 const props = defineProps<{ scope: SpaceInfo }>()
@@ -43,23 +44,24 @@ const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value)
 
-/** Client mirror of the engine's expand_preset (content/space.rs). */
+/** Client mirror of the engine's expand_preset (content/space.rs): presets are
+ *  `posts` sections keyed by `section_style` (the arrangement). */
 function expandPreset(name: string | null | undefined): SpaceSection[] {
   switch (name) {
     case 'magazine':
-      return [{ type: 'post_hero', sidebar_count: 3 }, { type: 'post_grid' }]
+      return [{ type: 'posts', section_style: 'hero', limit: 4 }, { type: 'posts', section_style: 'grid' }]
     case 'masonry':
-      return [{ type: 'post_masonry', columns: 3 }]
+      return [{ type: 'posts', section_style: 'masonry' }]
     case 'list':
-      return [{ type: 'post_list' }]
+      return [{ type: 'posts', section_style: 'list' }]
     case 'broadsheet':
       return [
         { type: 'masthead' },
-        { type: 'post_lead', sidebar_count: 4 },
-        { type: 'post_columns', columns: 3 },
+        { type: 'posts', section_style: 'lead', limit: 5 },
+        { type: 'posts', section_style: 'columns' },
       ]
     default:
-      return [{ type: 'post_grid' }]
+      return [{ type: 'posts', section_style: 'grid' }]
   }
 }
 
@@ -128,6 +130,13 @@ function setNumberField(i: number, field: string, raw: string) {
   sections.value = [...sections.value]
 }
 
+function setStringField(i: number, field: string, value: string) {
+  const sec = sections.value[i]
+  if (!sec) return
+  sec[field] = value
+  sections.value = [...sections.value]
+}
+
 function applyPreset(slug: string) {
   if (!slug) return
   sections.value = expandPreset(slug)
@@ -173,64 +182,29 @@ function demand(sec: SpaceSection): number | null {
   }
 }
 
-function postCard(p: PostEntry): string {
-  return `<a href="#" class="post-card">
-    ${p.cover ? `<img class="post-card-cover" src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
-    <div class="post-card-body"><h3>${esc(p.title)}</h3>
-      ${p.summary ? `<p>${esc(p.summary)}</p>` : ''}
-      <div class="post-card-meta"><time>${esc(p.date)}</time></div>
-    </div></a>`
-}
-
-/** Render one section with the theme's real classes so its CSS styles it. */
+/** Render one section through the generic `.section--<style>` structure — the
+ *  client mirror of partials/section.html. The arrangement (grid / hero / lead /
+ *  …) is pure CSS, so every post-collection section is the same markup keyed by
+ *  its section_style; the theme's `.section--<style>` rules lay it out. */
 function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   const d = demand(sec)
   const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
-  switch (sec.type) {
-    case 'masthead':
-      return `<div class="broadsheet-masthead sakka-masthead"><h1>${esc(props.scope.name)}</h1>
-        ${props.scope.description ? `<p class="dateline">${esc(props.scope.description)}</p>` : ''}</div>`
-    case 'post_hero': {
-      const [first, ...side] = take
-      if (!first) return ''
-      return `<div class="mag-hero"><a href="#" class="mag-hero-card">
-          ${first.cover ? `<img src="/media/${esc(first.cover)}" alt="" loading="lazy">` : ''}
-          <div class="post-card-body"><h3>${esc(first.title)}</h3>
-            ${first.summary ? `<p>${esc(first.summary)}</p>` : ''}
-            <div class="post-card-meta"><time>${esc(first.date)}</time></div></div></a>
-        ${side.length ? `<div class="mag-sidebar-stack">${side.map(p => `<a href="#" class="mag-sidebar-card">
-          ${p.cover ? `<img src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
-          <div class="post-card-body"><h3>${esc(p.title)}</h3></div></a>`).join('')}</div>` : ''}</div>`
-    }
-    case 'post_lead': {
-      const [first, ...side] = take
-      if (!first) return ''
-      return `<div class="broadsheet-lead"><a href="#" class="broadsheet-lead-article">
-          ${first.cover ? `<img src="/media/${esc(first.cover)}" alt="" loading="lazy">` : ''}
-          <h2>${esc(first.title)}</h2>
-          ${first.summary ? `<p>${esc(first.summary)}</p>` : ''}</a>
-        ${side.length ? `<div><p class="broadsheet-section-label">Latest</p>
-          <ul class="broadsheet-latest">${side.map(p => `<li><a href="#">${esc(p.title)}
-            <span class="bs-meta">${esc(p.date)}</span></a></li>`).join('')}</ul></div>` : ''}</div>`
-    }
-    case 'post_masonry':
-      return `<div class="masonry">${take.map(p => `<a href="#" class="masonry-card">
-        ${p.cover ? `<img src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
-        <div class="masonry-overlay"><h3>${esc(p.title)}</h3></div></a>`).join('')}</div>`
-    case 'post_list':
-      return `<div class="post-list">${take.map(p => `<a href="#" class="post-list-item">
-        <span class="post-list-date">${esc(p.date)}</span>
-        <div class="post-list-content"><h3>${esc(p.title)}</h3>
-          ${p.summary ? `<p>${esc(p.summary)}</p>` : ''}</div></a>`).join('')}</div>`
-    case 'post_columns':
-      return `${take.length ? '<p class="broadsheet-section-label">More Stories</p>' : ''}
-        <div class="broadsheet-columns">${take.map(p => `<a href="#" class="broadsheet-col-article">
-          ${p.cover ? `<img src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}
-          <h4>${esc(p.title)}</h4>
-          ${p.summary ? `<p>${esc(p.summary)}</p>` : ''}</a>`).join('')}</div>`
-    default:
-      return `<div class="post-cards">${take.map(postCard).join('')}</div>`
+  if (sec.type === 'masthead') {
+    return `<div class="broadsheet-masthead sakka-masthead"><h1>${esc(props.scope.name)}</h1>
+      ${props.scope.description ? `<p class="dateline">${esc(props.scope.description)}</p>` : ''}</div>`
   }
+  // A `posts` section names its style directly; a legacy `post_<arr>` maps to <arr>.
+  const t = typeof sec.type === 'string' ? sec.type : ''
+  const style = (typeof sec.section_style === 'string' && sec.section_style)
+    ? sec.section_style
+    : (t.startsWith('post_') ? t.slice(5) : 'grid')
+  const items = take.map(p => `<a href="#" class="section-item">
+      <span class="item-body" data-source="cover">${p.cover ? `<img class="item-media" src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}</span>
+      <span class="item-title" data-source="title">${esc(p.title)}</span>
+      ${p.summary ? `<span class="item-desc" data-source="summary">${esc(p.summary)}</span>` : ''}
+      <span class="item-meta" data-source="date">${esc(p.date)}</span>
+    </a>`).join('')
+  return `<div class="section section--${esc(style)}" data-sakka-stagger="fade-up">${items}</div>`
 }
 
 function buildPreviewHtml(): string {
@@ -359,17 +333,27 @@ onMounted(() => {
             </span>
           </div>
           <div v-if="typeDef(sec.type)?.fields.length" class="row-fields">
-            <label v-for="f in typeDef(sec.type)!.fields" :key="f.name" class="field">
-              <span class="field-label">{{ f.label }}</span>
-              <input
-                type="number"
-                class="field-input"
-                :value="typeof sec[f.name] === 'number' ? sec[f.name] : ''"
-                :placeholder="f.default !== undefined ? String(f.default) : 'all'"
-                min="0"
-                @change="setNumberField(i, f.name, ($event.target as HTMLInputElement).value)"
-              >
-            </label>
+            <template v-for="f in typeDef(sec.type)!.fields" :key="f.name">
+              <div v-if="f.field_type === 'section_style'" class="field field-style">
+                <span class="field-label">{{ f.label }}</span>
+                <SectionStyleGallery
+                  :model-value="typeof sec[f.name] === 'string' ? (sec[f.name] as string) : ((f.default as string) ?? 'grid')"
+                  :theme="themeSlug"
+                  @update:model-value="setStringField(i, f.name, $event)"
+                />
+              </div>
+              <label v-else class="field">
+                <span class="field-label">{{ f.label }}</span>
+                <input
+                  type="number"
+                  class="field-input"
+                  :value="typeof sec[f.name] === 'number' ? sec[f.name] : ''"
+                  :placeholder="f.default !== undefined ? String(f.default) : 'all'"
+                  min="0"
+                  @change="setNumberField(i, f.name, ($event.target as HTMLInputElement).value)"
+                >
+              </label>
+            </template>
           </div>
         </div>
         <EmptyState v-if="sections.length === 0" compact icon="i-carbon-row-insert">
@@ -456,8 +440,9 @@ onMounted(() => {
 .icon-btn.danger:hover { color: #b91c1c; background: #fef2f2; }
 .icon-btn:disabled { opacity: .3; cursor: default; }
 
-.row-fields { display: flex; gap: 12px; margin-top: 8px; }
+.row-fields { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
 .field { display: flex; align-items: center; gap: 6px; }
+.field-style { flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 5px; }
 .field-label { font-size: 11px; color: var(--admin-muted); }
 .field-input {
   width: 64px; padding: 3px 6px; font-size: 12px; text-align: right;
