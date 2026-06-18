@@ -301,6 +301,21 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
                 ));
             }
         }
+        // String-enum props (hero). Absent passes; present must be in-set. Unknown
+        // keys still pass (templates ignore them; rejecting breaks forward compat).
+        let str_enum = |key: &str, allowed: &[&str]| -> Result<(), String> {
+            match sec.props.get(key).and_then(|v| v.as_str()) {
+                Some(v) if !allowed.contains(&v) => Err(format!(
+                    "Section {i}: '{key}' must be one of {allowed:?}"
+                )),
+                _ => Ok(()),
+            }
+        };
+        str_enum("source", &["recent", "picked"])?;
+        str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
+        str_enum("mascot_layer", &["behind", "front"])?;
+        str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
+        str_enum("sidebar_bg", &["transparent", "solid"])?;
     }
     Ok(())
 }
@@ -740,6 +755,23 @@ columns = 4
         props2.insert("limit".to_string(), toml::Value::Integer(3));
         let sec2 = Section { section_type: "hero".to_string(), props: props2 };
         assert_eq!(section_post_demand(&sec2), Some(3));
+    }
+
+    #[test]
+    fn validate_sections_rejects_bad_hero_enums() {
+        let mut props = std::collections::HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        props.insert("mascot_size".to_string(), toml::Value::String("huge".into()));
+        let bad = vec![Section { section_type: "hero".to_string(), props }];
+        assert!(validate_sections(&bad).is_err());
+
+        let mut ok = std::collections::HashMap::new();
+        ok.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        ok.insert("mascot_size".to_string(), toml::Value::String("xl".into()));
+        ok.insert("source".to_string(), toml::Value::String("recent".into()));
+        ok.insert("sidebar_bg".to_string(), toml::Value::String("solid".into()));
+        let good = vec![Section { section_type: "hero".to_string(), props: ok }];
+        assert!(validate_sections(&good).is_ok());
     }
 
 }
