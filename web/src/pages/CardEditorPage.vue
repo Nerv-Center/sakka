@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref } from 'vue'
 import { getCard, putCard, cardPreview } from '@/api/client'
 import type { CardSpec, CardSlot } from '@/api/client'
-import { usePageLoad } from '@/composables/usePageLoad'
-import { useSaveState } from '@/composables/useSaveState'
-import { toErrorMessage } from '@/utils/error'
+import { useStyleEditor, type StyleCssModel } from '@/composables/useStyleEditor'
 import CardStructureEditor from '@/components/cards/CardStructureEditor.vue'
 import CardCssEditor from '@/components/cards/CardCssEditor.vue'
 import CardDimensions, { type CardDimensions as CardDims } from '@/components/cards/CardDimensions.vue'
@@ -16,279 +13,64 @@ import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 
-const route = useRoute()
-const router = useRouter()
-
-// Reactive route identity. Vue Router reuses this component across a same-route
-// param change (e.g. saving a new card replaces the `new` key with the saved
-// one), so reading these once in setup would leave the editor stuck in "create"
-// mode — the editable key field and `new` breadcrumb until a hard reload. Derive
-// them from the live route instead, so the switch to edit mode is reactive.
-const slug = computed(() => route.params.slug as string)
-const keyParam = computed(() => route.params.key as string)
-const fromQuery = computed(() => route.query.from as string | undefined)
-
-// Whether this is a create flow vs an existing-card edit.
-const isNew = computed(() => keyParam.value === 'new')
-
-// --- Editor panel groups (the card editor's rail) ---
+// Editor panel groups (the card rail) — Structure / Size / Style / Effects.
 const GROUPS: UiEditorGroup[] = [
   { key: 'structure', label: 'Structure', icon: 'i-carbon-list-boxes' },
   { key: 'size', label: 'Size', icon: 'i-carbon-fit-to-screen' },
   { key: 'style', label: 'Style', icon: 'i-carbon-code' },
   { key: 'effects', label: 'Effects', icon: 'i-carbon-magic-wand-filled' },
 ]
-const activeGroup = ref('structure')
 
-// The Style panel uses a wide editor-beside-preview split, so its config goes
-// in the preview area, not the narrow side rail. Suppress the side panel there.
-const styleActive = computed(() => activeGroup.value === 'style')
-
-// --- State ---
-const loadError = ref('')
-// Editable key (only in create flows)
-const newKey = ref('')
-const spec = ref<CardSpec>({ style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] })
-// The user's hand-written Style CSS — kept SEPARATE from the managed
-// dimensions block. composeCardCss merges them on save; splitCardCss pulls
-// them apart on load, so Size and Style never clobber each other.
+// Card CSS policy: the hand-written Style CSS is kept SEPARATE from the managed
+// dimensions block. composeCardCss merges them for save/preview; splitCardCss
+// pulls them apart on load, so Size and Style never clobber each other. The
+// selectors target `.space-card--<key>`; rekeyCardCss rewrites them on a rename.
 const userCss = ref('')
 const dimensions = ref<CardDims>({ ...DEFAULT_DIMENSIONS })
-// The currently selected structure zone (drives the inline config + the
-// labelled overlay highlighting the matching region on the preview).
-const selectedZone = ref<number | null>(null)
-// Save baseline (slots + css), serialized — drives dirty tracking + Reset.
-const baseline = ref('')
-
-const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
-
-// The key actually used for API calls and preview URLs.
-const effectiveKey = computed(() =>
-  isNew.value ? newKey.value.trim() : keyParam.value,
-)
-
-// Built-in slug detection — the API returns 403 on write; surface proactively too
-const BUILTIN_SLUG = 'vanilla-base'
-const isBuiltin = computed(() => slug.value === BUILTIN_SLUG)
-
-// The persisted CSS = user CSS + managed dimensions block. This is what goes
-// to the server and what the snapshot/baseline track.
-const composedCss = computed(() =>
-  composeCardCss(userCss.value, dimensions.value, effectiveKey.value || 'mycard'),
-)
-
-// ── Live preview ──────────────────────────────────────────────────────────
-// `keyedTo` tracks the key the hand-written Style CSS selectors currently target:
-// the edited card's own key, the SOURCE key on a fresh duplicate (its loaded CSS
-// targets `.space-card--<from>`), or the temp `preview` key for a blank card. The
-// preview renders under the typed key, falling back to `keyedTo` — so a duplicate
-// previews STYLED immediately (CSS + preview agree on the source key) before any
-// key is typed, and a blank card previews under `preview`.
-const keyedTo = ref('preview')
-const previewKey = computed(() => effectiveKey.value || keyedTo.value)
-const previewCss = computed(() =>
-  composeCardCss(userCss.value, dimensions.value, previewKey.value),
-)
-// The rendered preview page (server HTML), bound to the iframe via `srcdoc`.
-const previewHtml = ref('')
-const previewError = ref('')
-
-// The preview frame auto-sizes to the rendered card so it never scrolls. The card
-// height varies with the aspect ratio + content, so a fixed frame would clip a
-// portrait card or scroll a tall one. The srcdoc is same-origin, so we read its
-// content height on load (and once more after layout settles).
-const previewHeight = ref(420)
-function onPreviewLoad(e: Event) {
-  const iframe = e.target as HTMLIFrameElement | null
-  const measure = () => {
-    try {
-      const body = iframe?.contentDocument?.body
-      if (!body) return
-      // Measure the BODY, not documentElement: the root element's scrollHeight is
-      // clamped to at least the iframe's own viewport height, so sizing the frame
-      // from it ratchets — the frame could grow but never shrink (a short card
-      // after a tall one would keep the tall frame). The body is auto-height, so
-      // it reports the true content height in both directions.
-      const h = body.scrollHeight
-      if (h > 0) previewHeight.value = Math.min(700, Math.max(180, h + 8))
-    } catch { /* cross-origin — never for srcdoc, but stay safe */ }
-  }
-  // Layout settles in stages (inlined CSS, then aspect-ratio media): measure on
-  // load, next frame, and once more after a beat to catch the final height.
-  measure()
-  requestAnimationFrame(measure)
-  setTimeout(measure, 150)
+const cardCss: StyleCssModel = {
+  userCss,
+  applyLoaded(loaded) {
+    const split = splitCardCss(loaded)
+    userCss.value = split.userCss
+    dimensions.value = split.dimensions
+  },
+  restore(baseCss) {
+    const split = splitCardCss(baseCss)
+    userCss.value = split.userCss
+    dimensions.value = split.dimensions
+  },
+  forKey(_fromKey, toKey) {
+    return composeCardCss(userCss.value, dimensions.value, toKey || 'mycard')
+  },
+  rekey(fromKey, toKey) {
+    userCss.value = rekeyCardCss(userCss.value, fromKey, toKey)
+  },
+  validateForSave() {
+    // The Size panel owns the /* sakka:dimensions */ block; if the author typed
+    // those markers into the Style CSS, the split-on-reload would mistake their
+    // text for the managed block and strip it. Reject rather than lose it.
+    return hasManagedMarker(userCss.value)
+      ? 'Card CSS must not contain the /* sakka:dimensions */ markers — the Size panel manages that block.'
+      : null
+  },
+  syncToSaved() { /* userCss stays the hand-written subset; dimensions unchanged */ },
 }
 
-// When a real key is typed (or changed), rewrite the Style CSS selectors from the
-// key they currently target to the new one, so the rules keep matching the card
-// the preview renders. Only fires for a non-empty key — a blank card keeps the
-// `preview` fallback until the user commits to a key.
-watch(effectiveKey, (next) => {
-  if (next && next !== keyedTo.value) {
-    userCss.value = rekeyCardCss(userCss.value, keyedTo.value, next)
-    keyedTo.value = next
-  }
+const {
+  slug, keyParam, isNew, effectiveKey, isBuiltin,
+  activeGroup, styleActive,
+  newKey, keyError,
+  spec, selectedZone, updateSlots,
+  previewHtml, previewError, previewHeight, onPreviewLoad,
+  loading, loadError, saveError, saving, saveStatus, isDirty,
+  save, reset, refreshPreview,
+} = useStyleEditor<CardSpec, CardSlot>({
+  noun: 'card',
+  routeBase: 'cards',
+  blankSpec: () => ({ style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] }),
+  api: { get: getCard, put: putCard, preview: cardPreview },
+  css: cardCss,
 })
-
-// Debounced live render: POST the in-progress {key, spec, css} ~250ms after the
-// last change and show the returned page. A brand-new card previews too.
-let previewTimer: ReturnType<typeof setTimeout> | undefined
-async function renderPreview() {
-  const key = previewKey.value
-  try {
-    const html = await cardPreview(slug.value, key, {
-      spec: { ...spec.value, style: key, slots: spec.value.slots },
-      css: previewCss.value,
-    })
-    previewHtml.value = html
-    previewError.value = ''
-  } catch (e) {
-    previewError.value = e instanceof Error ? e.message : 'Preview failed'
-  }
-}
-function schedulePreview() {
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(renderPreview, 250)
-}
-
-// Re-render whenever the structure, composed CSS, or key changes.
-watch(
-  () => [JSON.stringify(spec.value.slots), previewCss.value, previewKey.value],
-  schedulePreview,
-)
-onBeforeUnmount(() => { if (previewTimer) clearTimeout(previewTimer) })
-
-// Key validation: [A-Za-z0-9_-], 1–64 chars
-function validateKey(k: string): string | null {
-  if (!k) return 'Key is required.'
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(k)) return 'Key must be 1–64 characters: letters, digits, underscore, or hyphen.'
-  return null
-}
-
-const keyError = computed(() => isNew.value ? validateKey(newKey.value.trim()) : null)
-
-// Serialized snapshot of the persistable card content (slots + composed css).
-const snapshot = computed(() => JSON.stringify({ slots: spec.value.slots, css: composedCss.value }))
-
-const isDirty = computed(() => {
-  if (isBuiltin.value) return false
-  // A new card is saveable as soon as it has a valid key (even a bare duplicate);
-  // once saved, isNew flips to false and dirty tracks edits against the baseline.
-  if (isNew.value) return !keyError.value
-  return snapshot.value !== baseline.value
-})
-
-// --- Load (factored so a route-param change can re-run it) ---
-async function loadCard() {
-  let loadedCss = ''
-  // The key the loaded CSS selectors target: the edited card's own key, or the
-  // source card's key on a duplicate. A blank new card loads no CSS, so its
-  // selectors start at the temp `preview` key the editor previews under.
-  let sourceKey = 'preview'
-  if (!isNew.value) {
-    const payload = await getCard(slug.value, keyParam.value)
-    spec.value = { ...payload.spec }
-    loadedCss = payload.css
-    sourceKey = keyParam.value
-  } else if (fromQuery.value) {
-    const payload = await getCard(slug.value, fromQuery.value)
-    spec.value = { ...payload.spec }
-    loadedCss = payload.css
-    sourceKey = fromQuery.value
-  } else {
-    // A blank new card (no ?from): reset to the single default title slot, so a
-    // navigation in from another card doesn't carry its structure over.
-    spec.value = { style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] }
-  }
-  // Split the fetched CSS: the managed dimensions block populates the Size
-  // panel; the remainder is the hand-written Style CSS.
-  const split = splitCardCss(loadedCss)
-  userCss.value = split.userCss
-  dimensions.value = split.dimensions
-  // The loaded selectors target the source key as-is — DON'T rewrite them here.
-  // A fresh duplicate keeps targeting `.space-card--<from>` and previews under
-  // that same key (styled immediately); the rekey happens only once the author
-  // commits to a new key. Edit mode's source key IS the card's key, so nothing
-  // changes there either.
-  keyedTo.value = sourceKey
-  selectedZone.value = null
-  baseline.value = snapshot.value
-  // Kick off the live render (the change-watchers fire only on subsequent edits).
-  renderPreview()
-}
-
-const { loading } = usePageLoad(loadCard, loadError)
-
-// Vue Router REUSES this component across a same-route param change, so going
-// from …/cards/a to …/cards/b would otherwise keep card `a`'s state under `b`'s
-// key. Reload on a genuine key change — but skip the save-driven new→saved-key
-// transition: there the editor is committing in place (the data is already
-// correct), and reloading would refetch + flash. `savedKey` is set by save()
-// just before it navigates.
-let savedKey = ''
-watch(keyParam, async (next, prev) => {
-  if (next === prev || next === savedKey) {
-    savedKey = ''
-    return
-  }
-  newKey.value = ''
-  try {
-    await loadCard()
-  } catch (e) {
-    loadError.value = toErrorMessage(e, 'Failed to load card')
-  }
-})
-
-// --- Save ---
-function save() {
-  if (isBuiltin.value) return
-  if (isNew.value) {
-    const err = validateKey(newKey.value.trim())
-    if (err) {
-      saveError.value = err
-      return
-    }
-  }
-  // The Size panel owns the /* sakka:dimensions */ block; if the author typed
-  // those markers into the Style CSS, the split-on-reload would mistake their
-  // text for the managed block and strip it. Reject rather than silently lose it.
-  if (hasManagedMarker(userCss.value)) {
-    saveError.value = 'Card CSS must not contain the /* sakka:dimensions */ markers — the Size panel manages that block.'
-    return
-  }
-  doSave(async () => {
-    const k = effectiveKey.value
-    const body = {
-      spec: { ...spec.value, style: k, slots: spec.value.slots },
-      css: composedCss.value,
-    }
-    await putCard(slug.value, k, body)
-    baseline.value = snapshot.value
-    if (isNew.value) {
-      savedKey = k
-      await router.replace(`/admin/themes/${slug.value}/cards/${encodeURIComponent(k)}`)
-    }
-  })
-}
-
-// Reset reverts unsaved edits (slots + css split back into user/dimensions).
-function reset() {
-  const base = JSON.parse(baseline.value) as { slots: CardSlot[]; css: string }
-  spec.value = { ...spec.value, slots: base.slots }
-  const split = splitCardCss(base.css)
-  userCss.value = split.userCss
-  dimensions.value = split.dimensions
-  selectedZone.value = null
-}
-
-function refreshPreview() {
-  renderPreview()
-}
-
-function updateSlots(s: CardSlot[]) {
-  spec.value = { ...spec.value, slots: s }
-}
 </script>
 
 <template>
