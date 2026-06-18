@@ -240,6 +240,10 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Admin: stats ─────────────────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/stats",                      auth: Admin },
 
+    // ── Admin: baitai job queue ───────────────────────────────────────
+    RoutePolicy { method: Method::GET,    path: "/admin/baitai/jobs",                auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/admin/baitai/jobs/{id}/retry",     auth: Admin },
+
     // ── Admin: media management ──────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/media",                      auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/media/bulk-delete",          auth: Admin },

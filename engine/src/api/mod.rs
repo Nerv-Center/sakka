@@ -127,6 +127,7 @@ pub mod remix_handler;
 pub mod media;
 pub mod media_config;
 pub mod baitai_handler;
+pub mod baitai_admin_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -747,6 +748,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/git-remotes/{codename}",      axum::routing::put(git_remotes_handler::update).delete(git_remotes_handler::delete))
         .route("/admin/git-remotes/{codename}/sync", post(git_remotes_handler::sync))
         .route("/admin/stats",                  get(stats::get_stats))
+        .route("/admin/baitai/jobs",            get(baitai_admin_handler::list_jobs))
+        .route("/admin/baitai/jobs/{id}/retry", post(baitai_admin_handler::retry_job))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
