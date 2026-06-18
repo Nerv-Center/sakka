@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import type { SpaceInfo } from '@/api/types'
 
 vi.mock('@/api/client', () => ({
@@ -8,22 +8,29 @@ vi.mock('@/api/client', () => ({
   listSpacePosts: vi.fn(),
   updateSpaceSettings: vi.fn(),
   getSettings: vi.fn(),
+  getSectionStyles: vi.fn(),
 }))
 
 import {
-  getSpace, getSpaceSectionTypes, listSpacePosts, updateSpaceSettings, getSettings,
+  getSpace, getSpaceSectionTypes, listSpacePosts, updateSpaceSettings, getSettings, getSectionStyles,
 } from '@/api/client'
 import PortalSurface from './PortalSurface.vue'
 
+// The collapsed vocabulary: one `posts` type whose arrangement is a
+// `section_style` prop, plus the bespoke `masthead`. Mirrors section_types().
 const CATALOG = [
+  {
+    name: 'posts',
+    label: 'Posts',
+    fields: [
+      { name: 'section_style', label: 'Style', field_type: 'section_style', default: 'grid' },
+      { name: 'limit', label: 'Posts to show', field_type: 'number' },
+    ],
+  },
   { name: 'masthead', label: 'Masthead', fields: [] },
-  { name: 'post_hero', label: 'Hero Feature', fields: [{ name: 'sidebar_count', label: 'Sidebar posts', field_type: 'number', default: 3 }] },
-  { name: 'post_lead', label: 'Lead Story', fields: [{ name: 'sidebar_count', label: 'Sidebar posts', field_type: 'number', default: 4 }] },
-  { name: 'post_grid', label: 'Card Grid', fields: [{ name: 'limit', label: 'Max posts', field_type: 'number' }] },
-  { name: 'post_masonry', label: 'Masonry Gallery', fields: [{ name: 'limit', label: 'Max posts', field_type: 'number' }] },
-  { name: 'post_list', label: 'Dense List', fields: [{ name: 'limit', label: 'Max posts', field_type: 'number' }] },
-  { name: 'post_columns', label: 'Story Columns', fields: [{ name: 'limit', label: 'Max posts', field_type: 'number' }] },
 ]
+
+const STYLES = ['columns', 'editorial', 'grid', 'hero', 'lead', 'list', 'masonry']
 
 function makeSpace(over: Record<string, unknown> = {}): SpaceInfo {
   return {
@@ -50,6 +57,7 @@ async function mountSurface(scope: SpaceInfo, fetched: SpaceInfo = scope) {
   vi.mocked(getSpace).mockResolvedValue(fetched)
   vi.mocked(getSpaceSectionTypes).mockResolvedValue(CATALOG)
   vi.mocked(listSpacePosts).mockResolvedValue([])
+  vi.mocked(getSectionStyles).mockResolvedValue(STYLES)
   vi.mocked(getSettings).mockResolvedValue(
     { config: { default_theme: 'vanilla-base' } } as never,
   )
@@ -57,8 +65,21 @@ async function mountSurface(scope: SpaceInfo, fetched: SpaceInfo = scope) {
     props: { scope },
     global: { stubs: { PresetPicker: PresetPickerStub } },
   })
-  await flushPromises()
+  await flushPromises() // usePageLoad: sections + theme resolve
+  await flushPromises() // child SectionStyleGallery: getSectionStyles resolves
   return wrapper
+}
+
+/** The arrangement each section row shows as selected in its style gallery. */
+function rowStyles(wrapper: VueWrapper): (string | undefined)[] {
+  return wrapper.findAll('[data-testid="portal-section-row"]').map((row) => {
+    const sel = row.find('.ssg-tile.is-selected')
+    return sel.exists() ? sel.attributes('data-style') : undefined
+  })
+}
+
+function rowLabels(wrapper: VueWrapper): string[] {
+  return wrapper.findAll('[data-testid="portal-section-row"] .row-label').map((r) => r.text())
 }
 
 beforeEach(() => {
@@ -71,19 +92,20 @@ beforeEach(() => {
 })
 
 describe('PortalSurface — effective sections', () => {
-  it('expands the layout preset when no explicit sections exist', async () => {
+  it('expands a layout preset into styled posts sections', async () => {
     const wrapper = await mountSurface(makeSpace(), makeSpace({ layout: 'magazine' }))
-    const labels = wrapper.findAll('[data-testid="portal-section-row"] .row-label').map(r => r.text())
-    expect(labels).toEqual(['Hero Feature', 'Card Grid'])
+    // magazine = a hero feature + a grid of the rest; both are `posts` now.
+    expect(rowLabels(wrapper)).toEqual(['Posts', 'Posts'])
+    expect(rowStyles(wrapper)).toEqual(['hero', 'grid'])
   })
 
-  it('shows explicit sections verbatim when set', async () => {
+  it('shows an explicit posts section with its style and limit', async () => {
     const wrapper = await mountSurface(
       makeSpace(),
-      makeSpace({ sections: [{ type: 'post_list', limit: 5 }] }),
+      makeSpace({ sections: [{ type: 'posts', section_style: 'list', limit: 5 }] }),
     )
-    const labels = wrapper.findAll('[data-testid="portal-section-row"] .row-label').map(r => r.text())
-    expect(labels).toEqual(['Dense List'])
+    expect(rowLabels(wrapper)).toEqual(['Posts'])
+    expect(rowStyles(wrapper)).toEqual(['list'])
     expect((wrapper.find('.field-input').element as HTMLInputElement).value).toBe('5')
   })
 })
@@ -94,36 +116,34 @@ describe('PortalSurface — editing', () => {
     expect(wrapper.findAll('[data-testid="portal-section-row"]')).toHaveLength(1)
 
     await wrapper.find('[data-testid="portal-add-masthead"]').trigger('click')
-    let labels = wrapper.findAll('.row-label').map(r => r.text())
-    expect(labels).toEqual(['Card Grid', 'Masthead'])
+    expect(rowLabels(wrapper)).toEqual(['Posts', 'Masthead'])
 
-    // Move the masthead up, then remove the grid.
+    // Move the masthead up, then remove the posts section.
     await wrapper.findAll('[title="Move up"]')[1]!.trigger('click')
-    labels = wrapper.findAll('.row-label').map(r => r.text())
-    expect(labels).toEqual(['Masthead', 'Card Grid'])
+    expect(rowLabels(wrapper)).toEqual(['Masthead', 'Posts'])
 
     await wrapper.findAll('[title="Remove"]')[1]!.trigger('click')
-    labels = wrapper.findAll('.row-label').map(r => r.text())
-    expect(labels).toEqual(['Masthead'])
+    expect(rowLabels(wrapper)).toEqual(['Masthead'])
   })
 
   it('prefills the list from a preset quick-start', async () => {
     const wrapper = await mountSurface(makeSpace(), makeSpace({ layout: 'cards' }))
     wrapper.findComponent({ name: 'PresetPicker' }).vm.$emit('update:modelValue', 'broadsheet')
     await flushPromises()
-    const labels = wrapper.findAll('.row-label').map(r => r.text())
-    expect(labels).toEqual(['Masthead', 'Lead Story', 'Story Columns'])
+    // broadsheet = masthead + a lead story + columns of the rest.
+    expect(rowLabels(wrapper)).toEqual(['Masthead', 'Posts', 'Posts'])
+    expect(rowStyles(wrapper)).toEqual([undefined, 'lead', 'columns'])
   })
 })
 
 describe('PortalSurface — save', () => {
-  it('writes explicit sections and clears the preset in one payload', async () => {
+  it('writes explicit posts sections and clears the preset in one payload', async () => {
     const wrapper = await mountSurface(makeSpace(), makeSpace({ layout: 'magazine' }))
     vi.mocked(updateSpaceSettings).mockResolvedValue(
-      makeSpace({ sections: [{ type: 'post_hero', sidebar_count: 3 }, { type: 'post_grid' }, { type: 'post_list' }] }),
+      makeSpace({ sections: [{ type: 'posts', section_style: 'hero', limit: 4 }] }),
     )
 
-    await wrapper.find('[data-testid="portal-add-post_list"]').trigger('click')
+    await wrapper.find('[data-testid="portal-add-posts"]').trigger('click')
     const saveBtn = wrapper.find('[data-testid="portal-save"]')
     expect(saveBtn.attributes('disabled')).toBeUndefined()
     await saveBtn.trigger('click')
@@ -131,9 +151,9 @@ describe('PortalSurface — save', () => {
 
     expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledWith('example', {
       sections: [
-        { type: 'post_hero', sidebar_count: 3 },
-        { type: 'post_grid' },
-        { type: 'post_list' },
+        { type: 'posts', section_style: 'hero', limit: 4 },
+        { type: 'posts', section_style: 'grid' },
+        { type: 'posts', section_style: 'grid' }, // the freshly added section, default style
       ],
       layout: '',
     })
