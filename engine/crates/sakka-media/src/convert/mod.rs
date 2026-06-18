@@ -10,6 +10,7 @@
 //! - [`image`] — image encoders (WebP, JXL)
 //! - [`video`] — ffmpeg detection + thumbnail extraction
 
+pub mod blender;
 pub mod image;
 pub mod probe;
 pub mod video;
