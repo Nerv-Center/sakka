@@ -83,10 +83,26 @@ pub struct ProgressRequest {
     pub percent: u8,
 }
 
-/// Worker → engine: the job failed; `error` is a concise human-readable message (no stack traces).
+/// Worker → engine: the job failed.
+///
+/// `error` is a concise human-readable summary (no stack traces). The remaining
+/// fields are optional diagnostics added in the same wire version; old senders
+/// that omit them still deserialize correctly via `#[serde(default)]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FailRequest {
+    /// Concise human summary of the failure (unchanged from v1 baseline).
     pub error: String,
+    /// Pipeline stage that failed: `"probe"` | `"download"` | `"transcode"` |
+    /// `"encode"` | `"upload"`. Callers that don't set this field default to `None`.
+    #[serde(default)]
+    pub stage: Option<String>,
+    /// Exit code reported by the external tool (ffmpeg, etc.), if any.
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    /// Full captured tool stderr (the server caps to 8 KB before persisting).
+    /// Empty string or absent when no tool stderr was captured.
+    #[serde(default)]
+    pub log: Option<String>,
 }
 
 #[cfg(test)]
@@ -114,6 +130,36 @@ mod tests {
             assert_eq!(JobKind::parse(k.as_str()), Some(k));
         }
         assert_eq!(serde_json::to_string(&JobKind::Avif).unwrap(), "\"avif\"");
+    }
+
+    /// Old workers send only `{ "error": "..." }`. New fields must deserialize
+    /// to `None` / default so the server never panics on partial payloads.
+    #[test]
+    fn fail_request_backward_compat_missing_optional_fields() {
+        let old_payload = r#"{"error":"encoder produced no output"}"#;
+        let req: FailRequest = serde_json::from_str(old_payload).unwrap();
+        assert_eq!(req.error, "encoder produced no output");
+        assert!(req.stage.is_none());
+        assert!(req.exit_code.is_none());
+        assert!(req.log.is_none());
+    }
+
+    /// New workers send all fields; they must round-trip cleanly.
+    #[test]
+    fn fail_request_full_round_trip() {
+        let req = FailRequest {
+            error: "ffmpeg transcode failed".into(),
+            stage: Some("transcode".into()),
+            exit_code: Some(1),
+            log: Some("ffmpeg: invalid data found when processing input".into()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: FailRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+        // Verify the JSON contains the expected keys.
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["stage"], "transcode");
+        assert_eq!(v["exit_code"], 1i64);
     }
 
     #[test]

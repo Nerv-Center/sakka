@@ -422,6 +422,7 @@ dependencies = [
  "clap",
  "image",
  "sakka-media",
+ "serde_json",
  "ureq 3.3.0",
 ]
 

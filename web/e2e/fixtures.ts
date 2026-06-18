@@ -27,6 +27,8 @@ export interface WorkerServer {
   baseURL: string
   sessionValue: string
   adminId: number
+  /** Absolute path to the worker's SQLite database file (sakka.sqlite). */
+  dbPath: string
 }
 
 // Set by the auto worker fixture at worker start, before any test or beforeAll.
@@ -109,7 +111,7 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
     body: JSON.stringify({ role: 'space-admin' }),
   }).catch(() => {})
 
-  return { server: { port, baseURL, sessionValue, adminId }, proc, tempDir }
+  return { server: { port, baseURL, sessionValue, adminId, dbPath: join(tempDir, 'sakka.sqlite') }, proc, tempDir }
 }
 
 export const test = base.extend<object, { perWorkerServer: WorkerServer }>({

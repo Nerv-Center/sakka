@@ -85,6 +85,20 @@ pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The most recent `last_used_at` across all tokens of a given scope, or `None`
+/// if no such token has ever been used. Used to derive an "encoder online"
+/// heuristic for the admin queue (a live baitai worker touches its token on
+/// every poll / progress post).
+pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option<i64>> {
+    let ts = sqlx::query_scalar::<_, Option<i64>>(
+        &q("SELECT MAX(last_used_at) FROM api_tokens WHERE scope = $1"),
+    )
+    .bind(scope)
+    .fetch_one(pool)
+    .await?;
+    Ok(ts)
+}
+
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
     sqlx::query(&q("DELETE FROM api_tokens WHERE id = $1"))
         .bind(id)
@@ -244,5 +258,38 @@ mod tests {
         create(&pool, uid, "encoder", "convhash", "baitai", None).await.unwrap();
         let tok = find_by_hash(&pool, "convhash").await.unwrap().expect("token");
         assert_eq!(tok.scope, "baitai");
+    }
+
+    #[tokio::test]
+    async fn latest_used_at_for_scope_returns_max_or_none() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "judy").await;
+
+        // No tokens at all → None.
+        let ts = latest_used_at_for_scope(&pool, "baitai").await.unwrap();
+        assert!(ts.is_none(), "no tokens → None");
+
+        // Two baitai tokens, neither used yet → still None.
+        let id1 = create(&pool, uid, "enc-1", "baitai-hash-1", "baitai", None)
+            .await
+            .unwrap();
+        let _id2 = create(&pool, uid, "enc-2", "baitai-hash-2", "baitai", None)
+            .await
+            .unwrap();
+        let ts = latest_used_at_for_scope(&pool, "baitai").await.unwrap();
+        assert!(ts.is_none(), "tokens exist but none used → None");
+
+        // Touch one token; now returns Some with a positive timestamp.
+        let before = chrono::Utc::now().timestamp();
+        touch_last_used(&pool, id1).await.unwrap();
+        let after = chrono::Utc::now().timestamp();
+
+        let ts = latest_used_at_for_scope(&pool, "baitai").await.unwrap();
+        let ts = ts.expect("used token must yield Some");
+        assert!(ts >= before && ts <= after, "timestamp must be in the touch window");
+
+        // A scope with no matching tokens always returns None.
+        let ts_user = latest_used_at_for_scope(&pool, "user").await.unwrap();
+        assert!(ts_user.is_none(), "scope with no tokens → None");
     }
 }

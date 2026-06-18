@@ -41,6 +41,7 @@ import type {
   CreateRemixRequest,
   UpdateRemixRequest,
   RemixUsage,
+  BaitaiJobsResponse,
 } from './types'
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
@@ -1790,4 +1791,19 @@ export function previewAddons(
     method: 'POST',
     body: JSON.stringify({ scope, placements }),
   })
+}
+
+// --- Baitai (media encoder queue) ---
+
+/** `GET /api/admin/baitai/jobs[?limit=N]`
+ *  Returns the most-recent jobs and the encoder-online flag. Instance admin only. */
+export function listBaitaiJobs(limit = 100): Promise<BaitaiJobsResponse> {
+  return request(`/admin/baitai/jobs?limit=${limit}`)
+}
+
+/** `POST /api/admin/baitai/jobs/{id}/retry`
+ *  Resets a failed job to pending. Returns `{ retried: true }` on success;
+ *  throws on 404 (job not found or not failed). Instance admin only. */
+export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
+  return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' })
 }

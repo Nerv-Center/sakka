@@ -5,6 +5,7 @@
 //! job isn't stolen while genuinely in flight.
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 use super::{q, Pool};
 
@@ -21,11 +22,26 @@ pub struct JobRow {
     pub progress: i64,
     pub attempts: i64,
     pub last_error: Option<String>,
+    pub error_log: Option<String>,
     pub claimed_by: Option<i64>,
     pub claimed_at: Option<i64>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
 }
+
+/// One per-attempt failure record stored in `error_log` as a JSON array.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttemptFailure {
+    pub attempt: i64,
+    pub at: i64,
+    pub stage: String,       // "probe" | "download" | "transcode" | "encode" | "upload"
+    pub exit_code: Option<i64>,
+    pub summary: String,
+    pub log: String,         // captured tool stderr tail (may be empty)
+}
+
+const ERROR_LOG_MAX_ENTRIES: usize = 5;
+const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 
 /// Enqueue a pending job. Returns the new job id.
 pub async fn enqueue(
@@ -134,25 +150,87 @@ pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Record a failure. Increments `attempts`; requeues to `pending` (clearing the
-/// claim) until `max_attempts` is reached, after which the job is terminal
-/// `failed`.
-pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
+/// Record a failure with full diagnostics. Increments `attempts`; requeues to
+/// `pending` (clearing the claim) until `max_attempts` is reached, after which
+/// the job is terminal `failed`. Also appends one `AttemptFailure` to the job's
+/// `error_log` JSON array (kept to the last `ERROR_LOG_MAX_ENTRIES`; each `log`
+/// capped to `ERROR_LOG_MAX_LOG_BYTES` bytes, keeping the tail). No-op if the
+/// job is not `processing`.
+pub async fn mark_failed_detailed(
+    pool: &Pool,
+    id: i64,
+    summary: &str,
+    stage: &str,
+    exit_code: Option<i64>,
+    log_tail: &str,
+    max_attempts: i64,
+) -> Result<()> {
+    // 1. Load the job; no-op unless it is currently 'processing' (mirrors mark_failed's guard).
+    let Some(row) = get(pool, id).await? else {
+        return Ok(());
+    };
+    if row.status != "processing" {
+        return Ok(());
+    }
+    let attempt = row.attempts + 1;
+
+    // 2. Append to the existing array (parse or start empty), cap log + entries.
+    let mut entries: Vec<AttemptFailure> = row
+        .error_log
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+
+    let mut log = log_tail.to_string();
+    if log.len() > ERROR_LOG_MAX_LOG_BYTES {
+        // Keep the TAIL (the error is usually at the end), on a char boundary.
+        let start = log.len() - ERROR_LOG_MAX_LOG_BYTES;
+        let start = (start..log.len())
+            .find(|i| log.is_char_boundary(*i))
+            .unwrap_or(log.len());
+        log = log[start..].to_string();
+    }
+
+    entries.push(AttemptFailure {
+        attempt,
+        at: chrono::Utc::now().timestamp(),
+        stage: stage.to_string(),
+        exit_code,
+        summary: summary.to_string(),
+        log,
+    });
+
+    if entries.len() > ERROR_LOG_MAX_ENTRIES {
+        entries.drain(0..entries.len() - ERROR_LOG_MAX_ENTRIES);
+    }
+
+    let error_log_json = serde_json::to_string(&entries)?;
+
+    // 3. Same transition as mark_failed, plus error_log; guarded on processing.
     sqlx::query(&q(
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
-                status = CASE WHEN attempts + 1 >= $2 THEN 'failed' ELSE 'pending' END,
+                error_log = $2,
+                status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
                 claimed_by = NULL,
                 claimed_at = NULL
-          WHERE id = $3 AND status='processing'",
+          WHERE id = $4 AND status='processing'",
     ))
-    .bind(error)
+    .bind(summary)
+    .bind(&error_log_json)
     .bind(max_attempts)
     .bind(id)
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// Record a failure. Increments `attempts`; requeues to `pending` (clearing the
+/// claim) until `max_attempts` is reached, after which the job is terminal
+/// `failed`. Delegates to `mark_failed_detailed` with stage="encode".
+pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -> Result<()> {
+    mark_failed_detailed(pool, id, error, "encode", None, "", max_attempts).await
 }
 
 /// Fetch one job by id.
@@ -173,6 +251,23 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Reset a terminally-`failed` job back to `pending` so the worker re-processes
+/// it (clears the claim, error, progress, attempt count, and error log). Returns
+/// `true` only if a failed job with this id was reset — guarded so it never
+/// resurrects a `pending`/`processing`/`done` job. Used by the admin retry action.
+pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
+    let res = sqlx::query(&q(
+        "UPDATE baitai_jobs
+            SET status='pending', attempts=0, progress=0,
+                claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL
+          WHERE id=$1 AND status='failed'",
+    ))
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
 }
 
 #[cfg(test)]
@@ -332,5 +427,207 @@ mod tests {
         let row = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(row.params_json.as_deref(), Some("{\"crf\":23}"));
         assert_eq!(row.kind, "video");
+    }
+
+    #[tokio::test]
+    async fn retry_resets_failed_job_to_pending() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "r1").await;
+        let id = enqueue_one(&pool).await;
+
+        // Drive to terminal failed (max_attempts=1 means one strike and it's done).
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed(&pool, id, "boom", 1).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "failed", "precondition: job must be terminal failed");
+
+        // retry must return true and reset all fields.
+        let reset = retry(&pool, id).await.unwrap();
+        assert!(reset, "retry should return true for a failed job");
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "pending");
+        assert_eq!(j.attempts, 0);
+        assert_eq!(j.progress, 0);
+        assert!(j.claimed_by.is_none());
+        assert!(j.last_error.is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_is_noop_on_non_failed() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "r2").await;
+        let id = enqueue_one(&pool).await;
+
+        // Pending job: retry is a no-op.
+        let result = retry(&pool, id).await.unwrap();
+        assert!(!result, "retry on a pending job must return false");
+        assert_eq!(
+            get(&pool, id).await.unwrap().unwrap().status,
+            "pending",
+            "pending job must remain pending"
+        );
+
+        // Processing job: retry is also a no-op.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        let result = retry(&pool, id).await.unwrap();
+        assert!(!result, "retry on a processing job must return false");
+        assert_eq!(
+            get(&pool, id).await.unwrap().unwrap().status,
+            "processing",
+            "processing job must remain processing"
+        );
+    }
+
+    #[tokio::test]
+    async fn retry_is_noop_on_missing_id() {
+        let pool = init_in_memory().await.unwrap();
+        let result = retry(&pool, 9999).await.unwrap();
+        assert!(!result, "retry on a missing id must return false");
+    }
+
+    // --- New tests for mark_failed_detailed and error_log ---
+
+    #[tokio::test]
+    async fn mark_failed_detailed_appends_ordered_attempts() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "mfd1").await;
+        let id = enqueue_one(&pool).await;
+
+        // Attempt 1
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed_detailed(&pool, id, "boom 1", "transcode", Some(1), "log one", 5)
+            .await
+            .unwrap();
+
+        // Attempt 2
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed_detailed(&pool, id, "boom 2", "transcode", Some(2), "log two", 5)
+            .await
+            .unwrap();
+
+        // Attempt 3
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed_detailed(&pool, id, "boom 3", "transcode", Some(3), "log three", 5)
+            .await
+            .unwrap();
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        let entries: Vec<AttemptFailure> =
+            serde_json::from_str(j.error_log.as_deref().unwrap()).unwrap();
+
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].attempt, 1);
+        assert_eq!(entries[1].attempt, 2);
+        assert_eq!(entries[2].attempt, 3);
+        assert_eq!(entries[0].stage, "transcode");
+        assert_eq!(entries[0].summary, "boom 1");
+        assert_eq!(entries[0].exit_code, Some(1));
+        assert_eq!(entries[1].summary, "boom 2");
+        assert_eq!(entries[1].exit_code, Some(2));
+        assert_eq!(entries[2].summary, "boom 3");
+        assert_eq!(entries[2].exit_code, Some(3));
+        assert!(entries[0].at > 0);
+        assert!(entries[1].at > 0);
+        assert!(entries[2].at > 0);
+    }
+
+    #[tokio::test]
+    async fn mark_failed_detailed_caps_entries_and_log() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "mfd2").await;
+        let id = enqueue_one(&pool).await;
+
+        // Use max_attempts=10 so the job stays requeueable for all 6 attempts.
+        let big_log = "x".repeat(ERROR_LOG_MAX_LOG_BYTES + 1000);
+        for i in 1u64..=6 {
+            claim_next(&pool, tid, LEASE).await.unwrap();
+            mark_failed_detailed(
+                &pool,
+                id,
+                &format!("err {i}"),
+                "encode",
+                None,
+                &big_log,
+                10,
+            )
+            .await
+            .unwrap();
+        }
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        let entries: Vec<AttemptFailure> =
+            serde_json::from_str(j.error_log.as_deref().unwrap()).unwrap();
+
+        // Should have kept only the last 5 (attempts 2–6).
+        assert_eq!(entries.len(), ERROR_LOG_MAX_ENTRIES);
+        assert_eq!(entries[0].attempt, 2, "oldest retained entry should be attempt 2");
+        assert_eq!(
+            entries[ERROR_LOG_MAX_ENTRIES - 1].attempt,
+            6,
+            "newest entry should be attempt 6"
+        );
+
+        // Each stored log must be at most ERROR_LOG_MAX_LOG_BYTES bytes.
+        for entry in &entries {
+            assert!(
+                entry.log.len() <= ERROR_LOG_MAX_LOG_BYTES,
+                "log exceeds cap: {} bytes",
+                entry.log.len()
+            );
+            // The tail was kept — last char of big_log is 'x'.
+            assert!(entry.log.ends_with('x'), "tail should be preserved");
+        }
+    }
+
+    #[tokio::test]
+    async fn mark_failed_still_terminal_after_max() {
+        // Mirrors the existing terminal test but via mark_failed_detailed,
+        // and additionally checks that error_log has entries.
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "mfd3").await;
+        let id = enqueue_one(&pool).await;
+
+        // Drive to terminal (MAX_ATTEMPTS = 3).
+        for _ in 0..MAX_ATTEMPTS {
+            claim_next(&pool, tid, LEASE).await.unwrap();
+            mark_failed_detailed(&pool, id, "crash", "probe", Some(127), "stderr", MAX_ATTEMPTS)
+                .await
+                .unwrap();
+        }
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "failed");
+        assert_eq!(j.attempts, MAX_ATTEMPTS);
+        assert!(j.error_log.is_some(), "error_log should be populated");
+
+        let entries: Vec<AttemptFailure> =
+            serde_json::from_str(j.error_log.as_deref().unwrap()).unwrap();
+        assert_eq!(entries.len(), MAX_ATTEMPTS as usize);
+    }
+
+    #[tokio::test]
+    async fn retry_clears_error_log() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "rcl").await;
+        let id = enqueue_one(&pool).await;
+
+        // Drive to terminal failed with error_log populated.
+        claim_next(&pool, tid, LEASE).await.unwrap();
+        mark_failed_detailed(&pool, id, "oops", "upload", None, "log text", 1)
+            .await
+            .unwrap();
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "failed");
+        assert!(j.error_log.is_some(), "error_log should be Some before retry");
+
+        // retry clears the log.
+        let reset = retry(&pool, id).await.unwrap();
+        assert!(reset);
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "pending");
+        assert!(j.error_log.is_none(), "error_log should be None after retry");
     }
 }

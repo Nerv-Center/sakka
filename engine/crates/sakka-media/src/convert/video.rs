@@ -8,6 +8,20 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
 
+/// The three distinct outcomes of a transcode call, separated so callers can
+/// distinguish "not installed" from "installed but failed" and access the
+/// captured stderr for diagnostics.
+#[derive(Debug)]
+pub enum TranscodeOutcome {
+    /// ffmpeg produced output bytes.
+    Produced(Vec<u8>),
+    /// ffmpeg is not present on PATH — no encode was attempted.
+    ToolMissing,
+    /// ffmpeg ran but exited non-zero. Contains the exit code (if the OS
+    /// reported one) and the full captured stderr for "why it failed".
+    Failed { exit_code: Option<i32>, stderr: String },
+}
+
 /// Check whether ffmpeg is available on PATH.
 pub fn is_available() -> bool {
     Command::new("ffmpeg")
@@ -84,16 +98,22 @@ pub struct VideoOpts {
 }
 
 /// Transcode `source` to MP4 (H.264 by default, AV1 if `opts.av1`), size-optimised
-/// at `opts.crf`, downscaled to `opts.max_height` if set. Returns the MP4 bytes,
-/// or `None` if ffmpeg is unavailable or the encode fails. Blocking; call from
+/// at `opts.crf`, downscaled to `opts.max_height` if set. Blocking; call from
 /// `spawn_blocking` or a worker thread.
 ///
-/// ffmpeg args are passed as an array, not a shell string — no command injection.
-/// Temp input/output files use a random suffix and are removed on all paths
-/// (success, encode failure, and I/O error).
-pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Option<Vec<u8>>> {
+/// Returns a [`TranscodeOutcome`] distinguishing three cases:
+/// - [`TranscodeOutcome::ToolMissing`]: ffmpeg not found on PATH.
+/// - [`TranscodeOutcome::Failed`]: ffmpeg ran but exited non-zero; includes the
+///   captured stderr and exit code for caller diagnostics.
+/// - [`TranscodeOutcome::Produced`]: ffmpeg succeeded; contains the output bytes.
+///
+/// Genuine I/O errors (cannot write temp file, cannot spawn process) are returned
+/// as `Err(...)`. ffmpeg args are passed as an array, not a shell string — no
+/// command injection. Temp files are removed on all paths (success, encode
+/// failure, I/O error).
+pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<TranscodeOutcome> {
     if !is_available() {
-        return Ok(None);
+        return Ok(TranscodeOutcome::ToolMissing);
     }
 
     let id = rand::random::<u64>();
@@ -133,19 +153,28 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Opti
 
     cmd.args(["-c:a", "aac", "-movflags", "+faststart"]).arg(&output);
 
-    // Run ffmpeg, then immediately remove the input regardless of outcome.
-    let status_res = cmd.stdout(Stdio::null()).stderr(Stdio::null()).status();
-    let _ = std::fs::remove_file(&input); // always remove input
-    let status = status_res.context("Failed to run ffmpeg transcode")?;
+    // Capture stderr so we can surface it on failure. Video data goes to the
+    // temp output file — stdout is kept null (ffmpeg reports progress to stderr).
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
 
-    if !status.success() {
+    // Use .output() (not .status()) to collect stderr.
+    let output_res = cmd.output();
+    // Always remove the input regardless of outcome.
+    let _ = std::fs::remove_file(&input);
+    let out = output_res.context("Failed to spawn ffmpeg transcode")?;
+
+    if !out.status.success() {
         let _ = std::fs::remove_file(&output);
-        return Ok(None);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        return Ok(TranscodeOutcome::Failed {
+            exit_code: out.status.code(),
+            stderr,
+        });
     }
 
     let read_res = std::fs::read(&output);
     let _ = std::fs::remove_file(&output); // always remove output
-    Ok(Some(read_res?))
+    Ok(TranscodeOutcome::Produced(read_res?))
 }
 
 /// Variant path for a transcoded video. `format` is `"mp4"` or `"av1"`.
@@ -259,11 +288,13 @@ mod tests {
         if !ok { let _ = std::fs::remove_file(&tmp); return; }
         let src = std::fs::read(&tmp).unwrap();
         let _ = std::fs::remove_file(&tmp);
-        // odd 63×63, no cap, H.264 → must succeed (returned None before even-dim fix)
+        // odd 63×63, no cap, H.264 → must produce output (not ToolMissing/Failed)
         let out = transcode(&src, "odd.mkv", &VideoOpts { crf: 28, max_height: 0, av1: false })
             .unwrap();
-        assert!(out.is_some(), "odd-dimension H.264 transcode must produce output");
-        assert!(!out.unwrap().is_empty());
+        assert!(
+            matches!(out, TranscodeOutcome::Produced(ref b) if !b.is_empty()),
+            "odd-dimension H.264 transcode must produce output, got: {out:?}"
+        );
     }
 
     #[test]
@@ -279,7 +310,49 @@ mod tests {
         let src = std::fs::read(&tmp).unwrap(); let _ = std::fs::remove_file(&tmp);
         let opts = VideoOpts { crf: 28, max_height: 0, av1: false };
         let out = transcode(&src, "in.mkv", &opts).unwrap();
-        assert!(out.is_some(), "transcode should produce MP4 bytes");
-        assert!(out.unwrap().len() > 0);
+        assert!(
+            matches!(out, TranscodeOutcome::Produced(ref b) if !b.is_empty()),
+            "transcode should produce MP4 bytes"
+        );
+    }
+
+    /// Feed deliberately invalid bytes so ffmpeg errors at demux. Verifies that
+    /// a real ffmpeg failure returns `Failed` with captured stderr and an exit
+    /// code rather than `Produced` or `ToolMissing`.
+    #[test]
+    fn transcode_invalid_input_returns_failed_with_stderr() {
+        if !is_available() { return; } // ffmpeg-gated: skip when absent
+
+        // A file named ".mkv" whose content is clearly not a Matroska stream
+        // causes ffmpeg to fail at demux and exit non-zero.
+        let garbage: &[u8] = b"THIS IS NOT A VIDEO FILE\xFF\xFE\x00\x01";
+        let opts = VideoOpts { crf: 28, max_height: 0, av1: false };
+        let out = transcode(garbage, "bad.mkv", &opts).unwrap();
+
+        match out {
+            TranscodeOutcome::Failed { exit_code, stderr } => {
+                assert!(
+                    exit_code.is_some(),
+                    "ffmpeg demux failure must report an exit code"
+                );
+                assert!(
+                    !stderr.is_empty(),
+                    "ffmpeg demux failure must produce stderr output"
+                );
+                // ffmpeg always prints its own invocation + error on stderr; sanity-check
+                // that we captured something meaningful (not just whitespace).
+                assert!(
+                    stderr.len() > 10,
+                    "captured stderr too short: {:?}",
+                    &stderr[..stderr.len().min(200)]
+                );
+            }
+            TranscodeOutcome::Produced(_) => {
+                panic!("garbage input must not produce output");
+            }
+            TranscodeOutcome::ToolMissing => {
+                panic!("is_available() was true but outcome was ToolMissing");
+            }
+        }
     }
 }
