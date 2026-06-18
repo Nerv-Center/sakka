@@ -750,6 +750,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/stats",                  get(stats::get_stats))
         .route("/admin/baitai/jobs",            get(baitai_admin_handler::list_jobs))
         .route("/admin/baitai/jobs/{id}/retry", post(baitai_admin_handler::retry_job))
+        .route("/admin/baitai/render",          post(baitai_admin_handler::render_job))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
