@@ -52,9 +52,13 @@ function proxyPublicSite(): Plugin {
             || url.startsWith('/_preview/') || url.startsWith('/src/')) {
           return next()
         }
-        // Proxy everything else to the backend
+        // Proxy everything else to the backend. Use 127.0.0.1, not
+        // 'localhost': the backend binds IPv4 loopback only, while on
+        // Windows 'localhost' resolves to ::1 (IPv6) first, so a localhost
+        // target intermittently ECONNREFUSEs and the preview iframe's
+        // /static theme CSS silently fails to load.
         const proxy = http.request(
-          { hostname: 'localhost', port: 4444, path: url, method: req.method, headers: req.headers },
+          { hostname: '127.0.0.1', port: 4444, path: url, method: req.method, headers: req.headers },
           (proxyRes) => {
             res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers)
             proxyRes.pipe(res)
@@ -90,15 +94,19 @@ export default defineConfig({
       // (the Rust backend serves the built assets, not this dev server).
       allow: ['..'],
     },
+    // 127.0.0.1, not 'localhost': the backend binds IPv4 loopback only, and
+    // on Windows 'localhost' resolves to ::1 (IPv6) first — a localhost target
+    // intermittently ECONNREFUSEs (empty /static, /api), which surfaces as the
+    // portal preview iframe rendering sections unstyled.
     proxy: {
       '/api': {
-        target: 'http://localhost:4444',
+        target: 'http://127.0.0.1:4444',
         ws: true,
       },
-      '/media': 'http://localhost:4444',
-      '/static': 'http://localhost:4444',
+      '/media': 'http://127.0.0.1:4444',
+      '/static': 'http://127.0.0.1:4444',
       '/_preview': {
-        target: 'http://localhost:4444',
+        target: 'http://127.0.0.1:4444',
         rewrite: (path: string) => path.replace(/^\/_preview/, ''),
       },
     },
