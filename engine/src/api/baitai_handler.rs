@@ -7,14 +7,14 @@
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 
-use baitai_types::{FailRequest, Job, JobKind, NextJobResponse, ProgressRequest, VideoParams};
+use baitai_types::{BlenderParams, FailRequest, Job, JobKind, NextJobResponse, ProgressRequest, VideoParams};
 use sakka_media as media;
 
 use crate::serve::AppState;
@@ -71,12 +71,32 @@ async fn baitai_auth_middleware(
     }
 }
 
+/// Query params for `GET /v1/baitai/jobs/next`.
+#[derive(Debug, serde::Deserialize, Default)]
+struct NextJobQuery {
+    /// Comma-separated list of job kinds this worker supports.  When absent or
+    /// empty, the server claims any kind (back-compat with old workers).
+    kinds: Option<String>,
+}
+
 /// `GET /v1/baitai/jobs/next` — atomically claim the next job.
 async fn next_job(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
+    Query(q): Query<NextJobQuery>,
 ) -> Result<Json<NextJobResponse>, ApiError> {
-    let row = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS, &[]).await?;
+    // Parse ?kinds=jxl,avif,blender → ["jxl","avif","blender"]; absent or empty → [].
+    let kinds: Vec<String> = q
+        .kinds
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+
+    let row = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS, &kinds).await?;
     let Some(r) = row else {
         return Ok(Json(NextJobResponse { job: None }));
     };
@@ -108,20 +128,44 @@ async fn next_job(
     } else {
         None
     };
-    // The upload URL encodes the target format slot. For video: "mp4" (H.264)
-    // or "av1" depending on the snapshotted params; for images: kind.as_str().
-    let variant_format = match kind {
+    // For blender jobs, deserialize the params snapshot stored at enqueue time.
+    // Fall back to defaults if params_json is missing or unparseable so the
+    // worker always gets a fully-specified BlenderParams (never None for a blender job).
+    let blender = if kind == JobKind::Blender {
+        let params: BlenderParams = r
+            .params_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or(BlenderParams {
+                frame: 1,
+                format: "png".to_string(),
+                engine: None,
+            });
+        Some(params)
+    } else {
+        None
+    };
+    // The upload URL encodes the target format slot.
+    // - Video: "mp4" (H.264) or "av1" depending on snapshotted params.
+    // - Blender: the format from params (e.g. "png", "jpeg").
+    // - Image: kind.as_str() ("avif", "jxl").
+    // Use an owned String so `blender` is not borrowed when it is moved into Job.
+    let variant_format: String = match kind {
         JobKind::Video => {
             if video.as_ref().is_some_and(|p| p.av1) { "av1" } else { "mp4" }
         }
+        JobKind::Blender => {
+            blender.as_ref().map(|p| p.format.as_str()).unwrap_or("png")
+        }
         _ => kind.as_str(),
-    };
+    }.to_string();
     let job = Job {
         id: r.id,
         media_filename: r.media_filename,
         kind,
         quality: r.quality.clamp(1, 100) as u8,
         video,
+        blender,
         download_url: format!("/v1/baitai/jobs/{}/source", r.id),
         upload_url: format!("/v1/baitai/jobs/{}/variant/{}", r.id, variant_format),
     };
@@ -189,6 +233,25 @@ async fn put_variant(
             // never influences the directory or base name.
             let path = media::convert::video::video_variant_path(&job.media_filename, &format);
             (path, "video/mp4")
+        }
+        (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => {
+            // Frame is read from the job's snapshotted params_json; defaults to 1
+            // if missing or unparseable (matches next_job's fallback).
+            // The path is derived server-side from (filename, frame, format) — the
+            // client-supplied format only selects png vs jpeg, never the directory.
+            let frame: i64 = job
+                .params_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<BlenderParams>(s).ok())
+                .map(|p| p.frame)
+                .unwrap_or(1);
+            let path = media::convert::blender::blender_variant_path(
+                &job.media_filename,
+                frame,
+                &format,
+            );
+            let ct = if format == "png" { "image/png" } else { "image/jpeg" };
+            (path, ct)
         }
         _ => return Err(ApiError::bad_request(
             format!("format '{}' is not valid for a '{}' job", format, job.kind)
@@ -701,5 +764,147 @@ mod tests {
                 .header("authorization", &auth).body(Body::from("x")).unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST, "jxl format must be rejected on a video job");
+    }
+
+    // ── Blender tests ────────────────────────────────────────────────────────
+
+    /// Claim with `?kinds=blender` returns only a blender job when both a video
+    /// and a blender job are enqueued. The video job (older) must be skipped.
+    #[tokio::test]
+    async fn claim_with_kinds_blender_skips_video_job() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+
+        let backend = state.backend(&state.default_backend).unwrap();
+        backend.upload("clip.mkv", b"VIDEODATA", "video/x-matroska").await.unwrap();
+        backend.upload("scene.blend", b"BLENDDATA", "application/x-blender").await.unwrap();
+
+        // Enqueue video first (older), then blender.
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "clip.mkv", None, &state.default_backend, "video", 0, None,
+        ).await.unwrap();
+        let blender_id = sakka_db::baitai_jobs::enqueue(
+            &state.pool, "scene.blend", None, &state.default_backend, "blender", 0,
+            Some(r#"{"frame":1,"format":"png","engine":null}"#),
+        ).await.unwrap();
+
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+
+        // Claim with ?kinds=blender — must skip the older video job and return
+        // the blender job.
+        let res = app.clone().oneshot(
+            Request::builder()
+                .uri("/v1/baitai/jobs/next?kinds=blender")
+                .header("authorization", &auth)
+                .body(Body::empty())
+                .unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
+        let job = parsed.job.expect("a blender job must be returned");
+        assert_eq!(job.id, blender_id, "must return the blender job, not the video job");
+        assert_eq!(job.kind, baitai_types::JobKind::Blender);
+    }
+
+    /// Full blender round-trip: enqueue, claim, verify Job.blender + upload_url,
+    /// PUT bytes, complete, verify storage path, job done.
+    #[tokio::test]
+    async fn blender_job_round_trip() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+
+        let backend = state.backend(&state.default_backend).unwrap();
+        backend.upload("renders/scene.blend", b"BLENDDATA", "application/x-blender").await.unwrap();
+
+        let params_json = r#"{"frame":3,"format":"png","engine":null}"#;
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "renders/scene.blend", Some("renders"), &state.default_backend,
+            "blender", 0, Some(params_json),
+        ).await.unwrap();
+
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+
+        // Claim — next_job must populate Job.blender and route to /variant/png.
+        let res = app.clone().oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
+        let job = parsed.job.expect("a blender job");
+        assert_eq!(job.kind, baitai_types::JobKind::Blender, "kind must be Blender");
+        assert!(job.blender.is_some(), "Job.blender must be populated for blender jobs");
+        let bp = job.blender.as_ref().unwrap();
+        assert_eq!(bp.frame, 3, "frame must match params_json");
+        assert_eq!(bp.format, "png", "format must match params_json");
+        assert!(
+            job.upload_url.ends_with("/variant/png"),
+            "upload_url must end with /variant/png, got: {}",
+            job.upload_url
+        );
+        assert!(job.video.is_none(), "video must be None for a blender job");
+
+        // PUT fake PNG bytes to the server-assigned upload_url.
+        let res = app.clone().oneshot(
+            Request::builder().method("PUT").uri(&job.upload_url)
+                .header("authorization", &auth).body(Body::from("PNGDATA")).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "PUT variant must succeed");
+
+        // Complete.
+        let res = app.clone().oneshot(
+            Request::builder().method("POST")
+                .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+        // Variant must land at the server-derived blender variant path.
+        // blender_variant_path("renders/scene.blend", 3, "png") =
+        //   "renders/.variants/scene.blend.f0003.png"
+        let stored = backend.get("renders/.variants/scene.blend.f0003.png").await.unwrap();
+        assert_eq!(&stored[..], b"PNGDATA", "bytes must land at the server-derived blender path");
+        let done = sakka_db::baitai_jobs::get(&state.pool, job.id).await.unwrap().unwrap();
+        assert_eq!(done.status, "done");
+    }
+
+    /// PUT /variant/avif on a blender job → 400 (format not valid for blender).
+    #[tokio::test]
+    async fn put_variant_avif_on_blender_job_is_rejected() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+
+        state.backend(&state.default_backend).unwrap()
+            .upload("s.blend", b"x", "application/x-blender").await.unwrap();
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "s.blend", None, &state.default_backend, "blender", 0,
+            Some(r#"{"frame":1,"format":"png","engine":null}"#),
+        ).await.unwrap();
+
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+
+        // Claim the blender job.
+        let _ = app.clone().oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+
+        let id = sakka_db::baitai_jobs::list_recent(&state.pool, 1).await.unwrap()[0].id;
+
+        // PUT /variant/avif on a blender job → 400.
+        let res = app.clone().oneshot(
+            Request::builder().method("PUT")
+                .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
+                .header("authorization", &auth).body(Body::from("x")).unwrap(),
+        ).await.unwrap();
+        assert_eq!(
+            res.status(), StatusCode::BAD_REQUEST,
+            "avif format must be rejected on a blender job"
+        );
     }
 }
