@@ -49,3 +49,194 @@ tokens = { "color.paper" = "#f7faf7", "color.ink" = "#1f2a22", "color.accent" = 
 [meta]
 author = "Sakka"
 description = "The neutral inheritance root — clean geometry, neutral palette, one accent."
+
+# Layout posture — the theme-default leg of the layout cascade. These values
+# equal the engine builtins (vanilla-base IS the neutral root); they are
+# declared so the posture is explicit and inheriting themes see the contract.
+[layout]
+max_width = 48
+sticky_nav = false
+grid_min_width = 16
+post_width = 42
+toc = "floating"
+show_tags = true
+show_date = true
+
+# Component chrome — the theme-default leg of the chrome cascade. Values equal
+# the engine builtins (vanilla-base IS the neutral root); declared so the
+# contract is explicit for inheriting themes.
+[components.shape]
+preset = "soft"
+
+[components.cards]
+depth = "subtle"
+borders = "hairline"
+image_style = "dominant"
+
+[components.buttons]
+depth = "subtle"
+borders = "hairline"
+
+# Named CardSpec catalog for the home grid's uniform card styles.
+# Each entry defines the slot layout for one section-level card_style value.
+# Picked by home_spaces.html via catalog[section.card_style].
+# >>> sakka-card:dominant
+[cards.dominant]
+style = "dominant"
+slots = [
+  { region = "body",    source = "visual" },
+  { region = "eyebrow", source = "card_label" },
+  { region = "title",   source = "name" },
+  { region = "desc",    source = "description" },
+  { region = "footer",  source = "post_count" },
+  { region = "footer",  source = "space_type" },
+]
+# <<< sakka-card:dominant
+
+# >>> sakka-card:glass
+[cards.glass]
+style = "glass"
+slots = [
+  { region = "body",   source = "visual" },
+  { region = "title",  source = "name" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]
+# <<< sakka-card:glass
+
+# >>> sakka-card:chapter
+[cards.chapter]
+style = "chapter"
+slots = [
+  { region = "eyebrow", source = "card_label" },
+  { region = "body",    source = "visual" },
+  { region = "title",   source = "name" },
+]
+# <<< sakka-card:chapter
+
+# >>> sakka-card:minimal
+[cards.minimal]
+style = "minimal"
+slots = [
+  { region = "eyebrow", source = "card_label" },
+  { region = "title",  source = "name" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]
+# <<< sakka-card:minimal
+
+# The goo poster: the name sits over the face as a gooey title (effect = goo,
+# fused by the #sakka-goo filter). The completed home of the old card_custom goo.
+# >>> sakka-card:custom
+[cards.custom]
+style = "custom"
+slots = [
+  { region = "body",   source = "visual" },
+  { region = "title",  source = "name", effect = "goo" },
+  { region = "desc",   source = "description" },
+  { region = "footer", source = "post_count" },
+  { region = "footer", source = "space_type" },
+]
+# <<< sakka-card:custom
+
+# ── Post-section styles ([sections.*]) — CMS-authorable, like cards. Built-in
+# arrangements ship read-only + duplicatable; the arrangement lives in the
+# matching `.section--<key>` CSS. The generic partials/section.html renders the
+# container + a per-post item from these slots.
+
+# Editorial: borderless stacked cards in a responsive grid — tall cover, first-tag
+# kicker, title + summary. The display-font title gives serif themes a magazine look.
+# >>> sakka-section:editorial
+[sections.editorial]
+style = "editorial"
+slots = [
+  { region = "body",    source = "cover" },
+  { region = "eyebrow", source = "tags" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+]
+# <<< sakka-section:editorial
+
+# Grid: bordered cards in a responsive grid — cover, title, summary, then a meta
+# line of date + read time. The neutral default; the index-page card chrome.
+# >>> sakka-section:grid
+[sections.grid]
+style = "grid"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:grid
+
+# List: a dense vertical list — fixed date column, title + summary stacked, and a
+# tag badge pinned to the right. Coverless; the compact archive arrangement.
+# >>> sakka-section:list
+[sections.list]
+style = "list"
+slots = [
+  { region = "meta",    source = "date" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+  { region = "eyebrow", source = "tags" },
+]
+# <<< sakka-section:list
+
+# Masonry: a 3-column overlay grid — each item a 4:3 cover with title + meta
+# (read time, first tag) floated over a bottom gradient.
+# >>> sakka-section:masonry
+[sections.masonry]
+style = "masonry"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "meta",  source = "read_time" },
+  { region = "meta",  source = "tags" },
+]
+# <<< sakka-section:masonry
+
+# Columns: a three-column broadsheet grid under a "More Stories" rule (drawn by
+# CSS, not a post field) — cover, serif title, clamped summary.
+# >>> sakka-section:columns
+[sections.columns]
+style = "columns"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+]
+# <<< sakka-section:columns
+
+# Hero: one feature article beside a stack of smaller cards. The first item is the
+# feature (cover, title, summary, date + read time); the rest are the sidebar
+# (cover thumb, title, summary, read time) — the split is CSS :first-child, not data.
+# >>> sakka-section:hero
+[sections.hero]
+style = "hero"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:hero
+
+# Lead: a broadsheet lead — one big story (cover, serif headline, summary) beside a
+# "Latest" sidebar list (headline + date·read-time, no cover/summary). The lead vs
+# sidebar split and the labels are all CSS; every item carries the same slots.
+# >>> sakka-section:lead
+[sections.lead]
+style = "lead"
+slots = [
+  { region = "body",  source = "cover" },
+  { region = "title", source = "title" },
+  { region = "desc",  source = "summary" },
+  { region = "meta",  source = "date" },
+  { region = "meta",  source = "read_time" },
+]
+# <<< sakka-section:lead

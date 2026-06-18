@@ -27,7 +27,7 @@ const SETTINGS = {
 
 const SPACE: SpaceInfo = {
   slug: 'alpha', name: 'Alpha', description: 'desc', theme: null, space_type: 'blog',
-  layout: null, cover: null, cover_display: null, cover_remix_id: null,
+  layout: null, cover: null, cover_remix_id: null,
   visibility: 'public', default_visibility: null, default_license: null,
   backend_name: null, git_remote: null,
 }

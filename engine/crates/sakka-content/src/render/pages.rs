@@ -9,9 +9,9 @@ use tera::Context;
 use crate::content::graph::{
     type_prefix, CategoryId, ContentData, ContentGraph, ContentId, SpaceId,
 };
-use crate::content::space::{resolve_cover_display, resolve_sections, section_post_demand};
+use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, SectionSlot, SectionSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -57,11 +57,17 @@ struct SpaceView {
     space_type: String,
     latest_post: Option<PostPreview>,
     cover: String,
-    cover_display: String,
+    cover_video: String,
     cover_focal: String,
     /// The space's theme — drives which hub card the home dispatches to
     /// (replaces the retired archetype-based selection).
     theme: String,
+    /// Free-text kicker shown above the space card (e.g. "Chapter 1"); empty = none.
+    card_label: String,
+    /// Per-space accent as a hex string (e.g. "#21bc6b"); empty inherits the theme accent.
+    accent_color: String,
+    /// The resolved card-identity visual (kind + payload), rendered by the feature card.
+    card_visual: CardVisual,
 }
 
 #[derive(Serialize)]
@@ -126,6 +132,14 @@ struct SectionView {
     section_type: String,
     posts: Vec<PostView>,
     props: HashMap<String, serde_json::Value>,
+    /// For a post-collection section: the resolved section-style key (the
+    /// `.section--<style>` hook) and its per-post item slots, so the section
+    /// renders through the ONE generic `partials/section.html`. `None`/empty for
+    /// `masthead`, which keeps its bespoke banner partial.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    slots: Vec<SectionSlot>,
 }
 
 /// Lightweight post card for home page sections (no body/toc).
@@ -174,6 +188,9 @@ struct HomeSectionView {
     posts: Vec<PostCard>,
     // Spaces (for spaces section)
     spaces: Vec<SpaceView>,
+    // Card display style for the spaces section ("standard", "editorial", "gallery", "chapter", "minimal")
+    #[serde(skip_serializing_if = "String::is_empty")]
+    card_style: String,
 }
 
 #[derive(Serialize)]
@@ -700,24 +717,30 @@ fn insert_site_scoped(ctx: &mut Context, graph: &ContentGraph, theme: &str, scop
 }
 
 /// Render the /blogs/ directory page listing all blog spaces.
-pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type != "wiki" && data.config.space_type != "notes")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/blogs/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "blog".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/blogs/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "blog".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -729,28 +752,37 @@ pub fn render_blogs_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "blogs_directory.html", &ctx)
 }
 
 /// Render the /wikis/ directory page listing all wiki spaces.
-pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "wiki")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/wikis/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "wiki".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/wikis/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "wiki".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -762,28 +794,37 @@ pub fn render_wikis_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "wikis_directory.html", &ctx)
 }
 
 /// Render the /notes/ directory page listing all notes spaces.
-pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
+pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, themes_dir: &Path) -> Result<String> {
     let theme = graph.config().theme();
     let spaces: Vec<SpaceView> = graph
         .public_spaces()
         .iter()
         .filter(|(_, data)| data.config.space_type == "notes")
-        .map(|(sub_id, data)| SpaceView {
-            name: data.config.name.clone(),
-            base_path: format!("/notes/{}", data.slug),
-            slug: data.slug.clone(),
-            description: data.config.description.clone().unwrap_or_default(),
-            post_count: graph.post_count_for_space(*sub_id),
-            space_type: "notes".to_string(),
-            latest_post: latest_post_preview(graph, *sub_id),
-            cover: data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
-            cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
-            theme: data.config.theme.clone().unwrap_or_default(),
+        .map(|(sub_id, data)| {
+            let base_path = format!("/notes/{}", data.slug);
+            SpaceView {
+                name: data.config.name.clone(),
+                base_path: base_path.clone(),
+                slug: data.slug.clone(),
+                description: data.config.description.clone().unwrap_or_default(),
+                post_count: graph.post_count_for_space(*sub_id),
+                space_type: "notes".to_string(),
+                latest_post: latest_post_preview(graph, *sub_id),
+                cover: data.config.cover.clone().unwrap_or_default(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
+                cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
+                theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
+            }
         })
         .collect();
 
@@ -795,6 +836,9 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph) -> 
     insert_site(&mut ctx, graph, theme);
     insert_nav(&mut ctx, graph);
     ctx.insert("spaces", &spaces);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "notes_directory.html", &ctx)
 }
 
@@ -863,18 +907,22 @@ fn build_spaces_list(graph: &ContentGraph) -> Vec<SpaceView> {
         .iter()
         .map(|(sub_id, data)| {
             let prefix = type_prefix(&data.config.space_type);
+            let base_path = format!("/{}/{}", prefix, data.slug);
             SpaceView {
                 name: data.config.name.clone(),
-                base_path: format!("/{}/{}", prefix, data.slug),
+                base_path: base_path.clone(),
                 slug: data.slug.clone(),
                 description: data.config.description.clone().unwrap_or_default(),
                 post_count: graph.post_count_for_space(*sub_id),
                 space_type: data.config.space_type.clone(),
                 latest_post: latest_post_preview(graph, *sub_id),
                 cover: data.config.cover.clone().unwrap_or_default(),
-                cover_display: resolve_cover_display(data.config.cover_display.as_deref(), None).to_string(),
+                cover_video: data.config.cover_video.clone().unwrap_or_default(),
                 cover_focal: data.config.cover_focal.clone().unwrap_or_default(),
                 theme: data.config.theme.clone().unwrap_or_default(),
+                card_label: data.config.card_label.clone().unwrap_or_default(),
+                accent_color: data.config.accent_color.clone().unwrap_or_default(),
+                card_visual: resolve_card_visual(&data.config, &base_path),
             }
         })
         .collect()
@@ -899,6 +947,453 @@ fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String,
         }
     }
     specs
+}
+
+/// Build the named CardSpec catalog for the home render context: loads the
+/// default home theme's `[cards.*]` TOML blocks and returns the map. The home
+/// template's uniform-style grid picks a spec from this map by the section's
+/// `card_style` key.
+///
+/// Error-tolerant in the same spirit as [`build_card_specs`]: a missing or
+/// malformed manifest returns an empty map rather than aborting the render.
+/// Load a theme's manifest plus every manifest it inherits, ordered root-first so
+/// a child theme's declarations override its parent's on merge. Cycle-guarded.
+///
+/// This is how an inheriting theme — which declares no `[cards.*]`/`[sections.*]`
+/// of its own — picks up the built-ins from its base, the same base+delta
+/// inheritance the DTCG token layers use. Without it a child-theme space resolves
+/// an empty catalog and renders its sections/cards blank.
+fn load_manifest_chain(themes_dir: &Path, theme: &str) -> Vec<ThemeManifest> {
+    let mut chain = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut current = Some(theme.to_string());
+    while let Some(name) = current {
+        if !seen.insert(name.clone()) {
+            break; // inheritance cycle — stop walking
+        }
+        let Some(manifest) = ThemeManifest::load(&themes_dir.join(&name)).ok().flatten() else {
+            break;
+        };
+        current = manifest.inherits.clone();
+        chain.push(manifest);
+    }
+    chain.reverse(); // root-first, so a child theme overrides its parent on merge
+    chain
+}
+
+fn build_card_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, CardSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.cards);
+    }
+    catalog
+}
+
+/// The theme's default card style — the cascade root a container falls back to
+/// when it sets no `card_style`. Read from `[components.cards].image_style` and
+/// validated against the catalog: a catalog key is used as-is; a legacy chrome
+/// value (none/banner/tint/cutout) or anything not in the catalog falls back to
+/// `dominant`. So the theme declares its default, but the catalog stays the
+/// single source of truth for what actually renders.
+fn theme_default_card_style(themes_dir: &Path, theme: &str) -> String {
+    let Some(manifest) = ThemeManifest::load(&themes_dir.join(theme)).ok().flatten() else {
+        return "dominant".to_string();
+    };
+    match manifest.components.get("cards").and_then(|c| c.get("image_style")) {
+        Some(key) if manifest.cards.contains_key(key) => key.clone(),
+        _ => "dominant".to_string(),
+    }
+}
+
+/// The named card styles a theme's catalog offers, for the CMS picker: every
+/// `[cards.*]` key plus whether it renders a visual body (a `visual` slot) or is
+/// text-only. The catalog is the single source of truth — the picker lists
+/// exactly these, so a theme that ships a new style is offered automatically and
+/// the render routes to it without a hardcoded mapping.
+pub fn theme_card_styles(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> {
+    build_card_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(key, spec)| {
+            let has_body = spec.slots.iter().any(|slot| slot.source == CardSource::Visual);
+            (key, has_body)
+        })
+        .collect()
+}
+
+/// One card style's `CardSpec` from the theme's `[cards.*]` catalog, or None.
+pub fn theme_card_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<CardSpec> {
+    build_card_catalog(themes_dir, theme).remove(key)
+}
+
+/// The CSS block an authored/built-in card style owns in `static/style.css`,
+/// or an empty string if the style has no marker block (e.g. an inline-only style).
+pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-card:{key} */");
+    let close = format!("/* <<< sakka-card:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+// ── Post-section style catalog (Increment 3) — the section analogue of the card
+//    catalog above. A `posts` section picks a style by `section_style`; the
+//    generic `section.html` renders the container + per-post items from the spec.
+
+/// The theme's `[sections.*]` catalog, resolved across the inheritance chain so a
+/// child theme inherits its base's built-ins (see [`load_manifest_chain`]).
+fn build_section_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, SectionSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.sections);
+    }
+    catalog
+}
+
+/// One section style's `SectionSpec` from the `[sections.*]` catalog, or None.
+pub fn theme_section_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<SectionSpec> {
+    build_section_catalog(themes_dir, theme).remove(key)
+}
+
+/// The named section styles a theme's catalog offers, for the CMS picker (every
+/// `[sections.*]` key, sorted). The catalog is the single source of truth.
+pub fn theme_section_styles(themes_dir: &Path, theme: &str) -> Vec<String> {
+    build_section_catalog(themes_dir, theme).into_keys().collect()
+}
+
+/// The CSS block a section style owns in `static/style.css` (the
+/// `/* >>> sakka-section:<key> */` block), or an empty string if none.
+pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-section:{key} */");
+    let close = format!("/* <<< sakka-section:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+/// A self-contained sample cover (an inline gradient) so preview tiles need no
+/// media fixture and every theme renders comparably.
+const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
+
+/// The sample space (`sb`) the card preview renders against. A self-contained
+/// blog space with an inline-gradient cover, so a preview needs no media fixture
+/// and every theme/style renders comparably. Shared by the catalog-style tile
+/// and the editor's ad-hoc live preview.
+fn card_preview_sample_sb() -> serde_json::Value {
+    serde_json::json!({
+        "name": "Sample Space",
+        "description": "A short tagline appears here",
+        "base_path": "/sample",
+        "space_type": "blog",
+        "card_visual": { "kind": "cover", "src": SAMPLE_CARD_COVER },
+        "card_label": "Featured",
+        "accent_color": "",
+        "post_count": 12,
+        "latest_post": { "title": "A recent post", "date": "2026-06-15" },
+    })
+}
+
+/// Wrap a rendered card into the self-contained preview page shared by the
+/// catalog-style tile and the editor's live preview.
+///
+/// Inlines the theme's source CSS (rather than linking `/static/themes/<theme>/`,
+/// which serves the BUILD OUTPUT — a freshly created or just-edited theme has no
+/// stylesheet there yet and would render unstyled), defines the `#sakka-goo`
+/// filter the `custom` style needs, and constrains/centers the `.space-grid` so
+/// the card sits at a representative width. `extra_css` is appended *after* the
+/// inlined theme CSS, so the editor can pass the in-progress card CSS and have it
+/// override any saved rules for the same style.
+/// Neutralize any `</style` sequence in CSS bound for an inline `<style>` block so
+/// it cannot close the tag and break out into markup. `\3c` is the CSS escape for
+/// `<`, so a rule still parses identically (a literal `</style>` inside a
+/// `content: "…"` string round-trips) while the HTML parser never sees `</style`.
+/// The preview inlines the theme's `style.css` + the in-progress card CSS; without
+/// this, admin-authored CSS containing `</style>` injects DOM into the same-origin
+/// preview page. The strict CSP blocks scripts, but the breakout is closed here at
+/// the source rather than leaning on CSP alone.
+fn neutralize_style_close(css: &str) -> std::borrow::Cow<'_, str> {
+    static STYLE_CLOSE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</(style)").unwrap());
+    STYLE_CLOSE_RE.replace_all(css, r"\3c/$1")
+}
+
+/// Wrap `inner_html` into a minimal self-contained preview page.
+///
+/// Used by both the card and section preview paths. Card callers pass
+/// `<div class=\"space-grid space-grid--{style}\">{card_html}</div>` as
+/// `inner_html` so the card output is byte-identical to before; section callers
+/// pass the rendered `section.html` fragment directly (it already emits its own
+/// `.section.section--<style>` container).
+///
+/// Inlines the theme's source CSS rather than linking `/static/themes/<theme>/`
+/// (which only exists after a build), defines the `#sakka-goo` filter, and
+/// constrains the `.space-grid` for card previews. `extra_css` is appended after
+/// the theme CSS so in-progress edits win.
+fn wrap_preview_page(
+    inner_html: &str,
+    style_css: &str,
+    anim_css: &str,
+    extra_css: &str,
+) -> String {
+    // The three CSS inputs are theme- or author-supplied; neutralize any `</style`
+    // before inlining so it can't close the tag. The static blocks below are
+    // engine-controlled and need no escaping.
+    let style_css = neutralize_style_close(style_css);
+    let anim_css = neutralize_style_close(anim_css);
+    let extra_css = neutralize_style_close(extra_css);
+    format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<style>{style_css}</style>\
+<style>{anim_css}</style>\
+<style>{extra_css}</style>\
+<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
+.space-grid{{display:block;width:100%}}</style></head><body>\
+<svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
+<filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
+<feGaussianBlur in=\"SourceGraphic\" stdDeviation=\"6\" result=\"b\"/>\
+<feColorMatrix in=\"b\" type=\"matrix\" values=\"1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13\" result=\"g\"/>\
+<feComposite in=\"SourceGraphic\" in2=\"g\" operator=\"atop\"/></filter></svg>\
+{inner_html}</body></html>"
+    )
+}
+
+// Keep the old name as a thin shim so the existing card callers stay unchanged.
+// Card previews still wrap the card in the `.space-grid` div; section previews
+// bypass this and call `wrap_preview_page` directly with the section fragment.
+fn wrap_card_preview_page(
+    style: &str,
+    card_html: &str,
+    style_css: &str,
+    anim_css: &str,
+    extra_css: &str,
+) -> String {
+    let inner = format!("<div class=\"space-grid space-grid--{style}\">{card_html}</div>");
+    wrap_preview_page(&inner, style_css, anim_css, extra_css)
+}
+
+/// Read a theme's source `style.css` + `card-animations.css` for inlining into a
+/// preview page. Missing files yield empty strings (an unbuilt/partial theme
+/// still previews, just without those rules).
+fn read_theme_preview_css(themes_dir: &Path, theme: &str) -> (String, String) {
+    let theme_dir = themes_dir.join(theme);
+    let style_css = std::fs::read_to_string(theme_dir.join("static/style.css")).unwrap_or_default();
+    let anim_css = std::fs::read_to_string(theme_dir.join("static/card-animations.css")).unwrap_or_default();
+    (style_css, anim_css)
+}
+
+/// Render one sample card in `style` for the CMS picker's live preview tile: the
+/// real `card.html` partial with a synthetic sample space, wrapped in a minimal
+/// self-contained page that links the theme's CSS (and inlines the goo filter
+/// the `custom` style needs). Each picker tile is an iframe of this, so a tile
+/// is exactly the card a visitor would see. `theme` must already be a validated
+/// slug (the caller's boundary); `style` is validated here against the catalog.
+pub fn render_card_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let card = build_card_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown card style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card", &card);
+    ctx.insert("sb", &card_preview_sample_sb());
+    let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_card_preview_page(style, &card_html, &style_css, &anim_css, ""))
+}
+
+/// Render the editor's live preview from an **in-progress** card: the same
+/// self-contained preview page as [`render_card_style_preview`], but driven by a
+/// caller-supplied [`CardSpec`] + raw CSS rather than the theme's saved catalog.
+///
+/// The editor POSTs the current `{spec, css}` on every (debounced) change, so the
+/// preview reflects unsaved edits — including a brand-new card that isn't on disk
+/// yet. The spec's `style` is forced to `key` so the card root carries
+/// `space-card--<key>` and the inlined CSS targets it; `card_css` is appended
+/// after the theme's saved CSS so the in-progress rules win. The theme's source
+/// `style.css`/`card-animations.css` are still inlined underneath so the card
+/// inherits the theme's base look while the editor overrides the per-style block.
+///
+/// `theme` and `key` must already be validated slugs (the caller's boundary);
+/// `CardSpec` deserialization enforces the source/region/effect allowlists.
+pub fn render_card_preview_adhoc(
+    themes_dir: &Path,
+    theme: &str,
+    key: &str,
+    spec: &CardSpec,
+    card_css: &str,
+) -> Result<String> {
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    // Force the style hook to the live key so the rendered card root is
+    // `space-card--<key>` and the in-progress CSS (which targets that selector)
+    // applies — independent of whatever `style` the editor happened to send.
+    let mut card = spec.clone();
+    card.style = key.to_string();
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card", &card);
+    ctx.insert("sb", &card_preview_sample_sb());
+    let card_html = engine.render(theme, "partials/cards/card.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    // Append the in-progress card CSS after the theme's saved CSS so it overrides
+    // any saved `.space-card--<key>` rules for the same style.
+    Ok(wrap_card_preview_page(key, &card_html, &style_css, &anim_css, card_css))
+}
+
+// ── Section preview (the section analogue of the card preview above) ─────────
+
+/// 2–3 self-contained sample posts for the section preview: no media fixture
+/// required — the cover is an inline gradient, so every theme renders comparably.
+fn section_preview_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "url": "/b/blog/hello-world/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Hello World",
+            "summary": "A short summary of the first sample post.",
+            "tags": ["rust", "web"],
+            "date": "2026-06-15",
+            "read_time": 3,
+            "space_name": "Sample Blog",
+        },
+        {
+            "url": "/b/blog/second-post/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Second Post",
+            "summary": "Another short summary for the section layout.",
+            "tags": ["design"],
+            "date": "2026-06-10",
+            "read_time": 5,
+            "space_name": "Sample Blog",
+        },
+        {
+            "url": "/b/blog/third-post/",
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Third Post",
+            "summary": "A third sample entry so the grid has something to wrap.",
+            "tags": ["css"],
+            "date": "2026-06-01",
+            "read_time": 2,
+            "space_name": "Sample Blog",
+        },
+    ])
+}
+
+/// Render one sample section in `style` for the CMS picker's live preview tile:
+/// the real `section.html` partial with synthetic sample posts, wrapped in a
+/// minimal self-contained page. Each picker tile is an iframe of this, so a tile
+/// shows exactly what a visitor would see. `theme` and `style` must already be
+/// validated slugs (the caller's boundary); `style` is validated here against the
+/// catalog.
+pub fn render_section_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let section_spec = build_section_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown section style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    let slots = serde_json::to_value(&section_spec.slots)?;
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("section", &serde_json::json!({
+        "style": section_spec.style,
+        "slots": slots,
+        "posts": section_preview_sample(),
+    }));
+    let section_html = engine.render(theme, "partials/section.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&section_html, &style_css, &anim_css, ""))
+}
+
+/// Render the editor's live preview from an **in-progress** section: the same
+/// self-contained preview page as [`render_section_style_preview`], but driven by
+/// a caller-supplied [`SectionSpec`] + raw CSS rather than the theme's saved
+/// catalog.
+///
+/// The spec's `style` is forced to `key` so the section container carries
+/// `section--<key>` and the inlined CSS targets it; `section_css` is appended
+/// after the theme's saved CSS so in-progress rules win. `theme` and `key` must
+/// already be validated slugs (the caller's boundary); `SectionSpec`
+/// deserialization enforces the source/region/effect allowlists.
+pub fn render_section_preview_adhoc(
+    themes_dir: &Path,
+    theme: &str,
+    key: &str,
+    spec: &SectionSpec,
+    section_css: &str,
+) -> Result<String> {
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    // Force the style hook to the live key so the container is `section--<key>`
+    // and the in-progress CSS (which targets that selector) applies.
+    let mut section = spec.clone();
+    section.style = key.to_string();
+
+    let slots = serde_json::to_value(&section.slots)?;
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("section", &serde_json::json!({
+        "style": section.style,
+        "slots": slots,
+        "posts": section_preview_sample(),
+    }));
+    let section_html = engine.render(theme, "partials/section.html", &ctx)?;
+
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    // Append the in-progress section CSS after the theme's saved CSS so it
+    // overrides any saved `.section--<key>` rules for the same style.
+    Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
+}
+
+/// Render the home page's spaces section for the theme editor's live preview: the
+/// real `home_spaces.html` partial against a fixed set of sample spaces and the
+/// theme's catalog, so the preview's space cards are byte-identical to what the
+/// production home emits — there is no hand-written fixture left to drift. Returns
+/// just the `<section class="home-spaces">` fragment, spliced into the preview page
+/// by the CMS. The sample spaces carry no cover (`kind: "none"`), so each renders
+/// the theme-skinned nameplate — what a freshly created space shows. `theme` must
+/// already be a validated slug (the caller's boundary).
+pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<String> {
+    let catalog = build_card_catalog(themes_dir, theme);
+    let default_style = theme_default_card_style(themes_dir, theme);
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+
+    let sample = |name: &str, tagline: &str, space_type: &str, slug: &str, count: u64| {
+        serde_json::json!({
+            "name": name,
+            "slug": slug,
+            "description": tagline,
+            "base_path": format!("/{slug}"),
+            "space_type": space_type,
+            "theme": "",
+            "card_visual": { "kind": "none" },
+            "card_label": "",
+            "accent_color": "",
+            "post_count": count,
+            "latest_post": { "title": "A recent post", "date": "Mar 15, 2026" },
+        })
+    };
+    let spaces = vec![
+        sample("Blog", "Thoughts on technology and design", "blog", "blog", 12),
+        sample("Knowledge Base", "Documentation and guides", "wiki", "wiki", 24),
+        sample("Field Notes", "Short-form notes and links", "notes", "notes", 8),
+    ];
+
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("card_style_default", &default_style);
+    ctx.insert("catalog", &catalog);
+    // No per-theme [card] overrides in the sample (sb.theme is empty), so every
+    // card resolves through the container's chosen catalog style.
+    ctx.insert("card_specs", &serde_json::json!({}));
+    ctx.insert("section", &serde_json::json!({
+        "card_style": "",
+        "spaces": spaces,
+    }));
+
+    engine.render(theme, "partials/home_spaces.html", &ctx)
 }
 
 fn resolve_home_sections(
@@ -934,6 +1429,7 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: vec![],
+                    card_style: String::new(),
                 }),
                 "recent_posts" => {
                     let count = sec.get("count")
@@ -972,6 +1468,7 @@ fn resolve_home_sections(
                         body: None,
                         posts,
                         spaces: vec![],
+                        card_style: String::new(),
                     })
                 }
                 "featured_posts" => {
@@ -1001,6 +1498,7 @@ fn resolve_home_sections(
                         body: None,
                         posts,
                         spaces: vec![],
+                        card_style: String::new(),
                     })
                 }
                 "spaces" => Some(HomeSectionView {
@@ -1017,6 +1515,11 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: build_spaces_list(graph),
+                    card_style: sec.get("card_style")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| crate::content::space::CARD_STYLES.contains(s))
+                        .unwrap_or("standard")
+                        .to_string(),
                 }),
                 "text" => Some(HomeSectionView {
                     section_type,
@@ -1032,6 +1535,7 @@ fn resolve_home_sections(
                     body: sec.get("body").and_then(|v| v.as_str()).map(String::from),
                     posts: vec![],
                     spaces: vec![],
+                    card_style: String::new(),
                 }),
                 _ => None,
             }
@@ -1039,21 +1543,14 @@ fn resolve_home_sections(
         .collect()
 }
 
+/// Render the homepage. Always the production `home.html` template — the
+/// server-side Portal preview renders this same entry point so a preview is
+/// exactly what visitors see.
 pub fn render_home(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     themes_dir: &Path,
     sections_json: &str,
-) -> Result<String> {
-    render_home_with_template(engine, graph, themes_dir, sections_json, "home.html")
-}
-
-pub fn render_home_with_template(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-    template: &str,
 ) -> Result<String> {
     let theme = graph.config().home_theme();
     let mut ctx = Context::new();
@@ -1067,12 +1564,19 @@ pub fn render_home_with_template(
     // Per-theme card data — the generic hub-card partial reads card_specs[theme]
     // so the identity-card dispatch carries no theme-name branches.
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
-    engine.render(theme, template, &ctx)
+    // Named CardSpec catalog — the home grid's uniform-style section reads
+    // catalog[section.card_style] to render every un-themed space.
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    // The cascade root: a section with no card_style falls back to the theme's
+    // declared default (home_spaces resolves it).
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    engine.render(theme, "home.html", &ctx)
 }
 
 pub fn render_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     space: SpaceId,
 ) -> Result<String> {
     let space_type = graph.space(space).config.space_type.clone();
@@ -1083,7 +1587,7 @@ pub fn render_space_index(
         "notes" if engine.has_template(theme_for_space(graph, space), "notes_index.html") => {
             render_notes_index(engine, graph, space)
         }
-        _ => render_blog_space_index(engine, graph, space),
+        _ => render_blog_space_index(engine, graph, themes_dir, space),
     }
 }
 
@@ -1099,11 +1603,54 @@ fn toml_props_to_json(
         .collect()
 }
 
+/// Resolve a post-section's display style against the theme's `[sections.*]`
+/// catalog. A `posts` section takes its arrangement straight from the
+/// `section_style` prop (any catalog style — a built-in or an authored one). A
+/// legacy `post_<arr>` section maps to the matching built-in `[sections.<arr>]`
+/// with **no data migration**, unless a `section_style` prop overrides it.
+/// `masthead` has no style (it keeps its bespoke banner). An unknown or missing
+/// style falls back to `grid`, then to any available style, so a renamed style
+/// never blanks a section. Returns `(style_key, item_slots)`, or `None` for
+/// masthead / an empty catalog.
+///
+/// Resolves the *skin* only; the post *count* comes from [`section_post_demand`]
+/// (`limit` or all for a `posts` section). The feature/sidebar split of hero/lead
+/// is pure CSS (`:first-child`), so the count is simply how many posts to show.
+fn resolve_section_style(
+    section_type: &str,
+    props: &HashMap<String, toml::Value>,
+    catalog: &BTreeMap<String, SectionSpec>,
+) -> Option<(String, Vec<SectionSlot>)> {
+    if section_type == "masthead" {
+        return None;
+    }
+    let requested = props
+        .get("section_style")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| section_type.strip_prefix("post_").map(str::to_string))
+        .unwrap_or_else(|| section_type.to_string());
+    let key = if catalog.contains_key(&requested) {
+        requested
+    } else if catalog.contains_key("grid") {
+        "grid".to_string()
+    } else {
+        catalog.keys().next().cloned()?
+    };
+    let slots = catalog.get(&key).map(|s| s.slots.clone()).unwrap_or_default();
+    Some((key, slots))
+}
+
 /// Allocate posts across sections from a shared pool.
 /// Each section consumes posts sequentially; earlier sections get first pick.
+/// `catalog` is the theme's `[sections.*]` set, used to resolve each
+/// post-collection section's display style + item slots (see
+/// [`resolve_section_style`]).
 fn allocate_posts_to_sections(
     sections: &[crate::content::space::Section],
     mut posts: Vec<PostView>,
+    catalog: &BTreeMap<String, SectionSpec>,
 ) -> Vec<SectionView> {
     sections
         .iter()
@@ -1117,10 +1664,16 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
+            let (style, slots) = match resolve_section_style(&sec.section_type, &sec.props, catalog) {
+                Some((s, sl)) => (Some(s), sl),
+                None => (None, Vec::new()),
+            };
             SectionView {
                 section_type: sec.section_type.clone(),
                 posts: allocated,
                 props: toml_props_to_json(&sec.props),
+                style,
+                slots,
             }
         })
         .collect()
@@ -1129,6 +1682,7 @@ fn allocate_posts_to_sections(
 fn render_blog_space_index(
     engine: &TemplateEngine,
     graph: &ContentGraph,
+    themes_dir: &Path,
     space: SpaceId,
 ) -> Result<String> {
     let theme = theme_for_space(graph, space);
@@ -1141,20 +1695,24 @@ fn render_blog_space_index(
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
     let prefix = type_prefix(&space_data.config.space_type);
+    let base_path = format!("/{}/{}", prefix, space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/{}/{}", prefix, space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
     ctx.insert(
@@ -1185,8 +1743,11 @@ fn render_blog_space_index(
         .collect();
     sort_sticky_then_date(&mut posts);
 
-    // Allocate posts across sections
-    let section_views = allocate_posts_to_sections(&sections, posts);
+    // Allocate posts across sections, resolving each post-collection section's
+    // display style + item slots from the theme's [sections.*] catalog so they
+    // render through the generic partials/section.html.
+    let section_catalog = build_section_catalog(themes_dir, &theme);
+    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog);
     ctx.insert("sections", &section_views);
 
     // Admin bar: link to space editor
@@ -1228,20 +1789,24 @@ fn render_wiki_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
+    let base_path = format!("/wikis/{}", space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/wikis/{}", space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
     ctx.insert("pages", &pages);
@@ -1331,20 +1896,24 @@ fn render_notes_index(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&space_data.slug));
     insert_nav(&mut ctx, graph);
+    let base_path = format!("/notes/{}", space_data.slug);
     ctx.insert(
         "space",
         &SpaceView {
             name: space_data.config.name.clone(),
-            base_path: format!("/notes/{}", space_data.slug),
+            base_path: base_path.clone(),
             slug: space_data.slug.clone(),
             description: space_data.config.description.clone().unwrap_or_default(),
             post_count: graph.post_count_for_space(space),
             space_type: space_data.config.space_type.clone(),
             latest_post: latest_post_preview(graph, space),
             cover: space_data.config.cover.clone().unwrap_or_default(),
-            cover_display: resolve_cover_display(space_data.config.cover_display.as_deref(), None).to_string(),
+            cover_video: space_data.config.cover_video.clone().unwrap_or_default(),
             cover_focal: space_data.config.cover_focal.clone().unwrap_or_default(),
             theme: space_data.config.theme.clone().unwrap_or_default(),
+            card_label: space_data.config.card_label.clone().unwrap_or_default(),
+            accent_color: space_data.config.accent_color.clone().unwrap_or_default(),
+            card_visual: resolve_card_visual(&space_data.config, &base_path),
         },
     );
 
@@ -1872,7 +2441,7 @@ mod tests {
         }
     }
 
-    fn make_posts(n: usize) -> Vec<PostView> {
+    pub(super) fn make_posts(n: usize) -> Vec<PostView> {
         (0..n).map(|i| dummy_post(&format!("Post {}", i))).collect()
     }
 
@@ -1880,9 +2449,9 @@ mod tests {
     fn allocate_cards_gets_all_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("cards");
-        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 1);
-        assert_eq!(views[0].section_type, "post_grid");
+        assert_eq!(views[0].section_type, "posts");
         assert_eq!(views[0].posts.len(), 10);
     }
 
@@ -1890,33 +2459,33 @@ mod tests {
     fn allocate_magazine_splits_hero_and_grid() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(10));
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
         assert_eq!(views.len(), 2);
-        assert_eq!(views[0].section_type, "post_hero");
-        assert_eq!(views[0].posts.len(), 4); // 1 hero + 3 sidebar
-        assert_eq!(views[1].section_type, "post_grid");
-        assert_eq!(views[1].posts.len(), 6); // remaining
+        assert_eq!(views[0].section_type, "posts"); // hero style, limit 4
+        assert_eq!(views[0].posts.len(), 4);
+        assert_eq!(views[1].section_type, "posts"); // grid style, the rest
+        assert_eq!(views[1].posts.len(), 6);
     }
 
     #[test]
     fn allocate_broadsheet_three_sections() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, make_posts(12));
+        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default());
         assert_eq!(views.len(), 3);
         assert_eq!(views[0].section_type, "masthead");
         assert_eq!(views[0].posts.len(), 0);
-        assert_eq!(views[1].section_type, "post_lead");
-        assert_eq!(views[1].posts.len(), 5); // 1 lead + 4 sidebar
-        assert_eq!(views[2].section_type, "post_columns");
-        assert_eq!(views[2].posts.len(), 7); // remaining
+        assert_eq!(views[1].section_type, "posts"); // lead style, limit 5
+        assert_eq!(views[1].posts.len(), 5);
+        assert_eq!(views[2].section_type, "posts"); // columns style, the rest
+        assert_eq!(views[2].posts.len(), 7);
     }
 
     #[test]
     fn allocate_fewer_posts_than_demand() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(2));
+        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default());
         // Hero wants 4 but only 2 available
         assert_eq!(views[0].posts.len(), 2);
         // Grid gets nothing
@@ -1927,7 +2496,7 @@ mod tests {
     fn allocate_empty_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, Vec::new());
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default());
         assert_eq!(views[0].posts.len(), 0);
         assert_eq!(views[1].posts.len(), 0);
         assert_eq!(views[2].posts.len(), 0);
@@ -1938,7 +2507,7 @@ mod tests {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
         let posts = make_posts(8);
-        let views = allocate_posts_to_sections(&sections, posts);
+        let views = allocate_posts_to_sections(&sections, posts, &Default::default());
         // Hero gets first 4, grid gets next 4
         assert_eq!(views[0].posts[0].title, "Post 0");
         assert_eq!(views[0].posts[3].title, "Post 3");
@@ -2095,9 +2664,12 @@ mod tests {
             space_type: "blog".into(),
             latest_post: None,
             cover: String::new(),
-            cover_display: "dominant".into(),
+            cover_video: String::new(),
             cover_focal: String::new(),
             theme: "terminal".into(),
+            card_label: String::new(),
+            accent_color: String::new(),
+            card_visual: CardVisual::Og { src: "/b/kernel/og-image.png".into() },
         };
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["theme"], "terminal");
@@ -2437,7 +3009,7 @@ mod scope_threading_tests {
     fn space_pages_request_their_space_scope() {
         let graph = build_test_graph();
         let space = anime_space(&graph);
-        let out = render_space_index(&scaffold_engine(), &graph, space).expect("render space index");
+        let out = render_space_index(&scaffold_engine(), &graph, &scaffold_themes_dir(), space).expect("render space index");
         let link = token_link(&out);
         assert!(
             link.contains("scope=space.anime"),
@@ -2447,13 +3019,432 @@ mod scope_threading_tests {
     }
 
     #[test]
+    fn post_sections_resolve_style_from_catalog() {
+        use crate::content::space::Section;
+        let catalog = build_section_catalog(&scaffold_themes_dir(), "vanilla-base");
+        let none = HashMap::new();
+
+        // A legacy `post_<arr>` type maps to the matching built-in [sections.<arr>]
+        // with no data migration; the resolved style carries its item slots.
+        let (style, slots) = resolve_section_style("post_editorial", &none, &catalog).unwrap();
+        assert_eq!(style, "editorial");
+        assert!(!slots.is_empty(), "resolved style carries its item slots");
+        assert_eq!(resolve_section_style("post_grid", &none, &catalog).unwrap().0, "grid");
+
+        // An explicit `section_style` prop overrides the arrangement (forward path).
+        let mut over = HashMap::new();
+        over.insert("section_style".to_string(), toml::Value::String("list".into()));
+        assert_eq!(resolve_section_style("post_grid", &over, &catalog).unwrap().0, "list");
+
+        // An unknown style falls back to grid; masthead stays styleless.
+        assert_eq!(resolve_section_style("post_nope", &none, &catalog).unwrap().0, "grid");
+        assert!(resolve_section_style("masthead", &none, &catalog).is_none());
+
+        // The collapsed `posts` type takes its arrangement straight from
+        // section_style; an unset style falls back to grid.
+        let mut posts = HashMap::new();
+        posts.insert("section_style".to_string(), toml::Value::String("editorial".into()));
+        let (pstyle, pslots) = resolve_section_style("posts", &posts, &catalog).unwrap();
+        assert_eq!(pstyle, "editorial");
+        assert!(!pslots.is_empty());
+        assert_eq!(resolve_section_style("posts", &none, &catalog).unwrap().0, "grid");
+
+        // Threaded into the view: masthead keeps its bespoke banner (no style), a
+        // post section carries style + slots so partials/section.html can render it.
+        let sections = vec![
+            Section { section_type: "masthead".into(), props: HashMap::new() },
+            Section { section_type: "post_lead".into(), props: HashMap::new() },
+        ];
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog);
+        assert_eq!(views[0].style, None);
+        assert_eq!(views[1].style.as_deref(), Some("lead"));
+        assert!(!views[1].slots.is_empty());
+    }
+
+    #[test]
+    fn many_posts_sections_each_get_their_style_and_share() {
+        use crate::content::space::Section;
+        // A page can stack several `posts` sections, each a different arrangement
+        // with its own `limit`. They drain the post pool in order, so a later
+        // section must still receive its share — the regression guard against a
+        // collapse that starves everything after the first one or two sections.
+        let catalog = build_section_catalog(&scaffold_themes_dir(), "vanilla-base");
+        let posts_section = |style: &str, limit: i64| Section {
+            section_type: "posts".into(),
+            props: HashMap::from([
+                ("section_style".to_string(), toml::Value::String(style.into())),
+                ("limit".to_string(), toml::Value::Integer(limit)),
+            ]),
+        };
+        let sections = vec![
+            posts_section("lead", 3),
+            posts_section("columns", 3),
+            posts_section("masonry", 3),
+            posts_section("list", 4),
+            posts_section("grid", 4),
+        ];
+        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog);
+
+        assert_eq!(views.len(), 5);
+        let expected: [(&str, usize); 5] = [
+            ("lead", 3),
+            ("columns", 3),
+            ("masonry", 3),
+            ("list", 4),
+            ("grid", 4),
+        ];
+        for (view, (style, count)) in views.iter().zip(expected) {
+            assert_eq!(view.style.as_deref(), Some(style), "section style");
+            assert_eq!(view.posts.len(), count, "{style} post count");
+            assert!(!view.slots.is_empty(), "{style} carries item slots");
+        }
+        // The last section (grid) gets the 17th..=20th posts, proving the
+        // sequential drain reaches the tail rather than running dry early.
+        assert_eq!(views[4].posts[0].title, "Post 13");
+        assert_eq!(views[4].posts[3].title, "Post 16");
+    }
+
+    #[test]
+    fn child_theme_inherits_the_section_catalog() {
+        // editorial inherits vanilla-base and declares no [sections.*] of its own.
+        // Without resolving the inheritance chain its catalog would be empty, so
+        // resolve_section_style would return None and every section on an editorial
+        // space would render blank. The catalog must carry the inherited built-ins.
+        let themes_dir = scaffold_themes_dir();
+        let catalog = build_section_catalog(&themes_dir, "editorial");
+        assert!(
+            catalog.contains_key("grid") && catalog.contains_key("editorial"),
+            "child theme 'editorial' must inherit vanilla-base's [sections.*]; got {:?}",
+            catalog.keys().collect::<Vec<_>>(),
+        );
+        // ...and a post_<arr> section resolves a real style + slots on the child theme.
+        let (style, slots) = resolve_section_style("post_lead", &HashMap::new(), &catalog).unwrap();
+        assert_eq!(style, "lead");
+        assert!(!slots.is_empty());
+    }
+
+    #[test]
+    fn space_index_dispatches_post_sections_through_section_html() {
+        // A scaffold blog space renders its post collection via partials/section.html
+        // (the `.section--<style>` hook), not a bespoke section_post_*.html.
+        let graph = build_test_graph();
+        let space = anime_space(&graph);
+        let out = render_space_index(&scaffold_engine(), &graph, &scaffold_themes_dir(), space)
+            .expect("render space index");
+        assert!(
+            out.contains("section section--"),
+            "a post section must render the generic .section--<style> container",
+        );
+    }
+
+    #[test]
     fn directory_pages_request_default_scope() {
         let graph = build_test_graph();
         // The /blogs/ directory lists every blog space — it belongs to no single
         // space, so it stays on the site-wide default scope.
-        let out = render_blogs_directory(&scaffold_engine(), &graph).expect("render blogs directory");
+        let out = render_blogs_directory(&scaffold_engine(), &graph, &scaffold_themes_dir()).expect("render blogs directory");
         let link = token_link(&out);
         assert!(link.contains("scope=default"), "site-wide directory should request the default scope; got `{link}`");
         assert!(out.contains(r#"data-scope="default""#), "<body> should carry the default scope");
+    }
+
+    #[test]
+    fn build_card_catalog_returns_vanilla_base_entries() {
+        // vanilla-base/theme.toml ships the named [cards.*] catalog; verify
+        // build_card_catalog loads and returns every entry (incl. the goo custom).
+        let themes_dir = scaffold_themes_dir();
+        let catalog = build_card_catalog(&themes_dir, "vanilla-base");
+        for key in ["chapter", "glass", "dominant", "minimal", "custom"] {
+            assert!(
+                catalog.contains_key(key),
+                "vanilla-base catalog must contain '{key}'; keys present: {:?}",
+                catalog.keys().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn editorial_section_built_in_renders_via_the_generic_partial() {
+        use tera::Context;
+        let themes_dir = scaffold_themes_dir();
+        // The built-in is in the [sections.*] catalog and owns a CSS block.
+        let spec = theme_section_spec(&themes_dir, "vanilla-base", "editorial")
+            .expect("editorial section is in the catalog");
+        assert_eq!(spec.style, "editorial");
+        assert!(
+            read_section_css(&themes_dir, "vanilla-base", "editorial").contains(".section--editorial"),
+            "editorial owns a sakka-section CSS block keyed to .section--editorial",
+        );
+        // Render the ONE generic partial with the spec + a sample post — the proof
+        // that the card model carries a real arrangement with no bespoke partial.
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).unwrap();
+        let slots = serde_json::to_value(&spec.slots).unwrap();
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "style": spec.style,
+            "slots": slots,
+            "posts": [{
+                "url": "/b/blog/hello/", "cover": "/media/c.jpg", "title": "Hello World",
+                "summary": "A first post.", "tags": ["rust", "web"], "date": "2026-06-17",
+                "read_time": 3, "space_name": "Blog",
+            }],
+        }));
+        let html = engine.render("vanilla-base", "partials/section.html", &ctx).unwrap();
+        assert!(html.contains("section--editorial"), "container carries the style hook");
+        assert!(html.contains("class=\"section-item\""), "one item per post");
+        assert!(html.contains("Hello World") && html.contains("item-title"), "title slot");
+        assert!(html.contains("rust") && html.contains("item-eyebrow"), "first tag -> kicker");
+        assert!(html.contains("A first post.") && html.contains("item-desc"), "summary slot");
+        // The cover slot renders the post media (Tera autoescapes the `/` in the
+        // src to &#x2F;, same as card.html — assert the class + the filename).
+        assert!(html.contains("item-media") && html.contains("c.jpg"), "cover media");
+    }
+
+    #[test]
+    fn builtin_sections_round_trip_through_the_generic_partial() {
+        use tera::Context;
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).unwrap();
+        // Every built-in [sections.*] arrangement must be in the catalog, own a
+        // `.section--<key>` CSS block, and surface the post fields through the ONE
+        // generic partials/section.html — no bespoke section_post_*.html. This list
+        // grows as arrangements migrate; a missing CSS block or catalog entry, or a
+        // partial that drops a slot, fails here.
+        for key in ["editorial", "grid", "list", "masonry", "columns", "hero", "lead"] {
+            let spec = theme_section_spec(&themes_dir, "vanilla-base", key)
+                .unwrap_or_else(|| panic!("section '{key}' is in the catalog"));
+            assert_eq!(spec.style, key, "{key}: spec.style is forced to the key");
+            assert!(
+                read_section_css(&themes_dir, "vanilla-base", key)
+                    .contains(&format!(".section--{key}")),
+                "{key}: owns a sakka-section CSS block keyed to .section--{key}",
+            );
+            let mut ctx = Context::new();
+            ctx.insert("section", &serde_json::json!({
+                "style": spec.style,
+                "slots": serde_json::to_value(&spec.slots).unwrap(),
+                "posts": [{
+                    "url": "/b/blog/hello/", "cover": "/media/c.jpg", "title": "Hello World",
+                    "summary": "A first post.", "tags": ["rust", "web"], "date": "2026-06-17",
+                    "read_time": 3, "space_name": "Blog",
+                }],
+            }));
+            let html = engine
+                .render("vanilla-base", "partials/section.html", &ctx)
+                .unwrap();
+            assert!(html.contains(&format!("section--{key}")), "{key}: container style hook");
+            assert!(html.contains("class=\"section-item\""), "{key}: one item per post");
+            assert!(
+                html.contains("Hello World") && html.contains("item-title"),
+                "{key}: title slot renders",
+            );
+        }
+    }
+
+    #[test]
+    fn theme_card_styles_lists_the_catalog_with_body_flags() {
+        let styles: std::collections::HashMap<_, _> =
+            theme_card_styles(&scaffold_themes_dir(), "vanilla-base").into_iter().collect();
+        // The picker is offered every catalog key — no hardcoded list.
+        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+            assert!(
+                styles.contains_key(key),
+                "card styles must include '{key}'; got {:?}",
+                styles.keys().collect::<Vec<_>>()
+            );
+        }
+        // `minimal` is text-only (no `visual` slot); the others render the face.
+        assert_eq!(styles.get("minimal"), Some(&false), "minimal has no body");
+        assert_eq!(styles.get("dominant"), Some(&true), "dominant renders the face");
+        assert_eq!(styles.get("chapter"), Some(&true), "chapter renders the face");
+    }
+
+    #[test]
+    fn render_card_style_preview_emits_the_styled_card() {
+        let html = render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "dominant")
+            .expect("dominant preview renders");
+        assert!(html.contains("space-card--dominant"), "preview carries the style class");
+        // The preview INLINES the theme's source CSS (no external /static link), so a
+        // not-yet-built / just-edited theme still styles correctly. The class appears
+        // both on the card element and in the inlined rules.
+        assert!(!html.contains("/static/themes/"), "preview is self-contained (no static link)");
+        assert!(
+            html.matches("space-card--dominant").count() > 1,
+            "the inlined CSS rules are present alongside the card element",
+        );
+        assert!(html.contains("Sample Space"), "preview renders the sample card content");
+        // An unknown style errors rather than rendering a blank or wrong card.
+        assert!(render_card_style_preview(&scaffold_themes_dir(), "vanilla-base", "nope").is_err());
+    }
+
+    #[test]
+    fn render_card_preview_adhoc_uses_given_spec_and_inlines_css() {
+        use crate::render::manifest::{CardSlot, CardRegion, CardSource, CardSpec};
+        // An ad-hoc spec the catalog does NOT contain (key "wip"), so the preview
+        // can only render from the supplied spec — not a saved catalog entry.
+        let spec = CardSpec {
+            style: "ignored".to_string(),
+            corners: false,
+            divider: false,
+            slots: vec![
+                CardSlot { region: CardRegion::Title, source: CardSource::Name, effect: None },
+                CardSlot { region: CardRegion::Body, source: CardSource::Visual, effect: None },
+            ],
+        };
+        let distinctive = ".space-card--wip{outline:7px dashed #ff00aa}";
+        let html = render_card_preview_adhoc(&scaffold_themes_dir(), "vanilla-base", "wip", &spec, distinctive)
+            .expect("ad-hoc preview renders");
+
+        // The card root carries the live key, regardless of the spec's `style`.
+        assert!(html.contains("space-card--wip"), "card root uses the live key, not spec.style");
+        assert!(!html.contains("space-card--ignored"), "spec.style is overridden by the key");
+        // The in-progress CSS is inlined verbatim so the live edit styles the card.
+        assert!(html.contains(distinctive), "the given card CSS is inlined into the preview");
+        // The sample content + theme CSS are present (same self-contained page).
+        assert!(html.contains("Sample Space"), "renders the sample card content");
+        assert!(!html.contains("/static/themes/"), "self-contained (no external static link)");
+        // The goo filter is present for the `custom`-style effect path.
+        assert!(html.contains("id=\"sakka-goo\""), "the goo SVG filter is defined");
+    }
+
+    #[test]
+    fn preview_neutralizes_style_close_breakout() {
+        // CSS containing `</style>` must not close the inline <style> block and
+        // break out into markup in the same-origin preview page. The `<` is
+        // CSS-escaped so the HTML parser never sees `</style`.
+        let evil = ".x{}</style><img src=x onerror=alert(1)>";
+        let page = wrap_card_preview_page("x", "<div></div>", evil, "", "");
+        assert!(!page.contains("</style><img"), "the breakout payload must be neutralized");
+        assert!(page.contains(r"\3c/style><img"), "the < is CSS-escaped (\\3c) so the tag can't close");
+        // A different case still neutralizes (the match is case-insensitive).
+        let upper = wrap_card_preview_page("x", "", "</STYLE><b>", "", "");
+        assert!(!upper.contains("</STYLE><b>"));
+    }
+
+    #[test]
+    fn render_section_preview_adhoc_uses_given_spec_and_inlines_css() {
+        use crate::render::manifest::{CardRegion, PostSource, SectionSlot, SectionSpec};
+        // An ad-hoc spec the catalog does NOT contain (key "wip-section"), so the
+        // preview can only render from the supplied spec — not a saved catalog entry.
+        let spec = SectionSpec {
+            style: "ignored".to_string(),
+            slots: vec![
+                SectionSlot { region: CardRegion::Title, source: PostSource::Title, effect: None },
+                SectionSlot { region: CardRegion::Eyebrow, source: PostSource::Tags, effect: None },
+            ],
+        };
+        let distinctive = ".section--wip-section{outline:7px dashed #ff00aa}";
+        let html = render_section_preview_adhoc(
+            &scaffold_themes_dir(), "vanilla-base", "wip-section", &spec, distinctive,
+        )
+        .expect("ad-hoc section preview renders");
+
+        // The section container carries the live key, regardless of spec.style.
+        assert!(
+            html.contains("section--wip-section"),
+            "section container uses the live key, not spec.style; html: {}",
+            &html[..html.len().min(500)]
+        );
+        assert!(
+            !html.contains("section--ignored"),
+            "spec.style is overridden by the key"
+        );
+        // The in-progress CSS is inlined so the live edit styles the section.
+        assert!(html.contains(distinctive), "the given section CSS is inlined into the preview");
+        // Tera autoescapes '/' to '&#x2F;' in attribute values; assert the
+        // filename fragment rather than the raw URL string.
+        let has_title = html.contains("Hello World") || html.contains("item-title");
+        assert!(has_title, "renders a sample post title or its item-title slot");
+        // The preview is self-contained — no links to the static build output.
+        assert!(!html.contains("/static/themes/"), "self-contained (no external static link)");
+        // The goo filter is defined for styles that use the goo effect.
+        assert!(html.contains("id=\"sakka-goo\""), "the goo SVG filter is defined");
+    }
+
+    #[test]
+    fn render_home_spaces_preview_emits_faithful_cards() {
+        // The theme editor's home preview seeds its space cards from this — the
+        // real home_spaces.html partial against sample data — so they are
+        // byte-identical to production. The hand-written fixture that drifted
+        // (using retired .space-card-header / .space-card-desc classes) is gone.
+        let html = render_home_spaces_preview(&scaffold_themes_dir(), "vanilla-base")
+            .expect("home-spaces preview renders");
+        let def = theme_default_card_style(&scaffold_themes_dir(), "vanilla-base");
+        assert!(html.contains("home-spaces"), "carries the real section wrapper");
+        assert!(
+            html.contains(&format!("space-grid--{def}")),
+            "grid uses the theme's default card style",
+        );
+        assert!(
+            html.contains(&format!("space-card--{def}")),
+            "cards render through the universal partial in the default style",
+        );
+        assert!(html.contains("card-body"), "universal card body present");
+        assert!(html.contains("card-nameplate"), "no-cover sample shows the nameplate");
+        assert!(html.contains("Knowledge Base"), "sample spaces render");
+        // The retired hand-fixture classes must never reappear.
+        assert!(!html.contains("space-card-header"), "no retired header class");
+        assert!(!html.contains("space-card-desc"), "no retired desc class");
+    }
+
+    #[test]
+    fn theme_default_card_style_reads_image_style_validated() {
+        // vanilla-base declares [components.cards] image_style = "dominant", a catalog key.
+        assert_eq!(theme_default_card_style(&scaffold_themes_dir(), "vanilla-base"), "dominant");
+        // An unknown theme (no manifest) falls back to dominant.
+        assert_eq!(theme_default_card_style(&scaffold_themes_dir(), "does-not-exist"), "dominant");
+    }
+
+    #[test]
+    fn home_grid_card_style_is_catalog_driven() {
+        let graph = build_test_graph();
+        let render = |sections: &str| {
+            render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+                .expect("home renders")
+        };
+        // The grid wrapper carries the resolved style (set before the per-space
+        // loop), so these are independent of any space's own theme.
+
+        // No card_style → the theme's declared default (vanilla-base = dominant).
+        assert!(
+            render(r#"[{"type":"spaces"}]"#).contains("space-grid--dominant"),
+            "no card_style falls back to the theme default",
+        );
+        // A catalog key renders directly — the whole point: no per-style branch.
+        assert!(
+            render(r#"[{"type":"spaces","card_style":"chapter"}]"#).contains("space-grid--chapter"),
+            "a catalog key renders directly",
+        );
+        // Legacy alias: the old `gallery` value maps to the glass catalog entry.
+        let g = render(r#"[{"type":"spaces","card_style":"gallery"}]"#);
+        assert!(g.contains("space-grid--glass"), "legacy gallery aliases to glass");
+        assert!(!g.contains("space-grid--gallery"), "the legacy class is not emitted");
+        // An unknown style → the default, not a dead class or a 500.
+        let u = render(r#"[{"type":"spaces","card_style":"nope"}]"#);
+        assert!(u.contains("space-grid--dominant"), "unknown style falls back to the default");
+        assert!(!u.contains("space-grid--nope"), "the unknown class is not emitted");
+    }
+
+    #[test]
+    fn builtin_card_styles_are_marker_wrapped() {
+        use crate::render::card_blocks::extract_block;
+        let toml = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/theme.toml")).unwrap();
+        let css = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/static/style.css")).unwrap();
+        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+            let topen = format!("# >>> sakka-card:{key}");
+            let tclose = format!("# <<< sakka-card:{key}");
+            assert!(extract_block(&toml, &topen, &tclose).is_some(), "{key} toml block");
+            let copen = format!("/* >>> sakka-card:{key} */");
+            let cclose = format!("/* <<< sakka-card:{key} */");
+            let block = extract_block(&css, &copen, &cclose).unwrap_or_default();
+            assert!(block.contains(&format!(".space-card--{key}")), "{key} css block");
+        }
+    }
+
+    #[test]
+    fn read_card_css_returns_the_marker_block() {
+        let css = read_card_css(&scaffold_themes_dir(), "vanilla-base", "chapter");
+        assert!(css.contains(".space-card--chapter"));
+        assert!(read_card_css(&scaffold_themes_dir(), "vanilla-base", "nope").is_empty());
     }
 }

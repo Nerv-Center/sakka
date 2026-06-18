@@ -461,14 +461,22 @@ body .broadsheet-masthead .dateline {
     margin-top: 0.9rem;
 }
 
-/* ── Lead feature (section_post_lead.html) ─────────────────────────── */
-body .broadsheet-lead {
-    gap: 2.5rem;
+/* Post-section skins. vanilla-base's generic section.html supplies the
+   structure (.section--<style> > .section-item > .item-*); these rules carry
+   the editorial palette + Playfair/Garamond serif onto it. The home page still
+   emits .post-card, so those rules stay alongside the .section--grid mirror.  */
+
+/* ── Lead feature (.section--lead) ─────────────────────────────────── */
+body .section--lead {
+    /* column-gap only — the lead feature spans the sidebar's rows via
+       grid-row:1/span N, which relies on the base row-gap:0 (a row-gap here
+       would multiply across the empty spanned tracks). */
+    column-gap: 2.5rem;
     padding-bottom: 2rem;
     border-bottom: 1px solid var(--ed-rule);
 }
-body .broadsheet-lead-article img { border-radius: 0; }
-body .broadsheet-lead-article h2 {
+body .section--lead .section-item:first-child .item-media { border-radius: 0; }
+body .section--lead .section-item:first-child .item-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
@@ -478,28 +486,31 @@ body .broadsheet-lead-article h2 {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .broadsheet-lead-article p {
+body .section--lead .section-item:first-child .item-desc {
     font-family: var(--font-family);
     font-size: 1.05rem;
     line-height: 1.5;
     color: var(--ed-ink-soft);
 }
-body .broadsheet-section-label {
+/* The "Latest" rule above the sidebar + the well's "More Stories" rule are
+   both ::before labels now — the section-label gesture (oxblood meta).     */
+body .section--lead .section-item:nth-child(2)::before,
+body .section--columns::before {
     font-family: var(--font-meta);
     letter-spacing: 0.18em;
     color: var(--ed-oxblood);
 }
-/* The sidebar "Latest" list — its left bar is the column rule.            */
-body .broadsheet-sidebar-list {
+/* The sidebar "Latest" items — their left bar is the column rule.         */
+body .section--lead .section-item:not(:first-child) {
     border-left-color: var(--ed-oxblood);
 }
-body .broadsheet-sidebar-list h4 {
+body .section--lead .section-item:not(:first-child) .item-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     color: var(--ed-ink);
 }
-body .bs-meta {
+body .section--lead .section-item:not(:first-child) .item-meta {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.1em;
@@ -507,23 +518,23 @@ body .bs-meta {
     color: var(--ed-ink-soft);
 }
 
-/* ── The well: three-column "More Stories" (section_post_columns.html) ─ */
-body .broadsheet-columns {
+/* ── The well: three-column "More Stories" (.section--columns) ─────── */
+body .section--columns {
     gap: 0;
 }
 /* Signature gesture #4 — thin COLUMN RULES between the well columns, the
-   way a printed page divides its grid.  The markup is a flat list of
-   .broadsheet-col-article, so rule every item but the first.             */
-body .broadsheet-col-article {
+   way a printed page divides its grid.  Items are a flat list, so rule
+   every one but the first.                                                */
+body .section--columns .section-item {
     padding: 0 1.6rem;
     border-left: 1px solid var(--ed-rule);
 }
-body .broadsheet-col-article:first-child {
+body .section--columns .section-item:first-child {
     border-left: none;
     padding-left: 0;
 }
-body .broadsheet-col-article img { border-radius: 0; margin-bottom: 0.8rem; }
-body .broadsheet-col-article h4 {
+body .section--columns .item-media { border-radius: 0; margin-bottom: 0.8rem; }
+body .section--columns .item-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
@@ -533,40 +544,40 @@ body .broadsheet-col-article h4 {
     color: var(--ed-ink);
     text-wrap: balance;
 }
-body .broadsheet-col-article p {
+body .section--columns .item-desc {
     font-family: var(--font-family);
     font-size: 0.95rem;
     line-height: 1.5;
     color: var(--ed-ink-soft);
 }
 
-/* ── Plain post list (section_post_list.html) — ruled rows ─────────── */
-body .post-list-item {
+/* ── Plain post list (.section--list) — ruled rows ─────────────────── */
+body .section--list .section-item {
     border-bottom: 1px solid var(--ed-rule);
 }
-body .post-list-item:hover {
+body .section--list .section-item:hover {
     background: color-mix(in srgb, var(--ed-ink) 5%, transparent);
 }
-body .post-list-date {
+body .section--list .item-meta {
     font-family: var(--font-meta);
     font-size: 0.7rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ed-ink-soft);
 }
-body .post-list-content h3 {
+body .section--list .item-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     font-size: 1.25rem;
     color: var(--ed-ink);
 }
-body .post-list-content p {
+body .section--list .item-desc {
     font-family: var(--font-family);
     font-size: 0.95rem;
     color: var(--ed-ink-soft);
 }
-body .post-list-badge {
+body .section--list .item-eyebrow {
     background: transparent;
     border: 1px solid var(--ed-rule-strong);
     border-radius: 0;
@@ -576,45 +587,51 @@ body .post-list-badge {
     text-transform: uppercase;
 }
 
-/* ── Generic card/hero/masonry sections — keep them on-palette ─────── */
+/* ── Card / grid / hero / masonry sections — keep them on-palette ──── */
+/* Home cards (.post-card) AND the grid/hero section items get the square
+   serif treatment; the .post-card rules stay for the home page.          */
 body .post-card,
-body .mag-hero-card,
-body .mag-sidebar-card {
+body .section--grid .section-item,
+body .section--hero .section-item:first-child,
+body .section--hero .section-item:not(:first-child) {
     background: var(--ed-paper);
     border: 1px solid var(--ed-rule);
     border-radius: 0;
 }
 body .post-card-cover,
 body .post-card img,
-body .mag-hero-card img,
-body .mag-sidebar-card img,
-body .masonry-card img { border-radius: 0; }
+body .section--grid .item-media,
+body .section--hero .item-media,
+body .section--masonry .item-media { border-radius: 0; }
 body .post-card-body h3,
-body .mag-hero-card h3,
-body .mag-sidebar-card h3,
-body .masonry-overlay h3 {
+body .section--grid .item-title,
+body .section--hero .item-title,
+body .section--masonry .item-title {
     font-family: var(--font-display);
     font-style: italic;
     font-weight: 700;
     letter-spacing: -0.01em;
     color: var(--ed-ink);
 }
-body .post-card-body p {
+body .post-card-body p,
+body .section--grid .item-desc,
+body .section--hero .item-desc {
     font-family: var(--font-family);
     color: var(--ed-ink-soft);
 }
 body .post-card-meta,
-body .masonry-meta {
+body .section--grid .item-meta,
+body .section--hero .item-meta,
+body .section--masonry .item-meta {
     font-family: var(--font-meta);
     font-size: 0.66rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--ed-ink-soft);
 }
-/* Masonry overlays carry their own light text over images; keep those
-   white for contrast rather than forcing ink onto a photo.               */
-body .masonry-overlay h3,
-body .masonry-meta { color: #fff; }
+/* Masonry items carry light text over the image; keep those white.        */
+body .section--masonry .item-title,
+body .section--masonry .item-meta { color: #fff; }
 
 /* ── Motion: only a whisper, and only when the reader allows it ─────── */
 @media (prefers-reduced-motion: no-preference) {
@@ -642,12 +659,12 @@ body .masonry-meta { color: #fff; }
         color: var(--ed-oxblood);
     }
     /* The 3-up well stacks to one column; drop the inter-column rules.    */
-    body .broadsheet-col-article {
+    body .section--columns .section-item {
         border-left: none;
         padding: 1.2rem 0;
         border-top: 1px solid var(--ed-rule);
     }
-    body .broadsheet-col-article:first-child {
+    body .section--columns .section-item:first-child {
         border-top: none;
     }
 }

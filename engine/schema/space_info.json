@@ -3,7 +3,31 @@
   "title": "SpaceInfo",
   "type": "object",
   "properties": {
+    "accent_color": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "backend_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_animation": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "card_source": {
       "type": [
         "string",
         "null"
@@ -15,18 +39,18 @@
         "null"
       ]
     },
-    "cover_display": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "cover_remix_id": {
       "type": [
         "integer",
         "null"
       ],
       "format": "int64"
+    },
+    "cover_video": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "default_license": {
       "type": [
@@ -60,6 +84,16 @@
     },
     "name": {
       "type": "string"
+    },
+    "sections": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
     },
     "slug": {
       "type": "string"

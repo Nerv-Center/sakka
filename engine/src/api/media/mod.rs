@@ -1006,7 +1006,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: visibility.into(),
             default_visibility: None,
@@ -1014,6 +1013,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }
     }
 
@@ -1124,10 +1128,15 @@ mod tests {
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
         let space_row = sakka_db::spaces::SpaceRow {
             slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
-            space_type: "blog".into(), layout: None, cover: None, cover_display: None,
+            space_type: "blog".into(), layout: None, cover: None,
             cover_remix_id: None, visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             sections_json: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let user_id = sakka_db::users::create(
@@ -1186,10 +1195,15 @@ mod tests {
         let state = crate::api::posts::tests::make_state(tmp.path()).await;
         let space_row = sakka_db::spaces::SpaceRow {
             slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
-            space_type: "blog".into(), layout: None, cover: None, cover_display: None,
+            space_type: "blog".into(), layout: None, cover: None,
             cover_remix_id: None, visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
             sections_json: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
         let alice_id = sakka_db::users::create(

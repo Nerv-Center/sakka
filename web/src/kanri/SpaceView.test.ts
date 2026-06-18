@@ -32,7 +32,6 @@ const ALPHA_SPACE = {
   theme: null,
   layout: null,
   cover: null,
-  cover_display: null,
   cover_remix_id: null,
   visibility: 'public',
   default_visibility: null,

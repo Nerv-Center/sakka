@@ -3,6 +3,7 @@ import { ref, watch, onMounted, computed } from 'vue'
 import type { PostEntry, SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './BaseModal.vue'
 
 const props = defineProps<{
@@ -60,7 +61,7 @@ watch(selectedSpace, async (space) => {
 
       <div class="flex flex-col gap-2">
         <label class="text-xs font-medium text-admin-muted">Space</label>
-        <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
+        <SearchSelect v-model="selectedSpace" :options="spaceOptions(spaces)" placeholder="Select space..." />
       </div>
 
       <div class="flex flex-col gap-2">

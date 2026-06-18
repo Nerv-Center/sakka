@@ -20,7 +20,7 @@ enableAutoUnmount(afterEach)
 function makeSpace(slug = 'tech'): SpaceInfo {
   return {
     slug, name: 'Tech', description: null, theme: null, space_type: 'blog',
-    layout: null, cover: null, cover_display: null, cover_remix_id: null,
+    layout: null, cover: null, cover_remix_id: null,
     visibility: 'public', default_visibility: null, default_license: null,
     backend_name: null, git_remote: null,
   }

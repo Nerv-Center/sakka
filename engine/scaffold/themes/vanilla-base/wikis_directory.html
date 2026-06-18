@@ -24,36 +24,11 @@
     </div>
 
     <div class="dir-grid">
-        {% for space in spaces %}
-        {% if space.cover and space.cover_display != "none" %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card dir-card--has-image" data-image-style="{{ space.cover_display }}" data-type="wiki" style="--cover: url('/media/{{ space.cover }}'){% if space.cover_focal %}; --cover-focal: {{ space.cover_focal }}{% endif %}">
-            <div class="dir-card-image-area"></div>
-            <div class="dir-card-content">
-                <h2>{{ space.name }}</h2>
-                {% if space.description %}
-                <p class="dir-card-desc">{{ space.description }}</p>
-                {% endif %}
-                <div class="dir-card-footer">
-                    <span class="dir-card-count">{{ space.post_count }} pages</span>
-                    <span class="dir-badge dir-badge-local">local</span>
-                </div>
-            </div>
-        </a>
-        {% else %}
-        <a href="{{ site.base_url }}{{ space.base_path }}/" class="dir-card" data-type="wiki">
-            <div class="dir-card-header">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-                <h2>{{ space.name }}</h2>
-            </div>
-            {% if space.description %}
-            <p class="dir-card-desc">{{ space.description }}</p>
-            {% endif %}
-            <div class="dir-card-footer">
-                <span class="dir-card-count">{{ space.post_count }} pages</span>
-                <span class="dir-badge dir-badge-local">local</span>
-            </div>
-        </a>
-        {% endif %}
+        {% for sb in spaces %}
+        {# Each space renders through the universal card partial: its theme's
+           [card] identity if it ships one, else the theme's default catalog style. #}
+        {% if sb.theme and card_specs[sb.theme] %}{% set card = card_specs[sb.theme] %}{% else %}{% set card = catalog[card_style_default] %}{% endif %}
+        {% include "partials/cards/card.html" %}
         {% endfor %}
     </div>
 </div>

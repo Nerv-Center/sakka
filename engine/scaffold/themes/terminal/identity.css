@@ -533,8 +533,12 @@ body .broadsheet-masthead .dateline::before {
     color: var(--tp-dim);
 }
 
-/* Section labels (More Stories / Latest) → "$ ls" comments. */
-body .broadsheet-section-label {
+/* Post-section skins on vanilla-base's generic .section--<style> structure.
+   The home page still emits .post-card, so those rules stay alongside the
+   .section--grid mirror. Section labels (More Stories / Latest) are ::before
+   pseudo-elements now → override their content to the shell-listing form.     */
+body .section--columns::before,
+body .section--lead .section-item:nth-child(2)::before {
     font-family: var(--tp-mono);
     color: var(--tp-dim);
     letter-spacing: 0.02em;
@@ -542,42 +546,41 @@ body .broadsheet-section-label {
     border-bottom: 1px dashed var(--tp-rule);
     padding-bottom: 0.4rem;
 }
-body .broadsheet-section-label::before {
-    content: "$ ls ";
-    color: var(--tp-accent);
-}
+body .section--columns::before { content: "$ ls more-stories"; }
+body .section--lead .section-item:nth-child(2)::before { content: "$ ls latest"; }
 
-/* --- post_list section — the primary "ls -la posts/" listing ---------------- */
-body .post-list-item {
+/* --- post_list (.section--list) — the primary "ls -la posts/" listing ------- */
+body .section--list .section-item {
     font-family: var(--tp-mono);
     color: var(--tp-ink);
     border-top: 1px dashed var(--tp-rule);
+    border-bottom: none;
     border-radius: 0;
     background: transparent;
     transition: background-color 0.15s;
 }
-body .post-list-item:hover {
+body .section--list .section-item:hover {
     background: rgba(127, 220, 138, 0.05);
 }
-body .post-list-date {
+body .section--list .item-meta {
     color: var(--tp-dim);
     font-size: 0.78rem;
 }
-body .post-list-content h3 {
+body .section--list .item-title {
     font-family: var(--tp-mono);
     font-weight: 600;
     color: var(--tp-ink);
 }
 /* file-entry caret so each row reads like a directory listing */
-body .post-list-content h3::before {
+body .section--list .item-title::before {
     content: "> ";
     color: var(--tp-accent);
 }
-body .post-list-content p {
+body .section--list .item-desc {
     color: var(--tp-dim);
     font-size: 0.85rem;
 }
-body .post-list-badge {
+body .section--list .item-eyebrow {
     font-family: var(--tp-mono);
     font-size: 0.7rem;
     color: var(--tp-accent);
@@ -587,104 +590,108 @@ body .post-list-badge {
     padding: 0.1rem 0.4rem;
 }
 
-/* --- post_grid / post_card section ----------------------------------------- */
-body .post-card {
+/* --- post_card (home) + post_grid (.section--grid) ------------------------- */
+body .post-card,
+body .section--grid .section-item {
     background: var(--tp-bg-deep);
     border: 1px solid var(--tp-rule);
     border-radius: 6px;
     color: var(--tp-ink);
     overflow: hidden;
 }
-body .post-card:hover {
+body .post-card:hover,
+body .section--grid .section-item:hover {
     border-color: var(--tp-accent);
 }
-body .post-card-body h3 {
+body .post-card-body h3,
+body .section--grid .item-title {
     font-family: var(--tp-mono);
     font-weight: 600;
     color: var(--tp-ink);
 }
-body .post-card-body h3::before {
+body .post-card-body h3::before,
+body .section--grid .item-title::before {
     content: "# ";
     color: var(--tp-accent);
     font-weight: 400;
 }
-body .post-card-body p {
+body .post-card-body p,
+body .section--grid .item-desc {
     color: var(--tp-dim);
     font-size: 0.85rem;
 }
-body .post-card-meta {
+body .post-card-meta,
+body .section--grid .item-meta {
     font-family: var(--tp-mono);
     color: var(--tp-dim);
     font-size: 0.72rem;
 }
-body .post-card-read-time { color: var(--tp-accent); }
+body .post-card-read-time,
+body .section--grid .item-meta[data-source="read_time"] { color: var(--tp-accent); }
 
-/* --- post_hero section (mag-hero) ------------------------------------------- */
-body .mag-hero-card,
-body .mag-sidebar-card {
+/* --- post_hero (.section--hero) -------------------------------------------- */
+body .section--hero .section-item {
     background: var(--tp-bg-deep);
     border: 1px solid var(--tp-rule);
     border-radius: 6px;
     color: var(--tp-ink);
 }
-body .mag-hero-card:hover,
-body .mag-sidebar-card:hover { border-color: var(--tp-accent); }
-body .mag-hero-card .post-card-body h3,
-body .mag-sidebar-card .post-card-body h3 {
+body .section--hero .section-item:hover { border-color: var(--tp-accent); }
+body .section--hero .item-title {
     font-family: var(--tp-mono);
     color: var(--tp-ink);
 }
-body .mag-hero-card .post-card-body p { color: var(--tp-dim); }
+body .section--hero .item-desc { color: var(--tp-dim); }
 
-/* --- post_lead section (broadsheet-lead) ------------------------------------ */
-body .broadsheet-lead-article {
+/* --- post_lead (.section--lead) -------------------------------------------- */
+body .section--lead .section-item:first-child {
     color: var(--tp-ink);
     border-bottom: 1px solid var(--tp-rule);
 }
-body .broadsheet-lead-article h2 {
+body .section--lead .section-item:first-child .item-title {
     font-family: var(--tp-mono);
     font-weight: 700;
     color: var(--tp-ink);
 }
-body .broadsheet-lead-article h2::before {
+body .section--lead .section-item:first-child .item-title::before {
     content: "# "; color: var(--tp-accent); font-weight: 400;
 }
-body .broadsheet-lead-article p { color: var(--tp-dim); }
-body .broadsheet-sidebar-list a { color: var(--tp-ink); }
-body .broadsheet-sidebar-list h4 {
+body .section--lead .section-item:first-child .item-desc { color: var(--tp-dim); }
+body .section--lead .section-item:not(:first-child) { color: var(--tp-ink); }
+body .section--lead .section-item:not(:first-child) .item-title {
     font-family: var(--tp-mono);
     color: var(--tp-ink);
 }
-body .broadsheet-sidebar-list h4::before { content: "> "; color: var(--tp-accent); }
-body .broadsheet-sidebar-list .bs-meta { color: var(--tp-dim); font-family: var(--tp-mono); }
+body .section--lead .section-item:not(:first-child) .item-title::before { content: "> "; color: var(--tp-accent); }
+body .section--lead .section-item:not(:first-child) .item-meta { color: var(--tp-dim); font-family: var(--tp-mono); }
 
-/* --- post_columns section (broadsheet-columns) ------------------------------ */
-body .broadsheet-col-article {
+/* --- post_columns (.section--columns) -------------------------------------- */
+body .section--columns .section-item {
     color: var(--tp-ink);
     border-top: 1px dashed var(--tp-rule);
 }
-body .broadsheet-col-article h4 {
+body .section--columns .item-title {
     font-family: var(--tp-mono);
     color: var(--tp-ink);
 }
-body .broadsheet-col-article h4::before { content: "> "; color: var(--tp-accent); }
-body .broadsheet-col-article p { color: var(--tp-dim); font-size: 0.85rem; }
+body .section--columns .item-title::before { content: "> "; color: var(--tp-accent); }
+body .section--columns .item-desc { color: var(--tp-dim); font-size: 0.85rem; }
 
-/* --- post_masonry section --------------------------------------------------- */
-body .masonry-card {
+/* --- post_masonry (.section--masonry) -------------------------------------- */
+body .section--masonry .section-item {
     border: 1px solid var(--tp-rule);
     border-radius: 6px;
     overflow: hidden;
 }
-body .masonry-card:hover { border-color: var(--tp-accent); }
-body .masonry-overlay {
+body .section--masonry .section-item:hover { border-color: var(--tp-accent); }
+body .section--masonry .section-item::before {
     background: linear-gradient(to top, var(--tp-bg) 10%, rgba(13, 16, 14, 0.55) 60%, transparent);
 }
-body .masonry-overlay h3 {
+body .section--masonry .item-title {
     font-family: var(--tp-mono);
     color: var(--tp-ink);
 }
-body .masonry-meta { font-family: var(--tp-mono); color: var(--tp-accent); }
+body .section--masonry .item-meta { font-family: var(--tp-mono); color: var(--tp-accent); }
 
 /* ============================================================================
    MOTION — a soft blinking block cursor at the foot of the article, echoing
@@ -772,13 +779,16 @@ body[data-prompts="off"] .space-header h1::before,
 body[data-prompts="off"] .space-header-desc::before,
 body[data-prompts="off"] .broadsheet-masthead h1::before,
 body[data-prompts="off"] .broadsheet-masthead .dateline::before,
-body[data-prompts="off"] .broadsheet-section-label::before,
-body[data-prompts="off"] .post-list-content h3::before,
 body[data-prompts="off"] .post-card-body h3::before,
-body[data-prompts="off"] .broadsheet-lead-article h2::before,
-body[data-prompts="off"] .broadsheet-sidebar-list h4::before,
-body[data-prompts="off"] .broadsheet-col-article h4::before,
+body[data-prompts="off"] .section--grid .item-title::before,
+body[data-prompts="off"] .section--list .item-title::before,
+body[data-prompts="off"] .section--columns .item-title::before,
+body[data-prompts="off"] .section--lead .section-item:first-child .item-title::before,
+body[data-prompts="off"] .section--lead .section-item:not(:first-child) .item-title::before,
 body[data-prompts="off"] .post-body::after { content: none; }
+/* prompts off → the "$ ls" section labels drop their shell prefix. */
+body[data-prompts="off"] .section--columns::before { content: "more-stories"; }
+body[data-prompts="off"] .section--lead .section-item:nth-child(2)::before { content: "latest"; }
 
 /* scanlines → the CRT scanline + top glow. Off = a flat screen (base colour
    kept). */

@@ -250,13 +250,13 @@ pub fn build(
     }
 
     // Directory pages (only rendered when spaces of that type exist)
-    let directory_renderers: &[(&str, fn(&TemplateEngine, &ContentGraph) -> Result<String>)] = &[
+    let directory_renderers: &[(&str, fn(&TemplateEngine, &ContentGraph, &Path) -> Result<String>)] = &[
         ("blogs", pages::render_blogs_directory),
         ("wikis", pages::render_wikis_directory),
         ("notes", pages::render_notes_directory),
     ];
     for (kind, render_fn) in directory_renderers {
-        if let Ok(html) = render_fn(&templates, &graph) {
+        if let Ok(html) = render_fn(&templates, &graph, &themes_dir) {
             let dir = output_dir.join(kind);
             std::fs::create_dir_all(&dir)?;
             std::fs::write(dir.join("index.html"), bar(&html, None, None, &format!("/{kind}")))?;
@@ -279,7 +279,7 @@ pub fn build(
 
         let admin = format!("spaces/{}", space_data.slug);
         let space_path = format!("/{}/{}", prefix, space_data.slug);
-        let index_html = pages::render_space_index(&templates, &graph, sub_id)?;
+        let index_html = pages::render_space_index(&templates, &graph, &themes_dir, sub_id)?;
         // Notes spaces get a sakka-new meta so reader.js can show an "Add note" link.
         let new_note_path = (space_data.config.space_type == "notes")
             .then(|| format!("write/{}", space_data.slug));
@@ -1219,6 +1219,81 @@ fn generate_og_images(
         }
     }
 
+    // ── Per-space identity cards ───────────────────────────────────────────
+    // One og:card per space — colors come from the space's effective theme
+    // (cached per theme slug); cover (if any) composites under the title-card.
+    let mut space_theme_colors: HashMap<String, og::ThemeColors> = HashMap::new();
+    let mut spaces_generated = 0usize;
+    for (_space_id, space) in graph.spaces() {
+        let theme_name = space.config.theme.as_deref().unwrap_or_else(|| {
+            config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME)
+        });
+        // Normalize the "default"/"" sentinels to the built-in theme so we never
+        // build a bogus themes/""/style.css path (→ wrong-color fallback).
+        let theme_name = if theme_name.is_empty() || theme_name == "default" {
+            sakka_db::theme_assignments::BUILTIN_THEME
+        } else {
+            theme_name
+        };
+        let colors_for_space = space_theme_colors
+            .entry(theme_name.to_string())
+            .or_insert_with(|| {
+                let p = themes_dir.join(theme_name).join("static").join("style.css");
+                og::extract_theme_colors(&std::fs::read_to_string(&p).unwrap_or_default())
+            });
+
+        let prefix = type_prefix(&space.config.space_type);
+        let cover_bytes = space.config.cover.as_ref().map(|name| {
+            Arc::clone(cover_cache.entry(name.clone()).or_insert_with(|| {
+                Arc::new(std::fs::read(media_dir.join(name)).unwrap_or_default())
+            }))
+        }).filter(|b| !b.is_empty());
+
+        let cover_debug = format!("{:?}", space.config.cover);
+        let og_hash = multi_hash(&[
+            space.config.name.as_str(),
+            space.config.description.as_deref().unwrap_or(""),
+            &cover_debug,
+            &colors_for_space.bg,
+            &colors_for_space.fg,
+            &colors_for_space.accent,
+            // The icon is composited into the card, so it must invalidate the
+            // hash too — mirrors the per-post loop (which folds it into
+            // colors_hash_input). Without this, changing the site icon would
+            // serve stale per-space cards.
+            config.icon.as_deref().unwrap_or(""),
+            site_title,
+        ]);
+        let cache_key = format!("{}/{}", prefix, space.slug);
+        let out_dir = output_dir.join(prefix).join(&space.slug);
+        let out_file = out_dir.join("og-image.png");
+        if cache.og_hashes.get(&cache_key) == Some(&og_hash) && out_file.exists() {
+            continue;
+        }
+
+        let params = og::OgParams {
+            site_title,
+            title: &space.config.name,
+            summary: space.config.description.as_deref().unwrap_or(""),
+            space_name: "",
+            category_name: "",
+            date: "",
+            tags: &[],
+            colors: colors_for_space,
+            icon_png: icon_ref,
+            cover_bytes: cover_bytes.as_ref().map(|b| b.as_slice()),
+        };
+        match og::generate_og_image(&params) {
+            Ok(png) => {
+                std::fs::create_dir_all(&out_dir)?;
+                std::fs::write(&out_file, png)?;
+                cache.og_hashes.insert(cache_key, og_hash);
+                spaces_generated += 1;
+            }
+            Err(e) => eprintln!("  Warning: space og:image failed for {}: {}", space.slug, e),
+        }
+    }
+
     // Site-level default card (always regenerated — cheap, no cover image)
     let site_desc = config.description.as_deref().unwrap_or("");
     match og::generate_site_card(site_title, site_desc, &colors, icon_ref) {
@@ -1230,8 +1305,8 @@ fn generate_og_images(
         }
     }
 
-    let total = posts.len() + 1;
-    println!("  Generated {} social card{}", total - skipped, if total - skipped == 1 { "" } else { "s" });
+    let generated = (posts.len() + 1).saturating_sub(skipped) + spaces_generated;
+    println!("  Generated {} social card{}", generated, if generated == 1 { "" } else { "s" });
 
     Ok(())
 }
@@ -1402,17 +1477,8 @@ pub async fn build_async(
         .await
         .unwrap_or_else(|_| "vanilla-base".to_string());
     let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await;
-    let home_sections = {
-        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
-            .await
-            .unwrap_or_else(|_| active_theme.clone());
-        sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "sections")
-            .await
-            .ok()
-            .flatten()
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
-    };
+    // Home sections are instance data (settings), not theme data.
+    let home_sections = sakka_db::settings::home_sections(&pool).await;
     // Read canary secret + policy to decide whether to inject canary tokens
     let policy_str = sakka_db::settings::crawler_policy(&pool).await;
     let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
@@ -1427,17 +1493,11 @@ pub async fn build_async(
     } else {
         None
     };
-    // Custom nav links — read from portal config for the homepage theme
-    {
-        let homepage_theme = sakka_db::theme_assignments::resolve(&pool, "homepage")
-            .await
-            .unwrap_or_else(|_| active_theme.clone());
-        if let Ok(Some(val)) = sakka_db::theme_configs::get(&pool, &homepage_theme, "portal", "nav_links").await {
-            let json = val.to_string();
-            if !json.is_empty() && json != "[]" {
-                if let Ok(links) = serde_json::from_value::<Vec<sakka_content::config::NavLink>>(val) {
-                    overrides.nav_links = Some(links);
-                }
+    // Custom nav links — instance data (settings), not theme data.
+    if let Ok(Some(json)) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await {
+        if !json.is_empty() && json != "[]" {
+            if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
+                overrides.nav_links = Some(links);
             }
         }
     }
@@ -1469,6 +1529,10 @@ pub async fn build_async(
         let space_rows = sakka_db::spaces::list(&pool).await.unwrap_or_default();
         let mut spaces = std::collections::HashMap::new();
         let mut categories = std::collections::HashMap::new();
+        // theme -> its cards `image_style` (the theme-default card style),
+        // cached so N spaces on one theme cost one config lookup.
+        let mut card_default_by_theme: std::collections::HashMap<String, Option<String>> =
+            std::collections::HashMap::new();
 
         for sr in &space_rows {
             let sections = sr.sections_json.as_deref()
@@ -1485,8 +1549,32 @@ pub async fn build_async(
             };
 
             // Resolve theme from theme_assignments (single source of truth).
+            // `resolve` already falls back to the default-scope assignment, so
+            // this is the space's EFFECTIVE theme.
             let space_theme = sakka_db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
                 .await.ok();
+
+            // The effective theme's default card style — the theme-default
+            // card structure: the DB cards config, else the theme's manifest
+            // [components.cards] declaration.
+            let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
+            let theme_card_default = match card_default_by_theme.get(&eff_theme) {
+                Some(v) => v.clone(),
+                None => {
+                    let v = sakka_db::theme_configs::get(&pool, &eff_theme, "component", "cards")
+                        .await.ok().flatten()
+                        .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                        .or_else(|| {
+                            sakka_content::render::manifest::ThemeManifest::load(
+                                &project_dir.join("themes").join(&eff_theme),
+                            )
+                            .ok().flatten()
+                            .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                        });
+                    card_default_by_theme.insert(eff_theme, v.clone());
+                    v
+                }
+            };
 
             spaces.insert(sr.slug.clone(), SpaceConfig {
                 name: sr.name.clone(),
@@ -1496,8 +1584,13 @@ pub async fn build_async(
                 layout: sr.layout.clone(),
                 sections,
                 cover: sr.cover.clone(),
-                cover_display: sr.cover_display.clone(),
                 cover_focal,
+                cover_video: sr.cover_video.clone(),
+                theme_card_default,
+                card_label: sr.card_label.clone(),
+                accent_color: sr.accent_color.clone(),
+                card_source: sr.card_source.clone(),
+                card_animation: sr.card_animation.clone(),
                 visibility: sr.visibility.clone(),
                 default_visibility: sr.default_visibility.clone(),
                 default_license: sr.default_license.clone(),
@@ -1534,7 +1627,7 @@ pub async fn build_async(
 
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &pool).await?;
+    append_component_vars(&output_dir, &project_dir.join("themes"), &pool).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
@@ -1853,13 +1946,38 @@ pub(crate) async fn resolve_structure_by_theme(
     out
 }
 
-/// Read component config from DB and append CSS custom properties to the
-/// built static/style.css. Idempotent — safe to call on every build.
-pub async fn append_component_vars_pub(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    append_component_vars(output_dir, pool).await
+/// Layer a theme's manifest component defaults UNDER its DB config: DB keys
+/// win; manifest fills the gaps. The hardcoded defaults inside
+/// `generate_component_css` remain the final fallback. (Manifest values are
+/// not validated here — a bogus enum value falls into the CSS generator's
+/// `_ =>` arms and only affects the authoring theme itself.)
+fn merge_component_cfg(
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    if let Some(m) = manifest {
+        for (k, v) in m {
+            obj.insert(k.clone(), serde_json::Value::String(v.clone()));
+        }
+    }
+    if let serde_json::Value::Object(dbm) = db {
+        for (k, v) in dbm {
+            obj.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::Value::Object(obj)
 }
 
-async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
+/// Read component config from DB and append CSS custom properties to the
+/// built static/style.css. Idempotent — safe to call on every build.
+/// `themes_dir` is the project themes directory (manifests provide each
+/// theme's layout posture defaults).
+pub async fn append_component_vars_pub(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
+    append_component_vars(output_dir, themes_dir, pool).await
+}
+
+async fn append_component_vars(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
 
@@ -1871,40 +1989,11 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
             .to_string()
     };
 
-    // ── Layout vars (global, not per-theme) ──────────────────────────
-    let max_width = s::layout_max_width(pool).await;
-    let sticky_nav = s::layout_sticky_nav(pool).await;
-    let grid_min_width = s::layout_grid_min_width(pool).await;
-    let post_width = s::layout_post_width(pool).await;
-    let toc_mode = s::layout_toc(pool).await;
-    let show_tags = s::layout_show_tags(pool).await;
-    let show_date = s::layout_show_date(pool).await;
-    let show_author = s::layout_show_author(pool).await;
-
-    let mut layout_css = format!(
-        "\n/* layout vars — auto-generated */\n\
-         :root {{\n\
-         \t--max-width: {max_width}rem;\n\
-         \t--grid-min-width: {grid_min_width}rem;\n\
-         \t--post-width: {post_width}rem;\n\
-         }}\n"
-    );
-    if sticky_nav {
-        layout_css.push_str(".site-nav { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
-    }
-    layout_css.push_str(&format!(".post-body {{ max-width: var(--post-width, {post_width}rem); }}\n"));
-    if toc_mode == "none" {
-        layout_css.push_str(".toc-float { display: none !important; }\n");
-    }
-    if !show_tags {
-        layout_css.push_str(".post-header .tags { display: none !important; }\n");
-    }
-    if !show_date {
-        layout_css.push_str(".post-header .post-meta time { display: none !important; }\n");
-    }
-    if !show_author {
-        layout_css.push_str(".post-header .post-author { display: none !important; }\n");
-    }
+    // ── Layout cascade ────────────────────────────────────────────────
+    // One shared instance-override snapshot; each theme below resolves its
+    // own posture (instance override → its manifest [layout] → builtin), so
+    // no theme inherits another theme's look by accident.
+    let layout_ov = s::layout_overrides(pool).await;
 
     // ── Per-theme component vars ─────────────────────────────────────
     // Collect all themes from assignments + the default.
@@ -2022,21 +2111,38 @@ async fn append_component_vars(output_dir: &Path, pool: &sakka_db::Pool) -> Resu
     use tokio::io::AsyncWriteExt;
 
     for theme in &themes {
-        let spoiler_cfg = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
-            .await?.unwrap_or_default();
-        let carousel_cfg = sakka_db::theme_configs::get(pool, theme, "component", "carousel")
-            .await?.unwrap_or_default();
-        let compare_cfg = sakka_db::theme_configs::get(pool, theme, "component", "compare")
-            .await?.unwrap_or_default();
-        let cards_cfg = sakka_db::theme_configs::get(pool, theme, "component", "cards")
-            .await?.unwrap_or_default();
-        let shape_cfg = sakka_db::theme_configs::get(pool, theme, "component", "shape")
-            .await?.unwrap_or_default();
-        let buttons_cfg = sakka_db::theme_configs::get(pool, theme, "component", "buttons")
-            .await?.unwrap_or_default();
+        // The theme's manifest provides both its layout posture and its
+        // component-chrome defaults (the middle leg of each cascade).
+        let manifest = sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(theme))
+            .ok().flatten();
+        let mc = manifest.as_ref().map(|m| m.components.clone()).unwrap_or_default();
+
+        let spoiler_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "spoiler").await?.unwrap_or_default(),
+            mc.get("spoiler"));
+        let carousel_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "carousel").await?.unwrap_or_default(),
+            mc.get("carousel"));
+        let compare_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "compare").await?.unwrap_or_default(),
+            mc.get("compare"));
+        let cards_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "cards").await?.unwrap_or_default(),
+            mc.get("cards"));
+        let shape_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "shape").await?.unwrap_or_default(),
+            mc.get("shape"));
+        let buttons_cfg = merge_component_cfg(
+            &sakka_db::theme_configs::get(pool, theme, "component", "buttons").await?.unwrap_or_default(),
+            mc.get("buttons"));
 
         let component_css = generate_component_css(&spoiler_cfg, &carousel_cfg, &compare_cfg, &cards_cfg, &shape_cfg, &buttons_cfg);
-        let full_css = format!("{layout_css}{component_css}");
+
+        // This theme's resolved layout posture.
+        let manifest_layout = manifest.and_then(|m| m.layout);
+        let (effective, _) = crate::layout_cascade::resolve_layout(&layout_ov, manifest_layout.as_ref());
+        let theme_layout_css = crate::layout_cascade::layout_css(&effective);
+        let full_css = format!("{theme_layout_css}{component_css}");
 
         if *theme == default_theme {
             // Default theme → /static/style.css
@@ -2143,6 +2249,20 @@ mod tests {
     use super::*;
     use sakka_content::config::SiteConfig;
     use std::fs;
+
+    #[test]
+    fn merge_component_cfg_db_wins_manifest_fills() {
+        let db = serde_json::json!({ "depth": "elevated" });
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        m.insert("borders".to_string(), "none".to_string());
+        let merged = merge_component_cfg(&db, Some(&m));
+        assert_eq!(merged["depth"], "elevated", "db wins");
+        assert_eq!(merged["borders"], "none", "manifest fills the gap");
+        // nothing set + no manifest → empty object (generator defaults apply)
+        let empty = merge_component_cfg(&serde_json::json!({}), None);
+        assert_eq!(empty, serde_json::json!({}));
+    }
     use tempfile::TempDir;
 
     /// Regression: `ServeDir` is configured with `.precompressed_br()` /

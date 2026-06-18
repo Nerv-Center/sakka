@@ -33,11 +33,14 @@ const PRIVATE_RUNTIME_KEYS: &[&str] = &[
     "invite_ttl_hours",
 ];
 
-/// Strip secret and admin-only operational keys from the runtime settings map.
-fn filter_secret_keys(mut map: HashMap<String, String>) -> HashMap<String, String> {
+/// Strip secret keys from the runtime settings map — always — and the
+/// admin-only operational keys unless the caller is an authenticated admin
+/// (the admin settings UI must read the current registration policy back;
+/// the anonymous-fingerprinting concern only applies to unauthed callers).
+fn filter_secret_keys(mut map: HashMap<String, String>, include_private: bool) -> HashMap<String, String> {
     map.retain(|key, _| {
         !SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
-            && !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k)
+            && (include_private || !PRIVATE_RUNTIME_KEYS.iter().any(|k| key == *k))
     });
     map
 }
@@ -157,15 +160,20 @@ pub async fn get_settings(
     // is on the public router (login page reads branding/locale here), but
     // disclosing the host filesystem layout to anonymous probes adds no
     // value for unauthenticated callers and helps server-fingerprinting.
-    let project_root_uri = crate::api::posts::try_extract_auth(&state, &headers)
-        .await
-        .map(|_| path_to_file_uri(&state.project_dir));
+    let auth_user = crate::api::posts::try_extract_auth(&state, &headers).await;
+    let project_root_uri = auth_user.as_ref().map(|_| path_to_file_uri(&state.project_dir));
+    // Admins additionally read the operational keys (registration policy etc.)
+    // so the settings UI can display current values; they stay hidden from
+    // everyone else. In dev mode every request already acts as the __dev__
+    // admin on the write paths, so the read path matches — hiding the keys
+    // there would only desync the settings UI.
+    let is_admin = auth_user.as_ref().is_some_and(|u| u.role == "admin") || state.dev_mode;
 
     Ok(Json(SettingsResponse {
         config: public_config,
         themes,
         project_root_uri,
-        runtime_settings: filter_secret_keys(runtime_settings),
+        runtime_settings: filter_secret_keys(runtime_settings, is_admin),
     }))
 }
 
@@ -604,5 +612,114 @@ base_url = "http://localhost"
             "URI must be a file:// URL: got {:?}",
             resp.0.project_root_uri,
         );
+    }
+}
+
+// ── /api/settings: private runtime keys are admin-readable only ─────────
+//
+// Registration policy (`registration_open`, `default_role`,
+// `invite_ttl_hours`) is hidden from anonymous and non-admin callers
+// (fingerprints the deployment's auth posture) but MUST be returned to an
+// authenticated admin — the settings UI reads current values back. True
+// secrets (API keys) are stripped for everyone, admins included.
+
+#[cfg(test)]
+mod private_runtime_keys_tests {
+    use super::*;
+    use axum::http::HeaderMap;
+
+    async fn seeded_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let state = crate::api::posts::tests::make_state(tmp).await;
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+        sakka_db::settings::set(&state.pool, "registration_open", "false").await.unwrap();
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "s3cret").await.unwrap();
+        state
+    }
+
+    async fn bearer_for(state: &Arc<AppState>, name: &str, role: sakka_db::users::Role) -> HeaderMap {
+        let user_id = sakka_db::users::create(
+            &state.pool, name,
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            role,
+        ).await.unwrap();
+        let token = format!("test-session-{name}");
+        sakka_db::sessions::create(&state.pool, &token, user_id, 3600).await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        headers
+    }
+
+    #[tokio::test]
+    async fn anon_and_non_admin_do_not_see_private_keys() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = seeded_state(tmp.path()).await;
+
+        let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new())
+            .await.unwrap();
+        assert!(!anon.0.runtime_settings.contains_key("registration_open"),
+            "anon must not see registration policy");
+
+        let headers = bearer_for(&state, "plain-user", sakka_db::users::Role::User).await;
+        let user = get_settings(axum::extract::State(state), headers).await.unwrap();
+        assert!(!user.0.runtime_settings.contains_key("registration_open"),
+            "non-admin must not see registration policy");
+    }
+
+    #[tokio::test]
+    async fn admin_sees_private_keys_but_never_secrets() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = seeded_state(tmp.path()).await;
+
+        let headers = bearer_for(&state, "the-admin", sakka_db::users::Role::Admin).await;
+        let resp = get_settings(axum::extract::State(state), headers).await.unwrap();
+
+        assert_eq!(
+            resp.0.runtime_settings.get("registration_open").map(String::as_str),
+            Some("false"),
+            "admin must read the registration policy back",
+        );
+        assert!(!resp.0.runtime_settings.contains_key("security.abuseipdb_key"),
+            "secrets stay write-only even for admins");
+    }
+
+    /// In dev mode every request already acts as the __dev__ admin on the
+    /// write paths, so the anonymous read path returns the operational keys
+    /// too (the settings UI must echo what it can write) — secrets stay
+    /// stripped regardless.
+    #[tokio::test]
+    async fn dev_mode_anon_reads_private_keys_but_never_secrets() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
+        app.dev_mode = true;
+        let state = Arc::new(app);
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+        sakka_db::settings::set(&state.pool, "registration_open", "true").await.unwrap();
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "s3cret").await.unwrap();
+
+        let resp = get_settings(axum::extract::State(state), HeaderMap::new())
+            .await.unwrap();
+        assert_eq!(
+            resp.0.runtime_settings.get("registration_open").map(String::as_str),
+            Some("true"),
+            "dev mode: anonymous (== __dev__ admin) reads the policy back",
+        );
+        assert!(!resp.0.runtime_settings.contains_key("security.abuseipdb_key"),
+            "secrets stay stripped even in dev mode");
     }
 }

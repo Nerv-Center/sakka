@@ -325,7 +325,7 @@ pub fn file_history(
                 .unwrap_or_default();
 
             let raw_msg = commit.message().unwrap_or("");
-            let subject = commit.summary().unwrap_or(raw_msg).to_string();
+            let subject = commit.summary().ok().flatten().unwrap_or(raw_msg).to_string();
             let note = raw_msg
                 .find("\n\n")
                 .map(|pos| raw_msg[pos + 2..].trim())
@@ -803,7 +803,7 @@ fn repo_status_at(repo_path: &Path) -> Result<RepoStatus> {
     let remote_url = repo
         .find_remote("origin")
         .ok()
-        .and_then(|r| r.url().map(String::from));
+        .and_then(|r| r.url().ok().map(String::from));
     let has_remote = remote_url.is_some();
     let total = count_commits(&repo);
     let unpushed = if has_remote { count_unpushed(&repo) } else { total };

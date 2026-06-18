@@ -33,13 +33,13 @@ enableAutoUnmount(afterEach)
 const SPACES = [
   {
     slug: 'alpha', name: 'Alpha', space_type: 'wiki', description: '',
-    theme: null, layout: null, cover: null, cover_display: null,
+    theme: null, layout: null, cover: null,
     cover_remix_id: null, visibility: 'public', default_visibility: null,
     default_license: null, backend_name: null, git_remote: null,
   },
   {
     slug: 'beta', name: 'Beta', space_type: 'blog', description: '',
-    theme: null, layout: null, cover: null, cover_display: null,
+    theme: null, layout: null, cover: null,
     cover_remix_id: null, visibility: 'public', default_visibility: null,
     default_license: null, backend_name: null, git_remote: null,
   },

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import type { CategoryInfo, PostInfo, SpaceInfo } from '@/api/types'
 import { listCategories } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './ui/BaseModal.vue'
 
 const props = defineProps<{
@@ -139,7 +140,7 @@ function handleConfirm() {
           <SearchSelect
             v-if="spaces.length > 1"
             v-model="targetSpace"
-            :options="spaces"
+            :options="spaceOptions(spaces)"
             placeholder="Select space..."
           />
           <SearchSelect

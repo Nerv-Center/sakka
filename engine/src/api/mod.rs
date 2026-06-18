@@ -511,10 +511,13 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/invite-theme", get(auth::invite_theme))
         .route("/health", get(|| async { (StatusCode::OK, "ok") }))
         .route("/invite/{token}", get(invitations_handler::get_public))
-        // Serve stored preview HTML (single-use token, no auth needed).
+        // Serve stored preview HTML (60s-TTL token is the auth).
         .route("/preview/html/{token}", get(preview_handler::get_preview))
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
+        // Static section vocabulary for the space Portal editor. Must be a
+        // literal segment so it wins over the `{space}` param route below.
+        .route("/spaces/section-types", get(spaces::section_types))
         .route("/spaces/{space}", get(spaces::get_one))
         .route(
             "/spaces/{space}/categories",
@@ -552,6 +555,13 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes/{name}/manifest", get(themes::get_manifest))
         .route("/themes/{name}/tokens", get(themes::get_tokens))
         .route("/themes/{name}/structure", get(themes::get_structure))
+        .route("/themes/{name}/card-styles", get(themes::get_card_styles))
+        .route("/themes/{name}/card-styles/{style}/preview", get(themes::card_style_preview))
+        .route("/themes/{name}/section-styles", get(themes::get_section_styles))
+        .route("/themes/{name}/section-styles/{style}/preview", get(themes::section_style_preview))
+        .route("/themes/{name}/home-spaces-preview", get(themes::home_spaces_preview))
+        .route("/themes/{name}/cards/{key}", get(themes::get_card))
+        .route("/themes/{name}/sections/{key}", get(themes::get_section))
         .route("/themes/{name}/background", get(themes::get_background))
         .route("/themes/{name}/decoration", get(themes::get_decoration))
         .route("/theme-tokens.css", get(themes::scope_tokens_css))
@@ -639,6 +649,14 @@ pub fn router(state: ApiState) -> Router {
         .route("/themes", post(themes::create))
         .route("/themes/{name}", axum::routing::delete(themes::delete))
         .route("/themes/{name}/files/{*path}", axum::routing::put(themes::update_file))
+        .route("/themes/{name}/cards/{key}", axum::routing::put(themes::put_card).delete(themes::delete_card))
+        // Live preview of an in-progress card (the editor POSTs {key, spec, css}).
+        // Admin-gated in-handler; renders unsaved edits, unlike the GET catalog tile.
+        .route("/themes/{name}/card-preview", post(themes::card_preview))
+        .route("/themes/{name}/sections/{key}", axum::routing::put(themes::put_section).delete(themes::delete_section))
+        // Live preview of an in-progress section (the editor POSTs {key, spec, css}).
+        // Admin-gated in-handler; the same restrictive CSP as the card-preview.
+        .route("/themes/{name}/section-preview", post(themes::section_preview))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route("/themes/{name}/background", axum::routing::put(themes::put_background))
@@ -1030,6 +1048,19 @@ pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
         return Err(ApiError::bad_request(format!(
             "Invalid media filename: '{s}'"
         )));
+    }
+    Ok(())
+}
+
+/// A card/section style key is a CSS class fragment and a TOML key — restrict to
+/// a safe identifier so it can't break either surface or escape the theme dir.
+/// Used for both `[cards.<key>]` and `[sections.<key>]`.
+pub(crate) fn validate_style_key(s: &str) -> Result<(), ApiError> {
+    if s.is_empty()
+        || s.len() > 64
+        || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::bad_request(format!("Invalid style key: '{s}'")));
     }
     Ok(())
 }

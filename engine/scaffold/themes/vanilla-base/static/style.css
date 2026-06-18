@@ -193,10 +193,8 @@ body::after {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* Card-style links rely on border/shadow hover — suppress underline */
-a.post-card:hover, a.space-card:hover, a.dir-card:hover,
-a.note-entry:hover, a.mag-hero-card:hover, a.mag-sidebar-card:hover,
-a.masonry-card:hover, a.list-item:hover, a.broadsheet-lead-article:hover,
-a.broadsheet-col-article:hover, a.wiki-lane-page:hover {
+a.post-card:hover, a.space-card:hover,
+a.note-entry:hover, a.wiki-lane-page:hover {
     text-decoration: none;
 }
 
@@ -427,6 +425,15 @@ main {
     gap: 1rem;
     margin-top: 2rem;
 }
+/* Card-display grid variants — the container's card_style sets the grid shape.
+   dominant + chapter use the default grid; glass widens the tiles; minimal is
+   a single-column list of text rows. Keyed on catalog keys (the legacy `gallery`
+   section value aliases to `glass` in home_spaces). */
+.space-grid--glass { --grid-min-width: 18rem; }
+.space-grid--minimal {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+}
 
 .space-card {
     display: flex;
@@ -452,148 +459,509 @@ main {
 .space-card[data-type="wiki"] { border-top-color: var(--color-type-wiki); }
 .space-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
 .space-card[data-type="blog"] { border-top-color: var(--accent); }
-/* Shared cover image — replaces background-image for LCP discoverability */
-.space-card-cover {
+
+/* >>> sakka-card:dominant */
+/* ── Dominant card (catalog card_style="standard", style="dominant") ───────
+   Rendered by the universal partial: the space's face as a 12rem image band
+   with a soft bleed into a text block (kicker / name / blurb); the footer pair
+   shares the last grid row (count left, type right). Cover-less, the body is
+   the space's whole og:card image and only the meta footer shows below (the
+   image already carries the name + tagline). */
+.space-card--dominant {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    align-items: center;
+    padding: 0 0 1rem;
+    border-top: none;
+    overflow: hidden;
+}
+.space-card--dominant .card-body {
+    grid-column: 1 / -1;
+    position: relative;
+    height: 12rem;
+}
+.space-card--dominant .card-media {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    z-index: 0;
+    display: block;
 }
-/* Cover mode: banner — compact image band with dark gradient + title overlay */
-.space-card--has-cover { padding-top: 0; border-top: none; overflow: hidden; }
-.space-card-banner {
-    position: relative;
-    height: 8rem;
-}
-.space-card-banner::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgb(0 0 0 / 65%) 0%, rgb(0 0 0 / 10%) 100%);
-}
-.space-card-banner-content {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 0.75rem 1rem;
-    z-index: 1;
-}
-.space-card-banner-content h2 {
-    color: #fff;
-    font-size: 1.15rem;
-    text-shadow: 0 1px 3px rgb(0 0 0 / 40%);
-}
-
-/* Cover mode: dominant — large image with soft bleed into compact footer */
-.space-card--dominant {
-    padding: 0;
-    border-top: none;
-    overflow: hidden;
-}
-.space-card-image {
-    position: relative;
-    height: 12rem;
-}
-.space-card-image::after {
+.space-card--dominant .card-body::after {
     content: '';
     position: absolute;
     bottom: 0; left: 0; right: 0;
     height: 3rem;
     background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
 }
-.space-card-body {
-    padding: 0.5rem 1rem 1rem;
+.space-card--dominant .card-nameplate { display: none; }
+.space-card--dominant .card-eyebrow,
+.space-card--dominant .card-title,
+.space-card--dominant .card-desc { grid-column: 1 / -1; padding-inline: 1rem; }
+.space-card--dominant .card-eyebrow {
+    padding-top: 0.5rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
 }
-.space-card-body h2 { font-size: 1.05rem; margin-bottom: 0.2rem; }
-.space-card-body .space-card-desc { margin-bottom: 0.4rem; }
-.space-card-body .space-card-footer { margin-top: 0.25rem; }
-
-/* Cover mode: glass — image is the card, frosted panel at bottom */
-.space-card--glass {
-    padding: 0;
-    border-top: none;
+.space-card--dominant .card-title {
+    padding-top: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-bottom: 0.2rem;
+}
+.space-card--dominant .card-eyebrow + .card-title { padding-top: 0; }
+.space-card--dominant .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.4rem;
+}
+.space-card--dominant .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 0.25rem;
+}
+.space-card--dominant .card-footer[data-source="post_count"] { grid-column: 1; padding-left: 1rem; }
+.space-card--dominant .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    margin-right: 1rem;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--dominant[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--dominant[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--dominant:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* Cover-less (og) variant: the whole og:card image (1200x630) + a meta-only
+   footer; the kicker / name / blurb are suppressed (the image carries them). */
+.space-card--dominant .card-body[data-face="og"] {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+}
+.space-card--dominant .card-body[data-face="og"]::after { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-eyebrow,
+.space-card--dominant .card-body[data-face="og"] ~ .card-title,
+.space-card--dominant .card-body[data-face="og"] ~ .card-desc { display: none; }
+.space-card--dominant .card-body[data-face="og"] ~ .card-footer { padding-top: 0.6rem; }
+/* The nameplate tagline shows only in the dominant cover-less nameplate; the
+   other looks' nameplates (chapter's centred name, gallery's monogram) hide it. */
+.card-nameplate-tagline { display: none; }
+/* Cover-less (none) face: a live theme-nameplate — the name + tagline cast onto
+   the theme's own colours (no baked image); the og PNG above is the opt-in. */
+.space-card--dominant .card-body[data-face="none"] {
+    height: auto;
+    aspect-ratio: 1200 / 630;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 1.4rem 1.6rem;
+    background:
+        radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+        var(--card-bg);
+    border-bottom: 1px solid var(--border);
+}
+.space-card--dominant .card-body[data-face="none"]::after { display: none; }
+.space-card--dominant .card-body[data-face="none"] .card-nameplate { display: flex; flex-direction: column; }
+.space-card--dominant .card-body[data-face="none"] .card-nameplate::before {
+    content: '';
+    width: 2.25rem;
+    height: 3px;
+    background: var(--accent);
+    margin-bottom: 0.85rem;
+    border-radius: 2px;
+}
+.space-card--dominant .card-body[data-face="none"] .card-nameplate-text {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+}
+.space-card--dominant .card-body[data-face="none"] .card-nameplate-tagline {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.4;
+    margin-top: 0.5rem;
+}
+.space-card--dominant .card-body[data-face="none"] ~ .card-eyebrow,
+.space-card--dominant .card-body[data-face="none"] ~ .card-title,
+.space-card--dominant .card-body[data-face="none"] ~ .card-desc { display: none; }
+.space-card--dominant .card-body[data-face="none"] ~ .card-footer { padding-top: 0.6rem; }
+/* <<< sakka-card:dominant */
+
+
+
+/* >>> sakka-card:minimal */
+/* ── Minimal card (catalog card_style="minimal") ──────────────────────────
+   Text-only rows rendered by the universal partial: optional kicker, name,
+   blurb, and the footer pair (count left, type right) on the last grid row.
+   No media. Uses the base card chrome (padding, type-coloured top border). */
+.space-card--minimal {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    gap: 0.1rem 0;
+}
+.space-card--minimal .card-eyebrow,
+.space-card--minimal .card-title,
+.space-card--minimal .card-desc { grid-column: 1 / -1; }
+.space-card--minimal .card-eyebrow {
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.25rem;
+}
+.space-card--minimal .card-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 0.15rem;
+}
+.space-card--minimal .card-desc {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 0.5rem;
+}
+.space-card--minimal .card-footer {
+    font-size: 0.78rem;
+    color: var(--muted);
+    align-self: center;
+}
+.space-card--minimal .card-footer[data-source="post_count"] { grid-column: 1; }
+.space-card--minimal .card-footer[data-source="space_type"] {
+    grid-column: 2;
+    justify-self: end;
+    text-transform: capitalize;
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.1rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--border) 50%, transparent);
+}
+.space-card--minimal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--minimal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:minimal */
+
+/* Animation face container — the universal card partial emits
+   .card-media.feature-anim.fx-<id> for the card_animation face; the .fx-<id>
+   effect (card-animations.css) paints the animated background and the look's
+   own .card-media sizes it. */
+.feature-anim {
+    position: relative;
+    overflow: hidden;
+    background: var(--card-bg, #111);
+}
+
+/* >>> sakka-card:glass */
+/* ── Gallery card (catalog card_style="gallery", style="glass") ────────────
+   Rendered by the universal partial: the space's face fills the tile (.card-body)
+   with a frosted panel of name / desc / count over it; the type sits as a pill at
+   the panel's right. Cover-less, the body is an accent gradient + a corner
+   monogram (.card-nameplate::before <- data-mono); the panel still carries the
+   name. The image is the card background (absolute); the panel rows are the only
+   in-flow content, packed to the bottom (justify-content: flex-end). */
+.space-card--glass {
     position: relative;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     min-height: 16rem;
+    overflow: hidden;
+    border-top: none;
+    padding: 0;
 }
-.space-card-glass {
+.space-card--glass .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--glass .card-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Cover-less face: accent gradient fill + a faint corner monogram. */
+.space-card--glass .card-body[data-face="og"] .card-media,
+.space-card--glass .card-body[data-face="none"] .card-media { display: none; }
+.space-card--glass .card-body[data-face="og"],
+.space-card--glass .card-body[data-face="none"] {
+    background: linear-gradient(150deg, var(--card-accent, var(--accent)), color-mix(in srgb, var(--card-accent, var(--accent)) 55%, #111));
+}
+.space-card--glass .card-nameplate { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate,
+.space-card--glass .card-body[data-face="none"] .card-nameplate {
+    display: block; position: absolute; top: 0.6rem; left: 0.9rem;
+}
+.space-card--glass .card-nameplate-text { display: none; }
+.space-card--glass .card-body[data-face="og"] .card-nameplate::before,
+.space-card--glass .card-body[data-face="none"] .card-nameplate::before {
+    content: attr(data-mono);
+    font-family: var(--font-display); font-size: 2.4rem; font-weight: 800; line-height: 1;
+    color: rgb(255 255 255 / 24%);
+}
+/* The frosted panel: name / desc / count rows over the body (contiguous
+   backdrops read as one panel). */
+.space-card--glass .card-title,
+.space-card--glass .card-desc,
+.space-card--glass .card-footer[data-source="post_count"] {
     position: relative;
     z-index: 1;
     background: rgb(0 0 0 / 55%);
+    -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
-    padding: 0.75rem 1rem;
-    border-top: 1px solid rgb(255 255 255 / 10%);
     color: #fff;
+    margin: 0;
 }
-.space-card-glass h2 { font-size: 1.05rem; margin-bottom: 0.2rem; color: #fff; }
-.space-card-glass .space-card-desc { margin-bottom: 0.4rem; color: rgb(255 255 255 / 80%); }
-.space-card-glass .space-card-footer { color: rgb(255 255 255 / 60%); }
-.space-card-glass .space-card-type {
+.space-card--glass .card-title {
+    padding: 0.75rem 1rem 0.2rem;
+    border-top: 1px solid rgb(255 255 255 / 10%);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+.space-card--glass .card-desc {
+    padding: 0 1rem 0.4rem;
+    font-size: 0.85rem;
+    color: rgb(255 255 255 / 80%);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--glass .card-footer[data-source="post_count"] {
+    padding: 0 1rem 0.75rem;
+    font-size: 0.78rem;
+    color: rgb(255 255 255 / 60%);
+}
+/* Type pill floated at the panel's right edge. */
+.space-card--glass .card-footer[data-source="space_type"] {
+    position: absolute;
+    z-index: 2;
+    right: 1rem;
+    bottom: 0.7rem;
     background: rgb(255 255 255 / 15%);
     color: rgb(255 255 255 / 70%);
-}
-
-.space-card-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-}
-.space-card-header h2 { font-size: 1.15rem; }
-.space-card-icon { color: var(--muted); flex-shrink: 0; }
-
-.space-card-desc {
-    font-size: 0.85rem;
-    color: var(--muted);
-    line-height: 1.45;
-    margin-bottom: 0.75rem;
-    flex: 1;
-}
-
-.space-card-latest {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0.5rem 0;
-    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-    margin-bottom: 0.5rem;
-}
-.space-card-latest-title {
-    font-size: 0.82rem;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-}
-.space-card-latest-date {
-    font-size: 0.75rem;
-    color: var(--muted);
-    flex-shrink: 0;
-}
-
-.space-card-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 0.78rem;
-    color: var(--muted);
-}
-.space-card-type {
-    text-transform: capitalize;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
     font-size: 0.72rem;
+    font-weight: 500;
+    text-transform: capitalize;
+}
+/* Count noun by space type. */
+.space-card--glass[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--glass[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--glass:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:glass */
+
+/* >>> sakka-card:custom */
+/* ── Custom card (catalog card_style="custom") — the goo poster ───────────
+   The space's face fills a 3:4 poster; the name sits top-left as a gooey title
+   (the .card-fx-goo effect fuses the per-line white boxes via the #sakka-goo
+   filter); the blurb + footer overlay the foot. Cover-less = an accent fill. */
+.space-card--custom {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    padding: 0;
+    border: none;
+    color: #fff;
+}
+.space-card--custom .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--custom .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.space-card--custom .card-body[data-face="og"] .card-media,
+.space-card--custom .card-body[data-face="none"] .card-media { display: none; }
+.space-card--custom .card-body[data-face="og"],
+.space-card--custom .card-body[data-face="none"] {
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
+}
+.space-card--custom .card-nameplate { display: none; }
+.space-card--custom::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgb(0 0 0 / 10%), transparent 30%, transparent 55%, rgb(0 0 0 / 62%));
+}
+/* The gooey title, top-left: the outer .card-title positions, the inner
+   .card-fx-goo stays inline so the filter can fuse its per-line boxes. */
+.space-card--custom .card-title {
+    position: absolute;
+    top: 0.85rem;
+    left: 0.6rem;
+    right: 1.5rem;
+    z-index: 3;
+    font-weight: 700;
+    font-size: clamp(1.05rem, 1.1vw + 0.85rem, 1.5rem);
+    line-height: 1.5;
+    letter-spacing: -0.01em;
+}
+.space-card--custom .card-desc {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1.9rem;
+    z-index: 3;
+    padding: 0 1rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: rgb(255 255 255 / 92%);
+    text-shadow: 0 1px 8px rgb(0 0 0 / 50%);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--custom .card-footer { position: absolute; bottom: 0.7rem; z-index: 3; font-size: 0.74rem; }
+.space-card--custom .card-footer[data-source="post_count"] { left: 1rem; color: rgb(255 255 255 / 85%); text-shadow: 0 1px 8px rgb(0 0 0 / 50%); }
+.space-card--custom .card-footer[data-source="space_type"] {
+    right: 1rem;
+    text-transform: capitalize;
+    font-size: 0.7rem;
+    font-weight: 500;
     padding: 0.1rem 0.4rem;
     border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--border) 50%, transparent);
-    font-weight: 500;
+    background: rgb(255 255 255 / 18%);
+    color: #fff;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
 }
+.space-card--custom[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--custom[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--custom:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:custom */
+
+/* ── The goo effect (CardEffect::Goo) ─────────────────────────────────────
+   A slot with effect=goo (card.html nests .card-fx-goo inside the slot span)
+   renders gooey: the value sits in white boxes (one per wrapped line via
+   box-decoration-break) that the #sakka-goo filter (base.html) fuses into one
+   blobby shape. The inner span stays inline so each line keeps its own box. */
+.card-fx-goo {
+    color: #15110c;
+    background: #fff;
+    padding: 0.1em 0.4em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    filter: url(#sakka-goo);
+}
+
+/* >>> sakka-card:chapter */
+/* ── Chapter card (catalog card_style="chapter") ──────────────────────────
+   A framed panel rendered by the universal CardSpec partial: an optional kicker
+   (.card-eyebrow <- card_label), the space's face in a square media frame
+   (.card-body / .card-media), and the name on a plaque (.card-title) straddling
+   the frame's bottom edge. Cover-less, the frame becomes a theme-tinted nameplate
+   (.card-nameplate) and the plaque is dropped. Hover floods the panel with the
+   per-space accent (--card-accent, default theme accent) + scales. */
+.space-card--chapter {
+    --card-accent: var(--accent);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    text-decoration: none;
+    background: color-mix(in srgb, var(--border) 45%, var(--card-bg));
+    color: var(--fg);
+    border: none;
+    border-radius: var(--radius);
+    padding: 1.1rem 1rem 1.7rem;
+    box-shadow: var(--shadow);
+    transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.space-card--chapter:hover {
+    background: var(--card-accent);
+    transform: scale(1.04);
+    box-shadow: var(--shadow-lg);
+}
+.space-card--chapter .card-eyebrow {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--fg);
+    margin-bottom: 0.7rem;
+}
+.space-card--chapter .card-body {
+    position: relative;
+    flex: 1;
+    font-size: 0;
+}
+.space-card--chapter .card-media {
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    object-fit: cover;
+    border-radius: calc(var(--radius) * 0.75);
+    background: #000;
+    display: block;
+}
+/* The name plaque straddling the frame's bottom edge. .card-title is a sibling
+   of the frame now, so it anchors to the card and sits 1.7rem up (= the bottom
+   padding = the frame's bottom edge), centred, translated down half its height
+   so its midline rides the edge — the same straddle the bespoke plaque had. */
+.space-card--chapter .card-title {
+    position: absolute;
+    left: 50%;
+    bottom: 1.7rem;
+    transform: translate(-50%, 50%);
+    background: var(--card-bg);
+    color: var(--fg);
+    padding: 0.35rem 0.7rem;
+    border-radius: calc(var(--radius) * 1.4);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+/* Cover-less face (og / none): a theme-tinted nameplate fills the frame; the
+   media + plaque are dropped. The nameplate span is always in the DOM (CSS-only
+   reveal), centring + 3-line-clamping the name. */
+.space-card--chapter .card-nameplate { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-media,
+.space-card--chapter .card-body[data-face="none"] .card-media { display: none; }
+.space-card--chapter .card-body[data-face="og"] ~ .card-title,
+.space-card--chapter .card-body[data-face="none"] ~ .card-title { display: none; }
+.space-card--chapter .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter .card-body[data-face="none"] .card-nameplate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    aspect-ratio: 1 / 0.88;
+    padding: 1rem 0.9rem;
+    border-radius: calc(var(--radius) * 0.75);
+    background:
+        radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--card-accent) 24%, transparent), transparent 70%),
+        color-mix(in srgb, var(--card-accent) 14%, var(--card-bg));
+    border: 1px solid color-mix(in srgb, var(--card-accent) 30%, transparent);
+}
+.space-card--chapter .card-nameplate-text {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    line-height: 1.12;
+    color: var(--fg);
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.space-card--chapter:hover .card-body[data-face="og"] .card-nameplate,
+.space-card--chapter:hover .card-body[data-face="none"] .card-nameplate {
+    background: color-mix(in srgb, #000 6%, var(--card-bg));
+}
+/* <<< sakka-card:chapter */
+
 
 /* Post */
 .post-cover {
@@ -937,6 +1305,489 @@ pre:hover .code-copy { opacity: 100%; }
     font-size: 0.8rem;
     margin-bottom: 0.5rem;
 }
+
+/* >>> sakka-section:editorial */
+/* Editorial post-section style ([sections.editorial]). The CMS-authorable form
+   of the editorial arrangement: the same magazine grid, keyed to the generic
+   `.section--editorial` / `.section-item` / `.item-*` structure section.html emits. */
+.section--editorial {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1.75rem 1.5rem;
+}
+.section--editorial .section-item { display: block; text-decoration: none; color: var(--fg); }
+.section--editorial .section-item:hover { text-decoration: none; }
+.section--editorial .item-body { display: block; }
+.section--editorial .item-media {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.9rem;
+    background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
+    transition: opacity var(--transition-fast);
+}
+.section--editorial .section-item:hover .item-media { opacity: 0.88; }
+.section--editorial .item-eyebrow {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+}
+.section--editorial .item-title {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    line-height: 1.25;
+    margin: 0 0 0.35rem;
+    color: var(--fg);
+}
+.section--editorial .item-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+}
+/* <<< sakka-section:editorial */
+
+/* >>> sakka-section:grid */
+/* Grid post-section style ([sections.grid]). Bordered cards in a responsive
+   auto-fill grid: flush cover, then padded title / summary / meta. The flat
+   `.item-*` slots reproduce the old `.post-card` chrome without a body wrapper. */
+.section--grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1.5rem;
+}
+.section--grid .section-item {
+    display: block;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    text-decoration: none;
+    color: var(--fg);
+    padding-bottom: 1rem;
+    transition: box-shadow var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+}
+.section--grid .section-item:hover {
+    border-color: var(--accent);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+    text-decoration: none;
+}
+.section--grid .item-body { display: block; }
+.section--grid .item-media {
+    display: block;
+    width: 100%;
+    height: 10rem;
+    object-fit: cover;
+}
+.section--grid .item-title {
+    display: block;
+    font-size: 1.1rem;
+    line-height: 1.3;
+    margin: 0 0 0.25rem;
+    padding: 1rem 1.25rem 0;
+    color: var(--fg);
+}
+.section--grid .item-desc {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    margin: 0;
+    padding: 0 1.25rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--grid .item-meta {
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 0.5rem;
+}
+.section--grid .item-meta[data-source="date"] { padding-left: 1.25rem; }
+.section--grid .item-meta[data-source="read_time"] { margin-left: 0.6rem; }
+.section--grid .item-meta[data-source="read_time"]::after { content: " min"; margin-left: 0.2rem; }
+/* <<< sakka-section:grid */
+
+/* >>> sakka-section:list */
+/* List post-section style ([sections.list]). A dense vertical archive: a
+   three-column grid per item (fixed date | title+summary | tag badge), so the
+   flat slots place into rows/columns without the old `.post-list-content` wrapper. */
+.section--list { display: block; }
+.section--list .section-item {
+    display: grid;
+    grid-template-columns: 5rem 1fr auto;
+    gap: 0 1rem;
+    align-items: start;
+    padding: 1.15rem 0;
+    border-bottom: 1px solid var(--border);
+    text-decoration: none;
+    color: var(--fg);
+    transition: background 0.1s;
+}
+.section--list .section-item:last-child { border-bottom: none; }
+.section--list .section-item:hover {
+    background: color-mix(in srgb, var(--border) 30%, transparent);
+}
+.section--list .item-meta {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 0.15rem;
+}
+.section--list .item-title {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0 0 0.15rem;
+}
+.section--list .item-desc {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--list .item-eyebrow {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: start;
+    font-size: 0.68rem;
+    padding: 0.15rem 0.45rem;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-weight: 500;
+}
+/* <<< sakka-section:list */
+
+/* >>> sakka-section:masonry */
+/* Masonry post-section style ([sections.masonry]). A 3-column overlay grid: each
+   item is a 4:3 cover (absolute, filling the card) with the title + meta flexed to
+   the foot over a bottom gradient. The flat slots stack at the card foot; the
+   cover sits behind them (z 0), the gradient between (z 1), the text above (z 2). */
+.section--masonry {
+    columns: 3;
+    column-gap: 0.75rem;
+}
+.section--masonry .section-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    aspect-ratio: 4 / 3;
+    break-inside: avoid;
+    margin-bottom: 0.75rem;
+    border-radius: var(--radius);
+    overflow: hidden;
+    text-decoration: none;
+    color: #fff;
+}
+.section--masonry .item-body { position: absolute; inset: 0; z-index: 0; }
+.section--masonry .item-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+.section--masonry .section-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(transparent, rgb(0 0 0 / 75%));
+    pointer-events: none;
+}
+.section--masonry .section-item:hover::before { background: linear-gradient(transparent, rgb(0 0 0 / 88%)); }
+.section--masonry .item-title {
+    position: relative;
+    z-index: 2;
+    padding: 0 0.85rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--masonry .item-meta {
+    position: relative;
+    z-index: 2;
+    padding: 0 0.85rem;
+    font-size: 0.7rem;
+    opacity: 0.8;
+}
+.section--masonry .item-meta:last-child { padding-bottom: 0.85rem; }
+.section--masonry .item-meta[data-source="read_time"]::after { content: " min"; }
+/* <<< sakka-section:masonry */
+
+/* >>> sakka-section:columns */
+/* Columns post-section style ([sections.columns]). A three-column broadsheet grid
+   under a "More Stories" rule. The label is a ::before on the container (no post
+   field backs it), spanning every column; items are cover + serif title + summary. */
+.section--columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 1.25rem;
+    margin-top: 0.5rem;
+}
+.section--columns::before {
+    content: "More Stories";
+    grid-column: 1 / -1;
+    justify-self: start;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    font-weight: 700;
+    border-bottom: 2px solid var(--accent);
+    padding-bottom: 0.2rem;
+}
+.section--columns .section-item { text-decoration: none; color: var(--fg); }
+.section--columns .item-media {
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.5rem;
+    display: block;
+}
+.section--columns .item-title {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.2rem;
+    color: var(--fg);
+}
+.section--columns .item-desc {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.45;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+/* <<< sakka-section:columns */
+
+/* >>> sakka-section:hero */
+/* Hero post-section style ([sections.hero]). One feature article (the first item)
+   beside a stack of smaller sidebar cards (the rest). The feature is pinned to the
+   left column spanning the sidebar's rows; the rest auto-flow down the right
+   column. The split is CSS :first-child — every item carries the same slots. */
+.section--hero {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    column-gap: 1.25rem;
+    row-gap: 0;
+    align-items: start;
+}
+/* The feature: big card in the left column. The row span is a safe ceiling — post
+   sections are bounded well below it, and empty tracks are 0-height (row-gap:0),
+   so they add no space; the feature simply fills the left column. */
+.section--hero .section-item:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 99;
+    display: block;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    text-decoration: none;
+    color: var(--fg);
+    padding-bottom: 1rem;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.section--hero .section-item:first-child:hover { border-color: var(--accent); box-shadow: var(--shadow-lg); }
+.section--hero .section-item:first-child .item-body { display: block; }
+.section--hero .section-item:first-child .item-media {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    display: block;
+    margin-bottom: 0.75rem;
+}
+.section--hero .section-item:first-child .item-title {
+    display: block;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.35rem;
+    padding: 0 1.1rem;
+    color: var(--fg);
+}
+.section--hero .section-item:first-child .item-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+    padding: 0 1.1rem;
+}
+.section--hero .section-item:first-child .item-meta {
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 0.6rem;
+}
+.section--hero .section-item:first-child .item-meta[data-source="date"] { padding-left: 1.1rem; }
+.section--hero .section-item:first-child .item-meta[data-source="read_time"] { margin-left: 0.5rem; }
+.section--hero .section-item:first-child .item-meta[data-source="read_time"]::after { content: " min"; margin-left: 0.2rem; }
+/* The sidebar cards: the rest, horizontal mini-cards stacked down the right column. */
+.section--hero .section-item:not(:first-child) {
+    grid-column: 2;
+    display: grid;
+    grid-template-columns: 5rem 1fr;
+    column-gap: 0.75rem;
+    align-items: start;
+    margin-bottom: 1.25rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    padding: 0.75rem;
+    text-decoration: none;
+    color: var(--fg);
+    transition: border-color 0.15s;
+}
+.section--hero .section-item:not(:first-child):hover { border-color: var(--accent); }
+.section--hero .section-item:not(:first-child) .item-body { grid-column: 1; grid-row: 1 / span 3; }
+.section--hero .section-item:not(:first-child) .item-media {
+    width: 5rem;
+    height: 4rem;
+    object-fit: cover;
+    border-radius: calc(var(--radius) - 2px);
+    display: block;
+}
+.section--hero .section-item:not(:first-child) .item-title {
+    grid-column: 2;
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--hero .section-item:not(:first-child) .item-desc {
+    grid-column: 2;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.4;
+    margin: 0 0 0.15rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.section--hero .section-item:not(:first-child) .item-meta { grid-column: 2; font-size: 0.72rem; color: var(--muted); }
+/* The feature shows date + read time; the sidebar cards show only read time. */
+.section--hero .section-item:not(:first-child) .item-meta[data-source="date"] { display: none; }
+.section--hero .section-item:not(:first-child) .item-meta[data-source="read_time"]::after { content: " min"; }
+/* <<< sakka-section:hero */
+
+/* >>> sakka-section:lead */
+/* Lead post-section style ([sections.lead]). A broadsheet lead: one big story in
+   the left column (cover, serif headline, summary), a "Latest" sidebar list down
+   the right (headline + date·read-time, no cover/summary). Lead vs sidebar is CSS
+   :first-child; the "Latest" rule is a ::before, not a post field. */
+.section--lead {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr;
+    column-gap: 1.5rem;
+    row-gap: 0;
+    align-items: start;
+}
+/* The lead: big article spanning the left column. Span ceiling as in hero. */
+.section--lead .section-item:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 99;
+    text-decoration: none;
+    color: var(--fg);
+}
+.section--lead .section-item:first-child .item-media {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: var(--radius);
+    margin-bottom: 0.75rem;
+    display: block;
+}
+.section--lead .section-item:first-child .item-title {
+    display: block;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.25;
+    margin: 0 0 0.5rem;
+}
+.section--lead .section-item:first-child .item-desc {
+    display: block;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+}
+/* The lead shows no meta line — just headline + summary. */
+.section--lead .section-item:first-child .item-meta { display: none; }
+/* The "Latest" rule above the sidebar list — a ::before on the first sidebar item. */
+.section--lead .section-item:nth-child(2)::before {
+    content: "Latest";
+    display: block;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+}
+/* The sidebar list: the rest, down the right column, with an accent left rule. */
+.section--lead .section-item:not(:first-child) {
+    grid-column: 2;
+    display: block;
+    padding: 0.6rem 0 0.6rem 1rem;
+    border-left: 2px solid var(--accent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    text-decoration: none;
+    color: var(--fg);
+}
+.section--lead .section-item:last-child { border-bottom: none; }
+/* Sidebar items show only the headline + a date·read-time line. */
+.section--lead .section-item:not(:first-child) .item-body,
+.section--lead .section-item:not(:first-child) .item-desc { display: none; }
+.section--lead .section-item:not(:first-child) .item-title {
+    display: block;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0 0 0.15rem;
+}
+.section--lead .section-item:not(:first-child) .item-meta {
+    display: inline;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+.section--lead .section-item:not(:first-child) .item-meta[data-source="read_time"]::before { content: " · "; }
+.section--lead .section-item:not(:first-child) .item-meta[data-source="read_time"]::after { content: " min read"; }
+/* <<< sakka-section:lead */
 
 /* Sections */
 .categories ul { list-style: none; margin-top: 0.5rem; }
@@ -2123,178 +2974,7 @@ table.sortable th:hover { background: var(--border); }
     color: var(--accent);
 }
 
-/* ── Blog layout: magazine ────────────────────────────────────────────────────── */
-.mag-hero {
-    display: grid;
-    grid-template-columns: 1.5fr 1fr;
-    gap: 1.25rem;
-    margin-bottom: 2rem;
-}
-.mag-hero-card {
-    display: block;
-    text-decoration: none;
-    color: var(--fg);
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    transition: border-color 0.15s, box-shadow 0.15s;
-}
-.mag-hero-card:hover {
-    border-color: var(--accent);
-    box-shadow: var(--shadow-lg);
-}
-.mag-hero-card img {
-    width: 100%;
-    aspect-ratio: 16/9;
-    object-fit: cover;
-    display: block;
-}
-.mag-hero-card .post-card-body h3 {
-    font-size: 1.15rem;
-}
-.mag-sidebar-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-}
-.mag-sidebar-card {
-    display: flex;
-    gap: 0.75rem;
-    text-decoration: none;
-    color: var(--fg);
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    padding: 0.75rem;
-    transition: border-color 0.15s;
-}
-.mag-sidebar-card:hover {
-    border-color: var(--accent);
-}
-.mag-sidebar-card img {
-    width: 5rem;
-    height: 4rem;
-    object-fit: cover;
-    border-radius: calc(var(--radius) - 2px);
-    flex-shrink: 0;
-}
-.mag-sidebar-card .post-card-body h3 {
-    font-size: 0.85rem;
-}
-.mag-sidebar-card .post-card-body p {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-}
-@media (width <= 768px) {
-    .mag-hero {
-        grid-template-columns: 1fr;
-    }
-}
-
-/* ── Blog layout: masonry ─────────────────────────────────────────────────────── */
-.masonry {
-    columns: 3;
-    column-gap: 0.75rem;
-}
-.masonry-card {
-    break-inside: avoid;
-    margin-bottom: 0.75rem;
-    display: block;
-    position: relative;
-    border-radius: var(--radius);
-    overflow: hidden;
-    text-decoration: none;
-    color: #fff;
-}
-.masonry-card img {
-    width: 100%;
-    aspect-ratio: 4/3;
-    object-fit: cover;
-    display: block;
-}
-.masonry-overlay {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: linear-gradient(transparent, rgb(0 0 0 / 75%));
-    padding: 2.5rem 0.85rem 0.85rem;
-}
-.masonry-overlay h3 {
-    font-size: 0.88rem;
-    font-weight: 700;
-    line-height: 1.3;
-    margin-bottom: 0.15rem;
-}
-.masonry-overlay .masonry-meta {
-    font-size: 0.7rem;
-    opacity: 80%;
-}
-.masonry-card:hover .masonry-overlay {
-    background: linear-gradient(transparent, rgb(0 0 0 / 88%));
-}
-@media (width <= 900px) {
-    .masonry { columns: 2; }
-}
-@media (width <= 500px) {
-    .masonry { columns: 1; }
-}
-
-/* ── Blog layout: list ────────────────────────────────────────────────────────── */
-.post-list { list-style: none; }
-.post-list-item {
-    display: flex;
-    gap: 1rem;
-    align-items: flex-start;
-    padding: 1.15rem 0;
-    border-bottom: 1px solid var(--border);
-    text-decoration: none;
-    color: var(--fg);
-    transition: background 0.1s;
-}
-.post-list-item:last-child { border-bottom: none; }
-.post-list-item:hover {
-    background: color-mix(in srgb, var(--border) 30%, transparent);
-}
-.post-list-date {
-    flex-shrink: 0;
-    min-width: 5rem;
-    font-size: 0.78rem;
-    color: var(--muted);
-    padding-top: 0.15rem;
-}
-.post-list-content {
-    flex: 1;
-    min-width: 0;
-}
-.post-list-content h3 {
-    font-size: 1rem;
-    font-weight: 700;
-    margin-bottom: 0.15rem;
-}
-.post-list-content p {
-    font-size: 0.82rem;
-    color: var(--muted);
-    line-height: 1.45;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.post-list-badge {
-    flex-shrink: 0;
-    font-size: 0.68rem;
-    padding: 0.15rem 0.45rem;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    border-radius: var(--radius-sm);
-    color: var(--accent);
-    font-weight: 500;
-}
-
-/* ── Blog layout: broadsheet ──────────────────────────────────────────────────── */
+/* ── Masthead banner (partials/section_masthead.html) ─────────────────────────── */
 .broadsheet-masthead {
     text-align: center;
     padding: 1.25rem 0;
@@ -2311,115 +2991,6 @@ table.sortable th:hover { background: var(--border); }
 .broadsheet-masthead .dateline {
     font-size: 0.78rem;
     color: var(--muted);
-}
-.broadsheet-lead {
-    display: grid;
-    grid-template-columns: 1.6fr 1fr;
-    gap: 1.5rem;
-    padding-bottom: 1.5rem;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 1.5rem;
-}
-.broadsheet-lead-article {
-    text-decoration: none;
-    color: var(--fg);
-}
-.broadsheet-lead-article img {
-    width: 100%;
-    aspect-ratio: 16/10;
-    object-fit: cover;
-    border-radius: var(--radius);
-    margin-bottom: 0.75rem;
-}
-.broadsheet-lead-article h2 {
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: 1.5rem;
-    font-weight: 800;
-    line-height: 1.25;
-    margin-bottom: 0.5rem;
-}
-.broadsheet-lead-article p {
-    font-size: 0.88rem;
-    color: var(--muted);
-    line-height: 1.5;
-}
-.broadsheet-section-label {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--accent);
-    font-weight: 700;
-    border-bottom: 2px solid var(--accent);
-    display: inline-block;
-    padding-bottom: 0.2rem;
-    margin-bottom: 0.75rem;
-}
-.broadsheet-sidebar-list {
-    list-style: none;
-    border-left: 2px solid var(--accent);
-    padding-left: 1rem;
-}
-.broadsheet-sidebar-list li {
-    padding: 0.6rem 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
-}
-.broadsheet-sidebar-list li:last-child { border-bottom: none; }
-.broadsheet-sidebar-list a {
-    text-decoration: none;
-    color: var(--fg);
-}
-.broadsheet-sidebar-list h4 {
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: 0.92rem;
-    font-weight: 700;
-    line-height: 1.3;
-    margin-bottom: 0.15rem;
-}
-.bs-meta {
-    font-size: 0.72rem;
-    color: var(--muted);
-}
-.broadsheet-columns {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 1.25rem;
-    margin-top: 0.5rem;
-}
-.broadsheet-col-article {
-    text-decoration: none;
-    color: var(--fg);
-}
-.broadsheet-col-article img {
-    width: 100%;
-    aspect-ratio: 3/2;
-    object-fit: cover;
-    border-radius: var(--radius);
-    margin-bottom: 0.5rem;
-}
-.broadsheet-col-article h4 {
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: 0.92rem;
-    font-weight: 700;
-    line-height: 1.3;
-    margin-bottom: 0.2rem;
-}
-.broadsheet-col-article p {
-    font-size: 0.78rem;
-    color: var(--muted);
-    line-height: 1.45;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-@media (width <= 768px) {
-    .broadsheet-lead {
-        grid-template-columns: 1fr;
-    }
-    .broadsheet-columns {
-        grid-template-columns: 1fr;
-    }
 }
 
 /* ── Directory pages (/wikis/, /notes/) ───────────────────────────────────────── */
@@ -2451,156 +3022,6 @@ table.sortable th:hover { background: var(--border); }
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
     gap: 1rem;
-}
-.dir-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.25rem;
-    text-decoration: none;
-    color: var(--fg);
-    transition: border-color 0.15s, box-shadow 0.15s;
-    border-top: 3px solid var(--accent);
-}
-.dir-card[data-type="wiki"] { border-top-color: var(--color-type-wiki); }
-.dir-card[data-type="notes"] { border-top-color: var(--color-type-notes); }
-/* ── Card image presets ─────────────────────────────────── */
-.dir-card--has-image { padding: 0; border-top: none; overflow: hidden; }
-.dir-card--has-image .dir-card-content { padding: 0.75rem 1rem 1rem; }
-.dir-card--has-image .dir-card-content h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.2rem; }
-
-/* Dominant: large image top, text below */
-.dir-card--has-image[data-image-style="dominant"] .dir-card-image-area {
-    position: relative;
-    height: 10rem;
-    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
-}
-.dir-card--has-image[data-image-style="dominant"] .dir-card-image-area::after {
-    content: '';
-    position: absolute;
-    bottom: 0; left: 0; right: 0;
-    height: 3rem;
-    background: linear-gradient(to bottom, transparent, var(--card-bg, #fff));
-}
-
-/* Glass: image fills card, frosted text overlay */
-.dir-card--has-image[data-image-style="glass"] {
-    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    min-height: 14rem;
-}
-.dir-card--has-image[data-image-style="glass"] .dir-card-image-area { display: none; }
-.dir-card--has-image[data-image-style="glass"] .dir-card-content {
-    background: rgb(0 0 0 / 55%);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    border-top: 1px solid rgb(255 255 255 / 10%);
-}
-.dir-card--has-image[data-image-style="glass"] .dir-card-content h2,
-.dir-card--has-image[data-image-style="glass"] .dir-card-desc { color: #fff; }
-.dir-card--has-image[data-image-style="glass"] .dir-card-footer { color: rgb(255 255 255 / 60%); }
-.dir-card--has-image[data-image-style="glass"] .dir-badge { background: rgb(255 255 255 / 15%); color: rgb(255 255 255 / 70%); }
-
-/* Banner: compact image strip with gradient */
-.dir-card--has-image[data-image-style="banner"] .dir-card-image-area {
-    position: relative;
-    height: 8rem;
-    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
-}
-.dir-card--has-image[data-image-style="banner"] .dir-card-image-area::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgb(0 0 0 / 65%) 0%, rgb(0 0 0 / 10%) 100%);
-}
-
-/* Tint: full image with accent-colored overlay */
-.dir-card--has-image[data-image-style="tint"] {
-    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    min-height: 14rem;
-}
-.dir-card--has-image[data-image-style="tint"]::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--accent);
-    opacity: 0.6;
-    mix-blend-mode: multiply;
-}
-.dir-card--has-image[data-image-style="tint"] .dir-card-image-area { display: none; }
-.dir-card--has-image[data-image-style="tint"] .dir-card-content {
-    position: relative;
-    z-index: 1;
-}
-.dir-card--has-image[data-image-style="tint"] .dir-card-content h2,
-.dir-card--has-image[data-image-style="tint"] .dir-card-desc { color: #fff; }
-.dir-card--has-image[data-image-style="tint"] .dir-card-footer { color: rgb(255 255 255 / 70%); }
-.dir-card--has-image[data-image-style="tint"] .dir-badge { background: rgb(255 255 255 / 15%); color: rgb(255 255 255 / 80%); }
-
-/* Cutout: circular clip beside text */
-.dir-card--has-image[data-image-style="cutout"] {
-    display: flex;
-    gap: 1rem;
-    align-items: center;
-    padding: 1.25rem;
-    border-top: 3px solid var(--accent);
-}
-.dir-card--has-image[data-image-style="cutout"] .dir-card-image-area {
-    width: 5rem;
-    height: 5rem;
-    flex-shrink: 0;
-    background: var(--cover) var(--cover-focal, center) / cover no-repeat;
-    clip-path: circle(50%);
-}
-.dir-card--has-image[data-image-style="cutout"] .dir-card-content { padding: 0; }
-
-.dir-card:hover {
-    border-color: var(--accent);
-    box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
-}
-.dir-card-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-}
-.dir-card-header svg { color: var(--muted); flex-shrink: 0; }
-.dir-card-header h2 { font-size: 1.1rem; font-weight: 700; }
-.dir-card-desc {
-    font-size: 0.82rem;
-    color: var(--muted);
-    line-height: 1.45;
-    margin-bottom: 0.75rem;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.dir-card-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 0.75rem;
-}
-.dir-card-count { color: var(--muted); }
-.dir-badge {
-    padding: 0.15rem 0.45rem;
-    border-radius: var(--radius-sm);
-    font-weight: 600;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-.dir-badge-local {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
 }
 .dir-search {
     display: flex;

@@ -2,11 +2,13 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getComponentConfig, updateComponentConfig } from '@/api/client'
+import type { ComponentConfigState, ComponentSource } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { EDITORS } from '@/components/component-editors'
+import CardStyleLibrary from '@/components/cards/CardStyleLibrary.vue'
 
 const route = useRoute()
 const componentName = route.params.name as string
@@ -17,26 +19,41 @@ const editor = EDITORS[componentName]
 const loadError = ref('')
 const config = ref<Record<string, string>>({})
 const originalConfig = ref<Record<string, string>>({})
+// The cascade: where each value comes from + what reset restores.
+const sources = ref<Record<string, ComponentSource>>({})
+const inherited = ref<Record<string, string>>({})
+const pendingResets = ref<Set<string>>(new Set())
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const activeGroup = ref(editor?.groups[0]?.key ?? '')
 const isDirty = computed(() =>
-  JSON.stringify(config.value) !== JSON.stringify(originalConfig.value)
+  pendingResets.value.size > 0
+  || JSON.stringify(config.value) !== JSON.stringify(originalConfig.value)
 )
 const fixtureUrl = computed(() => `/api/components/${componentName}/fixture`)
 const componentLabel = computed(() =>
   componentName.charAt(0).toUpperCase() + componentName.slice(1)
 )
+// Back to wherever this editor was opened from: the per-theme workspace list
+// when mounted under /admin/themes/{slug}/components/*, else the first-class
+// /admin/components list (NOT /themes — that was the pre-first-class target,
+// which dumped the no-slug case on the themes page).
 const backTo = computed(() =>
-  route.params.slug ? `/themes/${route.params.slug}/components` : '/themes'
+  route.params.slug ? `/admin/themes/${route.params.slug}/components` : '/admin/components'
 )
 
 // --- Load ---
+function applyState(st: ComponentConfigState) {
+  config.value = { ...st.values }
+  originalConfig.value = { ...st.values }
+  sources.value = st.sources
+  inherited.value = st.inherited
+  pendingResets.value = new Set()
+}
+
 const { loading } = usePageLoad(async () => {
-  const data = await getComponentConfig(componentName, themeSlug.value)
-  config.value = { ...data }
-  originalConfig.value = { ...data }
+  applyState(await getComponentConfig(componentName, themeSlug.value))
 }, loadError)
 
 // --- Preview bridge ---
@@ -58,19 +75,54 @@ watch(activeGroup, (group) => {
 
 // --- Config updates (delegated to editor module) ---
 function updateConfig(key: string, value: string) {
+  // Editing a key after marking it for reset turns it back into an override.
+  if (pendingResets.value.has(key)) {
+    pendingResets.value.delete(key)
+    pendingResets.value = new Set(pendingResets.value)
+  }
   config.value = { ...config.value, [key]: value }
   editor?.onConfigChange(key, value, config.value, postToPreview, injectVar)
 }
 
 function resetAll() {
   config.value = { ...originalConfig.value }
+  pendingResets.value = new Set()
   editor?.syncPreview(originalConfig.value, postToPreview, injectVar)
+}
+
+// --- Cascade panel ---
+function chipLabel(key: string): string {
+  if (pendingResets.value.has(key)) return `will inherit (${inherited.value[key] ?? ''})`
+  const s = sources.value[key]
+  if (s === 'instance') return 'Overridden'
+  if (s === 'theme') return `Theme (${inherited.value[key] ?? ''})`
+  return 'Default'
+}
+function isOverridden(key: string): boolean {
+  return !pendingResets.value.has(key) && sources.value[key] === 'instance'
+}
+function resetKey(key: string) {
+  pendingResets.value.add(key)
+  pendingResets.value = new Set(pendingResets.value)
+  const inheritedValue = inherited.value[key] ?? ''
+  config.value = { ...config.value, [key]: inheritedValue }
+  editor?.onConfigChange(key, inheritedValue, config.value, postToPreview, injectVar)
 }
 
 function save() {
   doSave(async () => {
-    await updateComponentConfig(componentName, config.value, themeSlug.value)
-    originalConfig.value = { ...config.value }
+    const set: Record<string, string> = {}
+    for (const [key, value] of Object.entries(config.value)) {
+      if (!pendingResets.value.has(key) && value !== originalConfig.value[key]) {
+        set[key] = value
+      }
+    }
+    const st = await updateComponentConfig(
+      componentName,
+      { set, reset: [...pendingResets.value] },
+      themeSlug.value,
+    )
+    applyState(st)
   })
 }
 
@@ -163,9 +215,88 @@ function onCustomVideo(e: Event) {
           :is="editor?.component"
           :config="config"
           :active-group="activeGroup"
+          :theme="themeSlug"
           @update="updateConfig"
         />
+
+        <!-- Style library — tile grid of all [cards.*] styles in the theme,
+             with Edit / Duplicate / New affordances. Cards component only. -->
+        <template v-if="componentName === 'cards'">
+          <div class="cascade-panel">
+            <div class="cascade-title">Style library</div>
+            <CardStyleLibrary :theme="themeSlug" />
+          </div>
+        </template>
+
+        <!-- Inheritance — the cascade made visible: every key shows where its
+             value comes from, with reset back to the theme/builtin default.
+             Renders for ALL components, including ones without a dedicated
+             editor module (shape, buttons). -->
+        <div class="cascade-panel" data-testid="component-cascade-panel">
+          <div class="cascade-title">Inheritance</div>
+          <div v-for="(src, key) in sources" :key="key" class="cascade-row">
+            <span class="cascade-key">{{ key }}</span>
+            <span class="cascade-val">{{ config[key] }}</span>
+            <span class="src-chip" :class="isOverridden(key) ? 'src-over' : 'src-inherit'">{{ chipLabel(key) }}</span>
+            <button v-if="isOverridden(key)" class="src-reset" @click="resetKey(key)">Reset</button>
+          </div>
+        </div>
       </template>
     </UiEditor>
   </template>
 </template>
+
+<style scoped>
+.cascade-panel {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--admin-border, #e5e7eb);
+  padding-top: 0.85rem;
+}
+.cascade-title {
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--admin-muted, #6b7280);
+  margin-bottom: 0.5rem;
+}
+.cascade-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  font-size: 0.75rem;
+}
+.cascade-key {
+  font-family: ui-monospace, monospace;
+  color: var(--admin-muted, #6b7280);
+  min-width: 7.5rem;
+}
+.cascade-val {
+  color: var(--admin-fg, #374151);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 9rem;
+}
+.src-chip {
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.src-inherit { background: #e8f3ec; color: #2e7d4f; }
+.src-over { background: #fdf3d8; color: #9a6700; }
+.src-reset {
+  font-size: 0.65rem;
+  color: #b4540a;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 1px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+</style>

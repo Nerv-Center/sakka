@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
   setThemeAssignment, deleteTheme, exportTheme, createTheme,
+  listComponents, getComponentConfig, updateComponentConfig,
   type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest,
 } from '@/api/client'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -28,6 +29,42 @@ const error = ref('')
 const busy = ref('')
 const showAssign = ref(false)
 
+// Chrome overrides for this theme: component name → keys overridden in the DB
+// (source === 'instance'), hiding the theme's own defaults.
+const chromeOverrides = ref<{ name: string; label: string; keys: string[] }[]>([])
+const chromeOverrideCount = computed(() =>
+  chromeOverrides.value.reduce((n, c) => n + c.keys.length, 0),
+)
+
+async function loadChromeOverrides() {
+  try {
+    const comps = await listComponents()
+    const entries = await Promise.all(comps.map(async (c) => {
+      const st = await getComponentConfig(c.name, slug.value)
+      const keys = Object.entries(st.sources)
+        .filter(([, src]) => src === 'instance')
+        .map(([key]) => key)
+      return { name: c.name, label: c.label, keys }
+    }))
+    chromeOverrides.value = entries.filter(e => e.keys.length > 0)
+  } catch {
+    chromeOverrides.value = []
+  }
+}
+
+async function resetChrome(name: string, keys: string[]) {
+  busy.value = `chrome-${name}`
+  error.value = ''
+  try {
+    await updateComponentConfig(name, { reset: keys }, slug.value)
+    await loadChromeOverrides()
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to reset component overrides')
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function reload() {
   // Token data may be absent for a non-tokenized (file) theme — degrade rather
   // than fail the whole page.
@@ -43,6 +80,7 @@ async function reload() {
   }
   const assignments = await getThemeAssignments()
   isDefault.value = assignments.some(([s, t]) => s === 'default' && t === slug.value)
+  await loadChromeOverrides()
 }
 
 const { loading } = usePageLoad(reload, error)
@@ -197,6 +235,17 @@ async function doDelete() {
             <span class="lab">Palette</span>
             <span v-for="(c, i) in palette" :key="i" class="sw" :style="{ background: c }"></span>
           </div>
+          <!-- Workspace tools: the theme's sub-editors. These routes existed but
+               had no inbound links since /components and /home-sections were
+               folded into the per-theme workspace. -->
+          <div class="tools">
+            <router-link :to="`/admin/themes/${slug}/components`" class="tool" data-testid="theme-tool-components">
+              <div class="i-carbon-tile"></div> Components
+            </router-link>
+            <router-link :to="`/admin/themes/${slug}/portal`" class="tool" data-testid="theme-tool-portal">
+              <div class="i-carbon-home"></div> Portal &amp; branding
+            </router-link>
+          </div>
         </div>
 
         <div class="ident-actions">
@@ -204,6 +253,19 @@ async function doDelete() {
           <button class="ibtn" title="Duplicate" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
           <button class="ibtn" title="Export" @click="doExport"><div class="i-carbon-download"></div></button>
           <button v-if="!isBuiltin" class="ibtn danger" title="Delete" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
+        </div>
+      </div>
+
+      <!-- Chrome overrides hiding this theme's defaults -->
+      <div v-if="chromeOverrideCount > 0" class="panel chrome-panel" data-testid="chrome-overrides">
+        <div class="chrome-head">
+          <span class="chrome-count">{{ chromeOverrideCount }}</span>
+          chrome {{ chromeOverrideCount === 1 ? 'override hides' : 'overrides hide' }} this theme's defaults
+        </div>
+        <div v-for="c in chromeOverrides" :key="c.name" class="chrome-row">
+          <router-link :to="`/admin/themes/${slug}/components/${c.name}`" class="chrome-name">{{ c.label }}</router-link>
+          <span class="chrome-keys">{{ c.keys.join(', ') }}</span>
+          <button class="ghost" :disabled="busy === `chrome-${c.name}`" @click="resetChrome(c.name, c.keys)">Reset</button>
         </div>
       </div>
 
@@ -328,6 +390,23 @@ async function doDelete() {
 .dev .sw { width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(0,0,0,.12); }
 .dev .old { color: #b6bcc6; text-decoration: line-through; font-family: ui-monospace, monospace; }
 .dev .new { color: #1f2937; font-weight: 600; font-family: ui-monospace, monospace; }
+.chrome-panel { padding: 0.85rem 1.1rem; }
+.chrome-head { font-size: 0.82rem; color: #374151; display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.5rem; }
+.chrome-count {
+  background: #fdf3d8; color: #9a6700; font-weight: 800; font-size: 0.72rem;
+  border-radius: 999px; padding: 1px 8px;
+}
+.chrome-row { display: flex; align-items: center; gap: 0.6rem; font-size: 0.78rem; padding: 0.25rem 0; }
+.chrome-name { color: var(--admin-accent, #4f46e5); text-decoration: none; font-weight: 600; min-width: 6rem; }
+.chrome-keys { color: #9ca3af; font-family: ui-monospace, monospace; font-size: 0.7rem; flex: 1; }
+.tools { display: flex; gap: 0.5rem; margin-top: 0.65rem; }
+.tool {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  font-size: 0.78rem; color: var(--admin-fg, #374151); text-decoration: none;
+  border: 1px solid var(--admin-border, #e5e7eb); border-radius: 7px;
+  padding: 0.3rem 0.65rem; transition: color 0.15s, border-color 0.15s;
+}
+.tool:hover { color: var(--admin-accent, #4f46e5); border-color: var(--admin-accent, #4f46e5); }
 .inherits { font-size: 0.72rem; color: #9ca3af; font-style: italic; display: flex; align-items: center; gap: 0.4rem; }
 .inherits .ar2 { color: #22c55e; font-style: normal; }
 

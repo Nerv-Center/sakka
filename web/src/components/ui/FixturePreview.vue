@@ -75,6 +75,11 @@ const backRef = computed(() =>
 
 const activeTab = ref(props.tab || 'blog')
 
+// The home preview's space cards are seeded from the server (the real
+// home_spaces.html partial) so they stay byte-identical to production. Cached
+// per theme; the home fixture falls back to static markup until/unless this loads.
+const homeSpacesHtml = ref('')
+
 const showHeader = ref(true)
 const showBody = ref(true)
 const showFooter = ref(true)
@@ -101,7 +106,7 @@ watch(activeTab, (tab) => {
   emit('update:tab', tab)
   renderPreview()
 })
-watch(() => props.theme, () => renderPreview())
+watch(() => props.theme, async () => { await loadHomeSpaces(); renderPreview() })
 watch(() => props.customCss, () => renderPreview())
 watch(() => props.bgEffect, () => renderPreview(), { deep: true })
 watch(() => props.cardStyle, () => renderPreview())
@@ -128,7 +133,8 @@ watch(() => props.decoLayers, (layers) => {
 watch(() => props.bgImage, () => injectBgStyle(), { deep: true })
 watch([showHeader, showBody, showFooter, contentContained], () => syncVisibilityCSS())
 
-onMounted(() => {
+onMounted(async () => {
+  await loadHomeSpaces()
   renderPreview()
 })
 
@@ -166,6 +172,27 @@ async function renderPreview() {
   } catch {
     // Fallback to blob URL if fetch fails
     back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+  }
+}
+
+/**
+ * Load the home page's spaces section from the server (the real partial against
+ * sample spaces) and cache it for the home fixture. Best-effort: any failure
+ * leaves the cache empty, and the fixture falls back to static markup — the
+ * preview never breaks on this.
+ */
+async function loadHomeSpaces() {
+  if (!props.theme) { homeSpacesHtml.value = ''; return }
+  try {
+    const res = await fetch(
+      `${API_BASE}/themes/${encodeURIComponent(props.theme)}/home-spaces-preview`,
+      { credentials: 'include' },
+    )
+    if (!res.ok) { homeSpacesHtml.value = ''; return }
+    const data = await res.json()
+    homeSpacesHtml.value = typeof data?.html === 'string' ? data.html : ''
+  } catch {
+    homeSpacesHtml.value = ''
   }
 }
 
@@ -440,7 +467,7 @@ function getFixtureContent(tab: string): string {
     case 'blog': return FIXTURE_BLOG
     case 'wiki': return FIXTURE_WIKI
     case 'space': return FIXTURE_SPACE
-    case 'home': return FIXTURE_HOME
+    case 'home': return fixtureHome()
     case 'login': return FIXTURE_LOGIN
     case 'register': return FIXTURE_REGISTER
     case 'invite': return FIXTURE_INVITE
@@ -654,7 +681,7 @@ const FIXTURE_SPACE = `
     </div>
 </div>`
 
-const FIXTURE_HOME = `
+const FIXTURE_HOME_HEAD = `
 <div class="home">
     <section class="home-hero">
         <div class="home-hero-inner">
@@ -697,28 +724,42 @@ const FIXTURE_HOME = `
                 </div>
             </article>
         </div>
-    </section>
+    </section>`
+
+// Static fallback for the spaces section — used only until the server fragment
+// (the real home_spaces.html partial) loads, or if it is unavailable. Keep this
+// on the universal card contract so the fallback render is faithful too.
+const FIXTURE_HOME_SPACES_FALLBACK = `
     <section class="home-spaces">
-        <div class="space-grid">
-            <a href="#" class="space-card" data-type="blog">
-                <div class="space-card-header"><h2>Blog</h2></div>
-                <p class="space-card-desc">Thoughts on technology and design</p>
-                <div class="space-card-footer">
-                    <span class="space-card-count">12 posts</span>
-                    <span class="space-card-type">blog</span>
-                </div>
+        <div class="space-grid space-grid--dominant">
+            <a href="#" class="space-card sakka-card space-card--dominant" data-type="blog" data-archetype="dominant">
+                <span class="card-body" data-face="none">
+                    <span class="card-nameplate" data-mono="B"><span class="card-nameplate-text">Blog</span><span class="card-nameplate-tagline">Thoughts on technology and design</span></span>
+                </span>
+                <span class="card-title" data-source="name">Blog</span>
+                <span class="card-desc" data-source="description">Thoughts on technology and design</span>
+                <span class="card-footer" data-source="post_count">12 posts</span>
+                <span class="card-footer" data-source="space_type">blog</span>
             </a>
-            <a href="#" class="space-card" data-type="wiki">
-                <div class="space-card-header"><h2>Knowledge Base</h2></div>
-                <p class="space-card-desc">Documentation and guides</p>
-                <div class="space-card-footer">
-                    <span class="space-card-count">24 pages</span>
-                    <span class="space-card-type">wiki</span>
-                </div>
+            <a href="#" class="space-card sakka-card space-card--dominant" data-type="wiki" data-archetype="dominant">
+                <span class="card-body" data-face="none">
+                    <span class="card-nameplate" data-mono="K"><span class="card-nameplate-text">Knowledge Base</span><span class="card-nameplate-tagline">Documentation and guides</span></span>
+                </span>
+                <span class="card-title" data-source="name">Knowledge Base</span>
+                <span class="card-desc" data-source="description">Documentation and guides</span>
+                <span class="card-footer" data-source="post_count">24 pages</span>
+                <span class="card-footer" data-source="space_type">wiki</span>
             </a>
         </div>
-    </section>
-</div>`
+    </section>`
+
+function fixtureHome(): string {
+  // Hero + recent-posts are static sample chrome; the spaces section is the
+  // server-rendered real partial (homeSpacesHtml) when loaded, else the static
+  // fallback. buildPage stays synchronous — the fragment is pre-fetched on
+  // theme change / mount, so the home tab always has it ready.
+  return `${FIXTURE_HOME_HEAD}\n${homeSpacesHtml.value || FIXTURE_HOME_SPACES_FALLBACK}\n</div>`
+}
 
 const AUTH_STYLES = `
     .auth-page {

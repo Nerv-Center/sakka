@@ -1,0 +1,205 @@
+//! Layout cascade resolution: instance override → theme default → builtin.
+//!
+//! Pure functions shared by the builder (which resolves once per theme) and
+//! the layout API (which resolves for the default theme), so the two can
+//! never disagree about what a value means.
+
+use sakka_content::render::manifest::LayoutDefaults;
+use sakka_db::settings::LayoutOverrides;
+use serde::Serialize;
+
+pub const BUILTIN_MAX_WIDTH: i64 = 48;
+pub const BUILTIN_STICKY_NAV: bool = false;
+pub const BUILTIN_GRID_MIN_WIDTH: i64 = 16;
+pub const BUILTIN_POST_WIDTH: i64 = 42;
+pub const BUILTIN_TOC: &str = "floating";
+pub const BUILTIN_SHOW_TAGS: bool = true;
+pub const BUILTIN_SHOW_DATE: bool = true;
+pub const BUILTIN_SHOW_AUTHOR: bool = true;
+
+/// Where a resolved value came from — the visible-source leg of the cascade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Instance,
+    Theme,
+    Builtin,
+}
+
+/// The effective layout for one theme, after the cascade.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectiveLayout {
+    pub max_width: i64,
+    pub sticky_nav: bool,
+    pub grid_min_width: i64,
+    pub post_width: i64,
+    pub toc: String,
+    pub show_tags: bool,
+    pub show_date: bool,
+    pub show_author: bool,
+}
+
+/// Per-field provenance, parallel to [`EffectiveLayout`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LayoutSources {
+    pub max_width: Source,
+    pub sticky_nav: Source,
+    pub grid_min_width: Source,
+    pub post_width: Source,
+    pub toc: Source,
+    pub show_tags: Source,
+    pub show_date: Source,
+    pub show_author: Source,
+}
+
+fn leg<T>(ov: Option<T>, theme: Option<T>, builtin: T) -> (T, Source) {
+    if let Some(v) = ov {
+        return (v, Source::Instance);
+    }
+    if let Some(v) = theme {
+        return (v, Source::Theme);
+    }
+    (builtin, Source::Builtin)
+}
+
+pub fn resolve_layout(
+    ov: &LayoutOverrides,
+    theme: Option<&LayoutDefaults>,
+) -> (EffectiveLayout, LayoutSources) {
+    let (max_width, s_mw) = leg(ov.max_width, theme.and_then(|l| l.max_width), BUILTIN_MAX_WIDTH);
+    let (sticky_nav, s_sn) = leg(ov.sticky_nav, theme.and_then(|l| l.sticky_nav), BUILTIN_STICKY_NAV);
+    let (grid_min_width, s_gw) =
+        leg(ov.grid_min_width, theme.and_then(|l| l.grid_min_width), BUILTIN_GRID_MIN_WIDTH);
+    let (post_width, s_pw) = leg(ov.post_width, theme.and_then(|l| l.post_width), BUILTIN_POST_WIDTH);
+    let (toc, s_toc) = leg(
+        ov.toc.clone(),
+        theme.and_then(|l| l.toc.clone()),
+        BUILTIN_TOC.to_string(),
+    );
+    let (show_tags, s_tags) = leg(ov.show_tags, theme.and_then(|l| l.show_tags), BUILTIN_SHOW_TAGS);
+    let (show_date, s_date) = leg(ov.show_date, theme.and_then(|l| l.show_date), BUILTIN_SHOW_DATE);
+    // show_author has no theme leg: no theme renders an author (dormant key).
+    let (show_author, s_author) = leg(ov.show_author, None, BUILTIN_SHOW_AUTHOR);
+
+    (
+        EffectiveLayout {
+            max_width,
+            sticky_nav,
+            grid_min_width,
+            post_width,
+            toc,
+            show_tags,
+            show_date,
+            show_author,
+        },
+        LayoutSources {
+            max_width: s_mw,
+            sticky_nav: s_sn,
+            grid_min_width: s_gw,
+            post_width: s_pw,
+            toc: s_toc,
+            show_tags: s_tags,
+            show_date: s_date,
+            show_author: s_author,
+        },
+    )
+}
+
+/// The CSS block the builder appends for one theme — extracted pure so the
+/// emission is testable without a filesystem.
+pub fn layout_css(l: &EffectiveLayout) -> String {
+    let mut css = format!(
+        "\n/* layout vars — auto-generated */\n\
+         :root {{\n\
+         \t--max-width: {}rem;\n\
+         \t--grid-min-width: {}rem;\n\
+         \t--post-width: {}rem;\n\
+         }}\n",
+        l.max_width, l.grid_min_width, l.post_width
+    );
+    if l.sticky_nav {
+        // Stick the HEADER, not the nav: .site-nav is .site-header's only
+        // child, so sticky on it has zero travel and never engages.
+        css.push_str(".site-header { position: sticky; top: 0; z-index: 100; background: var(--bg); }\n");
+    }
+    css.push_str(&format!(
+        ".post-body {{ max-width: var(--post-width, {}rem); }}\n",
+        l.post_width
+    ));
+    if l.toc == "none" {
+        css.push_str(".toc-float { display: none !important; }\n");
+    }
+    if !l.show_tags {
+        css.push_str(".post-header .tags { display: none !important; }\n");
+    }
+    if !l.show_date {
+        css.push_str(".post-header .post-meta time { display: none !important; }\n");
+    }
+    if !l.show_author {
+        css.push_str(".post-header .post-author { display: none !important; }\n");
+    }
+    css
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn theme_posture() -> LayoutDefaults {
+        LayoutDefaults {
+            max_width: Some(60),
+            sticky_nav: Some(true),
+            grid_min_width: None,
+            post_width: None,
+            toc: Some("none".into()),
+            show_tags: Some(false),
+            show_date: None,
+        }
+    }
+
+    #[test]
+    fn builtin_when_nothing_set() {
+        let (l, s) = resolve_layout(&LayoutOverrides::default(), None);
+        assert_eq!(l.max_width, BUILTIN_MAX_WIDTH);
+        assert_eq!(s.max_width, Source::Builtin);
+        assert_eq!(l.toc, "floating");
+        assert!(l.show_tags);
+    }
+
+    #[test]
+    fn theme_default_fills_unset_fields() {
+        let (l, s) = resolve_layout(&LayoutOverrides::default(), Some(&theme_posture()));
+        assert_eq!(l.max_width, 60);
+        assert_eq!(s.max_width, Source::Theme);
+        assert!(l.sticky_nav);
+        assert!(!l.show_tags);
+        // the theme didn't declare grid_min_width → builtin
+        assert_eq!(l.grid_min_width, BUILTIN_GRID_MIN_WIDTH);
+        assert_eq!(s.grid_min_width, Source::Builtin);
+    }
+
+    #[test]
+    fn instance_override_wins_over_theme() {
+        let ov = LayoutOverrides { max_width: Some(72), ..Default::default() };
+        let (l, s) = resolve_layout(&ov, Some(&theme_posture()));
+        assert_eq!(l.max_width, 72);
+        assert_eq!(s.max_width, Source::Instance);
+        // untouched fields still inherit from the theme
+        assert!(l.sticky_nav);
+        assert_eq!(s.sticky_nav, Source::Theme);
+    }
+
+    #[test]
+    fn css_reflects_resolved_values() {
+        let (l, _) = resolve_layout(&LayoutOverrides::default(), Some(&theme_posture()));
+        let css = layout_css(&l);
+        assert!(css.contains("--max-width: 60rem"));
+        assert!(css.contains(".site-header { position: sticky"));
+        assert!(css.contains(".post-header .tags { display: none"));
+        assert!(css.contains(".toc-float { display: none"));
+        assert!(
+            !css.contains(".post-meta time { display: none"),
+            "show_date stays visible"
+        );
+    }
+}

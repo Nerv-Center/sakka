@@ -396,6 +396,25 @@ fn static_cache_control(path: &str) -> &'static str {
     }
 }
 
+/// Apply the resolved site security headers to `res`, but never overwrite a
+/// `Content-Security-Policy` the handler already set. The preview surfaces — the
+/// token preview (`/api/preview/*`) and the card / card-style / home-spaces
+/// previews — inline untrusted CSS+HTML into a self-contained page and ship their
+/// own strict `default-src 'none'` CSP; the site-wide default would weaken it to
+/// `script-src 'self'`. Keying on "did the handler set a CSP?" rather than a URL
+/// prefix means every CSP-setting route is honored — the prior `/api/preview/`
+/// prefix check silently downgraded the card-preview endpoints, whose paths
+/// (`/api/themes/.../card-preview`, `.../preview`) don't start with that prefix.
+fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderName, HeaderValue)]) {
+    let handler_set_csp = res.headers().contains_key(header::CONTENT_SECURITY_POLICY);
+    for (name, value) in hdrs {
+        if handler_set_csp && name == header::CONTENT_SECURITY_POLICY {
+            continue;
+        }
+        res.headers_mut().insert(name.clone(), value.clone());
+    }
+}
+
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
@@ -1228,13 +1247,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 async move {
                     let mut res = next.run(req).await;
                     let is_preview = path.starts_with("/api/preview/");
-                    for (name, value) in hdrs.iter() {
-                        // Preview endpoint sets its own CSP — don't overwrite it
-                        if is_preview && name == header::CONTENT_SECURITY_POLICY {
-                            continue;
-                        }
-                        res.headers_mut().insert(name.clone(), value.clone());
-                    }
+                    apply_security_headers(&mut res, &hdrs);
                     // Cache control by path type:
                     // - Static assets + media: immutable, 1-year max-age (rebuilt on `sakka build`)
                     // - Reader HTML pages: short cache with revalidation (changes on rebuild)
@@ -1784,6 +1797,44 @@ fn downgrade_bind_for_dev(bind: &str, has_token: bool) -> (String, bool) {
 mod tests {
     use super::*;
 
+    fn site_default_headers() -> Vec<(HeaderName, HeaderValue)> {
+        // A stand-in for the resolved site headers: the weaker, script-allowing CSP.
+        vec![(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'self'; script-src 'self'"),
+        )]
+    }
+
+    #[test]
+    fn security_headers_preserve_a_handler_set_csp() {
+        // A preview handler set the strict CSP; the site-default layer must NOT
+        // clobber it. This is the regression guard for the bug where the preview
+        // CSP was only preserved for `/api/preview/` and the card-preview routes
+        // (`/api/themes/.../card-preview`) were silently downgraded in production.
+        let mut res = axum::response::Response::new(axum::body::Body::empty());
+        res.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; style-src 'self' 'unsafe-inline'"),
+        );
+        apply_security_headers(&mut res, &site_default_headers());
+        assert_eq!(
+            res.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'none'; style-src 'self' 'unsafe-inline'",
+            "a handler-set CSP must survive the security-headers layer",
+        );
+    }
+
+    #[test]
+    fn security_headers_apply_site_default_when_handler_set_none() {
+        // The common case: a handler that sets no CSP gets the site default.
+        let mut res = axum::response::Response::new(axum::body::Body::empty());
+        apply_security_headers(&mut res, &site_default_headers());
+        assert_eq!(
+            res.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+            "default-src 'self'; script-src 'self'",
+        );
+    }
+
     #[test]
     fn theme_css_revalidates_but_hashed_assets_stay_immutable() {
         // Theme CSS has a stable URL but mutable content — it must revalidate, or
@@ -1970,7 +2021,6 @@ mod serve_media_gate_tests {
             space_type:       "wiki".into(),
             layout:           None,
             cover:            None,
-            cover_display:    None,
             cover_remix_id:   None,
             visibility:       "private".into(),
             default_visibility: None,
@@ -1979,6 +2029,11 @@ mod serve_media_gate_tests {
             backend_name:     None,
             git_remote:       None,
             sections_json:    None,
+            cover_video:      None,
+            card_label:       None,
+            accent_color:     None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2016,7 +2071,6 @@ mod serve_media_gate_tests {
             space_type:       "wiki".into(),
             layout:           None,
             cover:            None,
-            cover_display:    None,
             cover_remix_id:   None,
             visibility:       "private".into(),
             default_visibility: None,
@@ -2025,6 +2079,11 @@ mod serve_media_gate_tests {
             backend_name:     None,
             git_remote:       None,
             sections_json:    None,
+            cover_video:      None,
+            card_label:       None,
+            accent_color:     None,
+            card_source:      None,
+            card_animation:   None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 
@@ -2086,7 +2145,6 @@ mod serve_media_gate_tests {
             space_type:         "wiki".into(),
             layout:             None,
             cover:              None,
-            cover_display:      None,
             cover_remix_id:     None,
             visibility:         "private".into(),
             default_visibility: None,
@@ -2095,6 +2153,11 @@ mod serve_media_gate_tests {
             backend_name:       None,
             git_remote:         None,
             sections_json:      None,
+            cover_video:        None,
+            card_label:         None,
+            accent_color:       None,
+            card_source:        None,
+            card_animation:     None,
         };
         sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
 

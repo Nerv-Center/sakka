@@ -1,0 +1,51 @@
+/* Curated card-identity animations (card_source="animation"). GPU-cheap:
+   transform/opacity only, on a single pseudo-element, paused for reduced motion.
+   Fed --card-accent (set on .feature-anim from the space accent), theme accent
+   as fallback. The .feature-anim container is sized + clipped in style.css. */
+.feature-anim { --fx-accent: var(--card-accent, var(--accent, #21bc6b)); }
+.feature-anim::before { content: ""; position: absolute; inset: -30%; }
+
+/* drift — two soft accent blobs that drift and breathe */
+.fx-drift { background: #0b0b16; }
+.fx-drift::before {
+  background:
+    radial-gradient(40% 40% at 30% 30%, var(--fx-accent) 0%, transparent 60%),
+    radial-gradient(45% 45% at 72% 68%, var(--fx-accent) 0%, transparent 60%);
+  opacity: .5;
+  animation: fx-drift 11s ease-in-out infinite alternate;
+}
+@keyframes fx-drift { from { transform: translate(-4%, -3%) scale(1.05); } to { transform: translate(5%, 4%) scale(1.18); } }
+
+/* aurora — a wide accent band that sweeps and tilts */
+.fx-aurora { background: #0a0e1a; }
+.fx-aurora::before {
+  background: linear-gradient(115deg, transparent 20%, var(--fx-accent) 50%, transparent 80%);
+  opacity: .45; transform-origin: center;
+  animation: fx-aurora 9s ease-in-out infinite alternate;
+}
+@keyframes fx-aurora { from { transform: translateX(-12%) rotate(-4deg); } to { transform: translateX(12%) rotate(4deg); } }
+
+/* shimmer — a thin diagonal sheen passes across a dark field */
+.fx-shimmer { background: #111318; }
+.fx-shimmer::before {
+  background: linear-gradient(105deg, transparent 40%, var(--fx-accent) 50%, transparent 60%);
+  opacity: .35;
+  animation: fx-shimmer 5.5s linear infinite;
+}
+@keyframes fx-shimmer { from { transform: translateX(-60%); } to { transform: translateX(60%); } }
+
+/* mesh — layered accent blobs slowly orbiting */
+.fx-mesh { background: #0c0b13; }
+.fx-mesh::before {
+  background:
+    radial-gradient(30% 30% at 25% 35%, var(--fx-accent) 0%, transparent 55%),
+    radial-gradient(35% 35% at 70% 30%, var(--fx-accent) 0%, transparent 55%),
+    radial-gradient(30% 30% at 55% 75%, var(--fx-accent) 0%, transparent 55%);
+  opacity: .4;
+  animation: fx-mesh 16s ease-in-out infinite alternate;
+}
+@keyframes fx-mesh { from { transform: rotate(0deg) scale(1.05); } to { transform: rotate(8deg) scale(1.15); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-drift::before, .fx-aurora::before, .fx-shimmer::before, .fx-mesh::before { animation: none; }
+}

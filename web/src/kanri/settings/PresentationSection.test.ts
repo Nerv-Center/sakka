@@ -1,0 +1,96 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import type { SpaceInfo } from '@/api/types'
+
+vi.mock('@/api/client', () => ({
+  updateSpaceSettings: vi.fn().mockResolvedValue({}),
+  listRemixesForFile: vi.fn().mockResolvedValue([]),
+}))
+
+import { updateSpaceSettings } from '@/api/client'
+import PresentationSection from './PresentationSection.vue'
+
+// router-link appears in the remix section (only shown when cover is set);
+// stub it globally so mount doesn't need a real router.
+const routerLinkStub = { template: '<a><slot /></a>' }
+
+function makeSpace(over: Record<string, unknown> = {}): SpaceInfo {
+  return {
+    slug: 'docs',
+    name: 'Docs',
+    space_type: 'blog',
+    visibility: 'public',
+    ...over,
+  } as SpaceInfo
+}
+
+beforeEach(() => vi.clearAllMocks())
+
+describe('PresentationSection', () => {
+  it('saves kicker label and accent color', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace() },
+      global: {
+        stubs: {
+          MediaPickerModal: true,
+          RouterLink: routerLinkStub,
+          ColorSeedInput: {
+            props: ['modelValue'],
+            emits: ['update:modelValue'],
+            template:
+              '<input class="accent-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)">',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    // Kicker label and accent are always visible (no longer gated by card-display mode).
+    const label = wrapper.find('[data-testid="presentation-card-label"]')
+    expect(label.exists()).toBe(true)
+
+    await label.setValue('Chapter 1')
+    await wrapper.find('.accent-stub').setValue('#21bc6b')
+
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
+    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledWith(
+      'docs',
+      expect.objectContaining({
+        card_label: 'Chapter 1',
+        accent_color: '#21bc6b',
+      }),
+    )
+  })
+
+  it('persists the card source', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace() },
+      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-card-source"]').setValue('og')
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
+    expect(payload.card_source).toBe('og')
+  })
+
+  it('persists the chosen card animation', async () => {
+    const wrapper = mount(PresentationSection, {
+      props: { space: makeSpace() },
+      global: { stubs: { MediaPickerModal: true, RouterLink: routerLinkStub, ColorSeedInput: true } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="presentation-card-source"]').setValue('animation')
+    await flushPromises()
+    await wrapper.find('.fx-tile.fx-aurora').trigger('click')
+    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await flushPromises()
+    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
+    expect(payload.card_source).toBe('animation')
+    expect(payload.card_animation).toBe('aurora')
+  })
+})

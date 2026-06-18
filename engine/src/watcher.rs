@@ -71,15 +71,8 @@ pub fn watch_and_rebuild(
                     _ => sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
                 }
             };
-            let home_sections = {
-                let ht = handle.block_on(sakka_db::theme_assignments::resolve(&pool, "homepage"))
-                    .unwrap_or_else(|_| "vanilla-base".to_string());
-                handle.block_on(sakka_db::theme_configs::get(&pool, &ht, "portal", "sections"))
-                    .ok()
-                    .flatten()
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
-            };
+            // Home sections are instance data (settings), not theme data.
+            let home_sections = handle.block_on(sakka_db::settings::home_sections(&pool));
             let canary = {
                 let ps = handle.block_on(db::settings::crawler_policy(&pool));
                 let policy = CrawlerPolicy::from_str_lossy(&ps);
@@ -104,10 +97,16 @@ pub fn watch_and_rebuild(
                 let space_rows = handle.block_on(db::spaces::list(&pool)).unwrap_or_default();
                 let mut spaces = std::collections::HashMap::new();
                 let mut categories = std::collections::HashMap::new();
+                // theme -> its cards `image_style` (the theme-default card
+                // style), cached per rebuild — mirrors the builder.
+                let mut card_default_by_theme: std::collections::HashMap<String, Option<String>> =
+                    std::collections::HashMap::new();
 
                 for sr in &space_rows {
                     let sections = sr.sections_json.as_deref()
                         .and_then(|json| serde_json::from_str(json).ok());
+                    // `resolve` falls back to the default-scope assignment, so
+                    // this is the space's EFFECTIVE theme.
                     let space_theme = handle.block_on(
                         db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
                     ).ok();
@@ -118,11 +117,36 @@ pub fn watch_and_rebuild(
                                 t.get("focal")?.as_str().map(|s| s.to_string())
                             })
                     });
+                    let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
+                    let theme_card_default = match card_default_by_theme.get(&eff_theme) {
+                        Some(v) => v.clone(),
+                        None => {
+                            let v = handle.block_on(
+                                db::theme_configs::get(&pool, &eff_theme, "component", "cards")
+                            ).ok().flatten()
+                                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                                .or_else(|| {
+                                    sakka_content::render::manifest::ThemeManifest::load(
+                                        &project_dir.join("themes").join(&eff_theme),
+                                    )
+                                    .ok().flatten()
+                                    .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                                });
+                            card_default_by_theme.insert(eff_theme, v.clone());
+                            v
+                        }
+                    };
                     spaces.insert(sr.slug.clone(), SpaceConfig {
                         name: sr.name.clone(), description: sr.description.clone(),
                         theme: space_theme, space_type: sr.space_type.clone(),
                         layout: sr.layout.clone(), sections, cover: sr.cover.clone(),
-                        cover_display: sr.cover_display.clone(), cover_focal,
+                        cover_focal,
+                        cover_video: sr.cover_video.clone(),
+                        theme_card_default,
+                        card_label: sr.card_label.clone(),
+                        accent_color: sr.accent_color.clone(),
+                        card_source: sr.card_source.clone(),
+                        card_animation: sr.card_animation.clone(),
                         visibility: sr.visibility.clone(),
                         default_visibility: sr.default_visibility.clone(),
                         default_license: sr.default_license.clone(),
@@ -155,7 +179,7 @@ pub fn watch_and_rebuild(
                         tracing::warn!("DB sync after rebuild failed: {}", e);
                     }
                     if let Err(e) = handle.block_on(
-                        builder::append_component_vars_pub(output_dir, &pool)
+                        builder::append_component_vars_pub(output_dir, &project_dir.join("themes"), &pool)
                     ) {
                         tracing::warn!("Component CSS generation failed: {}", e);
                     }

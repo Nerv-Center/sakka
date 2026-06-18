@@ -89,6 +89,51 @@ pub struct ThemeManifest {
     /// theme doesn't remap). An empty map means the theme exposes no slots.
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
+
+    /// Named CardSpec catalog for the home grid's uniform card styles (`standard`,
+    /// `gallery`, `chapter`, `minimal`). Read from `[cards.<name>]` TOML tables;
+    /// the generic home partial picks a spec by the section's `card_style` key.
+    /// Distinct from the identity `[card]` block — those are per-theme identity
+    /// cards that override per-space; these are the home-section-level styles
+    /// available to every space that has no per-theme card.
+    #[serde(default)]
+    pub cards: BTreeMap<String, CardSpec>,
+
+    /// Named SectionSpec catalog for post-section styles (`editorial`, `grid`,
+    /// `masonry`, …). Read from `[sections.<name>]` TOML tables; a `posts`
+    /// section picks a style by its `section_style` key, and the generic section
+    /// partial renders the container + per-post items from the spec's slots. The
+    /// arrangement itself lives in the matching `.section--<name>` CSS.
+    #[serde(default)]
+    pub sections: BTreeMap<String, SectionSpec>,
+
+    /// The theme's layout posture defaults (widths, sticky nav, post meta).
+    /// Instance overrides win; absent fields fall to engine builtins.
+    #[serde(default)]
+    pub layout: Option<LayoutDefaults>,
+
+    /// Theme-shipped component-chrome defaults: component name → key → value
+    /// (e.g. `[components.cards] depth = "flat"`). The middle leg of the
+    /// chrome cascade: DB per-theme override → these → engine builtins. Open
+    /// maps by design — the engine validates values against its component
+    /// registry and ignores what it doesn't model.
+    #[serde(default)]
+    pub components: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+/// Theme-shipped layout posture — the theme-default leg of the layout cascade.
+/// Every field optional: absent = the engine builtin. (`show_author` is
+/// deliberately not part of the vocabulary: no theme renders an author.)
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutDefaults {
+    #[serde(default)] pub max_width: Option<i64>,
+    #[serde(default)] pub sticky_nav: Option<bool>,
+    #[serde(default)] pub grid_min_width: Option<i64>,
+    #[serde(default)] pub post_width: Option<i64>,
+    #[serde(default)] pub toc: Option<String>,
+    #[serde(default)] pub show_tags: Option<bool>,
+    #[serde(default)] pub show_date: Option<bool>,
 }
 
 /// One editable token: which control the editor renders and its constraints.
@@ -223,6 +268,11 @@ pub struct CardSlot {
     pub region: CardRegion,
     /// Which public space field supplies this slot's text.
     pub source: CardSource,
+    /// Optional visual effect applied to this slot's rendered value (e.g. the
+    /// goo title filter). A fixed allowlist — a theme can only ask for an effect
+    /// Sakka ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CardEffect>,
 }
 
 /// The CSS layout role of a card slot — emitted as the `card-<region>` class.
@@ -245,6 +295,9 @@ pub enum CardRegion {
     Footer,
     /// A standalone meta line (codex's count line).
     Meta,
+    /// The card's visual body — the space's face (cover/video/effect/og:card),
+    /// rendered as media rather than text.
+    Body,
 }
 
 /// The public space field a card slot surfaces — the **safety allowlist**.
@@ -274,6 +327,77 @@ pub enum CardSource {
     LatestTitle,
     /// The latest post's date (empty when none).
     LatestDate,
+    /// The space's resolved face visual (cover/video/animation/og), rendered as
+    /// media in a `body` region rather than as text.
+    Visual,
+    /// The space's optional card label / kicker (`card_label`); empty when unset,
+    /// in which case the generic partial suppresses the slot.
+    CardLabel,
+}
+
+/// A visual effect a slot may apply to its rendered value — the **effect
+/// allowlist**. Like [`CardSource`], an enum (not a free string) so a theme can
+/// only ever request an effect Sakka ships; an unknown effect fails at
+/// manifest-parse time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CardEffect {
+    /// The gooey-merge filter (`filter: url(#sakka-goo)`, the filter defined in
+    /// `base.html`). Fuses per-line text boxes into one blobby shape.
+    Goo,
+}
+
+/// The public POST field a section's per-item slot surfaces — the safety
+/// allowlist, the post-side analogue of [`CardSource`]. A section can only ever
+/// read one of these off a post; `deny_unknown_fields` plus this enum reject any
+/// other source at manifest-parse time. Variants map to the fields the bespoke
+/// `section_post_*` partials surfaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PostSource {
+    /// The post's title.
+    Title,
+    /// The post's summary / blurb.
+    Summary,
+    /// The post's cover image (rendered as media in a `body` region).
+    Cover,
+    /// The post's tags (the first reads as a kicker).
+    Tags,
+    /// The post's published date.
+    Date,
+    /// The estimated read time, in minutes.
+    ReadTime,
+    /// The owning space's display name.
+    SpaceName,
+}
+
+/// One slot of a section's per-post item: a [`region`](SectionSlot::region)
+/// layout role paired with the post field that fills it. Reuses [`CardRegion`]
+/// and [`CardEffect`]; only the source is post-scoped rather than space-scoped.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionSlot {
+    /// The CSS layout role — emitted as `item-<region>` on the per-post item.
+    pub region: CardRegion,
+    /// Which public post field supplies this slot.
+    pub source: PostSource,
+    /// Optional visual effect (the same fixed allowlist as cards).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<CardEffect>,
+}
+
+/// A CMS-authored post-section style: a `style` hook + the per-post item slots.
+/// The arrangement (grid / masonry / columns / …) is CSS on `.section--<style>`,
+/// not data — inherited when an author duplicates a built-in, then editable. One
+/// generic partial renders the container + a per-post item from these slots.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionSpec {
+    /// CSS hook — emitted as `section--<style>` on the section container.
+    pub style: String,
+    /// Ordered per-post item slots (region + post source [+ effect]).
+    #[serde(default)]
+    pub slots: Vec<SectionSlot>,
 }
 
 /// Authoring metadata about a theme — informational, not load-bearing.
@@ -395,6 +519,85 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn card_allowlists_are_mirrored_in_typescript() {
+        // CardRegion / CardSource / CardEffect are hand-mirrored in
+        // web/src/api/client.ts as the runtime arrays CARD_REGIONS / CARD_SOURCES
+        // / CARD_EFFECTS — there is no codegen for them. A new or renamed Rust
+        // variant would otherwise silently drift the editor's allowlist. The
+        // exhaustive matches below make that a COMPILE error here, and the asserts
+        // pin each variant's serde form. If either trips, update the matching
+        // CARD_* array in web/src/api/client.ts (and any selector UI) in the same
+        // change.
+        fn region(r: CardRegion) -> &'static str {
+            match r {
+                CardRegion::Chrome => "chrome",
+                CardRegion::Eyebrow => "eyebrow",
+                CardRegion::Title => "title",
+                CardRegion::Desc => "desc",
+                CardRegion::Footer => "footer",
+                CardRegion::Meta => "meta",
+                CardRegion::Body => "body",
+            }
+        }
+        fn source(s: CardSource) -> &'static str {
+            match s {
+                CardSource::Name => "name",
+                CardSource::Description => "description",
+                CardSource::Slug => "slug",
+                CardSource::BasePath => "base_path",
+                CardSource::SpaceType => "space_type",
+                CardSource::PostCount => "post_count",
+                CardSource::LatestTitle => "latest_title",
+                CardSource::LatestDate => "latest_date",
+                CardSource::Visual => "visual",
+                CardSource::CardLabel => "card_label",
+            }
+        }
+        fn effect(e: CardEffect) -> &'static str {
+            match e {
+                CardEffect::Goo => "goo",
+            }
+        }
+        // The serde representation must equal the mirrored string (catches a serde
+        // rename diverging from the TS array).
+        let serde_str = |v: serde_json::Value| v.as_str().unwrap().to_string();
+        for r in [
+            CardRegion::Chrome, CardRegion::Eyebrow, CardRegion::Title, CardRegion::Desc,
+            CardRegion::Footer, CardRegion::Meta, CardRegion::Body,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(r).unwrap()), region(r));
+        }
+        for s in [
+            CardSource::Name, CardSource::Description, CardSource::Slug, CardSource::BasePath,
+            CardSource::SpaceType, CardSource::PostCount, CardSource::LatestTitle,
+            CardSource::LatestDate, CardSource::Visual, CardSource::CardLabel,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(s).unwrap()), source(s));
+        }
+        for e in [CardEffect::Goo] {
+            assert_eq!(serde_str(serde_json::to_value(e).unwrap()), effect(e));
+        }
+        // PostSource is mirrored in client.ts as POST_SOURCES (section authoring).
+        fn post_source(s: PostSource) -> &'static str {
+            match s {
+                PostSource::Title => "title",
+                PostSource::Summary => "summary",
+                PostSource::Cover => "cover",
+                PostSource::Tags => "tags",
+                PostSource::Date => "date",
+                PostSource::ReadTime => "read_time",
+                PostSource::SpaceName => "space_name",
+            }
+        }
+        for s in [
+            PostSource::Title, PostSource::Summary, PostSource::Cover, PostSource::Tags,
+            PostSource::Date, PostSource::ReadTime, PostSource::SpaceName,
+        ] {
+            assert_eq!(serde_str(serde_json::to_value(s).unwrap()), post_source(s));
+        }
+    }
+
     fn tmp_dir(suffix: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
             .join(format!("sakka_manifest_test_{suffix}_{}", std::process::id()));
@@ -420,7 +623,37 @@ mod tests {
         assert!(m.editable.is_empty());
         assert!(m.presets.is_empty());
         assert!(m.card.is_none());
+        assert!(m.layout.is_none());
+        assert!(m.components.is_empty());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn manifest_parses_component_defaults() {
+        let m: ThemeManifest = toml::from_str(
+            "[components.cards]\ndepth = \"flat\"\nborders = \"none\"\n\n[components.shape]\npreset = \"sharp\"\n",
+        ).unwrap();
+        assert_eq!(m.components["cards"]["depth"], "flat");
+        assert_eq!(m.components["cards"]["borders"], "none");
+        assert_eq!(m.components["shape"]["preset"], "sharp");
+        assert!(m.components.get("buttons").is_none());
+    }
+
+    #[test]
+    fn manifest_parses_layout_defaults() {
+        let m: ThemeManifest = toml::from_str(
+            "[layout]\nmax_width = 60\nsticky_nav = true\ntoc = \"none\"\n",
+        ).unwrap();
+        let l = m.layout.unwrap();
+        assert_eq!(l.max_width, Some(60));
+        assert_eq!(l.sticky_nav, Some(true));
+        assert_eq!(l.toc.as_deref(), Some("none"));
+        assert_eq!(l.show_tags, None, "absent fields stay None");
+    }
+
+    #[test]
+    fn manifest_layout_rejects_unknown_keys() {
+        assert!(toml::from_str::<ThemeManifest>("[layout]\nbogus = 1\n").is_err());
     }
 
     #[test]
@@ -546,6 +779,57 @@ description = "A green-phosphor terminal identity."
     }
 
     #[test]
+    fn card_slot_parses_optional_effect() {
+        // A slot may declare an effect from the fixed CardEffect allowlist.
+        let dir = tmp_dir("card_effect_goo");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\", effect = \"goo\" } ]\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            ThemeManifest::load(&dir).unwrap().unwrap().card.unwrap().slots[0].effect,
+            Some(CardEffect::Goo)
+        ));
+        fs::remove_dir_all(&dir).ok();
+
+        // effect is optional.
+        let dir2 = tmp_dir("card_effect_none");
+        fs::write(
+            dir2.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\" } ]\n",
+        )
+        .unwrap();
+        assert!(ThemeManifest::load(&dir2).unwrap().unwrap().card.unwrap().slots[0].effect.is_none());
+        fs::remove_dir_all(&dir2).ok();
+
+        // an unknown effect is rejected at parse time (the allowlist boundary).
+        let dir3 = tmp_dir("card_effect_bad");
+        fs::write(
+            dir3.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"title\", source = \"name\", effect = \"sparkle\" } ]\n",
+        )
+        .unwrap();
+        assert!(ThemeManifest::load(&dir3).is_err(), "unknown effect must be rejected");
+        fs::remove_dir_all(&dir3).ok();
+    }
+
+    #[test]
+    fn card_supports_body_region_and_visual_source() {
+        // The body region + visual source let a slot render the space's face.
+        let dir = tmp_dir("card_body_visual");
+        fs::write(
+            dir.join("theme.toml"),
+            "[card]\nstyle = \"x\"\nslots = [ { region = \"body\", source = \"visual\" } ]\n",
+        )
+        .unwrap();
+        let card = ThemeManifest::load(&dir).unwrap().unwrap().card.unwrap();
+        assert!(matches!(card.slots[0].region, CardRegion::Body));
+        assert!(matches!(card.slots[0].source, CardSource::Visual));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn load_rejects_card_without_style() {
         // `style` is required (no #[serde(default)]); a card block missing it
         // must fail rather than render a card with an empty CSS hook.
@@ -571,6 +855,28 @@ description = "A green-phosphor terminal identity."
             format!("{err:#}").contains("bogus"),
             "error should name the unknown field: {err:#}"
         );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn catalog_chapter_entry_parses_from_cards_table() {
+        // A [cards.chapter] TOML block must parse into manifest.cards["chapter"]
+        // as a CardSpec, distinct from the identity [card] block.
+        let dir = tmp_dir("catalog_chapter");
+        fs::write(
+            dir.join("theme.toml"),
+            "[cards.chapter]\nstyle = \"chapter\"\nslots = [ { region = \"body\", source = \"visual\" } ]\n",
+        )
+        .unwrap();
+        let m = ThemeManifest::load(&dir).unwrap().expect("should parse");
+
+        assert!(m.card.is_none(), "no identity [card] block was declared");
+        let chapter = m.cards.get("chapter").expect("catalog entry 'chapter' must be present");
+        assert_eq!(chapter.style, "chapter");
+        assert_eq!(chapter.slots.len(), 1);
+        assert!(matches!(chapter.slots[0].region, CardRegion::Body));
+        assert!(matches!(chapter.slots[0].source, CardSource::Visual));
+
         fs::remove_dir_all(&dir).ok();
     }
 

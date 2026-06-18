@@ -20,21 +20,28 @@ import { Value } from "@sinclair/typebox/value";
 export type SpaceInfo = Static<typeof SpaceInfo>;
 export const SpaceInfo = Type.Object(
   {
+    accent_color: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     backend_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    card_animation: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    card_label: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    card_source: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover: Type.Optional(Type.Union([Type.String(), Type.Null()])),
-    cover_display: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover_remix_id: Type.Optional(
       Type.Union([
         Type.Number({ format: "int64" }),
         Type.Null({ format: "int64" }),
       ])
     ),
+    cover_video: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     default_license: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     default_visibility: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     git_remote: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     layout: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     name: Type.String(),
+    sections: Type.Optional(
+      Type.Union([Type.Array(Type.Unknown()), Type.Null()])
+    ),
     slug: Type.String(),
     space_type: Type.String(),
     theme: Type.Optional(Type.Union([Type.String(), Type.Null()])),

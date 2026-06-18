@@ -1824,9 +1824,11 @@ pub(crate) mod tests {
         let _ = sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
             slug: slug.into(), name: slug.into(), description: None, theme: None,
             space_type: "blog".into(), layout: None, sections_json: None,
-            cover: None, cover_display: None, cover_remix_id: None,
+            cover: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
     }
 
@@ -1852,9 +1854,11 @@ pub(crate) mod tests {
         let _ = sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
             slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
             space_type: "blog".into(), layout: None, sections_json: None,
-            cover: None, cover_display: None, cover_remix_id: None,
+            cover: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: Some("unlisted".into()),
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
 
         // The category directory must exist (create() checks cat_dir.exists()).
@@ -1906,9 +1910,11 @@ pub(crate) mod tests {
         let _ = sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
             slug: "blog".into(), name: "Blog".into(), description: None, theme: None,
             space_type: "blog".into(), layout: None, sections_json: None,
-            cover: None, cover_display: None, cover_remix_id: None,
+            cover: None, cover_remix_id: None,
             visibility: "public".into(), default_visibility: None,
             default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         }).await;
 
         // Set the instance default visibility to "unlisted".
@@ -2280,7 +2286,6 @@ pub(crate) mod tests {
             layout:            None,
             sections_json:     None,
             cover:             None,
-            cover_display:     None,
             cover_remix_id:    None,
             visibility:        visibility.into(),
             default_visibility: None,
@@ -2288,6 +2293,11 @@ pub(crate) mod tests {
             sort_order:        0,
             backend_name:      None,
             git_remote:        None,
+            cover_video:       None,
+            card_label:        None,
+            accent_color:      None,
+            card_source:       None,
+            card_animation:    None,
         }).await.unwrap();
     }
 

@@ -1,5 +1,5 @@
 import type {
-  CreateSpace, UpdateSpace, SpaceSettingsUpdate,
+  CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
   PostEntry, PostInfo, CreatePost, UpdatePost, BacklinkRef,
   ContributorsResponse,
@@ -148,6 +148,12 @@ export function updateSpaceSettings(slug: string, data: SpaceSettingsUpdate): Pr
     method: 'PUT',
     body: JSON.stringify(data),
   })
+}
+
+/** GET /api/spaces/section-types — the static landing-page section vocabulary
+ *  for the space Portal editor (one entry per engine SECTION_TYPE). */
+export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
+  return request('/spaces/section-types')
 }
 
 // --- Categories ---
@@ -638,7 +644,7 @@ export interface ThemePreset {
 }
 
 /** A card slot's CSS layout role. */
-export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta'
+export type CardRegion = 'chrome' | 'eyebrow' | 'title' | 'desc' | 'footer' | 'meta' | 'body'
 
 /** The public space field a card slot may surface (the allowlist). */
 export type CardSource =
@@ -650,11 +656,37 @@ export type CardSource =
   | 'post_count'
   | 'latest_title'
   | 'latest_date'
+  | 'visual'
+  | 'card_label'
+
+export type CardEffectName = 'goo'
 
 export interface ThemeCardSlot {
   region: CardRegion
   source: CardSource
 }
+
+export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName }
+export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots: CardSlot[] }
+export interface CardPayload { spec: CardSpec; css: string }
+
+/** Allowlists mirrored from manifest.rs for the editor's selectors. */
+export const CARD_REGIONS: CardRegion[] = ['chrome', 'eyebrow', 'title', 'desc', 'footer', 'meta', 'body']
+export const CARD_SOURCES: CardSource[] = ['name', 'description', 'slug', 'base_path', 'space_type', 'post_count', 'latest_title', 'latest_date', 'visual', 'card_label']
+export const CARD_EFFECTS: CardEffectName[] = ['goo']
+
+/** The public post field a section's per-item slot may surface (the allowlist).
+ *  Mirrored from manifest.rs PostSource — kept in sync by the engine's
+ *  card_allowlists_are_mirrored_in_typescript drift tripwire. */
+export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read_time' | 'space_name'
+
+/** One per-post item slot of a section style: a region (reused from cards) + the
+ *  post field it shows (+ optional effect). The section analogue of CardSlot. */
+export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName }
+export interface SectionSpec { style: string; slots: SectionSlot[] }
+export interface SectionPayload { spec: SectionSpec; css: string }
+
+export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
 
 /** A theme's hub-card representation — pure data, rendered by the engine's one
  *  generic card partial. Mirrors the engine `CardSpec`. */
@@ -1452,16 +1484,146 @@ export function listComponents(): Promise<ComponentInfo[]> {
   return request('/components')
 }
 
-export function getComponentConfig(name: string, theme?: string): Promise<Record<string, string>> {
+/** Where a component-chrome value comes from in the cascade. */
+export type ComponentSource = 'instance' | 'theme' | 'builtin'
+export interface ComponentConfigState {
+  values: Record<string, string>
+  sources: Record<string, ComponentSource>
+  /** What each key becomes on reset (theme manifest else builtin). */
+  inherited: Record<string, string>
+}
+/** Partial write: `set` entries become per-theme overrides; `reset` names
+ *  revert keys to inheritance. */
+export interface ComponentConfigPatch {
+  set?: Record<string, string>
+  reset?: string[]
+}
+
+export function getComponentConfig(name: string, theme?: string): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
   return request(`/components/${e(name)}/config${q}`)
 }
 
+/** One named card style a theme's `[cards.*]` catalog offers. */
+export interface CardStyleInfo {
+  /** Catalog key — what a section's `card_style` stores and the `space-card--<key>`
+   *  CSS hook. */
+  key: string
+  /** Whether the style renders a visual body (a `visual` slot) or is text-only. */
+  has_body: boolean
+}
+/** The theme's card-style catalog — the single source of truth for the container
+ *  card-style picker. A theme that ships a new `[cards.*]` style appears here
+ *  automatically. */
+export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
+  return request(`/themes/${e(theme)}/card-styles`)
+}
+
+/** The theme's section-style catalog (every `[sections.*]` key). The single
+ *  source of truth for the section-style library + the in-page section picker:
+ *  a theme that ships a new `[sections.*]` style appears here automatically.
+ *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
+ *  catalog is a flat key list). */
+export function getSectionStyles(theme: string): Promise<string[]> {
+  return request(`/themes/${e(theme)}/section-styles`)
+}
+
+// --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
+
+export const getCard = (theme: string, key: string) =>
+  request<CardPayload>(`/themes/${e(theme)}/cards/${e(key)}`)
+
+export const putCard = (theme: string, key: string, body: CardPayload) =>
+  request<{ ok: boolean; key: string }>(
+    `/themes/${e(theme)}/cards/${e(key)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+
+export const deleteCard = (theme: string, key: string) =>
+  request<{ ok: boolean }>(
+    `/themes/${e(theme)}/cards/${e(key)}`,
+    { method: 'DELETE' },
+  )
+
+/** Render the editor's live preview from an in-progress card. Unlike the GET
+ *  catalog tile, this renders whatever the editor currently holds ({ spec, css })
+ *  so the preview reflects unsaved edits — including a brand-new card. Returns the
+ *  response **text** (a self-contained HTML page) for an iframe `srcdoc`.
+ *
+ *  `request()` is JSON-oriented (it `res.json()`s the body), so this does a direct
+ *  fetch and returns `res.text()`, mirroring `request()`'s base path + credentials
+ *  + 401 handling. */
+export async function cardPreview(
+  theme: string,
+  key: string,
+  body: { spec: CardSpec; css: string },
+): Promise<string> {
+  const res = await fetch(`${API_BASE}/themes/${e(theme)}/card-preview`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, ...body }),
+  })
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken()
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
+      throw new Error('Authentication required')
+    }
+    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(err.error)
+  }
+  return res.text()
+}
+
+// --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
+
+export const getSection = (theme: string, key: string) =>
+  request<SectionPayload>(`/themes/${e(theme)}/sections/${e(key)}`)
+
+export const putSection = (theme: string, key: string, body: SectionPayload) =>
+  request<{ ok: boolean; key: string }>(
+    `/themes/${e(theme)}/sections/${e(key)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+
+export const deleteSection = (theme: string, key: string) =>
+  request<{ ok: boolean }>(
+    `/themes/${e(theme)}/sections/${e(key)}`,
+    { method: 'DELETE' },
+  )
+
+/** Live preview from an in-progress section ({ spec, css }) — the section
+ *  analogue of cardPreview. Returns the response **text** (a self-contained HTML
+ *  page) for an iframe `srcdoc`. */
+export async function sectionPreview(
+  theme: string,
+  key: string,
+  body: { spec: SectionSpec; css: string },
+): Promise<string> {
+  const res = await fetch(`${API_BASE}/themes/${e(theme)}/section-preview`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, ...body }),
+  })
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken()
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
+      throw new Error('Authentication required')
+    }
+    const err: ApiError = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error(err.error)
+  }
+  return res.text()
+}
+
 export function updateComponentConfig(
   name: string,
-  data: Record<string, string>,
+  data: ComponentConfigPatch,
   theme?: string,
-): Promise<Record<string, string>> {
+): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
   return request(`/components/${e(name)}/config${q}`, {
     method: 'PUT',
@@ -1471,7 +1633,7 @@ export function updateComponentConfig(
 
 // --- Layout ---
 
-export interface LayoutConfig {
+export interface LayoutValues {
   max_width: number
   sticky_nav: boolean
   grid_min_width: number
@@ -1481,15 +1643,28 @@ export interface LayoutConfig {
   show_date: boolean
   show_author: boolean
 }
+/** Where a layout value comes from in the cascade. */
+export type LayoutSource = 'instance' | 'theme' | 'builtin'
+export interface LayoutState {
+  values: LayoutValues
+  sources: Record<keyof LayoutValues, LayoutSource>
+  /** What each field becomes on reset (theme default else builtin). */
+  inherited: LayoutValues
+}
+/** Partial write: only present fields become instance overrides; `reset`
+ *  names revert fields to inheritance. */
+export interface LayoutPatch extends Partial<LayoutValues> {
+  reset?: string[]
+}
 
-export function getLayout(): Promise<LayoutConfig> {
+export function getLayout(): Promise<LayoutState> {
   return request('/layout')
 }
 
-export function updateLayout(data: LayoutConfig): Promise<LayoutConfig> {
+export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
   return request('/layout', {
     method: 'PUT',
-    body: JSON.stringify(data),
+    body: JSON.stringify(patch),
   })
 }
 
@@ -1501,14 +1676,14 @@ export interface HomeSectionsResponse {
   layout_fields: FieldDef[]
 }
 
-export function getHomeSections(theme?: string): Promise<HomeSectionsResponse> {
-  const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/home-sections${q}`)
+// Portal data (sections, nav links, header branding, footer) is
+// instance-scoped — the site has one homepage; themes only render it.
+export function getHomeSections(): Promise<HomeSectionsResponse> {
+  return request('/home-sections')
 }
 
-export function updateHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<{ ok: boolean }> {
-  const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/home-sections${q}`, {
+export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
+  return request('/home-sections', {
     method: 'PUT',
     body: JSON.stringify({ sections }),
   })
@@ -1531,12 +1706,12 @@ export interface PortalConfig {
   footer: { text: string }
 }
 
-export function getPortalConfig(theme: string): Promise<PortalConfig> {
-  return request(`/portal/config?theme=${e(theme)}`)
+export function getPortalConfig(): Promise<PortalConfig> {
+  return request('/portal/config')
 }
 
-export function updatePortalConfig(theme: string, data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
-  return request(`/portal/config?theme=${e(theme)}`, {
+export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
+  return request('/portal/config', {
     method: 'PUT',
     body: JSON.stringify(data),
   })

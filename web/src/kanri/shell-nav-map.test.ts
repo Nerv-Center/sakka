@@ -29,8 +29,11 @@ describe('resolveNav (house level)', () => {
 })
 
 describe('every admin-bundle atom has a shell nav home', () => {
-  // Atoms intentionally NOT surfaced in the house shell nav (none today).
-  const NAV_EXCLUDED = new Set<string>([])
+  // Atoms intentionally NOT surfaced in the house shell nav. 'components' edits
+  // a theme's component configs — it belongs under the theme workspace
+  // (/admin/themes/:slug/components), not as a global rail entry. The
+  // /admin/components route still resolves; it is just no longer in the rail.
+  const NAV_EXCLUDED = new Set<string>(['components'])
 
   const navIds = new Set(
     HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views.map(v => v.id))),
@@ -119,6 +122,19 @@ describe('spaceViewPath', () => {
     // 'invitations' to this same group without breaking this assertion.
     expect(ids).toContain('settings')
     expect(ids).toContain('members')
+  })
+})
+
+describe('space portal view', () => {
+  it('SPACE_DOMAINS admin group includes the portal view', () => {
+    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
+    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+    expect(ids).toContain('portal')
+  })
+
+  it('resolveNav maps /s/tech/portal to the space admin domain', () => {
+    const nav = resolveNav('/s/tech/portal', undefined)
+    expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'portal', space: 'tech' })
   })
 })
 

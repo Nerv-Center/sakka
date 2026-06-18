@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
+use axum::response::{Html, IntoResponse, Response};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_slug, ApiError};
+use super::{require_admin, validate_style_key, validate_slug, ApiError};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
 pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
@@ -29,6 +30,476 @@ pub use structure::{get_structure, put_structure};
 pub use appearance::{get_background, put_background, get_decoration, put_decoration};
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
+
+#[derive(Serialize)]
+pub struct CardStyleInfo {
+    /// The catalog key — what a section's `card_style` stores and the
+    /// `space-card--<key>` CSS hook. The picker lists exactly these keys.
+    key: String,
+    /// Whether this style renders the space's visual body (a `visual` slot) or
+    /// is text-only (e.g. `minimal`). Drives the preview tile's content.
+    has_body: bool,
+}
+
+/// `GET /api/themes/{name}/card-styles` — the named card styles a theme's
+/// `[cards.*]` catalog offers. The single source of truth for the CMS style
+/// picker: a theme that ships a new style is offered automatically, with no
+/// hardcoded list. An unknown theme yields an empty list (no error).
+pub async fn get_card_styles(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<CardStyleInfo>> {
+    let themes_dir = state.project_dir.join("themes");
+    let styles = sakka_content::render::pages::theme_card_styles(&themes_dir, &name)
+        .into_iter()
+        .map(|(key, has_body)| CardStyleInfo { key, has_body })
+        .collect();
+    Json(styles)
+}
+
+/// `GET /api/themes/{name}/card-styles/{style}/preview` — a self-contained HTML
+/// page rendering one sample card in `style`, for the picker's live tiles. The
+/// admin app loads it same-origin in an iframe; a restrictive CSP keeps it inert
+/// (no scripts — only the theme's own styles/fonts and the inline cover).
+pub async fn card_style_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, style)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
+        .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
+
+#[derive(Serialize)]
+pub struct HomeSpacesPreview {
+    /// The `<section class="home-spaces">` fragment from the real partial.
+    html: String,
+}
+
+/// `GET /api/themes/{name}/home-spaces-preview` — the homepage's spaces section
+/// rendered from the real `home_spaces.html` partial against sample spaces, as an
+/// HTML fragment. The CMS theme editor splices this into its live preview so the
+/// space cards are byte-identical to production — there is no hand-written fixture
+/// left to drift. An unknown theme yields a 404 (the preview falls back to its
+/// static markup), never a broken preview.
+pub async fn home_spaces_preview(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<Json<HomeSpacesPreview>, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_home_spaces_preview(&themes_dir, &name)
+        .map_err(|e| ApiError::not_found(format!("home-spaces preview unavailable: {e}")))?;
+    Ok(Json(HomeSpacesPreview { html }))
+}
+
+#[derive(Serialize)]
+pub struct CardPayload {
+    /// The card's structure (the `[cards.<key>]` CardSpec).
+    spec: sakka_content::render::manifest::CardSpec,
+    /// The card's CSS block (`.space-card--<key>` rules), or "" if none.
+    css: String,
+}
+
+/// `GET /api/themes/{name}/cards/{key}` — a card style's structure + CSS, for the
+/// editor. 404 if the theme's catalog has no such style.
+pub async fn get_card(
+    State(state): State<Arc<AppState>>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<CardPayload>, ApiError> {
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let spec = sakka_content::render::pages::theme_card_spec(&themes_dir, &name, &key)
+        .ok_or_else(|| ApiError::not_found(format!("no card style '{key}'")))?;
+    let css = sakka_content::render::pages::read_card_css(&themes_dir, &name, &key);
+    Ok(Json(CardPayload { spec, css }))
+}
+
+#[derive(Deserialize)]
+pub struct CardWrite {
+    spec: sakka_content::render::manifest::CardSpec,
+    css: String,
+}
+
+/// `PUT /api/themes/{name}/cards/{key}` — upsert a CMS-managed card style's
+/// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
+pub async fn put_card(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+    Json(body): Json<CardWrite>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks;
+
+    if sakka_content::render::card_blocks::has_card_marker(&body.css) {
+        return Err(ApiError::bad_request(
+            "card CSS must not contain editor markers (lines with 'sakka-card:')",
+        ));
+    }
+
+    let toml_body = card_blocks::card_spec_to_toml(&key, &body.spec)
+        .map_err(|e| ApiError::bad_request(format!("invalid card spec: {e}")))?;
+
+    // Ensure static/ exists before resolving its child path (resolve_theme_file
+    // canonicalizes the parent directory and fails if it is absent).
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
+    std::fs::create_dir_all(&static_dir)?;
+
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+
+    let toml_out = card_blocks::upsert_block(
+        &toml_src,
+        &format!("# >>> sakka-card:{key}"),
+        &format!("# <<< sakka-card:{key}"),
+        &toml_body,
+    );
+    let css_out = card_blocks::upsert_block(
+        &css_src,
+        &format!("/* >>> sakka-card:{key} */"),
+        &format!("/* <<< sakka-card:{key} */"),
+        body.css.trim(),
+    );
+    // Write each file atomically (temp + rename) so a crash or ENOSPC mid-write
+    // can't leave a half-written style.css — it carries EVERY card's rules, not
+    // just this one, so a torn write would corrupt them all. CSS first: if the
+    // TOML write then fails, the orphan CSS block is unreferenced (inert) rather
+    // than a broken reference.
+    atomic_write(&css_path, &css_out)?;
+    atomic_write(&toml_path, &toml_out)?;
+
+    state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+}
+
+/// Write `content` to `path` atomically: stage it in a uniquely-named sibling
+/// temp file, flush to disk, then rename over the target. A same-filesystem
+/// rename is atomic, so a reader (or a crash) never sees a truncated file — only
+/// the old or the new content. The temp name carries the pid + a per-call
+/// counter so concurrent writers (two cards, or admin-races-admin) can't collide.
+fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".tmp.{}.{}", std::process::id(), n));
+    let tmp = std::path::PathBuf::from(tmp);
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+    }
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            std::fs::remove_file(&tmp).ok();
+            Err(e)
+        }
+    }
+}
+
+/// `DELETE /api/themes/{name}/cards/{key}` — remove a CMS-managed card style's
+/// blocks from both files. No-op on a key that has no marker blocks.
+pub async fn delete_card(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks::remove_block;
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    // Unreference from catalog first (inert orphan CSS beats a broken referenced
+    // block), and write each file atomically so a torn write can't corrupt it.
+    if let Ok(s) = std::fs::read_to_string(&toml_path) {
+        let out = remove_block(
+            &s,
+            &format!("# >>> sakka-card:{key}"),
+            &format!("# <<< sakka-card:{key}"),
+        );
+        atomic_write(&toml_path, &out)?;
+    }
+    if let Ok(s) = std::fs::read_to_string(&css_path) {
+        let out = remove_block(
+            &s,
+            &format!("/* >>> sakka-card:{key} */"),
+            &format!("/* <<< sakka-card:{key} */"),
+        );
+        atomic_write(&css_path, &out)?;
+    }
+    state.commit_queue.commit(format!("Update theme {name}: remove card style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct CardPreviewRequest {
+    /// The live card-style key — what the rendered card root becomes
+    /// (`space-card--<key>`) and what the CSS targets.
+    key: String,
+    /// The in-progress card structure. `CardSpec` deserialization enforces the
+    /// region/source/effect allowlists, so the preview can never surface a field
+    /// outside the safe set.
+    spec: sakka_content::render::manifest::CardSpec,
+    /// The in-progress card CSS (`.space-card--<key>` rules), inlined after the
+    /// theme's saved CSS so unsaved edits win in the preview.
+    css: String,
+}
+
+/// `POST /api/themes/{name}/card-preview` — render the editor's live preview from
+/// an in-progress `{key, spec, css}`. Unlike the GET catalog tile (which renders
+/// the *saved* style), this renders whatever the editor currently holds, so the
+/// preview updates on every change — including for a brand-new, not-yet-saved
+/// card. Admin-gated (the editor is admin-only; the same restrictive CSP as the
+/// catalog tile keeps the returned page inert: no scripts, only the theme's own
+/// styles/fonts and the inline cover).
+pub async fn card_preview(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    Json(body): Json<CardPreviewRequest>,
+) -> Result<Response, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&body.key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_card_preview_adhoc(
+        &themes_dir, &name, &body.key, &body.spec, &body.css,
+    )
+    .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
+
+// ── Section style API (the post-section analogue of the card API above) ──────
+
+/// `GET /api/themes/{name}/section-styles` — the named section styles a theme's
+/// `[sections.*]` catalog offers. The single source of truth for the CMS
+/// section-style picker: a theme that ships a new style is offered automatically,
+/// with no hardcoded list. An unknown theme yields an empty list (no error). The
+/// card analogue is `get_card_styles`.
+pub async fn get_section_styles(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<String>> {
+    let themes_dir = state.project_dir.join("themes");
+    Json(sakka_content::render::pages::theme_section_styles(&themes_dir, &name))
+}
+
+/// `GET /api/themes/{name}/section-styles/{style}/preview` — a self-contained HTML
+/// page rendering one sample section in `style`, for the picker's live tiles. The
+/// admin app loads it same-origin in an iframe; the same restrictive CSP as the
+/// card-style preview tile keeps it inert (no scripts — only the theme's own
+/// styles/fonts and the inline cover). The card analogue is `card_style_preview`.
+pub async fn section_style_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, style)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
+        .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
+
+#[derive(Serialize)]
+pub struct SectionPayload {
+    /// The section's structure (the `[sections.<key>]` SectionSpec).
+    spec: sakka_content::render::manifest::SectionSpec,
+    /// The section's CSS block (`.section--<key>` rules), or "" if none.
+    css: String,
+}
+
+/// `GET /api/themes/{name}/sections/{key}` — a section style's structure + CSS,
+/// for the editor. 404 if the theme's catalog has no such style.
+pub async fn get_section(
+    State(state): State<Arc<AppState>>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<SectionPayload>, ApiError> {
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let spec = sakka_content::render::pages::theme_section_spec(&themes_dir, &name, &key)
+        .ok_or_else(|| ApiError::not_found(format!("no section style '{key}'")))?;
+    let css = sakka_content::render::pages::read_section_css(&themes_dir, &name, &key);
+    Ok(Json(SectionPayload { spec, css }))
+}
+
+#[derive(Deserialize)]
+pub struct SectionWrite {
+    spec: sakka_content::render::manifest::SectionSpec,
+    css: String,
+}
+
+/// `PUT /api/themes/{name}/sections/{key}` — upsert a CMS-managed section style's
+/// structure (`[sections.<key>]`) + CSS (`.section--<key>`) as marker blocks.
+pub async fn put_section(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+    Json(body): Json<SectionWrite>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks;
+
+    if card_blocks::has_card_marker(&body.css) || card_blocks::has_section_marker(&body.css) {
+        return Err(ApiError::bad_request(
+            "section CSS must not contain editor markers (lines with 'sakka-card:' or 'sakka-section:')",
+        ));
+    }
+
+    let toml_body = card_blocks::section_spec_to_toml(&key, &body.spec)
+        .map_err(|e| ApiError::bad_request(format!("invalid section spec: {e}")))?;
+
+    let static_dir = state.project_dir.join("themes").join(&name).join("static");
+    std::fs::create_dir_all(&static_dir)?;
+
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    let toml_src = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    let css_src = std::fs::read_to_string(&css_path).unwrap_or_default();
+
+    let toml_out = card_blocks::upsert_block(
+        &toml_src,
+        &format!("# >>> sakka-section:{key}"),
+        &format!("# <<< sakka-section:{key}"),
+        &toml_body,
+    );
+    let css_out = card_blocks::upsert_block(
+        &css_src,
+        &format!("/* >>> sakka-section:{key} */"),
+        &format!("/* <<< sakka-section:{key} */"),
+        body.css.trim(),
+    );
+    // CSS first: an orphan CSS block is inert; a broken TOML reference is not.
+    atomic_write(&css_path, &css_out)?;
+    atomic_write(&toml_path, &toml_out)?;
+
+    state.commit_queue.commit(format!("Update theme {name}: section style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+}
+
+/// `DELETE /api/themes/{name}/sections/{key}` — remove a CMS-managed section
+/// style's blocks from both files. No-op on a key that has no marker blocks.
+pub async fn delete_section(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&key)?;
+    if name == sakka_db::theme_assignments::BUILTIN_THEME {
+        return Err(ApiError::forbidden("The built-in theme is read-only"));
+    }
+    use sakka_content::render::card_blocks::remove_block;
+    let toml_path = resolve_theme_file(&state.project_dir, &name, "theme.toml")?;
+    let css_path = resolve_theme_file(&state.project_dir, &name, "static/style.css")?;
+    // Unreference from catalog first (inert orphan CSS beats a broken referenced
+    // block), and write each file atomically so a torn write can't corrupt it.
+    if let Ok(s) = std::fs::read_to_string(&toml_path) {
+        let out = remove_block(
+            &s,
+            &format!("# >>> sakka-section:{key}"),
+            &format!("# <<< sakka-section:{key}"),
+        );
+        atomic_write(&toml_path, &out)?;
+    }
+    if let Ok(s) = std::fs::read_to_string(&css_path) {
+        let out = remove_block(
+            &s,
+            &format!("/* >>> sakka-section:{key} */"),
+            &format!("/* <<< sakka-section:{key} */"),
+        );
+        atomic_write(&css_path, &out)?;
+    }
+    state.commit_queue.commit(format!("Update theme {name}: remove section style {key}")).await;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct SectionPreviewRequest {
+    /// The live section-style key — what the rendered container becomes
+    /// (`section--<key>`) and what the CSS targets.
+    key: String,
+    /// The in-progress section structure. `SectionSpec` deserialization enforces
+    /// the region/source/effect allowlists.
+    spec: sakka_content::render::manifest::SectionSpec,
+    /// The in-progress section CSS (`.section--<key>` rules), inlined after the
+    /// theme's saved CSS so unsaved edits win in the preview.
+    css: String,
+}
+
+/// `POST /api/themes/{name}/section-preview` — render the editor's live preview
+/// from an in-progress `{key, spec, css}`. Admin-gated; the same restrictive CSP
+/// as the card-preview keeps the returned page inert.
+pub async fn section_preview(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    Json(body): Json<SectionPreviewRequest>,
+) -> Result<Response, ApiError> {
+    require_admin(&auth_user)?;
+    validate_slug(&name)?;
+    validate_style_key(&body.key)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_section_preview_adhoc(
+        &themes_dir, &name, &body.key, &body.spec, &body.css,
+    )
+    .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    Ok(resp)
+}
 
 #[derive(Serialize)]
 pub struct ThemeInfo {

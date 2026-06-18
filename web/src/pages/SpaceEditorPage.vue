@@ -8,7 +8,7 @@ import {
   listSpaces, listCategories, listPosts,
   createCategory, updateCategory, deleteCategory,
   listSpacePermissions, setSpacePermission, deleteSpacePermission,
-  listUsers, getThemeAssignments, listRemixesForFile,
+  listUsers, getThemeAssignments,
   listGitRemotes,
 } from '@/api/client'
 import type { SpaceInfo, CategoryInfo, PostInfo, PermissionEntry, UserEntry, GitRemoteInfo } from '@/api/types'
@@ -24,7 +24,6 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import DeleteCategoryModal from '@/components/DeleteCategoryModal.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
-import LayoutPicker from '@/components/LayoutPicker.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
 
@@ -41,21 +40,17 @@ const spaceName = ref('')
 const spaceDescription = ref('')
 const spaceTheme = ref('')
 const spaceType = ref('blog')
-const spaceLayout = ref('')
-const spaceCover = ref('')
-const spaceCoverDisplay = ref('dominant')
-const spaceCoverRemixId = ref<number | null>(null)
-const coverRemixes = ref<{ id: number; label: string }[]>([])
+// Presentation (layout, cover, card display) moved to the space Settings tab
+// in the shell (kanri PresentationSection) — this console keeps infra only.
 const spaceVisibility = ref('public')
 const spaceDefaultVisibility = ref('')
 const spaceDefaultLicense = ref('')
 const spaceBackendName = ref('')
 const availableBackends = ref<string[]>([])
-const showCoverPicker = ref(false)
 const spaceGitRemote = ref('')
 const gitRemotes = ref<GitRemoteInfo[]>([])
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  spaceName.value, spaceDescription.value, spaceType.value, spaceLayout.value, spaceCover.value, spaceCoverDisplay.value, spaceCoverRemixId.value,
+  spaceName.value, spaceDescription.value, spaceType.value,
   spaceVisibility.value, spaceDefaultVisibility.value, spaceDefaultLicense.value, spaceBackendName.value, spaceGitRemote.value,
 ])
 
@@ -183,17 +178,6 @@ const { loading } = usePageLoad(async () => {
   const spaceAssign = assigns.find(([s]: [string, string]) => s === `space.${slug}`)
   spaceTheme.value = spaceAssign ? spaceAssign[1] : ''
   spaceType.value = spaceData.space_type ?? 'blog'
-  spaceLayout.value = spaceData.layout ?? ''
-  spaceCover.value = spaceData.cover ?? ''
-  spaceCoverDisplay.value = spaceData.cover_display ?? ''
-  spaceCoverRemixId.value = spaceData.cover_remix_id ?? null
-  // Load remixes for the cover image
-  if (spaceCover.value) {
-    try {
-      const r = await listRemixesForFile(spaceCover.value)
-      coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || 'Untitled' }))
-    } catch { coverRemixes.value = [] }
-  }
   spaceVisibility.value = spaceData.visibility ?? 'public'
   spaceDefaultVisibility.value = spaceData.default_visibility ?? ''
   spaceDefaultLicense.value = spaceData.default_license ?? ''
@@ -231,15 +215,14 @@ const backendOptions = computed(() => [
 
 function saveSpace() {
   save(async () => {
+    // Presentation fields (layout, cover, card display) are intentionally
+    // absent — they are edited in the space Settings tab and an infra save
+    // here must not clobber them.
     space.value = await updateSpace(slug, {
       name: spaceName.value,
       description: spaceDescription.value || undefined,
       // theme assignment managed on Themes page
       space_type: spaceType.value,
-      layout: spaceLayout.value || undefined,
-      cover: spaceCover.value || undefined,
-      cover_display: spaceCover.value ? spaceCoverDisplay.value : undefined,
-      cover_remix_id: spaceCoverRemixId.value ?? 0,
       visibility: spaceVisibility.value,
       default_visibility: spaceDefaultVisibility.value || undefined,
       default_license: spaceDefaultLicense.value || undefined,
@@ -503,75 +486,10 @@ async function handleDeleteCategory(
                 <router-link to="/themes" class="text-xs text-admin-muted hover:text-admin-fg">Assign</router-link>
               </div>
             </div>
-            <div v-if="spaceType === 'blog'">
-              <label class="text-xs text-admin-muted block mb-1">Layout</label>
-              <LayoutPicker v-model="spaceLayout" />
-            </div>
-            <div>
-              <label class="text-xs text-admin-muted block mb-1">Cover Image</label>
-              <div v-if="spaceCover" class="space-y-2">
-                <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
-                  <img
-                    :src="`/media/${spaceCover}`"
-                    :alt="spaceCover"
-                    class="w-full h-32 object-cover"
-                  />
-                </div>
-                <div class="flex items-center justify-between">
-                  <span class="text-xs text-admin-muted truncate">{{ spaceCover }}</span>
-                  <button
-                    class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
-                    @click="spaceCover = ''"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-              <button
-                class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
-                @click="showCoverPicker = true"
-              >
-                {{ spaceCover ? 'Change cover' : 'Choose from media' }}
-              </button>
-            </div>
-            <div v-if="spaceCover">
-              <label class="text-xs text-admin-muted block mb-1">Card Display</label>
-              <select
-                v-model="spaceCoverDisplay"
-                class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
-              >
-                <option value="">Theme default</option>
-                <option value="dominant">Dominant — large image, text below</option>
-                <option value="glass">Glass — frosted overlay on image</option>
-                <option value="banner">Banner — compact image band</option>
-                <option value="tint">Tint — accent color overlay</option>
-                <option value="cutout">Cutout — circular crop</option>
-                <option value="none">None — text only</option>
-              </select>
-            </div>
-            <div v-if="spaceCover">
-              <label class="text-xs text-admin-muted block mb-1">Focal Point Remix</label>
-              <div class="flex items-center gap-2">
-                <select
-                  v-model.number="spaceCoverRemixId"
-                  class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
-                >
-                  <option :value="null">None (center)</option>
-                  <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
-                </select>
-                <router-link
-                  :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
-                  class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
-                >Edit</router-link>
-              </div>
-              <p v-if="coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
-                No remixes yet —
-                <router-link
-                  :to="`/media/remix/${encodeURIComponent(spaceCover)}`"
-                  class="text-admin-accent hover:text-admin-accent"
-                >create one</router-link>
-              </p>
-            </div>
+            <p class="text-xs text-admin-muted">
+              Layout, cover, and card display are edited in the space's own
+              <router-link :to="`/s/${slug}/settings`" class="text-admin-accent hover:text-admin-accent">Settings tab</router-link>.
+            </p>
             <div class="flex items-center gap-2 pt-1">
               <button
                 class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
@@ -785,13 +703,6 @@ async function handleDeleteCategory(
     :loading="deleteLoading"
     @confirm="handleDeleteCategory"
     @close="deletingCategory = null; deletingPosts = []"
-  />
-
-  <!-- Cover image picker -->
-  <MediaPickerModal
-    v-if="showCoverPicker"
-    @select="(url: string) => { spaceCover = url.split('/').pop()!; showCoverPicker = false }"
-    @close="showCoverPicker = false"
   />
 
   <!-- Category icon picker -->

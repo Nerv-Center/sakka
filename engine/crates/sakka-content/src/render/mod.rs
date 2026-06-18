@@ -1,3 +1,4 @@
+pub mod card_blocks;
 pub mod feed;
 pub mod manifest;
 pub mod og;

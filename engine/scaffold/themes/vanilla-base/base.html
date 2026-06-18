@@ -7,6 +7,7 @@
     <link rel="preload" href="{{ theme_static }}/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ theme_static }}/style.css">
     <link rel="stylesheet" href="{{ theme_static }}/contact-icons.css">
+    <link rel="stylesheet" href="{{ theme_static }}/card-animations.css">
     {% if scope_tokens_url %}<link rel="stylesheet" href="{{ scope_tokens_url }}">{% endif %}
     {% if scope_addons_url %}<link rel="stylesheet" href="{{ scope_addons_url }}">{% endif %}
     <!-- Runs synchronously before first paint to prevent flash of wrong theme -->
@@ -38,6 +39,14 @@
     <feTile result="a"/>
     <feComposite in="blurred" in2="a" operator="in"/>
     <feMorphology operator="dilate" radius="5"/>
+  </filter>
+  <!-- Goo merge for the highlight card title: blur spreads the per-line white
+       boxes, the alpha threshold re-sharpens to one fused shape, and atop lays
+       the crisp text + boxes back on top. Referenced by .space-card-hl-title. -->
+  <filter id="sakka-goo" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="b"/>
+    <feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -13" result="g"/>
+    <feComposite in="SourceGraphic" in2="g" operator="atop"/>
   </filter>
 </svg>
     <header class="site-header sakka-site-header">
@@ -104,6 +113,7 @@
     <script src="{{ theme_static }}/sakka-cards.min.js" defer></script>
     <script src="{{ theme_static }}/backgrounds.js" defer></script>
     <script src="{{ theme_static }}/decorations.js" defer></script>
+    <script src="{{ theme_static }}/highlight-cards.js" defer></script>
     <script src="{{ site.base_url }}/static/search.js" defer></script>
     <script src="{{ site.base_url }}/static/custom.js" defer></script>
     {% block scripts %}{% endblock %}

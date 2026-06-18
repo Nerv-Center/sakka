@@ -4,6 +4,7 @@ import type { SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories, createCategory } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
 import { getWritableSpaceSlugs } from '@/composables/useSpaceRole'
+import { spaceOptions } from '@/utils/space-options'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import BaseModal from './BaseModal.vue'
 
@@ -107,7 +108,7 @@ async function handleCreateCategory() {
 
         <div class="flex flex-col gap-2">
           <label class="text-xs font-medium text-admin-muted">Space</label>
-          <SearchSelect v-model="selectedSpace" :options="spaces" placeholder="Select space..." />
+          <SearchSelect v-model="selectedSpace" :options="spaceOptions(spaces)" placeholder="Select space..." />
         </div>
 
         <div class="flex flex-col gap-2">

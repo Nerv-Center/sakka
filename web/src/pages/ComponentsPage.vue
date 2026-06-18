@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { listComponents } from '@/api/client'
+import { listComponents, getSettings } from '@/api/client'
 import type { ComponentInfo } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -9,11 +9,20 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 
 const route = useRoute()
 const router = useRouter()
-const themeSlug = computed(() => route.params.slug as string | undefined)
+// Mounted two ways: inside a theme workspace (/admin/themes/:slug/components)
+// or as the top-level nav entry (/admin/components) — the latter edits the
+// default theme's component configs.
+const routeSlug = computed(() => route.params.slug as string | undefined)
+const defaultTheme = ref('vanilla-base')
+const themeSlug = computed(() => routeSlug.value ?? defaultTheme.value)
 const search = ref('')
 const components = ref<ComponentInfo[]>([])
 
 const { loading, error } = usePageLoad(async () => {
+  if (!routeSlug.value) {
+    const s = await getSettings()
+    defaultTheme.value = s.config.default_theme ?? 'vanilla-base'
+  }
   components.value = await listComponents()
 })
 
@@ -55,7 +64,7 @@ const filtered = computed(() => {
             v-for="c in filtered"
             :key="c.name"
             class="bg-admin-surface border border-admin-border rounded-xl p-5 flex flex-col gap-3 hover:border-admin-accent hover:shadow-sm transition-all cursor-pointer"
-            @click="router.push(themeSlug ? `/themes/${themeSlug}/components/${c.name}` : `/components/${c.name}`)"
+            @click="router.push(`/admin/themes/${themeSlug}/components/${c.name}`)"
           >
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-lg bg-admin-accent-soft flex items-center justify-center shrink-0">

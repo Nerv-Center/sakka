@@ -59,11 +59,11 @@ function handleNewPostConfirm(space: string, category: string) {
 <template>
   <div class="home">
     <div class="home-head">
-      <h2 class="greeting">{{ greeting }} <span class="quiet">The house is quiet.</span></h2>
+      <h2 class="greeting">{{ greeting }}</h2>
       <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> New post</button>
     </div>
 
-    <!-- pointer: your spaces (the rooms / servers) -->
+    <!-- pointer: your spaces -->
     <section class="spaces-strip">
       <div class="col-label">Your spaces</div>
       <div v-if="!spaces.length" class="muted">No spaces yet.</div>

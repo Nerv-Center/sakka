@@ -238,6 +238,81 @@ fn find_component(name: &str) -> Option<&'static ComponentDef> {
     COMPONENTS.iter().find(|c| c.name == name)
 }
 
+/// Load a theme's manifest `[components]` defaults (empty when the theme has
+/// no manifest or declares none).
+async fn manifest_components(
+    project_dir: &std::path::Path,
+    theme: &str,
+) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
+    sakka_content::render::manifest::ThemeManifest::load(&project_dir.join("themes").join(theme))
+        .ok()
+        .flatten()
+        .map(|m| m.components)
+        .unwrap_or_default()
+}
+
+/// Effective value for one key — the chrome cascade: DB per-theme override →
+/// theme-manifest default (only when it validates against the registry) →
+/// registry builtin.
+fn resolve_key(
+    kd: &KeyDef,
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> String {
+    if let Some(v) = db.get(kd.key).and_then(|v| v.as_str()) {
+        return v.to_string();
+    }
+    if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
+        if kd.kind.validate(mv) {
+            return mv.clone();
+        }
+    }
+    kd.default.to_string()
+}
+
+/// Where [`resolve_key`]'s answer came from — the visible-source leg.
+fn resolve_source(
+    kd: &KeyDef,
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> &'static str {
+    if db.get(kd.key).and_then(|v| v.as_str()).is_some() {
+        return "instance";
+    }
+    if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
+        if kd.kind.validate(mv) {
+            return "theme";
+        }
+    }
+    "builtin"
+}
+
+/// GET/PUT response: effective values, each value's provenance, and what each
+/// key becomes on reset (the no-override resolution).
+#[derive(Debug, Serialize)]
+pub struct ComponentConfigState {
+    pub values: HashMap<String, String>,
+    pub sources: HashMap<String, &'static str>,
+    pub inherited: HashMap<String, String>,
+}
+
+fn config_state(
+    def: &'static ComponentDef,
+    db: &serde_json::Value,
+    manifest: Option<&std::collections::BTreeMap<String, String>>,
+) -> ComponentConfigState {
+    let empty = serde_json::Value::Object(serde_json::Map::new());
+    let mut values = HashMap::new();
+    let mut sources = HashMap::new();
+    let mut inherited = HashMap::new();
+    for kd in def.keys {
+        values.insert(kd.key.to_string(), resolve_key(kd, db, manifest));
+        sources.insert(kd.key.to_string(), resolve_source(kd, db, manifest));
+        inherited.insert(kd.key.to_string(), resolve_key(kd, &empty, manifest));
+    }
+    ComponentConfigState { values, sources, inherited }
+}
+
 // ── API response type ─────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Clone)]
@@ -262,13 +337,13 @@ pub async fn list_components() -> Json<Vec<ComponentInfo>> {
 
 /// `GET /api/components/:name/config?theme=<slug>` — read config for a component.
 ///
-/// Returns all keys with their current values. Keys without a theme-specific
-/// override return the code-defined default.
+/// Returns the effective values plus each value's provenance
+/// (instance / theme / builtin) and the value a reset would restore.
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
-) -> Result<Json<HashMap<String, String>>, ApiError> {
+) -> Result<Json<ComponentConfigState>, ApiError> {
     let Some(def) = find_component(&name) else {
         return Err(ApiError::not_found(format!("unknown component: {name}")));
     };
@@ -277,16 +352,20 @@ pub async fn get_config(
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
+    let mc = manifest_components(&state.project_dir, &theme).await;
 
-    let mut out = HashMap::new();
-    for kd in def.keys {
-        let val = overrides.get(kd.key)
-            .and_then(|v| v.as_str())
-            .unwrap_or(kd.default)
-            .to_string();
-        out.insert(kd.key.to_string(), val);
-    }
-    Ok(Json(out))
+    Ok(Json(config_state(def, &overrides, mc.get(&name))))
+}
+
+/// `PUT /api/components/:name/config?theme=<slug>` body — partial: `set`
+/// entries become per-theme overrides; `reset` names revert keys to
+/// inheritance (theme manifest else builtin).
+#[derive(Deserialize)]
+pub struct ComponentConfigPatch {
+    #[serde(default)]
+    pub set: HashMap<String, String>,
+    #[serde(default)]
+    pub reset: Vec<String>,
 }
 
 /// `PUT /api/components/:name/config?theme=<slug>` — validate and write config.
@@ -298,8 +377,8 @@ pub async fn update_config(
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
-    Json(body): Json<HashMap<String, String>>,
-) -> Result<Json<HashMap<String, String>>, ApiError> {
+    Json(body): Json<ComponentConfigPatch>,
+) -> Result<Json<ComponentConfigState>, ApiError> {
     require_admin(&user)?;
 
     let Some(def) = find_component(&name) else {
@@ -307,7 +386,7 @@ pub async fn update_config(
     };
 
     // Validate everything before writing anything.
-    for (key, val) in &body {
+    for (key, val) in &body.set {
         let Some(kd) = def.keys.iter().find(|k| k.key == key.as_str()) else {
             return Err(ApiError::bad_request(format!(
                 "unknown config key for component '{name}': {key}"
@@ -317,38 +396,46 @@ pub async fn update_config(
             return Err(ApiError::bad_request(kd.kind.error_msg(key)));
         }
     }
+    for key in &body.reset {
+        if !def.keys.iter().any(|k| k.key == key.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "unknown config key for component '{name}': {key}"
+            )));
+        }
+    }
 
     let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
 
-    // Build a JSON object with all provided values.
+    // Existing overrides → apply set → drop reset keys.
     let mut config_obj = serde_json::Map::new();
-    // Start from existing overrides so we don't lose unmodified fields.
     if let Some(existing) = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name).await? {
         if let serde_json::Value::Object(map) = existing {
             config_obj = map;
         }
     }
-    for (key, val) in &body {
+    for (key, val) in &body.set {
         config_obj.insert(key.clone(), serde_json::Value::String(val.clone()));
     }
-    sakka_db::theme_configs::set(
-        &state.pool, &theme, "component", &name,
-        &serde_json::Value::Object(config_obj),
-    ).await?;
+    for key in &body.reset {
+        config_obj.remove(key.as_str());
+    }
 
-    // Re-read and return current state.
+    if config_obj.is_empty() {
+        // No overrides left — the row itself means "overridden", so drop it.
+        sakka_db::theme_configs::delete(&state.pool, &theme, "component", &name).await?;
+    } else {
+        sakka_db::theme_configs::set(
+            &state.pool, &theme, "component", &name,
+            &serde_json::Value::Object(config_obj),
+        ).await?;
+    }
+
+    // Re-read and return current state (same cascade as get_config).
     let overrides = sakka_db::theme_configs::get(&state.pool, &theme, "component", &name)
         .await?
         .unwrap_or_default();
-    let mut out = HashMap::new();
-    for kd in def.keys {
-        let val = overrides.get(kd.key)
-            .and_then(|v| v.as_str())
-            .unwrap_or(kd.default)
-            .to_string();
-        out.insert(kd.key.to_string(), val);
-    }
-    Ok(Json(out))
+    let mc = manifest_components(&state.project_dir, &theme).await;
+    Ok(Json(config_state(def, &overrides, mc.get(&name))))
 }
 
 /// `GET /api/components/:name/fixture` — minimal HTML preview page.
@@ -1003,6 +1090,124 @@ async fn cards_fixture(state: &AppState) -> Result<Response, ApiError> {
 mod tests {
     use super::*;
 
+    // ── resolve_key: the chrome cascade ─────────────────────────────────────
+
+    fn cards_depth_kd() -> &'static KeyDef {
+        find_component("cards").unwrap().keys.iter().find(|k| k.key == "depth").unwrap()
+    }
+
+    #[test]
+    fn resolve_key_db_wins_over_manifest() {
+        let db = serde_json::json!({ "depth": "elevated" });
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "elevated");
+    }
+
+    #[test]
+    fn resolve_key_manifest_fills_gap() {
+        let db = serde_json::json!({});
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "flat".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "flat");
+    }
+
+    #[test]
+    fn resolve_key_invalid_manifest_value_falls_to_builtin() {
+        let db = serde_json::json!({});
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("depth".to_string(), "bogus".to_string());
+        assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "subtle");
+    }
+
+    #[test]
+    fn resolve_key_builtin_when_nothing_set() {
+        assert_eq!(resolve_key(cards_depth_kd(), &serde_json::json!({}), None), "subtle");
+    }
+
+    // ── handler-level: sources + partial writes + reset ─────────────────────
+    // (Harness — make_state / admin_user / no_theme — lives further down with
+    // the original round-trip tests.)
+
+    fn theme_q(theme: &str) -> axum::extract::Query<ThemeQuery> {
+        axum::extract::Query(ThemeQuery { theme: Some(theme.to_string()) })
+    }
+
+    fn admin() -> Extension<crate::api::auth::AuthUser> {
+        Extension(admin_user(1))
+    }
+
+    #[tokio::test]
+    async fn config_state_layers_and_resets() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // The theme ships cards depth=flat in its manifest.
+        let dir = state.project_dir.join("themes").join("zine");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("theme.toml"), "[components.cards]\ndepth = \"flat\"\n").unwrap();
+
+        // Theme + builtin legs visible.
+        let Json(st) = get_config(State(state.clone()), Path("cards".into()), theme_q("zine"))
+            .await.unwrap();
+        assert_eq!(st.values["depth"], "flat");
+        assert_eq!(st.sources["depth"], "theme");
+        assert_eq!(st.sources["borders"], "builtin");
+        assert_eq!(st.inherited["depth"], "flat");
+
+        // Instance override wins; inherited still shows the reset target.
+        let Json(st) = update_config(
+            State(state.clone()), admin(), Path("cards".into()), theme_q("zine"),
+            Json(ComponentConfigPatch {
+                set: HashMap::from([("depth".to_string(), "elevated".to_string())]),
+                reset: vec![],
+            }),
+        ).await.unwrap();
+        assert_eq!(st.values["depth"], "elevated");
+        assert_eq!(st.sources["depth"], "instance");
+        assert_eq!(st.inherited["depth"], "flat");
+
+        // Reset returns the key to the theme leg and deletes the empty row.
+        let Json(st) = update_config(
+            State(state.clone()), admin(), Path("cards".into()), theme_q("zine"),
+            Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["depth".into()] }),
+        ).await.unwrap();
+        assert_eq!(st.values["depth"], "flat");
+        assert_eq!(st.sources["depth"], "theme");
+        let row = sakka_db::theme_configs::get(&state.pool, "zine", "component", "cards")
+            .await.unwrap();
+        assert!(row.is_none(), "an override row with no keys left is deleted");
+    }
+
+    #[tokio::test]
+    async fn update_config_rejects_unknown_and_invalid() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let err = update_config(
+            State(state.clone()), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            Json(ComponentConfigPatch {
+                set: HashMap::from([("bogus".to_string(), "x".to_string())]),
+                reset: vec![],
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+        let err = update_config(
+            State(state.clone()), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            Json(ComponentConfigPatch {
+                set: HashMap::from([("depth".to_string(), "nonsense".to_string())]),
+                reset: vec![],
+            }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+        let err = update_config(
+            State(state), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["bogus".into()] }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
     #[test]
     fn test_registry_contains_spoiler() {
         assert!(find_component("spoiler").is_some());
@@ -1178,6 +1383,11 @@ mod tests {
         crate::api::auth::AuthUser { id, username: "admin".into(), role: "admin".into() }
     }
 
+    /// Wrap an old-style flat body as a set-only patch.
+    fn set_patch(body: HashMap<String, String>) -> Json<ComponentConfigPatch> {
+        Json(ComponentConfigPatch { set: body, reset: vec![] })
+    }
+
     fn no_theme() -> axum::extract::Query<ThemeQuery> {
         axum::extract::Query(ThemeQuery { theme: None })
     }
@@ -1191,9 +1401,9 @@ mod tests {
             .await
             .expect("get compare config");
 
-        assert_eq!(config.get("handle_color").unwrap(), "#ffffff");
-        assert_eq!(config.get("handle_width").unwrap(), "3");
-        assert_eq!(config.get("show_labels").unwrap(), "true");
+        assert_eq!(config.values.get("handle_color").unwrap(), "#ffffff");
+        assert_eq!(config.values.get("handle_width").unwrap(), "3");
+        assert_eq!(config.values.get("show_labels").unwrap(), "true");
     }
 
     #[tokio::test]
@@ -1205,10 +1415,10 @@ mod tests {
             .await
             .expect("get spoiler config");
 
-        assert_eq!(config.get("blur_amount").unwrap(), "10");
-        assert!(config.contains_key("reveal_preset"));
-        assert!(config.contains_key("reveal_icon"));
-        assert!(config.contains_key("reveal_translations"));
+        assert_eq!(config.values.get("blur_amount").unwrap(), "10");
+        assert!(config.values.contains_key("reveal_preset"));
+        assert!(config.values.contains_key("reveal_icon"));
+        assert!(config.values.contains_key("reveal_translations"));
     }
 
     #[tokio::test]
@@ -1240,16 +1450,16 @@ mod tests {
             Extension(admin_user(user_id)),
             Path("compare".into()),
             no_theme(),
-            Json(body),
+            set_patch(body),
         ).await.expect("update compare config");
 
-        assert_eq!(result.get("handle_width").unwrap(), "5");
+        assert_eq!(result.values.get("handle_width").unwrap(), "5");
 
         // Re-read to confirm persistence
         let Json(config) = get_config(State(state), Path("compare".into()), no_theme())
             .await
             .expect("re-read compare config");
-        assert_eq!(config.get("handle_width").unwrap(), "5");
+        assert_eq!(config.values.get("handle_width").unwrap(), "5");
     }
 
     #[tokio::test]
@@ -1267,7 +1477,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), no_theme(), Json(body),
+            Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1287,7 +1497,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), no_theme(), Json(body),
+            Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1307,7 +1517,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("compare".into()), no_theme(), Json(body),
+            Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1332,18 +1542,18 @@ mod tests {
             Extension(admin_user(user_id)),
             Path("spoiler".into()),
             no_theme(),
-            Json(body),
+            set_patch(body),
         ).await.expect("update spoiler config");
 
-        assert_eq!(result.get("reveal_preset").unwrap(), "custom");
-        assert_eq!(result.get("reveal_translations").unwrap(), translations);
+        assert_eq!(result.values.get("reveal_preset").unwrap(), "custom");
+        assert_eq!(result.values.get("reveal_translations").unwrap(), translations);
 
         // Re-read
         let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
             .await
             .expect("re-read spoiler config");
-        assert_eq!(config.get("reveal_preset").unwrap(), "custom");
-        assert_eq!(config.get("reveal_translations").unwrap(), translations);
+        assert_eq!(config.values.get("reveal_preset").unwrap(), "custom");
+        assert_eq!(config.values.get("reveal_translations").unwrap(), translations);
     }
 
     #[tokio::test]
@@ -1361,7 +1571,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("spoiler".into()), no_theme(), Json(body),
+            Path("spoiler".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
@@ -1414,7 +1624,7 @@ mod tests {
 
         let err = update_config(
             State(state), Extension(admin_user(user_id)),
-            Path("spoiler".into()), no_theme(), Json(body),
+            Path("spoiler".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }

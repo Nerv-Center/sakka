@@ -23,6 +23,7 @@ const router = useRouter()
 <template>
   <button
     class="text-sm text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-admin-accent-soft transition-colors"
+    data-testid="editor-back"
     @click="router.push(backTo)"
   >
     <div class="i-carbon-arrow-left text-base"></div>

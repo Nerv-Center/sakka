@@ -24,7 +24,7 @@ const i18n = createI18n({
 function space(slug: string, space_type: string): SpaceInfo {
   return {
     slug, name: slug, description: null, theme: null, space_type,
-    layout: null, cover: null, cover_display: null, cover_remix_id: null,
+    layout: null, cover: null, cover_remix_id: null,
     visibility: 'public', default_visibility: null, default_license: null,
     backend_name: null, git_remote: null,
   }

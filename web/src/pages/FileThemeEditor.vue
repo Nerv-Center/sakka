@@ -255,7 +255,7 @@ const componentColors = ref<Record<string, Record<string, string>>>({})
 async function loadComponentColors() {
   for (const [name] of Object.entries(COMPONENT_COLOR_FIELDS)) {
     try {
-      componentColors.value[name] = await getComponentConfig(name, themeSlug)
+      componentColors.value[name] = (await getComponentConfig(name, themeSlug)).values
     } catch { /* ignore — no overrides */ }
   }
 }
@@ -294,13 +294,12 @@ async function handleColorScopeChange(name: string, value: string) {
     tv.updateCssVar(name, value)
     return
   }
-  // Component color
+  // Component color — write only the edited field (writing the whole
+  // resolved map would turn every theme default into an override).
   const [compName, field] = name.split('.')
   if (compName && field) {
-    const current = { ...componentColors.value[compName] }
-    current[field] = value
-    await updateComponentConfig(compName, current, themeSlug)
-    componentColors.value[compName] = current
+    const st = await updateComponentConfig(compName, { set: { [field]: value } }, themeSlug)
+    componentColors.value[compName] = st.values
   }
 }
 

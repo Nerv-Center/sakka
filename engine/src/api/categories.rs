@@ -546,7 +546,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -554,6 +553,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
@@ -616,7 +620,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -624,6 +627,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         // Create content dir so the handler can create the category dir
@@ -687,7 +695,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -695,6 +702,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: None,
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source:      None,
+            card_animation:   None,
         }).await.unwrap();
 
         // Seed cat-a and cat-b

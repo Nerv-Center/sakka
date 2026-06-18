@@ -2327,7 +2327,6 @@ mod tests {
             layout:              None,
             sections_json:       None,
             cover:               None,
-            cover_display:       None,
             cover_remix_id:      None,
             visibility:          "public".into(),
             default_visibility:  None,
@@ -2335,6 +2334,11 @@ mod tests {
             sort_order:          0,
             backend_name:        None,
             git_remote:          Some("test-codename".into()),
+            cover_video:         None,
+            card_label:          None,
+            accent_color:        None,
+            card_source:         None,
+            card_animation:      None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 
@@ -2419,7 +2423,6 @@ mod tests {
             layout:              None,
             sections_json:       None,
             cover:               None,
-            cover_display:       None,
             cover_remix_id:      None,
             visibility:          "private".into(),
             default_visibility:  None,
@@ -2427,6 +2430,11 @@ mod tests {
             sort_order:          0,
             backend_name:        None,
             git_remote:          None,  // <-- no codename
+            cover_video:         None,
+            card_label:          None,
+            accent_color:        None,
+            card_source:         None,
+            card_animation:      None,
         };
         crate::spaces::insert(&pool, &space_row).await.unwrap();
 

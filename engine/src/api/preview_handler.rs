@@ -1,13 +1,18 @@
-//! Theme editor preview: POST-then-GET with single-use tokens.
+//! Theme editor preview: POST-then-GET with short-lived tokens.
 //!
 //! The theme editor builds preview HTML client-side and needs to load it
 //! in a same-origin iframe. Blob URLs break relative URL resolution, so
 //! instead:
 //!
-//! 1. `POST /api/preview/html` — stores HTML, returns a one-time token.
-//! 2. `GET /api/preview/html/{token}` — serves the HTML, deletes the entry.
+//! 1. `POST /api/preview/html` — stores HTML, returns a token.
+//! 2. `GET /api/preview/html/{token}` — serves the HTML while the token
+//!    lives (60 s TTL, then swept).
 //!
-//! Same pattern as LSP tickets (`lsp_tickets` in AppState).
+//! Tokens are deliberately NOT single-use: an iframe re-mount, a preview
+//! tab toggle, or a plain reload re-requests the same URL, and consuming
+//! the entry on first read turned every re-request into a 404 (blank
+//! preview). The content is the admin's own draft and the token expires in
+//! seconds, so re-reads within the TTL are harmless.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,7 +28,7 @@ use crate::serve::AppState;
 const MAX_ENTRIES: usize = 50;
 const TTL: Duration = Duration::from_secs(60);
 
-/// `POST /api/preview/html` — store preview HTML, return a single-use token.
+/// `POST /api/preview/html` — store preview HTML, return a short-lived token.
 ///
 /// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
 pub async fn store_preview(
@@ -54,9 +59,9 @@ pub async fn store_preview(
     Json(serde_json::json!({ "token": raw }))
 }
 
-/// `GET /api/preview/html/{token}` — serve stored HTML, single-use.
+/// `GET /api/preview/html/{token}` — serve stored HTML while the token lives.
 ///
-/// No authentication required (the token itself is the auth).
+/// No authentication required (the token itself is the auth; 60 s TTL).
 /// Must NOT set restrictive X-Frame-Options since it loads in an iframe.
 pub async fn get_preview(
     State(state): State<Arc<AppState>>,
@@ -67,9 +72,12 @@ pub async fn get_preview(
 
     let html = {
         let mut store = state.preview_store.lock().await;
-        match store.remove(&hash) {
-            Some((html, ts)) if now.duration_since(ts) < TTL => Some(html),
-            Some(_) => None, // expired
+        match store.get(&hash) {
+            Some((html, ts)) if now.duration_since(*ts) < TTL => Some(html.clone()),
+            Some(_) => {
+                store.remove(&hash); // expired — sweep it
+                None
+            }
             None => None,
         }
     };
@@ -136,20 +144,22 @@ mod tests {
             map.insert(hash.clone(), (html.clone(), Instant::now()));
         }
 
-        // Retrieve (single-use)
-        {
-            let mut map = store.lock().await;
-            let entry = map.remove(&hash);
-            assert!(entry.is_some());
-            let (body, ts) = entry.unwrap();
-            assert_eq!(body, html);
-            assert!(Instant::now().duration_since(ts) < TTL);
-        }
-
-        // Second retrieval fails (single-use)
+        // Retrieve (non-consuming read, mirrors get_preview)
         {
             let map = store.lock().await;
-            assert!(!map.contains_key(&hash));
+            let entry = map.get(&hash);
+            assert!(entry.is_some());
+            let (body, ts) = entry.unwrap();
+            assert_eq!(body, &html);
+            assert!(Instant::now().duration_since(*ts) < TTL);
+        }
+
+        // Second retrieval within the TTL still succeeds — an iframe
+        // re-mount or reload re-requests the same URL (regression: the
+        // entry used to be consumed on first read, 404ing every re-request).
+        {
+            let map = store.lock().await;
+            assert!(map.contains_key(&hash));
         }
     }
 
@@ -233,10 +243,10 @@ mod tests {
             map.insert(hash.clone(), (html, Instant::now()));
         }
 
-        // Simulate what get_preview does: extract, inject nonce, build CSP
+        // Simulate what get_preview does: read (non-consuming), inject nonce, build CSP
         let body = {
-            let mut map = store.lock().await;
-            map.remove(&hash).map(|(h, _)| h)
+            let map = store.lock().await;
+            map.get(&hash).map(|(h, _)| h.clone())
         }.unwrap();
 
         let nonce = generate_token();

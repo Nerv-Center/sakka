@@ -37,13 +37,31 @@ export interface UpdateSpace {
   space_type?: string
   layout?: string
   cover?: string
-  cover_display?: string
   cover_remix_id?: number
+  cover_video?: string
   visibility?: string
   default_visibility?: string
   default_license?: string
   backend_name?: string
   git_remote?: string
+}
+
+/** A landing-page section block (space Portal editor). Free-form props ride
+ *  alongside `type`; the engine validates the type and the allocation props
+ *  (`limit`, `sidebar_count`). */
+export type SpaceSection = { type: string } & Record<string, unknown>
+
+/** The generated SpaceInfo omits `sections` — the Rust struct skips it from
+ *  the schema (toml-valued props have no JsonSchema impl), but the wire
+ *  response carries it. Intersect when reading a space's landing sections. */
+export type SpaceWithSections = import('./generated').SpaceInfo & { sections?: SpaceSection[] }
+
+/** One entry of GET /api/spaces/section-types — the space landing-page
+ *  section vocabulary (same shape as the home-sections catalog). */
+export interface SpaceSectionTypeDef {
+  name: string
+  label: string
+  fields: { name: string; label: string; field_type: string; default?: unknown }[]
 }
 
 /** Narrow payload for the per-space space-admin settings endpoint.
@@ -56,6 +74,16 @@ export interface SpaceSettingsUpdate {
   theme?: string
   default_visibility?: string
   default_license?: string
+  // Presentation — how this space's card/landing render (space-admin territory).
+  layout?: string
+  sections?: SpaceSection[]
+  cover?: string
+  cover_remix_id?: number
+  cover_video?: string
+  card_label?: string
+  accent_color?: string
+  card_source?: string
+  card_animation?: string
 }
 
 // --- Categories ---
@@ -282,6 +310,10 @@ export interface UpdateSettings {
   title?: string
   base_url?: string
   description?: string
+  // Registration policy (admin-only runtime settings)
+  registration_open?: boolean
+  default_role?: string
+  invite_ttl_hours?: number
   default_theme?: string
   posts_per_page?: number
   locale?: string

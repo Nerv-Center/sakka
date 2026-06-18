@@ -227,7 +227,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -235,6 +234,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: Some("public".into()),
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -260,7 +264,6 @@ mod tests {
             layout: None,
             sections_json: None,
             cover: None,
-            cover_display: None,
             cover_remix_id: None,
             visibility: "public".into(),
             default_visibility: None,
@@ -268,6 +271,11 @@ mod tests {
             sort_order: 0,
             backend_name: None,
             git_remote: Some("public".into()),
+            cover_video: None,
+            card_label: None,
+            accent_color: None,
+            card_source: None,
+            card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
@@ -305,10 +313,12 @@ mod tests {
         let space = crate::spaces::SpaceRow {
             slug: "s1".into(), name: "S1".into(), description: None,
             theme: None, space_type: "blog".into(), layout: None,
-            sections_json: None, cover: None, cover_display: None,
+            sections_json: None, cover: None,
             cover_remix_id: None, visibility: "public".into(),
             default_visibility: None, default_license: None,
             sort_order: 0, backend_name: None, git_remote: Some("alpha".into()),
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
         };
         crate::spaces::insert(&pool, &space).await.unwrap();
 
