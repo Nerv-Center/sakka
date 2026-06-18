@@ -630,17 +630,19 @@ body .cat-nav a:hover { opacity: 1; }
    transparent and the page field shows through. (We touch only colour.) */
 body .section-wrap { color: var(--cx-ink); }
 
+/* Post-section skins on vanilla-base's generic .section--<style> structure.
+   Bordered "Entry" cards with gold corner crests, chiselled caps, italic
+   vellum summaries. The home page still emits .post-card, so those rules stay
+   alongside the .section--<style> .item-* mirrors.                            */
+
 /* ── Shared entry-card chrome for every section variant ─────────────────── */
-/* The prototype's "Entries" are bordered cards with gold corner crests that
-   light up on hover. We give every list/card link that same treatment:
-   a thin rule that turns gilt, on a faint parchment wash. */
 body :is(
     .post-card,
-    .post-list-item,
-    .masonry-card,
-    .broadsheet-col-article,
-    .mag-hero-card,
-    .mag-sidebar-card
+    .section--grid .section-item,
+    .section--list .section-item,
+    .section--masonry .section-item,
+    .section--columns .section-item,
+    .section--hero .section-item
 ) {
     position: relative;
     background: rgba(212, 166, 74, 0.025);
@@ -652,22 +654,25 @@ body :is(
 }
 body :is(
     .post-card,
-    .post-list-item,
-    .masonry-card,
-    .broadsheet-col-article,
-    .mag-hero-card,
-    .mag-sidebar-card
+    .section--grid .section-item,
+    .section--list .section-item,
+    .section--masonry .section-item,
+    .section--columns .section-item,
+    .section--hero .section-item
 ):hover {
     border-color: var(--cx-gold);
     background: rgba(212, 166, 74, 0.06);
 }
 
-/* Gold corner crests on the standard grid card — the hub-card motif, applied
-   to index entries. Two gradient-painted brackets via ::before/::after. */
+/* Gold corner crests on the grid card + the "well" (columns) entries. Two
+   gradient-painted brackets via ::before/::after. (Masonry's ::before is the
+   image overlay, so crests go on grid + columns only.) */
 body .post-card::before,
 body .post-card::after,
-body .broadsheet-col-article::before,
-body .broadsheet-col-article::after {
+body .section--grid .section-item::before,
+body .section--grid .section-item::after,
+body .section--columns .section-item::before,
+body .section--columns .section-item::after {
     content: "";
     position: absolute;
     width: 12px;
@@ -677,14 +682,16 @@ body .broadsheet-col-article::after {
 }
 /* ::before = top-left crest, ::after = bottom-right crest. */
 body .post-card::before,
-body .broadsheet-col-article::before {
+body .section--grid .section-item::before,
+body .section--columns .section-item::before {
     top: -1px;
     left: -1px;
     border-top: 2px solid var(--cx-gold);
     border-left: 2px solid var(--cx-gold);
 }
 body .post-card::after,
-body .broadsheet-col-article::after {
+body .section--grid .section-item::after,
+body .section--columns .section-item::after {
     bottom: -1px;
     right: -1px;
     border-bottom: 2px solid var(--cx-gold);
@@ -692,36 +699,15 @@ body .broadsheet-col-article::after {
 }
 
 /* Card titles — chiselled caps. */
+body .post-card-body h3,
 body :is(
-    .post-card,
-    .post-list-content,
-    .masonry-overlay,
-    .broadsheet-col-article,
-    .mag-hero-card,
-    .mag-sidebar-card,
-    .broadsheet-lead-article,
-    .broadsheet-sidebar-list
-) h2,
-body :is(
-    .post-card,
-    .post-list-content,
-    .masonry-overlay,
-    .broadsheet-col-article,
-    .mag-hero-card,
-    .mag-sidebar-card,
-    .broadsheet-lead-article,
-    .broadsheet-sidebar-list
-) h3,
-body :is(
-    .post-card,
-    .post-list-content,
-    .masonry-overlay,
-    .broadsheet-col-article,
-    .mag-hero-card,
-    .mag-sidebar-card,
-    .broadsheet-lead-article,
-    .broadsheet-sidebar-list
-) h4 {
+    .section--grid,
+    .section--list,
+    .section--masonry,
+    .section--columns,
+    .section--hero,
+    .section--lead
+) .item-title {
     font-family: var(--font-display);
     font-weight: 600;
     text-transform: uppercase;
@@ -732,14 +718,14 @@ body :is(
 }
 
 /* Card summaries — italic vellum. */
+body .post-card-body p,
 body :is(
-    .post-card-body,
-    .post-list-content,
-    .broadsheet-col-article,
-    .broadsheet-lead-article,
-    .mag-hero-card .post-card-body,
-    .mag-sidebar-card .post-card-body
-) p {
+    .section--grid,
+    .section--list,
+    .section--columns,
+    .section--hero,
+    .section--lead
+) .item-desc {
     font-family: var(--font-family);
     font-style: italic;
     color: var(--cx-ink-soft);
@@ -751,10 +737,11 @@ body :is(
 body :is(
     .post-card-meta,
     .post-card-read-time,
-    .post-list-date,
-    .masonry-meta,
-    .bs-meta,
-    .broadsheet-section-label
+    .section--grid .item-meta,
+    .section--list .item-meta,
+    .section--masonry .item-meta,
+    .section--hero .item-meta,
+    .section--lead .section-item:not(:first-child) .item-meta
 ) {
     font-family: var(--font-meta);
     font-size: 0.66rem;
@@ -763,25 +750,23 @@ body :is(
     color: var(--cx-ink-soft);
 }
 body .post-card-meta time { color: var(--cx-ink-soft); }
-body .post-list-date { color: var(--cx-gold); opacity: 0.85; }
+body .section--list .item-meta { color: var(--cx-gold); opacity: 0.85; }
 
-/* Section labels ("Latest", "More Stories") — gilt rubric, centred with a
-   small ornament. */
-body .broadsheet-section-label {
+/* Section labels ("Latest", "More Stories") — gilt rubric with flanking
+   ornaments. The labels are ::before pseudo-elements now, so the ornaments
+   ride in the content. */
+body .section--columns::before,
+body .section--lead .section-item:nth-child(2)::before {
     color: var(--cx-gold);
     text-align: center;
     margin: 2.4em 0 1.4em;
     letter-spacing: 0.24em;
 }
-body .broadsheet-section-label::before,
-body .broadsheet-section-label::after {
-    content: "\00B7";
-    margin: 0 0.7em;
-    color: var(--cx-gold);
-}
+body .section--columns::before { content: "\00B7  More Stories  \00B7"; }
+body .section--lead .section-item:nth-child(2)::before { content: "\00B7  Latest  \00B7"; }
 
 /* Tag badge on list items — gilt cartouche. */
-body .post-list-badge {
+body .section--list .item-eyebrow {
     font-family: var(--font-meta);
     font-size: 0.6rem;
     letter-spacing: 0.14em;
@@ -794,37 +779,33 @@ body .post-list-badge {
 }
 
 /* Masonry overlay — darken so chiselled caps stay legible over imagery. */
-body .masonry-overlay {
+body .section--masonry .section-item::before {
     background: linear-gradient(to top, rgba(20, 14, 8, 0.92), rgba(20, 14, 8, 0.35) 60%, transparent);
 }
-body .masonry-overlay h3 { color: var(--cx-ink); }
+body .section--masonry .item-title { color: var(--cx-ink); }
 
 /* Lead/hero covers — framed inset, gilt edge. */
-body :is(.broadsheet-lead-article, .mag-hero-card) img {
+body :is(.section--lead .section-item:first-child, .section--hero .section-item:first-child) .item-media {
     border-radius: 2px;
     border: 1px solid var(--cx-rule-soft);
 }
-body .broadsheet-lead-article h2 {
+body .section--lead .section-item:first-child .item-title {
     font-size: clamp(1.6rem, 3.5vw, 2.4rem);
 }
 
-/* Sidebar list (lead section) — ruled entries. */
-body .broadsheet-sidebar-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-body .broadsheet-sidebar-list li {
+/* Sidebar list (lead section) — ruled entries (keep vanilla's left rule, add
+   the codex top rules). */
+body .section--lead .section-item:not(:first-child) {
     border-top: 1px solid var(--cx-rule-soft);
-    padding: 0.85em 0;
+    padding-top: 0.85em;
+    padding-bottom: 0.85em;
 }
-body .broadsheet-sidebar-list li:first-child { border-top: none; }
-body .broadsheet-sidebar-list a { text-decoration: none; }
-body .broadsheet-sidebar-list h4 {
+body .section--lead .section-item:nth-child(2) { border-top: none; }
+body .section--lead .section-item:not(:first-child) .item-title {
     color: var(--cx-ink);
     margin: 0 0 0.25em;
 }
-body .broadsheet-sidebar-list a:hover h4 { color: var(--cx-gold); }
+body .section--lead .section-item:not(:first-child):hover .item-title { color: var(--cx-gold); }
 
 /* ========================================================================== */
 /* MOTION — only when the reader allows it                                    */
@@ -833,10 +814,10 @@ body .broadsheet-sidebar-list a:hover h4 { color: var(--cx-gold); }
     /* Entries rise a hair on hover, like a page lifting. */
     body :is(
         .post-card,
-        .masonry-card,
-        .broadsheet-col-article,
-        .mag-hero-card,
-        .mag-sidebar-card
+        .section--grid .section-item,
+        .section--masonry .section-item,
+        .section--columns .section-item,
+        .section--hero .section-item
     ):hover {
         transform: translateY(-2px);
     }
