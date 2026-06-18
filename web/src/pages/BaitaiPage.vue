@@ -102,26 +102,31 @@ function selectJobAndResetVideo(job: BaitaiJobView) {
 
 // ── Media URL helpers ──────────────────────────────────────────────────────
 
+/** Encode a media path for the `/media/{*filename}` wildcard route: encode each
+ *  segment but keep the slashes as path separators (scoped files are `space/file`). */
+function mediaPath(filename: string): string {
+  return filename.split('/').map(encodeURIComponent).join('/')
+}
+
 /** URL for the primary media file — the original image or transcoded video. */
 function mediaUrl(job: BaitaiJobView): string {
-  return `/media/${encodeURIComponent(job.media_filename)}`
+  return `/media/${mediaPath(job.media_filename)}`
 }
 
 /**
- * URL for the video poster thumbnail.
- *
- * The baitai convert worker writes a poster next to the source file under
- * `.variants/` with the same stem + `_poster.jpg`. The space prefix for
- * space-scoped files is part of `media_filename` already (e.g.
- * `my-space/clip.mp4`), so `.variants/` is relative to the media root.
- *
- * Result: `/media/.variants/<encoded-stem>_poster.jpg`
- * May 404 if the poster hasn't been generated yet — the `onerror` handler
- * hides the `<img>` gracefully.
+ * URL for the video poster thumbnail. Mirrors the backend's
+ * `sakka_media::convert::video::thumbnail_path`: the poster sits next to the
+ * source under `.variants/` as `<full-filename>.thumb.jpg`
+ * (e.g. `films/clip.mp4` → `films/.variants/clip.mp4.thumb.jpg`;
+ * flat `clip.mp4` → `.variants/clip.mp4.thumb.jpg`).
+ * May 404 if not generated yet — the `onerror` handler hides the `<img>`.
  */
 function videoPosterUrl(job: BaitaiJobView): string {
-  const stem = job.media_filename.replace(/\.[^.]+$/, '')
-  return `/media/.variants/${encodeURIComponent(stem)}_poster.jpg`
+  const f = job.media_filename
+  const slash = f.lastIndexOf('/')
+  const name = slash >= 0 ? f.slice(slash + 1) : f
+  const dir = slash >= 0 ? `${mediaPath(f.slice(0, slash))}/` : ''
+  return `/media/${dir}.variants/${encodeURIComponent(name)}.thumb.jpg`
 }
 
 /** Preview source for image jobs (avif / jxl) — the original file. */

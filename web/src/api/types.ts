@@ -959,7 +959,8 @@ export interface BaitaiVideoParams {
   optimize: boolean
   crf: number
   av1: boolean
-  max_height: number | null
+  /** 0 = unlimited (never null on the wire — Rust `u32`). */
+  max_height: number
 }
 
 /** One job row from `GET /api/admin/baitai/jobs`. */
