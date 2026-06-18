@@ -162,6 +162,23 @@ describe('PortalSurface — save', () => {
   })
 })
 
+describe('PortalSurface — preview', () => {
+  it('cache-busts the preview theme assets so a fresh session is not served stale CSS', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ token: 'tok' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    await mountSurface(makeSpace(), makeSpace({ layout: 'cards' }))
+    // renderPreview is debounced ~200ms after the sections watch fires.
+    await new Promise((r) => setTimeout(r, 260))
+    await flushPromises()
+
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/api/preview/html'))
+    expect(call, 'preview render should POST the built document').toBeTruthy()
+    const html = JSON.parse((call![1] as RequestInit).body as string).html as string
+    expect(html).toMatch(/\/static\/themes\/vanilla-base\/style\.css\?v=\d+/)
+    expect(html).toMatch(/\/static\/themes\/vanilla-base\/theme\.js\?v=\d+/)
+  })
+})
+
 describe('PortalSurface — non-blog spaces', () => {
   it('shows the explanation instead of a dead editor (wiki landing = theme index)', async () => {
     const wrapper = await mountSurface(makeSpace({ space_type: 'wiki' }))

@@ -40,6 +40,11 @@ const original = ref('')
 const catalog = ref<SpaceSectionTypeDef[]>([])
 const posts = ref<PostEntry[]>([])
 const themeSlug = ref('vanilla-base')
+// Cache-bust the preview's theme assets per editor session. A theme whose CSS
+// was edited elsewhere and is then previewed here must reflect the new styles,
+// not a stale browser-cached copy. Stable within the session so the (large)
+// stylesheet is fetched once, not re-downloaded on every debounced re-render.
+const previewVersion = Date.now()
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
 
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value)
@@ -230,7 +235,7 @@ function buildPreviewHtml(): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(props.scope.name)} preview</title>
-  <link rel="stylesheet" href="/static/themes/${themeSlug.value}/style.css">
+  <link rel="stylesheet" href="/static/themes/${themeSlug.value}/style.css?v=${previewVersion}">
   <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
 </head>
 <body data-scope="space.${esc(props.scope.slug)}" data-density="comfy">
@@ -243,7 +248,7 @@ function buildPreviewHtml(): string {
       ${props.scope.description ? `<p class="space-header-desc">${esc(props.scope.description)}</p>` : ''}</div>`}
     ${body}
   </div></div></main>
-  <script src="/static/themes/${themeSlug.value}/theme.js" defer></` + `script>
+  <script src="/static/themes/${themeSlug.value}/theme.js?v=${previewVersion}" defer></` + `script>
 </body>
 </html>`
 }
