@@ -956,12 +956,37 @@ fn build_card_specs(themes_dir: &Path, graph: &ContentGraph) -> BTreeMap<String,
 ///
 /// Error-tolerant in the same spirit as [`build_card_specs`]: a missing or
 /// malformed manifest returns an empty map rather than aborting the render.
+/// Load a theme's manifest plus every manifest it inherits, ordered root-first so
+/// a child theme's declarations override its parent's on merge. Cycle-guarded.
+///
+/// This is how an inheriting theme — which declares no `[cards.*]`/`[sections.*]`
+/// of its own — picks up the built-ins from its base, the same base+delta
+/// inheritance the DTCG token layers use. Without it a child-theme space resolves
+/// an empty catalog and renders its sections/cards blank.
+fn load_manifest_chain(themes_dir: &Path, theme: &str) -> Vec<ThemeManifest> {
+    let mut chain = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut current = Some(theme.to_string());
+    while let Some(name) = current {
+        if !seen.insert(name.clone()) {
+            break; // inheritance cycle — stop walking
+        }
+        let Some(manifest) = ThemeManifest::load(&themes_dir.join(&name)).ok().flatten() else {
+            break;
+        };
+        current = manifest.inherits.clone();
+        chain.push(manifest);
+    }
+    chain.reverse(); // root-first, so a child theme overrides its parent on merge
+    chain
+}
+
 fn build_card_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, CardSpec> {
-    ThemeManifest::load(&themes_dir.join(theme))
-        .ok()
-        .flatten()
-        .map(|m| m.cards)
-        .unwrap_or_default()
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.cards);
+    }
+    catalog
 }
 
 /// The theme's default card style — the cascade root a container falls back to
@@ -1014,13 +1039,14 @@ pub fn read_card_css(themes_dir: &Path, theme: &str, key: &str) -> String {
 //    catalog above. A `posts` section picks a style by `section_style`; the
 //    generic `section.html` renders the container + per-post items from the spec.
 
-/// The theme's `[sections.*]` catalog. Error-tolerant like [`build_card_catalog`].
+/// The theme's `[sections.*]` catalog, resolved across the inheritance chain so a
+/// child theme inherits its base's built-ins (see [`load_manifest_chain`]).
 fn build_section_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, SectionSpec> {
-    ThemeManifest::load(&themes_dir.join(theme))
-        .ok()
-        .flatten()
-        .map(|m| m.sections)
-        .unwrap_or_default()
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.sections);
+    }
+    catalog
 }
 
 /// One section style's `SectionSpec` from the `[sections.*]` catalog, or None.
@@ -3027,6 +3053,25 @@ mod scope_threading_tests {
         assert_eq!(views[0].style, None);
         assert_eq!(views[1].style.as_deref(), Some("lead"));
         assert!(!views[1].slots.is_empty());
+    }
+
+    #[test]
+    fn child_theme_inherits_the_section_catalog() {
+        // editorial inherits vanilla-base and declares no [sections.*] of its own.
+        // Without resolving the inheritance chain its catalog would be empty, so
+        // resolve_section_style would return None and every section on an editorial
+        // space would render blank. The catalog must carry the inherited built-ins.
+        let themes_dir = scaffold_themes_dir();
+        let catalog = build_section_catalog(&themes_dir, "editorial");
+        assert!(
+            catalog.contains_key("grid") && catalog.contains_key("editorial"),
+            "child theme 'editorial' must inherit vanilla-base's [sections.*]; got {:?}",
+            catalog.keys().collect::<Vec<_>>(),
+        );
+        // ...and a post_<arr> section resolves a real style + slots on the child theme.
+        let (style, slots) = resolve_section_style("post_lead", &HashMap::new(), &catalog).unwrap();
+        assert_eq!(style, "lead");
+        assert!(!slots.is_empty());
     }
 
     #[test]
