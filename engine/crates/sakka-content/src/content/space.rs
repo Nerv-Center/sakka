@@ -155,6 +155,7 @@ pub struct Section {
 /// offered in the authoring menu (see `api::spaces::section_types`).
 pub const SECTION_TYPES: &[&str] = &[
     "posts",
+    "hero",
     "post_grid",
     "post_hero",
     "post_masonry",
@@ -186,6 +187,14 @@ pub fn section_post_demand(section: &Section) -> Option<usize> {
                 .unwrap_or(4) as usize;
             Some(1 + sidebar)
         }
+        "hero" => Some(
+            section
+                .props
+                .get("limit")
+                .and_then(|v| v.as_integer())
+                .map(|n| n as usize)
+                .unwrap_or(5),
+        ),
         // posts (and the legacy grid/masonry/list/columns/editorial arrangements):
         // a `limit` or all remaining. The arrangement's feature/sidebar split, if
         // any, is pure CSS (:first-child), so the count is just how many to show.
@@ -717,6 +726,20 @@ columns = 4
         for s in ["standard", "editorial", "gallery", "chapter", "minimal", "custom"] {
             assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
         }
+    }
+
+    #[test]
+    fn hero_section_type_is_known_and_demands_limit_or_default() {
+        let mut props = std::collections::HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let sec = Section { section_type: "hero".to_string(), props };
+        assert!(SECTION_TYPES.contains(&"hero"));
+        assert_eq!(section_post_demand(&sec), Some(5)); // default when no limit
+
+        let mut props2 = std::collections::HashMap::new();
+        props2.insert("limit".to_string(), toml::Value::Integer(3));
+        let sec2 = Section { section_type: "hero".to_string(), props: props2 };
+        assert_eq!(section_post_demand(&sec2), Some(3));
     }
 
 }
