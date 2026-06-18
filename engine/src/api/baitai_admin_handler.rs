@@ -338,7 +338,7 @@ mod tests {
         )
         .await
         .unwrap();
-        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600)
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
             .await
             .unwrap();
         sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "encoder crash", 1)
@@ -567,7 +567,7 @@ mod tests {
         .unwrap();
 
         // Claim and drive to terminal-failed with full diagnostics.
-        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600)
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
             .await
             .unwrap();
         sakka_db::baitai_jobs::mark_failed_detailed(

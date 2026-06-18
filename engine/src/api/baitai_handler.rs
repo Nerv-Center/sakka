@@ -76,7 +76,7 @@ async fn next_job(
     State(state): State<Arc<AppState>>,
     Extension(BaitaiToken(tid)): Extension<BaitaiToken>,
 ) -> Result<Json<NextJobResponse>, ApiError> {
-    let row = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS).await?;
+    let row = sakka_db::baitai_jobs::claim_next(&state.pool, tid, LEASE_SECS, &[]).await?;
     let Some(r) = row else {
         return Ok(Json(NextJobResponse { job: None }));
     };

@@ -75,9 +75,27 @@ pub async fn enqueue(
 /// Atomically claim the oldest claimable job for `token_id`. A job is
 /// claimable if it is `pending`, or `processing` but its lease expired
 /// (`claimed_at < now - lease_secs`). Returns `None` if nothing is claimable.
-pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<Option<JobRow>> {
+///
+/// `kinds` filters to only jobs whose `kind` column is in the given list.
+/// An empty `kinds` slice claims any kind (back-compat).
+pub async fn claim_next(
+    pool: &Pool,
+    token_id: i64,
+    lease_secs: i64,
+    kinds: &[String],
+) -> Result<Option<JobRow>> {
     let now = chrono::Utc::now().timestamp();
     let cutoff = now - lease_secs;
+
+    // Build an optional `AND kind IN ($4, $5, …)` clause when kinds is non-empty.
+    // Placeholders continue from $4 so the three fixed binds ($1/$2/$3) are
+    // unaffected regardless of how many kinds are supplied.
+    let kind_clause = if kinds.is_empty() {
+        String::new()
+    } else {
+        let ph: Vec<String> = (0..kinds.len()).map(|i| format!("${}", i + 4)).collect();
+        format!(" AND kind IN ({})", ph.join(", "))
+    };
 
     // Atomicity is reasoning-backed (single UPDATE...RETURNING; SQLite serializes
     // writers, Postgres uses FOR UPDATE SKIP LOCKED), not covered by a concurrency
@@ -86,37 +104,41 @@ pub async fn claim_next(pool: &Pool, token_id: i64, lease_secs: i64) -> Result<O
     // race-free. Postgres needs FOR UPDATE SKIP LOCKED so two workers polling
     // concurrently never select the same row.
     #[cfg(feature = "sqlite")]
-    let sql = q(
+    let sql = format!(
         "UPDATE baitai_jobs
             SET status='processing', claimed_by=$1, claimed_at=$2
           WHERE id = (
               SELECT id FROM baitai_jobs
-               WHERE status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
+               WHERE (status='pending'
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)){}
                ORDER BY created_at, id
                LIMIT 1)
           RETURNING *",
+        kind_clause,
     );
     #[cfg(feature = "postgres")]
-    let sql = q(
+    let sql = format!(
         "UPDATE baitai_jobs
             SET status='processing', claimed_by=$1, claimed_at=$2
           WHERE id = (
               SELECT id FROM baitai_jobs
-               WHERE status='pending'
-                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)
+               WHERE (status='pending'
+                  OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)){}
                ORDER BY created_at, id
                FOR UPDATE SKIP LOCKED
                LIMIT 1)
           RETURNING *",
+        kind_clause,
     );
 
-    let row = sqlx::query_as::<_, JobRow>(&sql)
+    let mut query = sqlx::query_as::<_, JobRow>(&sql)
         .bind(token_id)
         .bind(now)
-        .bind(cutoff)
-        .fetch_optional(pool)
-        .await?;
+        .bind(cutoff);
+    for k in kinds {
+        query = query.bind(k);
+    }
+    let row = query.fetch_optional(pool).await?;
     Ok(row)
 }
 
@@ -314,7 +336,7 @@ mod tests {
         let tid = make_token(&pool, "a").await;
         let id = enqueue_one(&pool).await;
 
-        let claimed = claim_next(&pool, tid, LEASE).await.unwrap().expect("a job");
+        let claimed = claim_next(&pool, tid, LEASE, &[]).await.unwrap().expect("a job");
         assert_eq!(claimed.id, id);
         assert_eq!(claimed.status, "processing");
         assert_eq!(claimed.claimed_by, Some(tid));
@@ -327,7 +349,7 @@ mod tests {
     async fn claim_returns_none_when_empty() {
         let pool = init_in_memory().await.unwrap();
         let tid = make_token(&pool, "b").await;
-        assert!(claim_next(&pool, tid, LEASE).await.unwrap().is_none());
+        assert!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -336,10 +358,10 @@ mod tests {
         let tid1 = make_token(&pool, "c1").await;
         let tid2 = make_token(&pool, "c2").await;
         enqueue_one(&pool).await;
-        let first = claim_next(&pool, tid1, LEASE).await.unwrap();
+        let first = claim_next(&pool, tid1, LEASE, &[]).await.unwrap();
         assert!(first.is_some());
         // Second claim finds nothing — the only job is processing with a fresh lease.
-        let second = claim_next(&pool, tid2, LEASE).await.unwrap();
+        let second = claim_next(&pool, tid2, LEASE, &[]).await.unwrap();
         assert!(second.is_none(), "fresh-lease processing job must not be reclaimed");
     }
 
@@ -349,7 +371,7 @@ mod tests {
         let tid1 = make_token(&pool, "d1").await;
         let tid2 = make_token(&pool, "d2").await;
         let id = enqueue_one(&pool).await;
-        let _ = claim_next(&pool, tid1, LEASE).await.unwrap().unwrap();
+        let _ = claim_next(&pool, tid1, LEASE, &[]).await.unwrap().unwrap();
 
         // Backdate claimed_at well past the lease window to simulate a dead worker.
         let stale = chrono::Utc::now().timestamp() - LEASE - 100;
@@ -360,7 +382,7 @@ mod tests {
             .await
             .unwrap();
 
-        let reclaimed = claim_next(&pool, tid2, LEASE).await.unwrap().expect("reclaim");
+        let reclaimed = claim_next(&pool, tid2, LEASE, &[]).await.unwrap().expect("reclaim");
         assert_eq!(reclaimed.id, id);
         assert_eq!(reclaimed.claimed_by, Some(tid2));
     }
@@ -372,7 +394,7 @@ mod tests {
         let id = enqueue_one(&pool).await;
 
         // Attempt 1 → back to pending.
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "pending");
@@ -381,9 +403,9 @@ mod tests {
         assert!(j.claimed_by.is_none());
 
         // Attempt 2 → pending. Attempt 3 → terminal failed.
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed(&pool, id, "boom", MAX_ATTEMPTS).await.unwrap();
 
         let j = get(&pool, id).await.unwrap().unwrap();
@@ -396,7 +418,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let tid = make_token(&pool, "f").await;
         let id = enqueue_one(&pool).await;
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_done(&pool, id).await.unwrap();
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "done");
@@ -413,7 +435,7 @@ mod tests {
         set_progress(&pool, id, 50).await.unwrap();
         assert_eq!(get(&pool, id).await.unwrap().unwrap().progress, 0);
         // Processing job: progress sticks.
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         set_progress(&pool, id, 50).await.unwrap();
         assert_eq!(get(&pool, id).await.unwrap().unwrap().progress, 50);
     }
@@ -436,7 +458,7 @@ mod tests {
         let id = enqueue_one(&pool).await;
 
         // Drive to terminal failed (max_attempts=1 means one strike and it's done).
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed(&pool, id, "boom", 1).await.unwrap();
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "failed", "precondition: job must be terminal failed");
@@ -469,7 +491,7 @@ mod tests {
         );
 
         // Processing job: retry is also a no-op.
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         let result = retry(&pool, id).await.unwrap();
         assert!(!result, "retry on a processing job must return false");
         assert_eq!(
@@ -495,19 +517,19 @@ mod tests {
         let id = enqueue_one(&pool).await;
 
         // Attempt 1
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed_detailed(&pool, id, "boom 1", "transcode", Some(1), "log one", 5)
             .await
             .unwrap();
 
         // Attempt 2
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed_detailed(&pool, id, "boom 2", "transcode", Some(2), "log two", 5)
             .await
             .unwrap();
 
         // Attempt 3
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed_detailed(&pool, id, "boom 3", "transcode", Some(3), "log three", 5)
             .await
             .unwrap();
@@ -541,7 +563,7 @@ mod tests {
         // Use max_attempts=10 so the job stays requeueable for all 6 attempts.
         let big_log = "x".repeat(ERROR_LOG_MAX_LOG_BYTES + 1000);
         for i in 1u64..=6 {
-            claim_next(&pool, tid, LEASE).await.unwrap();
+            claim_next(&pool, tid, LEASE, &[]).await.unwrap();
             mark_failed_detailed(
                 &pool,
                 id,
@@ -590,7 +612,7 @@ mod tests {
 
         // Drive to terminal (MAX_ATTEMPTS = 3).
         for _ in 0..MAX_ATTEMPTS {
-            claim_next(&pool, tid, LEASE).await.unwrap();
+            claim_next(&pool, tid, LEASE, &[]).await.unwrap();
             mark_failed_detailed(&pool, id, "crash", "probe", Some(127), "stderr", MAX_ATTEMPTS)
                 .await
                 .unwrap();
@@ -613,7 +635,7 @@ mod tests {
         let id = enqueue_one(&pool).await;
 
         // Drive to terminal failed with error_log populated.
-        claim_next(&pool, tid, LEASE).await.unwrap();
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
         mark_failed_detailed(&pool, id, "oops", "upload", None, "log text", 1)
             .await
             .unwrap();
@@ -629,5 +651,36 @@ mod tests {
         let j = get(&pool, id).await.unwrap().unwrap();
         assert_eq!(j.status, "pending");
         assert!(j.error_log.is_none(), "error_log should be None after retry");
+    }
+
+    // --- Kind-filter tests ---
+
+    #[tokio::test]
+    async fn claim_filters_by_kind() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "kf").await;
+        let _vid = enqueue(&pool, "a.mp4", None, "local", "video", 0, None).await.unwrap();
+        let bid = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
+        // a blender-only worker skips the (older) video job and claims the blender one
+        let j = claim_next(&pool, tid, LEASE, &["blender".to_string()]).await.unwrap().expect("a job");
+        assert_eq!(j.id, bid);
+        assert_eq!(j.kind, "blender");
+    }
+
+    #[tokio::test]
+    async fn claim_video_only_worker_skips_blender() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "vo").await;
+        enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
+        // only a blender job exists; a video-only worker claims nothing
+        assert!(claim_next(&pool, tid, LEASE, &["video".to_string()]).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn claim_empty_kinds_claims_anything() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "any").await;
+        let id = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
+        assert_eq!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().unwrap().id, id);
     }
 }
