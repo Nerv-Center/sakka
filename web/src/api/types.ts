@@ -969,7 +969,7 @@ export interface BaitaiJobView {
   media_filename: string
   space: string | null
   backend: string
-  kind: 'avif' | 'jxl' | 'video'
+  kind: 'avif' | 'jxl' | 'video' | 'blender'
   status: 'pending' | 'processing' | 'done' | 'failed'
   progress: number
   attempts: number
@@ -977,7 +977,11 @@ export interface BaitaiJobView {
   created_at: number
   completed_at: number | null
   claimed_at: number | null
-  params: BaitaiVideoParams | null
+  /** Generic per-kind params parsed from params_json.  Shape is kind-specific:
+   *  video → {normalize, optimize, crf, av1, max_height};
+   *  blender → {frame, format, engine}.
+   *  Null for image kinds (avif/jxl) which carry no params. */
+  params: Record<string, unknown> | null
   output_path: string | null
   error_log: BaitaiErrorLogEntry[] | null
 }

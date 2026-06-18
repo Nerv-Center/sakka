@@ -33,7 +33,7 @@ async function handleRefresh() {
 // ── Filters ─────────────────────────────────────────────────────────────────
 
 type StatusFilter = 'all' | 'pending' | 'processing' | 'done' | 'failed'
-type KindFilter = 'all' | 'image' | 'video'
+type KindFilter = 'all' | 'image' | 'video' | 'blender'
 
 const statusFilter = ref<StatusFilter>('all')
 const kindFilter = ref<KindFilter>('all')
@@ -52,7 +52,8 @@ const filteredJobs = computed(() => {
     const matchKind =
       kindFilter.value === 'all' ||
       (kindFilter.value === 'image' && (j.kind === 'avif' || j.kind === 'jxl')) ||
-      (kindFilter.value === 'video' && j.kind === 'video')
+      (kindFilter.value === 'video' && j.kind === 'video') ||
+      (kindFilter.value === 'blender' && j.kind === 'blender')
     return matchStatus && matchKind
   })
 })
@@ -189,7 +190,8 @@ function kindLabel(kind: string): string {
   switch (kind) {
     case 'avif': return 'AVIF'
     case 'jxl': return 'JXL'
-    case 'video': return 'Video'
+    case 'video': return 'VIDEO'
+    case 'blender': return 'BLENDER'
     default: return kind.toUpperCase()
   }
 }
@@ -282,7 +284,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
               aria-label="Filter by kind"
             >
               <button
-                v-for="k in (['all', 'image', 'video'] as const)"
+                v-for="k in (['all', 'image', 'video', 'blender'] as const)"
                 :key="k"
                 class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
                 :class="kindFilter === k
@@ -473,7 +475,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   </template>
 
                   <!-- Image preview (avif / jxl) -->
-                  <template v-else-if="selectedJob.kind !== 'video'">
+                  <template v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'">
                     <img
                       :src="imageSrc(selectedJob)"
                       class="absolute inset-0 w-full h-full object-cover"
@@ -483,6 +485,12 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                     >
                     <!-- Fallback icon shown when img loads (it'll be covered by img) or on error -->
                     <span class="relative z-10 i-carbon-image text-white/40 text-3xl" />
+                  </template>
+
+                  <!-- Blender jobs: no in-browser preview available -->
+                  <template v-else-if="selectedJob.kind === 'blender'">
+                    <span class="i-carbon-cube text-white/30 text-2xl" />
+                    <span class="absolute bottom-2 text-white/40 text-[11px]">no preview</span>
                   </template>
 
                   <!-- Video preview -->
@@ -523,7 +531,7 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                   <div class="font-mono text-[13px] font-semibold text-admin-fg break-all">{{ selectedJob.media_filename }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
                     {{ [selectedJob.space, kindLabel(selectedJob.kind)].filter(Boolean).join(' · ') }}
-                    {{ selectedJob.kind === 'video' ? 'transcode' : 'encode' }}
+                    {{ selectedJob.kind === 'video' ? 'transcode' : selectedJob.kind === 'blender' ? 'render' : 'encode' }}
                   </div>
                 </div>
 
@@ -548,23 +556,23 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
 
               <!-- Col 2: Encode settings + attempt timeline -->
               <div class="flex flex-col gap-4">
-                <!-- Encode settings -->
-                <div v-if="selectedJob.params">
+                <!-- Encode settings — generic per-kind chips.
+                     params is a Record<string, unknown> whose shape varies by kind:
+                     video → {normalize, optimize, crf, av1, max_height}
+                     blender → {frame, format, engine}
+                     Image kinds (avif/jxl) carry no params and show a note instead. -->
+                <div v-if="selectedJob.params && Object.keys(selectedJob.params).length > 0">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">Encode settings</div>
                   <div class="flex flex-wrap gap-1.5">
-                    <span v-if="selectedJob.params.normalize" class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium">normalize</span>
-                    <span v-if="selectedJob.params.optimize" class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium">optimize</span>
-                    <span class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium">CRF {{ selectedJob.params.crf }}</span>
                     <span
-                      class="text-[11.5px] rounded-md px-2 py-0.5 font-medium"
-                      :class="selectedJob.params.av1
-                        ? 'bg-admin-accent-soft text-admin-muted'
-                        : 'bg-admin-accent-soft text-admin-muted line-through opacity-50'"
-                    >AV1</span>
-                    <span v-if="selectedJob.params.max_height" class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium">max {{ selectedJob.params.max_height }}p</span>
+                      v-for="[key, val] in Object.entries(selectedJob.params)"
+                      :key="key"
+                      class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium"
+                      :class="val === false || val === null ? 'line-through opacity-50' : ''"
+                    >{{ key }}: {{ val === null ? '—' : String(val) }}</span>
                   </div>
                 </div>
-                <div v-else-if="selectedJob.kind !== 'video'" class="text-xs text-admin-muted italic">Image encode — no configurable parameters.</div>
+                <div v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'" class="text-xs text-admin-muted italic">Image encode — no configurable parameters.</div>
 
                 <!-- Attempt timeline -->
                 <div v-if="selectedJob.error_log && selectedJob.error_log.length > 0">

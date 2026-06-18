@@ -37,9 +37,11 @@ pub struct BaitaiJobView {
     /// Unix timestamp when the job was last claimed by a worker (`None` = never
     /// claimed / claim cleared after failure/retry).
     pub claimed_at: Option<i64>,
-    /// Parsed `VideoParams` for `video` jobs; `None` for image jobs or when
-    /// `params_json` is absent / unparseable.
-    pub params: Option<baitai_types::VideoParams>,
+    /// Parsed params for any job kind; `None` when `params_json` is absent or
+    /// unparseable.  The shape is kind-specific (e.g. video has `crf`/`av1`;
+    /// blender has `frame`/`format`/`engine`) — the frontend renders it
+    /// generically.
+    pub params: Option<serde_json::Value>,
     /// Server-derived variant path for this job's kind and params.  `None` if
     /// the kind is unrecognised.
     pub output_path: Option<String>,
@@ -82,24 +84,24 @@ pub async fn list_jobs(
     let jobs = rows
         .into_iter()
         .map(|r| {
-            // Parse VideoParams for video jobs; None for image jobs or on
-            // parse failure.
-            let params: Option<baitai_types::VideoParams> = if r.kind == "video" {
-                r.params_json
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok())
-            } else {
-                None
-            };
+            // Parse params_json into a generic JSON Value for any kind.
+            // The shape is kind-specific but the frontend renders it generically,
+            // so we don't need a typed struct here.  None for image jobs (no
+            // params) or when params_json is absent / unparseable.
+            let params: Option<serde_json::Value> = r
+                .params_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
 
             // Derive the variant output path from the job kind and params.
             let output_path: Option<String> = match r.kind.as_str() {
                 "video" => {
-                    let fmt = if params.map(|p| p.av1).unwrap_or(false) {
-                        "av1"
-                    } else {
-                        "mp4"
-                    };
+                    let av1 = params
+                        .as_ref()
+                        .and_then(|p| p.get("av1"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let fmt = if av1 { "av1" } else { "mp4" };
                     Some(sakka_media::convert::video::video_variant_path(
                         &r.media_filename,
                         fmt,
