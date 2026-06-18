@@ -107,6 +107,17 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub sections: BTreeMap<String, SectionSpec>,
 
+    /// Named hero styles (`focus`, `carousel`, …). Read from `[heroes.<name>]`; a
+    /// `hero` section picks one by `hero_style`, the generic `partials/hero.html`
+    /// renders it. The inner layer of the hero (see `hero_decorators`).
+    #[serde(default)]
+    pub heroes: BTreeMap<String, HeroSpec>,
+
+    /// Named hero decorators (`rune`, …). Read from `[hero_decorators.<name>]`; the
+    /// outer chrome layer that frames any hero, picked by a section's `decorator`.
+    #[serde(default)]
+    pub hero_decorators: BTreeMap<String, HeroDecoratorSpec>,
+
     /// The theme's layout posture defaults (widths, sticky nav, post meta).
     /// Instance overrides win; absent fields fall to engine builtins.
     #[serde(default)]
@@ -398,6 +409,44 @@ pub struct SectionSpec {
     /// Ordered per-post item slots (region + post source [+ effect]).
     #[serde(default)]
     pub slots: Vec<SectionSlot>,
+}
+
+/// A hero style — the inner content layer of a hero section. `mode` drives the DOM
+/// shape the generic `partials/hero.html` emits (carousel slides vs lead+sidebar)
+/// and the default item demand; `slots` are the per-item slots, reusing the section
+/// post-field vocab. The arrangement itself is CSS on `.hero--<style>`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeroSpec {
+    /// CSS hook — emitted as `hero--<style>`.
+    pub style: String,
+    /// Layout intent: carousel (rotating slides) or focus (lead + sidebar).
+    #[serde(default)]
+    pub mode: HeroMode,
+    /// Ordered per-item slots (region + post source [+ effect]); reuses [`SectionSlot`].
+    #[serde(default)]
+    pub slots: Vec<SectionSlot>,
+}
+
+/// The outer decorator layer of a hero — pure decoration (shapes, mascot slot,
+/// scroll cue) framing the inner hero. No slots, no feed; composes with any hero.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HeroDecoratorSpec {
+    /// CSS hook — emitted as `hero-deco--<style>`.
+    pub style: String,
+    /// Whether this decorator has a mascot slot (fed by the section's `hero_image`).
+    #[serde(default)]
+    pub accepts_image: bool,
+}
+
+/// A hero's layout intent — a style property, not an author knob.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HeroMode {
+    #[default]
+    Carousel,
+    Focus,
 }
 
 /// Authoring metadata about a theme — informational, not load-bearing.
@@ -1234,5 +1283,31 @@ page-background = ".crt-screen"
         let (root_base, root_delta) = resolve_token_layers(&themes, "vanilla-base").unwrap();
         assert!(root_delta.is_none(), "root theme has no delta layer");
         assert!(root_base.contains("\"paper\""));
+    }
+
+    #[test]
+    fn parses_hero_and_decorator_catalogs() {
+        let toml = r#"
+name = "t"
+[heroes.focus]
+style = "focus"
+mode = "focus"
+slots = [
+  { region = "body", source = "cover" },
+  { region = "title", source = "title" },
+]
+[heroes.carousel]
+style = "carousel"
+mode = "carousel"
+[hero_decorators.rune]
+style = "rune"
+accepts_image = true
+"#;
+        let m: ThemeManifest = toml::from_str(toml).unwrap();
+        assert_eq!(m.heroes.len(), 2);
+        assert_eq!(m.heroes["focus"].mode, HeroMode::Focus);
+        assert_eq!(m.heroes["carousel"].mode, HeroMode::Carousel);
+        assert_eq!(m.heroes["focus"].slots.len(), 2);
+        assert!(m.hero_decorators["rune"].accepts_image);
     }
 }
