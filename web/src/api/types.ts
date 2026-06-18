@@ -940,3 +940,48 @@ export interface UpdateRemixRequest {
 export interface RemixUsage {
   spaces: string[]
 }
+
+// --- Baitai (media encoder queue) ---
+
+/** Per-attempt failure entry stored in `error_log`. */
+export interface BaitaiErrorLogEntry {
+  attempt: number
+  at: number // unix timestamp
+  stage: string
+  exit_code: number | null
+  summary: string
+  log: string
+}
+
+/** Encode params for video jobs (`params` field on BaitaiJobView). */
+export interface BaitaiVideoParams {
+  normalize: boolean
+  optimize: boolean
+  crf: number
+  av1: boolean
+  max_height: number | null
+}
+
+/** One job row from `GET /api/admin/baitai/jobs`. */
+export interface BaitaiJobView {
+  id: number
+  media_filename: string
+  space: string | null
+  backend: string
+  kind: 'avif' | 'jxl' | 'video'
+  status: 'pending' | 'processing' | 'done' | 'failed'
+  progress: number
+  attempts: number
+  last_error: string | null
+  created_at: number
+  completed_at: number | null
+  claimed_at: number | null
+  params: BaitaiVideoParams | null
+  output_path: string | null
+  error_log: BaitaiErrorLogEntry[] | null
+}
+
+export interface BaitaiJobsResponse {
+  jobs: BaitaiJobView[]
+  encoder_online: boolean
+}
