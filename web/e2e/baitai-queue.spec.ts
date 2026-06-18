@@ -14,11 +14,12 @@ const BAITAI = '/_kanri/admin/baitai'
 
 // ── Seed data ─────────────────────────────────────────────────────────────────
 //
-// Four rows that cover every status and both media kinds:
+// Five rows that cover every status and all media kinds:
 //   1. done   avif image
 //   2. pending jxl image
 //   3. processing video (with recent claimed_at so elapsed renders)
 //   4. failed video (3 attempts, full error_log, so diagnostics panel fills)
+//   5. pending blender (frame/format/engine params)
 
 const NOW = Math.floor(Date.now() / 1000)
 
@@ -114,6 +115,22 @@ const SEED_JOBS = [
     claimed_at: null,
     completed_at: null,
   },
+  {
+    media_filename: 'example/scene.blend',
+    space: 'example',
+    backend: 'local',
+    kind: 'blender' as const,
+    quality: 0,
+    params_json: JSON.stringify({ frame: 1, format: 'png', engine: null }),
+    status: 'pending' as const,
+    progress: 0,
+    attempts: 0,
+    last_error: null,
+    error_log: null,
+    created_at: NOW - 60,
+    claimed_at: null,
+    completed_at: null,
+  },
 ]
 
 // All tests share the same worker and must see the same seeded rows.
@@ -141,14 +158,14 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     // Wait for the table to load (loading placeholder disappears).
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
-    // All four seeded rows must render (filter = All).
-    await expect(page.locator('tbody tr[data-testid="baitai-row"], tbody tr:has(td:has(.font-mono))')).toHaveCount(4)
+    // All five seeded rows must render (filter = All).
+    await expect(page.locator('tbody tr[data-testid="baitai-row"], tbody tr:has(td:has(.font-mono))')).toHaveCount(5)
 
-    // Filter pills: All (4), Failed (≥1).
+    // Filter pills: All (5), Failed (≥1).
     // The "All" pill shows the count inline as a sibling span.
     const allPill = page.locator('[aria-label="Filter by status"] button', { hasText: 'All' })
     await expect(allPill).toBeVisible()
-    await expect(allPill.locator('span.tabular-nums')).toContainText('4')
+    await expect(allPill.locator('span.tabular-nums')).toContainText('5')
 
     const failedPill = page.locator('[aria-label="Filter by status"] button', { hasText: 'Failed' })
     await expect(failedPill).toBeVisible()
@@ -259,7 +276,39 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     expect(job?.status).toBe('pending')
   })
 
-  // ── Test 5: dock toggle + preview toggle ──────────────────────────────────────
+  // ── Test 5: blender job — kind tag + detail panel chips ─────────────────────
+
+  test('blender job appears with BLENDER kind tag and shows param chips in the detail panel', async ({ page }) => {
+    await page.goto(BAITAI)
+    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
+
+    // The blender row must be visible with a BLENDER kind tag.
+    const blenderRow = page.locator('tbody tr:has(td:has(.font-mono)):has-text("scene.blend")')
+    await expect(blenderRow).toBeVisible()
+    await expect(blenderRow.locator('span', { hasText: 'BLENDER' })).toBeVisible()
+
+    // Click the row to open the detail panel.
+    await blenderRow.click()
+    await expect(page.getByText('Job detail')).toBeVisible()
+
+    // Encode settings section must appear with per-kind chips.
+    await expect(page.getByText('Encode settings')).toBeVisible()
+
+    // Each param key→value pair must render as a chip.
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /frame:/ })).toBeVisible()
+    await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /format:/ })).toBeVisible()
+
+    // The kind filter "Blender" pill must exist and filter to just the blender row.
+    const blenderFilterPill = page.locator('[aria-label="Filter by kind"] button', { hasText: 'Blender' })
+    await expect(blenderFilterPill).toBeVisible()
+    await blenderFilterPill.click()
+    const rows = page.locator('tbody tr:has(td:has(.font-mono))')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('scene.blend')
+  })
+
+  // ── Test 6: dock toggle + preview toggle ──────────────────────────────────────
 
   test('dock right/bottom toggle changes layout, preview toggle hides media', async ({ page }) => {
     await page.goto(BAITAI)

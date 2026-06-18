@@ -96,7 +96,7 @@ export interface BaitaiSeedJob {
   media_filename: string
   space: string | null
   backend: string
-  kind: 'avif' | 'jxl' | 'video'
+  kind: 'avif' | 'jxl' | 'video' | 'blender'
   quality: number
   params_json: string | null
   status: 'pending' | 'processing' | 'done' | 'failed'

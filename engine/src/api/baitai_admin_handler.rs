@@ -37,9 +37,11 @@ pub struct BaitaiJobView {
     /// Unix timestamp when the job was last claimed by a worker (`None` = never
     /// claimed / claim cleared after failure/retry).
     pub claimed_at: Option<i64>,
-    /// Parsed `VideoParams` for `video` jobs; `None` for image jobs or when
-    /// `params_json` is absent / unparseable.
-    pub params: Option<baitai_types::VideoParams>,
+    /// Parsed params for any job kind; `None` when `params_json` is absent or
+    /// unparseable.  The shape is kind-specific (e.g. video has `crf`/`av1`;
+    /// blender has `frame`/`format`/`engine`) — the frontend renders it
+    /// generically.
+    pub params: Option<serde_json::Value>,
     /// Server-derived variant path for this job's kind and params.  `None` if
     /// the kind is unrecognised.
     pub output_path: Option<String>,
@@ -82,24 +84,24 @@ pub async fn list_jobs(
     let jobs = rows
         .into_iter()
         .map(|r| {
-            // Parse VideoParams for video jobs; None for image jobs or on
-            // parse failure.
-            let params: Option<baitai_types::VideoParams> = if r.kind == "video" {
-                r.params_json
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok())
-            } else {
-                None
-            };
+            // Parse params_json into a generic JSON Value for any kind.
+            // The shape is kind-specific but the frontend renders it generically,
+            // so we don't need a typed struct here.  None for image jobs (no
+            // params) or when params_json is absent / unparseable.
+            let params: Option<serde_json::Value> = r
+                .params_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
 
             // Derive the variant output path from the job kind and params.
             let output_path: Option<String> = match r.kind.as_str() {
                 "video" => {
-                    let fmt = if params.map(|p| p.av1).unwrap_or(false) {
-                        "av1"
-                    } else {
-                        "mp4"
-                    };
+                    let av1 = params
+                        .as_ref()
+                        .and_then(|p| p.get("av1"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let fmt = if av1 { "av1" } else { "mp4" };
                     Some(sakka_media::convert::video::video_variant_path(
                         &r.media_filename,
                         fmt,
@@ -149,6 +151,92 @@ pub async fn list_jobs(
         jobs,
         encoder_online,
     }))
+}
+
+/// `POST /api/admin/baitai/render`
+///
+/// Submits a Blender render job for an existing `.blend` media file.
+/// The file must already be present in the media DB; the endpoint derives its
+/// space and backend from the stored row, then calls `baitai_jobs::enqueue`
+/// with kind=`"blender"` and a snapshotted `BlenderParams`.
+///
+/// Validations (enforced before any DB write):
+/// - Caller must be an instance admin (`require_admin`).
+/// - `media_filename` must end with `.blend` (allow-list extension check).
+/// - `format` must be `"png"` or `"jpeg"` (exhaustive allow-list; a bad value
+///   must never reach `params_json` because `next_job` derives `upload_url` and
+///   `put_variant` derives the filesystem path directly from the stored format).
+/// - `frame` must be ≥ 0.
+/// - The `.blend` file must exist as a known media DB row (→ 404 otherwise).
+#[derive(Deserialize)]
+pub struct RenderRequest {
+    pub media_filename: String,
+    pub frame: i64,
+    pub format: String,
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct RenderResponse {
+    pub job_id: i64,
+}
+
+pub async fn render_job(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(req): Json<RenderRequest>,
+) -> Result<Json<RenderResponse>, ApiError> {
+    // ── 1. Authz — must be first ──────────────────────────────────────────────
+    require_admin(&auth_user)?;
+
+    // ── 2. Input validation (allow-list; reject before any DB write) ──────────
+    if !req.media_filename.ends_with(".blend") {
+        return Err(ApiError::bad_request("media_filename must end with .blend"));
+    }
+    let fmt = req.format.to_lowercase();
+    // CRITICAL: exhaustive allow-list. A bad value must never reach params_json
+    // because next_job derives upload_url and put_variant derives the filesystem
+    // path directly from the stored format string — arbitrary values there are
+    // a path-injection vector.
+    if fmt != "png" && fmt != "jpeg" {
+        return Err(ApiError::bad_request("format must be png or jpeg"));
+    }
+    if req.frame < 0 {
+        return Err(ApiError::bad_request("frame must be >= 0"));
+    }
+
+    // ── 3. Existence check — 404 if the .blend isn't in the media DB ─────────
+    let db_row = sakka_db::media::find(&state.pool, &req.media_filename)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such media file"))?;
+
+    // ── 4. Derive space + backend from the stored row (same as upload enqueue) ─
+    let space = sakka_media::scoped_prefix(&req.media_filename).map(|s| s.to_string());
+    let backend = db_row.backend.as_str();
+
+    // ── 5. Snapshot params and enqueue ───────────────────────────────────────
+    // NOTE: `fmt` is already validated against the allow-list above; it is safe
+    // to store in params_json.
+    let params = serde_json::to_string(&baitai_types::BlenderParams {
+        frame: req.frame,
+        format: fmt,
+        engine: req.engine,
+    })
+    .map_err(|e| ApiError::internal(format!("failed to serialize BlenderParams: {e}")))?;
+
+    let job_id = sakka_db::baitai_jobs::enqueue(
+        &state.pool,
+        &req.media_filename,
+        space.as_deref(),
+        backend,
+        "blender",
+        0,
+        Some(&params),
+    )
+    .await?;
+
+    Ok(Json(RenderResponse { job_id }))
 }
 
 /// `POST /api/admin/baitai/jobs/{id}/retry`
@@ -338,7 +426,7 @@ mod tests {
         )
         .await
         .unwrap();
-        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600)
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
             .await
             .unwrap();
         sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "encoder crash", 1)
@@ -567,7 +655,7 @@ mod tests {
         .unwrap();
 
         // Claim and drive to terminal-failed with full diagnostics.
-        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600)
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
             .await
             .unwrap();
         sakka_db::baitai_jobs::mark_failed_detailed(
@@ -655,6 +743,210 @@ mod tests {
         assert!(
             output_path.ends_with(".avif"),
             "avif output_path must end with .avif, got: {output_path}"
+        );
+    }
+
+    // ── POST /api/admin/baitai/render ─────────────────────────────────────────
+
+    /// Seed a media DB row for a .blend file so existence-check tests pass.
+    async fn seed_blend(pool: &sakka_db::Pool, filename: &str) {
+        sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
+            filename:     filename.to_string(),
+            content_type: "application/x-blender".into(),
+            size:         42,
+            sha256:       "cafebabe".into(),
+            uploaded_at:  1_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+        })
+        .await
+        .unwrap();
+    }
+
+    fn render_req(uri: &str, session: Option<&str>, body: &str) -> Request<Body> {
+        let mut b = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json");
+        if let Some(tok) = session {
+            b = b.header("cookie", format!("sakka_session={tok}"));
+        }
+        b.body(Body::from(body.to_string())).unwrap()
+    }
+
+    /// Admin + valid .blend → 200; a `blender` row exists with the right params.
+    #[tokio::test]
+    async fn render_job_admin_valid_blend_returns_job_id() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_blend(&state.pool, "renders/scene.blend").await;
+
+        let tok = create_session(&state.pool, "admin-render", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state.clone());
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"renders/scene.blend","frame":1,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "admin + valid blend must get 200");
+
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job_id = val["job_id"].as_i64().expect("response must contain job_id");
+
+        // Verify the DB row exists with the expected kind and params.
+        let row = sakka_db::baitai_jobs::get(&state.pool, job_id)
+            .await
+            .unwrap()
+            .expect("job row must exist");
+        assert_eq!(row.kind, "blender", "job kind must be blender");
+        let params: serde_json::Value =
+            serde_json::from_str(row.params_json.as_deref().expect("params_json must be set"))
+                .expect("params_json must be valid JSON");
+        assert_eq!(params["frame"], 1, "frame must be 1");
+        assert_eq!(params["format"], "png", "format must be png");
+    }
+
+    /// Non-admin → 403.
+    #[tokio::test]
+    async fn render_job_non_admin_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok = create_session(&state.pool, "user-render", sakka_db::users::Role::User).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"x.blend","frame":0,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// Unauthenticated → 401.
+    #[tokio::test]
+    async fn render_job_unauthenticated_gets_401() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                None,
+                r#"{"media_filename":"x.blend","frame":0,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// `media_filename` without `.blend` extension → 400.
+    #[tokio::test]
+    async fn render_job_non_blend_filename_gets_400() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok = create_session(&state.pool, "admin-rnd-ext", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"photo.png","frame":0,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "non-.blend filename must be 400");
+    }
+
+    /// `format: "gif"` (not in allow-list) → 400; must never reach params_json.
+    #[tokio::test]
+    async fn render_job_bad_format_gets_400() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok =
+            create_session(&state.pool, "admin-rnd-fmt", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"x.blend","frame":0,"format":"gif"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "format=gif must be rejected");
+    }
+
+    /// `frame: -1` → 400.
+    #[tokio::test]
+    async fn render_job_negative_frame_gets_400() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok =
+            create_session(&state.pool, "admin-rnd-frm", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"x.blend","frame":-1,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "frame=-1 must be rejected");
+    }
+
+    /// `.blend` filename that doesn't exist as a media row → 404.
+    #[tokio::test]
+    async fn render_job_missing_blend_gets_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok =
+            create_session(&state.pool, "admin-rnd-404", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        // No seed_blend call — the file is absent from the DB.
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"absent.blend","frame":0,"format":"png"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "missing blend must be 404");
+    }
+
+    /// Bad format must be rejected before any DB write — no job row must exist.
+    #[tokio::test]
+    async fn render_job_bad_format_never_reaches_db() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_blend(&state.pool, "renders/scene.blend").await;
+        let tok =
+            create_session(&state.pool, "admin-rnd-gate", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state.clone());
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"renders/scene.blend","frame":0,"format":"gif"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        // No blender jobs must have been created.
+        let jobs = sakka_db::baitai_jobs::list_recent(&state.pool, 100)
+            .await
+            .unwrap();
+        assert!(
+            jobs.iter().all(|j| j.kind != "blender"),
+            "no blender job must exist when format validation fails"
         );
     }
 }

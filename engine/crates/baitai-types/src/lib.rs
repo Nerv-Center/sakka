@@ -7,13 +7,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Which heavy variant a job produces. `Avif`/`Jxl` are image variants;
-/// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1).
+/// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1);
+/// `Blender` renders a single frame from a self-contained `.blend` file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum JobKind {
     Avif,
     Jxl,
     Video,
+    Blender,
 }
 
 impl JobKind {
@@ -22,6 +24,7 @@ impl JobKind {
             JobKind::Avif => "avif",
             JobKind::Jxl => "jxl",
             JobKind::Video => "video",
+            JobKind::Blender => "blender",
         }
     }
 
@@ -30,6 +33,7 @@ impl JobKind {
             "avif" => Some(JobKind::Avif),
             "jxl" => Some(JobKind::Jxl),
             "video" => Some(JobKind::Video),
+            "blender" => Some(JobKind::Blender),
             _ => None,
         }
     }
@@ -52,6 +56,16 @@ pub struct VideoParams {
     pub max_height: u32,
 }
 
+/// Per-job Blender render parameters, snapshotted into params_json. Spike scope:
+/// a single frame of a self-contained .blend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlenderParams {
+    pub frame: i64,
+    pub format: String,
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
 /// A claimed job handed to the worker. `download_url`/`upload_url` are paths
 /// relative to the Sakka API base (the worker joins them with `--sakka-url`),
 /// which keeps a future signed-absolute-URL swap transparent to the worker.
@@ -67,6 +81,10 @@ pub struct Job {
     /// jobs omit this field and deserialize cleanly via `#[serde(default)]`.
     #[serde(default)]
     pub video: Option<VideoParams>,
+    /// Blender render parameters; `None` for non-Blender jobs. Additive —
+    /// other job kinds omit this field and deserialize cleanly via `#[serde(default)]`.
+    #[serde(default)]
+    pub blender: Option<BlenderParams>,
     pub download_url: String,
     pub upload_url: String,
 }
@@ -116,7 +134,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
         // A video Job carries Some(params); an image Job carries None.
         let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
-            video: Some(p), download_url: "/v1/baitai/jobs/1/source".into(),
+            video: Some(p), blender: None, download_url: "/v1/baitai/jobs/1/source".into(),
             upload_url: "/v1/baitai/jobs/1/variant/mp4".into() };
         assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
     }
@@ -170,6 +188,7 @@ mod tests {
             kind: JobKind::Avif,
             quality: 80,
             video: None,
+            blender: None,
             download_url: "/v1/baitai/jobs/7/source".into(),
             upload_url: "/v1/baitai/jobs/7/variant/avif".into(),
         };
@@ -178,5 +197,17 @@ mod tests {
         assert_eq!(v["media_filename"], "blog/photo.png");
         let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
+    }
+
+    #[test]
+    fn blender_kind_and_params_round_trip() {
+        assert_eq!(JobKind::parse("blender"), Some(JobKind::Blender));
+        assert_eq!(JobKind::Blender.as_str(), "blender");
+        let p = BlenderParams { frame: 7, format: "png".into(), engine: Some("CYCLES".into()) };
+        let s = serde_json::to_string(&p).unwrap();
+        let back: BlenderParams = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.frame, 7);
+        assert_eq!(back.format, "png");
+        assert_eq!(back.engine.as_deref(), Some("CYCLES"));
     }
 }
