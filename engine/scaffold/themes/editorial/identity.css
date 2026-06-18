@@ -468,7 +468,10 @@ body .broadsheet-masthead .dateline {
 
 /* ── Lead feature (.section--lead) ─────────────────────────────────── */
 body .section--lead {
-    gap: 2.5rem;
+    /* column-gap only — the lead feature spans the sidebar's rows via
+       grid-row:1/span N, which relies on the base row-gap:0 (a row-gap here
+       would multiply across the empty spanned tracks). */
+    column-gap: 2.5rem;
     padding-bottom: 2rem;
     border-bottom: 1px solid var(--ed-rule);
 }
