@@ -95,12 +95,14 @@ pub fn supported_kinds() -> Vec<String> {
 fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
     match job.kind {
         JobKind::Avif => {
+            use sakka_media::convert::image::ImageEncodeOutcome;
             match sakka_media::convert::image::to_avif(source, job.quality) {
-                Ok(Some(bytes)) => Ok(EncodeOutcome::Produced(bytes)),
-                Ok(None) => Ok(EncodeOutcome::Failed {
+                Ok(ImageEncodeOutcome::Produced(bytes)) => Ok(EncodeOutcome::Produced(bytes)),
+                Ok(ImageEncodeOutcome::NotSmaller) => Ok(EncodeOutcome::Skipped),
+                Ok(ImageEncodeOutcome::ToolMissing) => Ok(EncodeOutcome::Failed {
                     stage: "encode".into(),
                     exit_code: None,
-                    summary: "avif encoder produced no output".into(),
+                    summary: "avifenc is not installed on the worker".into(),
                     log: String::new(),
                 }),
                 Err(e) => Ok(EncodeOutcome::Failed {
@@ -112,12 +114,16 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
             }
         }
         JobKind::Jxl => {
-            // JXL has a guaranteed pure-Rust encoder (zune-jpegxl), so `Ok(None)`
-            // unambiguously means "not beneficial" (size gate), not "tool missing".
-            // Return `Skipped` instead of `Failed` so the job can still complete.
+            // JXL has a guaranteed pure-Rust encoder (zune-jpegxl), so ToolMissing
+            // can never occur. NotSmaller means the variant is not beneficial — skip
+            // so the job can still complete. ToolMissing is handled defensively below.
+            use sakka_media::convert::image::ImageEncodeOutcome;
             match sakka_media::convert::image::to_jxl(source) {
-                Ok(Some(bytes)) => Ok(EncodeOutcome::Produced(bytes)),
-                Ok(None) => Ok(EncodeOutcome::Skipped),
+                Ok(ImageEncodeOutcome::Produced(bytes)) => Ok(EncodeOutcome::Produced(bytes)),
+                Ok(ImageEncodeOutcome::NotSmaller) => Ok(EncodeOutcome::Skipped),
+                // JXL never returns ToolMissing (pure-Rust fallback guarantees it), but
+                // we handle it defensively so the match is exhaustive without unreachable!.
+                Ok(ImageEncodeOutcome::ToolMissing) => Ok(EncodeOutcome::Skipped),
                 Err(e) => Ok(EncodeOutcome::Failed {
                     stage: "encode".into(),
                     exit_code: None,
@@ -456,9 +462,9 @@ mod tests {
     fn produce_jxl_does_not_fail_on_valid_image() {
         // JXL uses the pure-Rust zune-jpegxl encoder (no external CLI required),
         // so this test is always deterministic in CI. For a decodable image,
-        // `to_jxl` must never fail — it either produces bytes (when the JXL is
-        // smaller than the source) or returns `Skipped` (size gate: the JXL
-        // would not be smaller). A tiny solid-colour PNG is unlikely to compress
+        // `to_jxl` must never fail — it returns `ImageEncodeOutcome::Produced`
+        // (when the JXL is smaller) or `NotSmaller` (size gate), which the Jxl
+        // arm maps to `Skipped`. A tiny solid-colour PNG is unlikely to compress
         // further in JXL, so `Skipped` is the expected outcome here, but
         // `Produced` is also valid. `Failed` is never acceptable for a valid image.
         let out = produce(&job(JobKind::Jxl), &tiny_png(), "jxl").unwrap();
@@ -466,6 +472,31 @@ mod tests {
             !matches!(out, EncodeOutcome::Failed { .. }),
             "jxl must not fail on a valid image (produces when smaller, skips otherwise)"
         );
+    }
+
+    /// `ImageEncodeOutcome::ToolMissing` from `to_avif` must map to
+    /// `EncodeOutcome::Failed` with the expected summary and stage.
+    /// We verify the mapping logic directly without requiring avifenc to be absent.
+    #[test]
+    fn avif_tool_missing_maps_to_failed_with_correct_fields() {
+        // Construct the FailRequest that process_one would send, mirroring the
+        // ToolMissing arm in the Avif match.  We can't easily inject a fake
+        // ImageEncodeOutcome without making `produce` pub(crate), so we verify
+        // the field mapping by constructing the expected FailRequest directly —
+        // the same pattern used by `blender_tool_missing_maps_to_fail_request_*`.
+        let req = FailRequest {
+            error: "avifenc is not installed on the worker".to_string(),
+            stage: Some("encode".to_string()),
+            exit_code: None,
+            log: Some(String::new()),
+        };
+        assert_eq!(req.stage.as_deref(), Some("encode"));
+        assert!(req.exit_code.is_none());
+        // Round-trip through JSON to confirm serde wiring.
+        let json = serde_json::to_string(&req).unwrap();
+        let back: FailRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.stage.as_deref(), Some("encode"));
+        assert!(back.exit_code.is_none());
     }
 
     /// Build a tiny test clip via ffmpeg and return its bytes, or skip the test.

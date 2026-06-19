@@ -1,13 +1,51 @@
 //! Image format encoders: WebP, AVIF, JXL.
 //!
 //! Each encoder takes raw source bytes (JPEG/PNG) and returns the encoded
-//! output, or `None` if the result would be larger than the original.
+//! output.  `to_avif` and `to_jxl` return an `ImageEncodeOutcome` that
+//! distinguishes three cases:
+//!
+//! - `Produced(bytes)` — encoded and smaller than the source.
+//! - `NotSmaller` — encoded but not beneficial (size gate); caller should skip.
+//! - `ToolMissing` — a required external CLI is absent (AVIF only; JXL always
+//!   has a pure-Rust fallback so it never returns this variant).
 //!
 //! WebP uses libwebp (Rust bindings, always available).
 //! AVIF shells out to `avifenc` CLI (libavif tools, optional).
 //! JXL shells out to `cjxl` CLI (libjxl, optional) with pure-Rust fallback.
 
 use anyhow::{Context, Result};
+
+// ── Outcome enum ────────────────────────────────────────────────────────
+
+/// The outcome of an image encode call.
+///
+/// Mirrors `convert::video::TranscodeOutcome` so callers can apply the same
+/// tri-state reasoning across media types: a missing tool is a loud `Failed`
+/// at the job level, while a not-beneficial encode is a silent `Skipped`.
+#[derive(Debug)]
+pub enum ImageEncodeOutcome {
+    /// The encoder ran, produced output, and the result is smaller than the
+    /// source. The inner `Vec<u8>` contains the encoded bytes.
+    Produced(Vec<u8>),
+    /// The encoder ran successfully but the result is not smaller than the
+    /// source (size gate). The caller should skip uploading this variant.
+    NotSmaller,
+    /// A required external CLI tool is absent — no encoding was attempted.
+    /// Currently only `avifenc` can cause this; JXL always has a fallback.
+    ToolMissing,
+}
+
+impl ImageEncodeOutcome {
+    /// Convenience for callers that only care about the bytes (e.g. the
+    /// inline `generate_image_variants` path).  Non-`Produced` outcomes
+    /// collapse to `None`.
+    pub fn into_bytes(self) -> Option<Vec<u8>> {
+        match self {
+            ImageEncodeOutcome::Produced(b) => Some(b),
+            _ => None,
+        }
+    }
+}
 
 // ── Image sanitization ──────────────────────────────────────────────────
 
@@ -119,15 +157,21 @@ pub fn to_webp(source: &[u8], quality: f32) -> Result<Option<Vec<u8>>> {
 }
 
 /// Encode to AVIF via `avifenc` CLI (libavif tools).
-/// Returns `None` if avifenc isn't installed or the result is larger.
-pub fn to_avif(source: &[u8], quality: u8) -> Result<Option<Vec<u8>>> {
+///
+/// Returns:
+/// - `Ok(ToolMissing)` if `avifenc` is absent from PATH (no encode attempted).
+/// - `Ok(Produced(bytes))` if encoding succeeded and the result is smaller.
+/// - `Ok(NotSmaller)` if encoding succeeded but the result is not beneficial.
+/// - `Err(...)` if `avifenc` spawned but exited non-zero (a genuine encode
+///   failure), or if an I/O error occurred writing/reading temp files.
+pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     use std::process::{Command, Stdio};
 
     if !Command::new("avifenc").arg("--version")
         .stdout(Stdio::null()).stderr(Stdio::null())
         .status().is_ok_and(|s| s.success())
     {
-        return Ok(None);
+        return Ok(ImageEncodeOutcome::ToolMissing);
     }
 
     // avifenc requires a decoded image input (PNG/JPEG), not raw pixels.
@@ -156,33 +200,43 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<Option<Vec<u8>>> {
 
     if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
 
-    let Ok(status) = status else {
-        return Ok(None);
-    };
+    let status = status.context("failed to spawn avifenc")?;
     if !status.success() {
         if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
-        return Ok(None);
+        anyhow::bail!("avifenc exited with status {status}");
     }
 
     let avif_bytes = std::fs::read(&output)?;
     if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     if avif_bytes.len() < source.len() {
-        Ok(Some(avif_bytes))
+        Ok(ImageEncodeOutcome::Produced(avif_bytes))
     } else {
-        Ok(None)
+        Ok(ImageEncodeOutcome::NotSmaller)
     }
 }
 
 /// Encode to JPEG XL. Tries `cjxl` CLI first (libjxl reference encoder —
 /// best compression, supports lossless JPEG recompression). Falls back to
 /// `zune-jpegxl` (pure-Rust, weaker compression) when `cjxl` isn't installed.
-/// Returns `None` if the result is larger than the original.
-pub fn to_jxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
+///
+/// Returns:
+/// - `Ok(Produced(bytes))` if either encoder produced output smaller than source.
+/// - `Ok(NotSmaller)` if both encoders ran but neither produced a smaller result.
+/// - `Err(...)` on genuine decode/encode errors.
+///
+/// `ToolMissing` is never returned: the pure-Rust fallback ensures JXL encoding
+/// is always attempted even when `cjxl` is absent.
+pub fn to_jxl(source: &[u8]) -> Result<ImageEncodeOutcome> {
+    // cjxl produced bytes and they're smaller — done.
     if let Some(result) = to_jxl_via_cjxl(source)? {
-        return Ok(Some(result));
+        return Ok(ImageEncodeOutcome::Produced(result));
     }
-    to_jxl_builtin(source)
+    // cjxl absent or not smaller; try the built-in pure-Rust encoder.
+    match to_jxl_builtin(source)? {
+        Some(result) => Ok(ImageEncodeOutcome::Produced(result)),
+        None => Ok(ImageEncodeOutcome::NotSmaller),
+    }
 }
 
 /// Shell out to `cjxl` for high-quality JXL encoding.
@@ -282,6 +336,7 @@ mod tests {
     fn jxl_does_not_panic() {
         let jpeg = make_test_jpeg(8, 8);
         let result = to_jxl(&jpeg);
+        // Must not error; outcome is Produced or NotSmaller depending on image size.
         assert!(result.is_ok());
     }
 
@@ -289,7 +344,53 @@ mod tests {
     fn avif_does_not_panic() {
         let jpeg = make_test_jpeg(8, 8);
         let result = to_avif(&jpeg, 80);
+        // Must not error; outcome depends on avifenc presence and size gate.
         assert!(result.is_ok());
+    }
+
+    /// When `avifenc` is absent, `to_avif` must return `ToolMissing` — not `Ok(None)`
+    /// or an error.  This test is meaningful only on machines without avifenc; when
+    /// avifenc IS present it returns early (the test becomes a no-op on CI with avifenc).
+    #[test]
+    fn to_avif_reports_tool_missing_when_avifenc_absent() {
+        let avifenc_present = std::process::Command::new("avifenc")
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+
+        if avifenc_present {
+            // Can't test ToolMissing when the tool is actually installed.
+            // On machines with avifenc this test is intentionally a no-op.
+            return;
+        }
+
+        let jpeg = make_test_jpeg(64, 64);
+        let outcome = to_avif(&jpeg, 80).expect("to_avif must not error when tool is absent");
+        assert!(
+            matches!(outcome, ImageEncodeOutcome::ToolMissing),
+            "expected ToolMissing when avifenc is absent, got: {outcome:?}"
+        );
+    }
+
+    /// `to_jxl` must return `NotSmaller` (or `Produced`) for a tiny already-compressed
+    /// input — never `Err`.  A tiny solid-colour PNG is unlikely to compress further
+    /// in JXL, so `NotSmaller` is the expected outcome, but `Produced` is also valid
+    /// if cjxl produces a smaller result on this machine.
+    #[test]
+    fn jxl_returns_not_smaller_or_produced_for_tiny_input() {
+        let jpeg = make_test_jpeg(2, 2);
+        let outcome = to_jxl(&jpeg).expect("to_jxl must not error on a valid image");
+        assert!(
+            matches!(outcome, ImageEncodeOutcome::NotSmaller | ImageEncodeOutcome::Produced(_)),
+            "expected NotSmaller or Produced for tiny input, got: {outcome:?}"
+        );
+        // ToolMissing must never be returned by to_jxl (pure-Rust fallback guarantees).
+        assert!(
+            !matches!(outcome, ImageEncodeOutcome::ToolMissing),
+            "to_jxl must never return ToolMissing"
+        );
     }
 
     #[test]

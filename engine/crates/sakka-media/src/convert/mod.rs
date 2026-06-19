@@ -62,10 +62,10 @@ pub fn generate_image_variants(source: &[u8], config: &ConvertConfig) -> ImageVa
         variants.webp = image::to_webp(source, config.webp_quality).ok().flatten();
     }
     if config.avif_enabled {
-        variants.avif = image::to_avif(source, config.avif_quality).ok().flatten();
+        variants.avif = image::to_avif(source, config.avif_quality).ok().and_then(|o| o.into_bytes());
     }
     if config.jxl_enabled {
-        variants.jxl = image::to_jxl(source).ok().flatten();
+        variants.jxl = image::to_jxl(source).ok().and_then(|o| o.into_bytes());
     }
 
     variants
