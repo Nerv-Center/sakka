@@ -12,6 +12,10 @@ use baitai_types::{BlenderParams, FailRequest, Job, JobKind, NextJobResponse, Pr
 enum EncodeOutcome {
     /// The encoder produced variant bytes.
     Produced(Vec<u8>),
+    /// The encoder ran successfully but intentionally produced no output because
+    /// the variant would not be smaller than the source (size gate). The job
+    /// continues; this variant is simply skipped (no upload).
+    Skipped,
     /// The encoder failed; carry the structured diagnostics.
     Failed {
         /// Pipeline stage: `"transcode"` | `"encode"`.
@@ -108,14 +112,12 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
             }
         }
         JobKind::Jxl => {
+            // JXL has a guaranteed pure-Rust encoder (zune-jpegxl), so `Ok(None)`
+            // unambiguously means "not beneficial" (size gate), not "tool missing".
+            // Return `Skipped` instead of `Failed` so the job can still complete.
             match sakka_media::convert::image::to_jxl(source) {
                 Ok(Some(bytes)) => Ok(EncodeOutcome::Produced(bytes)),
-                Ok(None) => Ok(EncodeOutcome::Failed {
-                    stage: "encode".into(),
-                    exit_code: None,
-                    summary: "jxl encoder produced no output".into(),
-                    log: String::new(),
-                }),
+                Ok(None) => Ok(EncodeOutcome::Skipped),
                 Err(e) => Ok(EncodeOutcome::Failed {
                     stage: "encode".into(),
                     exit_code: None,
@@ -329,6 +331,11 @@ fn process_one(client: &Client, job: &Job) {
                         e
                     })?;
                 }
+                EncodeOutcome::Skipped => {
+                    // Encoder ran but the variant would not be smaller than the
+                    // source — intentionally skip this variant and continue.
+                    println!("job {} variant {fmt}: not beneficial, skipping", job.id);
+                }
                 EncodeOutcome::Failed { stage, exit_code, summary, log } => {
                     // Any variant failure aborts the job entirely.
                     return client.fail(job, FailRequest {
@@ -446,14 +453,18 @@ mod tests {
     }
 
     #[test]
-    fn produce_jxl_produces_bytes() {
-        // JXL uses the pure-Rust zune-jpegxl encoder (no external CLI), so this
-        // is deterministic in CI. AVIF needs the avifenc binary and is covered
-        // by the end-to-end smoke in Task 11.
+    fn produce_jxl_does_not_fail_on_valid_image() {
+        // JXL uses the pure-Rust zune-jpegxl encoder (no external CLI required),
+        // so this test is always deterministic in CI. For a decodable image,
+        // `to_jxl` must never fail — it either produces bytes (when the JXL is
+        // smaller than the source) or returns `Skipped` (size gate: the JXL
+        // would not be smaller). A tiny solid-colour PNG is unlikely to compress
+        // further in JXL, so `Skipped` is the expected outcome here, but
+        // `Produced` is also valid. `Failed` is never acceptable for a valid image.
         let out = produce(&job(JobKind::Jxl), &tiny_png(), "jxl").unwrap();
         assert!(
-            matches!(out, EncodeOutcome::Produced(ref b) if !b.is_empty()),
-            "jxl encode should yield bytes"
+            !matches!(out, EncodeOutcome::Failed { .. }),
+            "jxl must not fail on a valid image (produces when smaller, skips otherwise)"
         );
     }
 
@@ -531,6 +542,10 @@ mod tests {
             EncodeOutcome::Produced(b) => {
                 assert!(!b.is_empty(), "produce(av1) must yield non-empty bytes when libsvtav1 available");
             }
+            EncodeOutcome::Skipped => {
+                // Video transcode never skips (no size gate); treat as unexpected.
+                panic!("produce(av1) must not skip for video transcoding");
+            }
             EncodeOutcome::Failed { stage, summary, .. } => {
                 // libsvtav1 may not be compiled in; that's a Failed, not a panic.
                 // Accept it but verify the stage is meaningful.
@@ -571,6 +586,7 @@ mod tests {
                 );
             }
             EncodeOutcome::Produced(_) => panic!("garbage input must not produce output"),
+            EncodeOutcome::Skipped => panic!("garbage input must not skip"),
         }
     }
 
@@ -686,6 +702,7 @@ mod tests {
                 assert_eq!(stage, "render", "stage must be 'render' for blender failures");
             }
             EncodeOutcome::Produced(_) => panic!("garbage .blend must not produce output"),
+            EncodeOutcome::Skipped => panic!("garbage .blend must not skip"),
         }
     }
 

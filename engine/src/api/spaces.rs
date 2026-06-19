@@ -867,7 +867,7 @@ mod tests {
             .unwrap();
 
         // Space starts on a named preset…
-        update_settings(
+        let _ = update_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),

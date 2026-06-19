@@ -778,7 +778,7 @@ base_url = "http://localhost"
         let state = admin_state(tmp.path()).await;
 
         // PUT the five video transcoding fields
-        update_settings(
+        let _ = update_settings(
             axum::extract::State(state.clone()),
             Extension(admin_auth()),
             Json(UpdateSettings {
@@ -831,7 +831,7 @@ base_url = "http://localhost"
         let state = admin_state(tmp.path()).await;
 
         // First PUT: set crf=18
-        update_settings(
+        let _ = update_settings(
             axum::extract::State(state.clone()),
             Extension(admin_auth()),
             Json(UpdateSettings {
@@ -841,7 +841,7 @@ base_url = "http://localhost"
         ).await.unwrap();
 
         // Second PUT: change only av1 — crf must stay 18
-        update_settings(
+        let _ = update_settings(
             axum::extract::State(state.clone()),
             Extension(admin_auth()),
             Json(UpdateSettings {
