@@ -942,6 +942,27 @@ fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
     posts.into_iter().map(|(cid, _)| cid).collect()
 }
 
+/// The hero feed for the HOME, by source. Visibility-safe by construction: it
+/// only composes `build_spaces_list()` (public/listed blogs) and
+/// `all_public_posts()` (public blogs × public posts). It adds NO query that
+/// could bypass either — a private/unlisted blog and a draft/private post can
+/// never surface here.
+fn home_hero_feed(graph: &ContentGraph, source: &str, limit: usize) -> Vec<FeaturedItem> {
+    match source {
+        "spaces" => build_spaces_list(graph)
+            .iter()
+            .take(limit)
+            .map(featured_from_space)
+            .collect(),
+        "recent" => all_public_posts(graph)
+            .into_iter()
+            .take(limit)
+            .map(|cid| featured_from_post(&post_view_from_content(graph, cid)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Find a post by its full slug path: "space_slug/category_slug/post_slug".
 fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -3021,6 +3042,30 @@ mod tests {
         assert_eq!(f.kicker, "Blog");        // capitalized space_type
         assert_eq!(f.link, "/b/travel/");    // base_path + trailing slash
         assert_eq!(f.date, "");              // spaces have no date
+    }
+
+    #[test]
+    fn home_hero_feed_spaces_excludes_unlisted_and_private_blogs() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        let feed = home_hero_feed(&graph, "spaces", 10);
+        let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, vec!["openblog"], "only the public blog may surface");
+    }
+
+    #[test]
+    fn home_hero_feed_recent_excludes_private_posts_and_posts_in_hidden_blogs() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        let feed = home_hero_feed(&graph, "recent", 10);
+        let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, vec!["live-post"], "only the public post in the public blog may surface");
+    }
+
+    #[test]
+    fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        assert!(home_hero_feed(&graph, "spaces", 0).is_empty());
+        assert!(home_hero_feed(&graph, "picked", 10).is_empty(), "picked is not a home source");
+        assert!(home_hero_feed(&graph, "bogus", 10).is_empty());
     }
 }
 
