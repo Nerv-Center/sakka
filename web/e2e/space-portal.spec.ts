@@ -10,7 +10,7 @@ const PORTAL = '/_kanri/s/example/portal'
 
 async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('space-portal')).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByTestId('portal-add-post_list')).toBeVisible()
+  await expect(page.getByTestId('portal-add-posts')).toBeVisible()
 }
 
 async function clickSaveAndWait(page: Page) {
@@ -30,7 +30,7 @@ test.describe('Space Portal', { tag: '@heavy' }, () => {
     await waitForPortalLoaded(page)
     // No explicit sections + no preset → resolve_sections falls back to cards.
     await expect(page.getByTestId('portal-section-row')).toHaveCount(1)
-    await expect(page.locator('.row-label')).toHaveText(['Card Grid'])
+    await expect(page.locator('.row-label')).toHaveText(['Posts'])
     // Untouched state is not dirty.
     await expect(page.getByTestId('portal-save')).toBeDisabled()
   })
@@ -39,19 +39,19 @@ test.describe('Space Portal', { tag: '@heavy' }, () => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
 
-    await page.getByTestId('portal-add-post_list').click()
+    await page.getByTestId('portal-add-masthead').click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(2)
     await clickSaveAndWait(page)
 
     // Reload: the editor now shows the explicit list, not a preset expansion.
     await page.reload()
     await waitForPortalLoaded(page)
-    await expect(page.locator('.row-label')).toHaveText(['Card Grid', 'Dense List'])
+    await expect(page.locator('.row-label')).toHaveText(['Posts', 'Masthead'])
 
     // API read-back: the sections round-tripped to the backend.
     const space = await (await page.request.get('/api/spaces/example')).json()
     expect(space.sections).toHaveLength(2)
-    expect(space.sections[1].type).toBe('post_list')
+    expect(space.sections[1].type).toBe('masthead')
     expect(space.layout ?? null).toBeNull()
 
     // Cleanup: back to a single grid section.
@@ -66,12 +66,12 @@ test.describe('Space Portal', { tag: '@heavy' }, () => {
 
     // The preset row renders the wireframe picker; pick Broadsheet.
     await page.locator('.preset-card', { hasText: 'Broadsheet' }).click()
-    await expect(page.locator('.row-label')).toHaveText(['Masthead', 'Lead Story', 'Story Columns'])
+    await expect(page.locator('.row-label')).toHaveText(['Masthead', 'Posts', 'Posts'])
     await clickSaveAndWait(page)
 
     await page.reload()
     await waitForPortalLoaded(page)
-    await expect(page.locator('.row-label')).toHaveText(['Masthead', 'Lead Story', 'Story Columns'])
+    await expect(page.locator('.row-label')).toHaveText(['Masthead', 'Posts', 'Posts'])
 
     // Cleanup: back to the single default grid.
     await page.locator('.preset-card', { hasText: 'Cards' }).click()
