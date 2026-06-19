@@ -25,6 +25,7 @@ import {
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, SpaceWithSections, PostEntry } from '@/api/types'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { optionLabel } from '@/utils/optionLabels'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
 import SectionStyleGallery from '@/components/SectionStyleGallery.vue'
@@ -424,7 +425,7 @@ onMounted(() => {
                   :value="(sec[f.name] as string) ?? (f.default as string) ?? ''"
                   @change="setStringField(i, f.name, ($event.target as HTMLSelectElement).value)"
                 >
-                  <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                  <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ optionLabel(opt) }}</option>
                 </select>
               </label>
               <label v-else-if="f.field_type === 'image' || f.field_type === 'text'" class="field">

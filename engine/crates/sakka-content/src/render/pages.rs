@@ -144,6 +144,10 @@ struct SectionView {
     mode: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     slots: Vec<SectionSlot>,
+    /// For a hero section: the projected feed items the generic hero partial
+    /// renders. Empty for non-hero sections (which use `posts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<FeaturedItem>,
 }
 
 /// Lightweight post card for home page sections (no body/toc).
@@ -158,6 +162,59 @@ struct PostCard {
     space_name: String,
     space_type: String,
     tags: Vec<String>,
+}
+
+/// A surface-agnostic hero feed item — a post OR a blog projects into this one
+/// shape, so `partials/hero.html` renders either without knowing the source.
+#[derive(Serialize)]
+struct FeaturedItem {
+    title: String,
+    summary: String,
+    cover: String,
+    kicker: String,
+    link: String,
+    date: String,
+}
+
+fn featured_from_post(p: &PostView) -> FeaturedItem {
+    FeaturedItem {
+        title: p.title.clone(),
+        summary: p.summary.clone(),
+        cover: p.cover.clone(),
+        kicker: p.tags.first().cloned().unwrap_or_default(),
+        link: p.url.clone(),
+        date: p.date.clone(),
+    }
+}
+
+/// The image `src` a card visual contributes to a hero `<img>` (animations and
+/// faceless spaces contribute none — the item renders title/summary only).
+fn card_visual_image(v: &crate::content::space::CardVisual) -> String {
+    use crate::content::space::CardVisual;
+    match v {
+        CardVisual::Cover { src } => src.clone(),
+        CardVisual::Og { src } => src.clone(),
+        CardVisual::Video { poster, .. } => poster.clone(),
+        CardVisual::Animation { .. } | CardVisual::None => String::new(),
+    }
+}
+
+fn featured_from_space(s: &SpaceView) -> FeaturedItem {
+    let kicker = {
+        let mut c = s.space_type.chars();
+        match c.next() {
+            Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+            None => String::new(),
+        }
+    };
+    FeaturedItem {
+        title: s.name.clone(),
+        summary: s.description.clone(),
+        cover: card_visual_image(&s.card_visual),
+        kicker,
+        link: format!("{}/", s.base_path),
+        date: String::new(),
+    }
 }
 
 /// A resolved home page section for template rendering.
@@ -195,6 +252,15 @@ struct HomeSectionView {
     // Card display style for the spaces section ("standard", "editorial", "gallery", "chapter", "minimal")
     #[serde(skip_serializing_if = "String::is_empty")]
     card_style: String,
+    // Catalog hero (style/mode/items/props feed the shared partials/hero.html)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    props: HashMap<String, serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<FeaturedItem>,
 }
 
 #[derive(Serialize)]
@@ -889,6 +955,27 @@ fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
     posts.into_iter().map(|(cid, _)| cid).collect()
 }
 
+/// The hero feed for the HOME, by source. Visibility-safe by construction: it
+/// only composes `build_spaces_list()` (public/listed blogs) and
+/// `all_public_posts()` (public blogs × public posts). It adds NO query that
+/// could bypass either — a private/unlisted blog and a draft/private post can
+/// never surface here.
+fn home_hero_feed(graph: &ContentGraph, source: &str, limit: usize) -> Vec<FeaturedItem> {
+    match source {
+        "spaces" => build_spaces_list(graph)
+            .iter()
+            .take(limit)
+            .map(featured_from_space)
+            .collect(),
+        "recent" => all_public_posts(graph)
+            .into_iter()
+            .take(limit)
+            .map(|cid| featured_from_post(&post_view_from_content(graph, cid)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Find a post by its full slug path: "space_slug/category_slug/post_slug".
 fn find_post_by_path(graph: &ContentGraph, path: &str) -> Option<ContentId> {
     let parts: Vec<&str> = path.split('/').collect();
@@ -1344,6 +1431,38 @@ fn section_preview_sample() -> serde_json::Value {
     ])
 }
 
+/// Sample `FeaturedItem` values for hero preview rendering (style/decorator pickers
+/// and unit tests). Shape mirrors `FeaturedItem` (`cover`, `title`, `kicker`,
+/// `link`, `date`, `summary`).
+fn hero_preview_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Hello World",
+            "kicker": "rust",
+            "link": "/b/blog/hello-world/",
+            "date": "2026-06-15",
+            "summary": "A short summary of the first sample post.",
+        },
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Second Post",
+            "kicker": "design",
+            "link": "/b/blog/second-post/",
+            "date": "2026-06-10",
+            "summary": "Another short summary for the section layout.",
+        },
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Third Post",
+            "kicker": "css",
+            "link": "/b/blog/third-post/",
+            "date": "2026-06-01",
+            "summary": "A third sample entry so the grid has something to wrap.",
+        },
+    ])
+}
+
 /// Render one sample section in `style` for the CMS picker's live preview tile:
 /// the real `section.html` partial with synthetic sample posts, wrapped in a
 /// minimal self-contained page. Each picker tile is an iframe of this, so a tile
@@ -1424,7 +1543,7 @@ pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
     ctx.insert("section", &serde_json::json!({
         "section_type": "hero", "style": spec.style, "mode": mode,
-        "slots": slots, "posts": section_preview_sample(),
+        "slots": slots, "items": hero_preview_sample(),
         "props": { "decorator": "", "top_bar": false },
     }));
     let html = engine.render(theme, "partials/hero.html", &ctx)?;
@@ -1452,7 +1571,7 @@ pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) 
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
     ctx.insert("section", &serde_json::json!({
         "section_type": "hero", "style": hstyle, "mode": mode,
-        "slots": slots, "posts": section_preview_sample(),
+        "slots": slots, "items": hero_preview_sample(),
         "props": { "decorator": key, "top_bar": true },
     }));
     let html = engine.render(theme, "partials/hero.html", &ctx)?;
@@ -1512,11 +1631,14 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
+    themes_dir: &Path,
+    theme: &str,
 ) -> Vec<HomeSectionView> {
     let sections: Vec<serde_json::Value> = serde_json::from_str(sections_json)
         .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
 
     let all_posts = all_public_posts(graph);
+    let hero_catalog = build_hero_catalog(themes_dir, theme);
 
     sections
         .into_iter()
@@ -1528,22 +1650,27 @@ fn resolve_home_sections(
             let sticky = sec.get("sticky").and_then(|v| v.as_bool()).unwrap_or(false);
             let sticky_height = sec.get("sticky_height").and_then(|v| v.as_str()).map(String::from);
             match section_type.as_str() {
-                "hero" => Some(HomeSectionView {
-                    section_type,
-                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
-                    subtitle: sec.get("subtitle").and_then(|v| v.as_str()).map(String::from),
-                    cta_text: sec.get("cta_text").and_then(|v| v.as_str()).map(String::from),
-                    cta_url: sec.get("cta_url").and_then(|v| v.as_str()).map(String::from),
-                    bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
-                    bg_color,
-                    full_bleed,
-                    sticky,
-                    sticky_height: sticky_height.clone(),
-                    body: None,
-                    posts: vec![],
-                    spaces: vec![],
-                    card_style: String::new(),
-                }),
+                "hero" => {
+                    let requested = sec.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+                    let (style, mode, _slots) = match resolve_hero(requested, &hero_catalog) {
+                        Some((s, m, sl)) => (Some(s), Some(m), sl),
+                        None => (None, None, vec![]),
+                    };
+                    let source = sec.get("source").and_then(|v| v.as_str()).unwrap_or("spaces");
+                    let limit = sec.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
+                    let items = home_hero_feed(graph, source, limit);
+                    let props = sec.as_object()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                        .unwrap_or_default();
+                    Some(HomeSectionView {
+                        section_type,
+                        title: None, subtitle: None, cta_text: None, cta_url: None,
+                        bg_image: None, bg_color, full_bleed, sticky,
+                        sticky_height: sticky_height.clone(),
+                        body: None, posts: vec![], spaces: vec![], card_style: String::new(),
+                        style, mode, props, items,
+                    })
+                }
                 "recent_posts" => {
                     let count = sec.get("count")
                         .and_then(|v| v.as_u64())
@@ -1582,6 +1709,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
                 "featured_posts" => {
@@ -1612,6 +1740,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
                 "spaces" => Some(HomeSectionView {
@@ -1633,6 +1762,7 @@ fn resolve_home_sections(
                         .filter(|s| crate::content::space::CARD_STYLES.contains(s))
                         .unwrap_or("standard")
                         .to_string(),
+                    style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 "text" => Some(HomeSectionView {
                     section_type,
@@ -1649,6 +1779,7 @@ fn resolve_home_sections(
                     posts: vec![],
                     spaces: vec![],
                     card_style: String::new(),
+                    style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 _ => None,
             }
@@ -1670,7 +1801,7 @@ pub fn render_home(
     insert_site_scoped(&mut ctx, graph, theme, "homepage");
     insert_nav(&mut ctx, graph);
 
-    let sections = resolve_home_sections(graph, sections_json);
+    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme);
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &build_spaces_list(graph));
@@ -1683,6 +1814,10 @@ pub fn render_home(
     // The cascade root: a section with no card_style falls back to the theme's
     // declared default (home_spaces resolves it).
     ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    // The shared hero partial reads `space.name` (brand) + `categories` (band nav).
+    // The home has neither, so provide the site as the brand and no category nav.
+    ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
     engine.render(theme, "home.html", &ctx)
 }
 
@@ -1758,19 +1893,14 @@ fn resolve_section_style(
 /// Resolve a hero section's inner style against the `[heroes.*]` catalog. Returns
 /// `(style_key, mode, slots)`. An unknown/missing `hero_style` falls back to any
 /// available hero, so a renamed style never blanks the hero. `None` only when the
-/// catalog is empty.
+/// catalog is empty. Takes the requested key (the caller extracts it from toml or
+/// JSON props) so it serves both the space and the home.
 fn resolve_hero(
-    props: &HashMap<String, toml::Value>,
+    requested: &str,
     catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
 ) -> Option<(String, String, Vec<SectionSlot>)> {
-    let requested = props
-        .get("hero_style")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_default();
-    let key = if catalog.contains_key(&requested) {
-        requested
+    let key = if !requested.is_empty() && catalog.contains_key(requested) {
+        requested.to_string()
     } else {
         catalog.keys().next().cloned()?
     };
@@ -1803,15 +1933,19 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
-            let (style, mode, slots) = if sec.section_type == "hero" {
-                match resolve_hero(&sec.props, hero_catalog) {
-                    Some((s, m, sl)) => (Some(s), Some(m), sl),
-                    None => (None, None, Vec::new()),
+            let (style, mode, slots, items) = if sec.section_type == "hero" {
+                let requested = sec.props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+                match resolve_hero(requested, hero_catalog) {
+                    Some((s, m, sl)) => {
+                        let items = allocated.iter().map(featured_from_post).collect();
+                        (Some(s), Some(m), sl, items)
+                    }
+                    None => (None, None, Vec::new(), Vec::new()),
                 }
             } else {
                 match resolve_section_style(&sec.section_type, &sec.props, catalog) {
-                    Some((s, sl)) => (Some(s), None, sl),
-                    None => (None, None, Vec::new()),
+                    Some((s, sl)) => (Some(s), None, sl, Vec::new()),
+                    None => (None, None, Vec::new(), Vec::new()),
                 }
             };
             SectionView {
@@ -1821,6 +1955,7 @@ fn allocate_posts_to_sections(
                 style,
                 mode,
                 slots,
+                items,
             }
         })
         .collect()
@@ -2900,6 +3035,99 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn featured_from_post_maps_fields() {
+        let p = PostView {
+            title: "Lisbon in spring".into(),
+            date: "2026-04-01".into(),
+            tags: vec!["travel".into(), "europe".into()],
+            summary: "A trip".into(),
+            slug: "lisbon".into(),
+            body: String::new(),
+            url: "/b/travel/lisbon/".into(),
+            sticky: false,
+            visibility: "public".into(),
+            parent: String::new(),
+            license: String::new(),
+            license_name: String::new(),
+            license_badge: String::new(),
+            license_url: String::new(),
+            cover: "/media/lisbon.jpg".into(),
+            og_image: String::new(),
+            read_time: 4,
+            toc: vec![],
+        };
+        let f = featured_from_post(&p);
+        assert_eq!(f.title, "Lisbon in spring");
+        assert_eq!(f.summary, "A trip");
+        assert_eq!(f.cover, "/media/lisbon.jpg");
+        assert_eq!(f.kicker, "travel"); // first tag
+        assert_eq!(f.link, "/b/travel/lisbon/");
+        assert_eq!(f.date, "2026-04-01");
+    }
+
+    #[test]
+    fn card_visual_image_picks_a_displayable_src() {
+        use crate::content::space::CardVisual;
+        assert_eq!(card_visual_image(&CardVisual::Cover { src: "/media/c.jpg".into() }), "/media/c.jpg");
+        assert_eq!(card_visual_image(&CardVisual::Og { src: "/b/x/og-image.png".into() }), "/b/x/og-image.png");
+        assert_eq!(card_visual_image(&CardVisual::Video { src: "/media/v.mp4".into(), poster: "/media/p.jpg".into() }), "/media/p.jpg");
+        assert_eq!(card_visual_image(&CardVisual::Animation { anim: "drift".into() }), "");
+        assert_eq!(card_visual_image(&CardVisual::None), "");
+    }
+
+    #[test]
+    fn featured_from_space_maps_fields_and_blanks_date() {
+        use crate::content::space::CardVisual;
+        let s = SpaceView {
+            name: "Travel".into(),
+            slug: "travel".into(),
+            base_path: "/b/travel".into(),
+            description: "wanderings".into(),
+            post_count: 3,
+            space_type: "blog".into(),
+            latest_post: None,
+            cover: "travel.jpg".into(),
+            cover_video: String::new(),
+            cover_focal: String::new(),
+            theme: String::new(),
+            card_label: String::new(),
+            accent_color: String::new(),
+            card_visual: CardVisual::Cover { src: "/media/travel.jpg".into() },
+        };
+        let f = featured_from_space(&s);
+        assert_eq!(f.title, "Travel");
+        assert_eq!(f.summary, "wanderings");
+        assert_eq!(f.cover, "/media/travel.jpg");
+        assert_eq!(f.kicker, "Blog");        // capitalized space_type
+        assert_eq!(f.link, "/b/travel/");    // base_path + trailing slash
+        assert_eq!(f.date, "");              // spaces have no date
+    }
+
+    #[test]
+    fn home_hero_feed_spaces_excludes_unlisted_and_private_blogs() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        let feed = home_hero_feed(&graph, "spaces", 10);
+        let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, vec!["openblog"], "only the public blog may surface");
+    }
+
+    #[test]
+    fn home_hero_feed_recent_excludes_private_posts_and_posts_in_hidden_blogs() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        let feed = home_hero_feed(&graph, "recent", 10);
+        let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, vec!["live-post"], "only the public post in the public blog may surface");
+    }
+
+    #[test]
+    fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
+        let graph = crate::content::graph::build_visibility_test_graph();
+        assert!(home_hero_feed(&graph, "spaces", 0).is_empty());
+        assert!(home_hero_feed(&graph, "picked", 10).is_empty(), "picked is not a home source");
+        assert!(home_hero_feed(&graph, "bogus", 10).is_empty());
+    }
 }
 
 pub fn render_404(engine: &TemplateEngine, graph: &ContentGraph) -> Result<String> {
@@ -3285,21 +3513,40 @@ mod scope_threading_tests {
         );
 
         // Known key resolves directly.
-        let mut props = HashMap::new();
-        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
-        let (style, mode, _slots) = resolve_hero(&props, &catalog).unwrap();
+        let (style, mode, _slots) = resolve_hero("focus", &catalog).unwrap();
         assert_eq!(style, "focus");
         assert_eq!(mode, "focus");
 
         // Unknown key falls back to first available (BTreeMap order: carousel < focus).
-        let mut props2 = HashMap::new();
-        props2.insert("hero_style".to_string(), toml::Value::String("nonexistent".into()));
-        let (fb_style, _fb_mode, _) = resolve_hero(&props2, &catalog).unwrap();
+        let (fb_style, _fb_mode, _) = resolve_hero("nonexistent", &catalog).unwrap();
         assert_eq!(fb_style, "carousel", "unknown hero_style falls back to first catalog entry");
 
         // Empty catalog returns None.
         let empty: std::collections::BTreeMap<String, HeroSpec> = Default::default();
-        assert!(resolve_hero(&props, &empty).is_none());
+        assert!(resolve_hero("focus", &empty).is_none());
+    }
+
+    #[test]
+    fn space_hero_section_carries_featured_items() {
+        use crate::content::space::Section;
+        use crate::render::manifest::{HeroSpec, HeroMode};
+        let mut hero_catalog = BTreeMap::new();
+        hero_catalog.insert("focus".to_string(), HeroSpec { style: "focus".into(), mode: HeroMode::Focus, slots: vec![] });
+        let catalog = BTreeMap::new();
+        let mut props = HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let sections = vec![Section { section_type: "hero".into(), props }];
+        let posts = vec![PostView {
+            title: "P1".into(), date: "2026-01-01".into(), tags: vec!["t".into()], summary: "s".into(),
+            slug: "p1".into(), body: String::new(), url: "/b/x/p1/".into(), sticky: false,
+            visibility: "public".into(), parent: String::new(), license: String::new(),
+            license_name: String::new(), license_badge: String::new(), license_url: String::new(),
+            cover: "/media/p1.jpg".into(), og_image: String::new(), read_time: 1, toc: vec![],
+        }];
+        let views = allocate_posts_to_sections(&sections, posts, &catalog, &hero_catalog);
+        assert_eq!(views[0].items.len(), 1);
+        assert_eq!(views[0].items[0].title, "P1");
+        assert_eq!(views[0].mode.as_deref(), Some("focus"));
     }
 
     #[test]
@@ -3668,29 +3915,29 @@ mod scope_threading_tests {
             "style": "focus",
             "mode": "focus",
             "slots": [],
-            "posts": [
+            "items": [
                 {
-                    "url": "/b/tales/post-one/",
+                    "link": "/b/tales/post-one/",
                     "cover": "/media/cover1.jpg",
                     "title": "First Post Title",
                     "summary": "Summary of the first post.",
-                    "tags": ["fiction", "shorts"],
+                    "kicker": "fiction",
                     "date": "2026-06-01",
                 },
                 {
-                    "url": "/b/tales/post-two/",
+                    "link": "/b/tales/post-two/",
                     "cover": "/media/cover2.jpg",
                     "title": "Second Post Title",
                     "summary": "Summary of the second post.",
-                    "tags": ["fantasy"],
+                    "kicker": "fantasy",
                     "date": "2026-06-05",
                 },
                 {
-                    "url": "/b/tales/post-three/",
+                    "link": "/b/tales/post-three/",
                     "cover": "/media/cover3.jpg",
                     "title": "Third Post Title",
                     "summary": "Summary of the third post.",
-                    "tags": ["sci-fi"],
+                    "kicker": "sci-fi",
                     "date": "2026-06-10",
                 },
             ],
@@ -3742,21 +3989,21 @@ mod scope_threading_tests {
             "style": "carousel",
             "mode": "carousel",
             "slots": [],
-            "posts": [
+            "items": [
                 {
-                    "url": "/b/blog/slide-one/",
+                    "link": "/b/blog/slide-one/",
                     "cover": "/media/slide1.jpg",
                     "title": "Slide One",
                     "summary": "First slide summary.",
-                    "tags": ["news"],
+                    "kicker": "news",
                     "date": "2026-06-01",
                 },
                 {
-                    "url": "/b/blog/slide-two/",
+                    "link": "/b/blog/slide-two/",
                     "cover": "/media/slide2.jpg",
                     "title": "Slide Two",
                     "summary": "Second slide summary.",
-                    "tags": ["tech"],
+                    "kicker": "tech",
                     "date": "2026-06-02",
                 },
             ],
@@ -3847,6 +4094,19 @@ mod scope_threading_tests {
             rune_css.contains(".hero-deco--rune"),
             "sakka-hero-deco:rune block must contain .hero-deco--rune",
         );
+    }
+
+    #[test]
+    fn render_home_renders_catalog_hero_for_spaces_source() {
+        // Wires the catalog-driven hero arm: resolve_home_sections now calls
+        // resolve_hero + home_hero_feed (no longer dead_code) and the home
+        // includes partials/hero.html (not the retired home_hero.html).
+        let graph = build_test_graph();
+        let sections = r#"[{"type":"hero","hero_style":"focus","decorator":"rune","source":"spaces","limit":5}]"#;
+        let html = render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+            .expect("home renders with catalog hero");
+        assert!(html.contains("hero-stage"), "home must render the catalog hero shell");
+        assert!(html.contains("hero--focus"), "focus hero style hook present");
     }
 
     #[test]

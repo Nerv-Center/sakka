@@ -270,4 +270,26 @@ describe('PortalSurface — hero section fields', () => {
     expect(numInput.exists()).toBe(true)
     expect((numInput.element as HTMLInputElement).value).toBe('3')
   })
+
+  it('renders friendly labels for hero source select options', async () => {
+    const heroWithSource: SpaceSectionTypeDef[] = [
+      {
+        name: 'hero',
+        label: 'Hero',
+        fields: [
+          { name: 'source', label: 'Post source', field_type: 'select', default: 'recent', options: ['recent', 'picked', 'spaces'] },
+        ],
+      },
+    ]
+    const wrapper = await mountSurface(
+      makeSpace(),
+      makeSpace({ sections: [{ type: 'hero' }] }),
+      heroWithSource,
+    )
+    await flushPromises()
+
+    const html = wrapper.html()
+    expect(html).toContain('Feature blogs')
+    expect(html).toContain('Recent posts')
+  })
 })
