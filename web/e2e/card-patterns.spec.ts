@@ -16,42 +16,6 @@ async function triggerBuild(request: any) {
 test.describe('Card patterns', { tag: '@heavy' }, () => {
   test.describe.configure({ mode: 'serial' })
 
-  // FIXME (superseded): this drove the chapter look from a per-space card style,
-  // but the home grid is container-uniform now — the chapter style is the spaces
-  // section's `card_style`, rendered through the universal CardSpec partial (the
-  // plaque is `.card-title`, the kicker `.card-eyebrow`, the cover-less nameplate
-  // `.card-nameplate`). Chapter rendering is covered by the Rust render test +
-  // MCP verification; retarget this to the section `card_style` path (and the
-  // new classes) when per-space structure lands.
-  test.fixme('Chapter preset persists on a space and renders on the homepage', async ({ page, request }) => {
-    // 1. Write settings.
-    const putRes = await request.put('/api/spaces/example/settings', {
-      data: { card_label: 'Chapter 1', accent_color: '#21bc6b' },
-    })
-    expect(putRes.ok()).toBe(true)
-
-    // 2. API read-back: fields persisted to the DB.
-    const space = await (await request.get('/api/spaces/example')).json()
-    expect(space.card_label).toBe('Chapter 1')
-    expect(space.accent_color).toBe('#21bc6b')
-
-    // 3. Rebuild so the static homepage reflects the new card style.
-    await triggerBuild(request)
-
-    // 4. Public homepage: chapter card rendered with kicker + plaque.
-    //    The scaffold "example" space is a blog → base_path = /blogs/example.
-    await page.goto('/')
-    const card = page.locator('.space-card--chapter')
-    await expect(card).toBeVisible({ timeout: 10_000 })
-    await expect(card.locator('.chapter-plaque')).toHaveText('Example')
-    await expect(card.locator('.chapter-kicker')).toHaveText('Chapter 1')
-
-    // 5. Cleanup.
-    await request.put('/api/spaces/example/settings', {
-      data: { card_label: '', accent_color: '' },
-    })
-  })
-
   test('Editorial section persists on a space portal and renders on the space page', async ({ page, request }) => {
     // 1. Set the space's portal sections to [post_editorial].
     const putRes = await request.put('/api/spaces/example/settings', {

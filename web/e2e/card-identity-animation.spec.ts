@@ -19,7 +19,7 @@ test.describe('Card identity — animation source', { tag: '@heavy' }, () => {
   // `.card-media.feature-anim.fx-<id>` element. `example` is a public scaffold space,
   // so it appears in the home grid. The write-boundary contract (persist + reject an
   // unknown id) is unchanged. Drop `.fixme` once a @heavy release-build run is green.
-  test.fixme('animation source renders the chosen fx; unknown ids are rejected', async ({ page, request }) => {
+  test('animation source renders the chosen fx; unknown ids are rejected', async ({ page, request }) => {
     // 1. source=animation + a known curated id.
     const put = await request.put('/api/spaces/example/settings', {
       data: { card_source: 'animation', card_animation: 'aurora' },
