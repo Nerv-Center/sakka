@@ -3562,3 +3562,168 @@ async fn put_section_builtin_theme_is_403() {
         resp.status()
     );
 }
+
+// ── Hero-catalog API endpoints ─────────────────────────────────────────────────
+// The hero-style and hero-decorator catalog lists + their preview tiles.
+// Both catalog GETs are Public (the picker is read-only); each tile carries
+// the same restrictive inert CSP as the card/section tiles.
+
+/// GET /themes/{name}/hero-styles lists every `[heroes.*]` key the catalog
+/// offers and is reachable anonymously. The vanilla-base theme ships at least
+/// "focus", so we restore it and assert the key is present.
+#[tokio::test]
+async fn hero_styles_endpoint_is_public_and_lists_builtins() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/themes/vanilla-base/hero-styles", None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "GET hero-styles must be Public-reachable (200); got {}",
+        resp.status()
+    );
+
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp).await).expect("json array");
+    assert!(
+        body.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e[0] == "focus"),
+        "hero-styles must list 'focus'; got {body:?}"
+    );
+}
+
+/// GET /themes/{name}/hero-decorators lists every `[hero_decorators.*]` key
+/// and is reachable anonymously. The vanilla-base theme ships "rune".
+#[tokio::test]
+async fn hero_decorators_endpoint_is_public_and_lists_builtins() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/themes/vanilla-base/hero-decorators", None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "GET hero-decorators must be Public-reachable (200); got {}",
+        resp.status()
+    );
+
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(resp).await).expect("json array");
+    assert!(
+        body.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e[0] == "rune"),
+        "hero-decorators must list 'rune'; got {body:?}"
+    );
+}
+
+/// GET /themes/{name}/hero-styles/{style}/preview returns a self-contained
+/// HTML tile with the same restrictive CSP as the section-style tile (no
+/// scripts), reachable anonymously.
+#[tokio::test]
+async fn hero_style_preview_tile_renders_with_restrictive_csp() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let themes_dir = state.project_dir.join("themes");
+    // Use the first style the built-in theme ships so the test tracks the catalog.
+    let styles = sakka_content::render::pages::theme_hero_styles(&themes_dir, "vanilla-base");
+    let (style, _mode) = styles
+        .into_iter()
+        .next()
+        .expect("vanilla-base must ship at least one hero style");
+
+    let resp = router(state)
+        .oneshot(get_request(
+            &format!("/themes/vanilla-base/hero-styles/{style}/preview"),
+            None,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "hero-style preview tile must return 200; got {}",
+        resp.status()
+    );
+
+    let csp = resp
+        .headers()
+        .get(axum::http::header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        csp.contains("default-src 'none'"),
+        "hero-style preview must set a restrictive CSP; got: {csp}"
+    );
+    assert!(
+        !csp.contains("script-src 'self' 'unsafe-inline'"),
+        "no script allowance in hero-style preview CSP; got: {csp}"
+    );
+}
+
+/// GET /themes/{name}/hero-decorators/{key}/preview returns a self-contained
+/// HTML tile with the inert CSP, reachable anonymously.
+#[tokio::test]
+async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let themes_dir = state.project_dir.join("themes");
+    // Use the first decorator the built-in theme ships.
+    let decos = sakka_content::render::pages::theme_hero_decorators(&themes_dir, "vanilla-base");
+    let (key, _accepts_image) = decos
+        .into_iter()
+        .next()
+        .expect("vanilla-base must ship at least one hero decorator");
+
+    let resp = router(state)
+        .oneshot(get_request(
+            &format!("/themes/vanilla-base/hero-decorators/{key}/preview"),
+            None,
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "hero-decorator preview tile must return 200; got {}",
+        resp.status()
+    );
+
+    let csp = resp
+        .headers()
+        .get(axum::http::header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        csp.contains("default-src 'none'"),
+        "hero-decorator preview must set a restrictive CSP; got: {csp}"
+    );
+    assert!(
+        !csp.contains("script-src 'self' 'unsafe-inline'"),
+        "no script allowance in hero-decorator preview CSP; got: {csp}"
+    );
+}

@@ -339,6 +339,70 @@ pub async fn section_style_preview(
     Ok(resp)
 }
 
+// ── Hero catalog API (the section-catalog analogue for hero sections) ──────────
+
+/// `GET /api/themes/{name}/hero-styles` — `(key, mode)` pairs from
+/// `[heroes.*]` in the theme manifest. An unknown theme returns an empty list.
+pub async fn get_hero_styles(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<(String, String)>> {
+    let themes_dir = state.project_dir.join("themes");
+    Json(sakka_content::render::pages::theme_hero_styles(&themes_dir, &name))
+}
+
+/// `GET /api/themes/{name}/hero-decorators` — `(key, accepts_image)` pairs
+/// from `[hero_decorators.*]` in the theme manifest. Unknown theme → empty list.
+pub async fn get_hero_decorators(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Json<Vec<(String, bool)>> {
+    let themes_dir = state.project_dir.join("themes");
+    Json(sakka_content::render::pages::theme_hero_decorators(&themes_dir, &name))
+}
+
+/// `GET /api/themes/{name}/hero-styles/{style}/preview` — a self-contained HTML
+/// tile rendering one sample hero in `style`, for the picker's live tiles.
+/// The same restrictive inert CSP as the section/card tiles (no scripts).
+pub async fn hero_style_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, style)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_hero_style_preview(&themes_dir, &name, &style)
+        .map_err(|e| ApiError::not_found(format!("hero style preview unavailable: {e}")))?;
+    Ok(hero_preview_response(html))
+}
+
+/// `GET /api/themes/{name}/hero-decorators/{key}/preview` — a self-contained HTML
+/// tile rendering one sample hero with decorator `key`. Inert CSP, no scripts.
+pub async fn hero_decorator_preview(
+    State(state): State<Arc<AppState>>,
+    Path((name, key)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html =
+        sakka_content::render::pages::render_hero_decorator_preview(&themes_dir, &name, &key)
+            .map_err(|e| ApiError::not_found(format!("hero decorator preview unavailable: {e}")))?;
+    Ok(hero_preview_response(html))
+}
+
+/// Shared response builder for hero preview tiles. Identical CSP to the
+/// section/card tile: inert (no `script-src`), so the carousel's first slide
+/// renders via CSS without needing JS.
+fn hero_preview_response(html: String) -> Response {
+    let mut resp = Html(html).into_response();
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
+        ),
+    );
+    resp
+}
+
 #[derive(Serialize)]
 pub struct SectionPayload {
     /// The section's structure (the `[sections.<key>]` SectionSpec).
