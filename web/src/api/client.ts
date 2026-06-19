@@ -1528,6 +1528,17 @@ export function getSectionStyles(theme: string): Promise<string[]> {
   return request(`/themes/${e(theme)}/section-styles`)
 }
 
+/** The theme's hero-style catalog: `[key, mode][]` pairs (mode is used by the
+ *  engine for rendering variant selection; the gallery only needs the keys). */
+export function getHeroStyles(theme: string): Promise<[string, string][]> {
+  return request(`/themes/${e(theme)}/hero-styles`)
+}
+
+/** The theme's hero-decorator catalog: `[key, accepts_image][]` pairs. */
+export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
+  return request(`/themes/${e(theme)}/hero-decorators`)
+}
+
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
 export const getCard = (theme: string, key: string) =>
