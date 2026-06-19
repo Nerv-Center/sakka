@@ -22,7 +22,7 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
   // live-confirmed via MCP but not yet run under Playwright (the fixture needs a
   // release binary). `example` is a public scaffold space, so it appears in the home
   // grid. Drop `.fixme` once a @heavy release-build run is green.
-  test.fixme('source=og overrides a cover; auto uses it', async ({ page, request }) => {
+  test('source=og overrides a cover; auto uses it', async ({ page, request }) => {
     const exampleCard = () => page.locator('a.space-card[href*="/blogs/example/"]')
 
     // 1. Cover + auto → example's card shows the cover face.

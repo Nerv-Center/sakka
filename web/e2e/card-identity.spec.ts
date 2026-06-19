@@ -23,7 +23,7 @@ test.describe('Card identity floor', { tag: '@heavy' }, () => {
   // (`.card-body[data-face="og"]` → the generated identity image). `example` is a
   // public scaffold blog, so it appears in the home grid. Drop `.fixme` once a
   // @heavy release-build run is green.
-  test.fixme('coverless space with source=og renders its identity card on the home grid', async ({ page, request }) => {
+  test('coverless space with source=og renders its identity card on the home grid', async ({ page, request }) => {
     // Force example onto its generated identity card: no cover, source=og.
     const putRes = await request.put('/api/spaces/example/settings', {
       data: { cover: '', card_source: 'og' },
