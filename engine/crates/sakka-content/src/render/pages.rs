@@ -1410,6 +1410,56 @@ pub fn render_section_preview_adhoc(
     Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
 }
 
+/// Render one hero style against sample posts, self-contained, for picker tiles.
+pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let spec = build_hero_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown hero style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+    let slots = serde_json::to_value(&spec.slots)?;
+    let mode = format!("{:?}", spec.mode).to_lowercase();
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
+    ctx.insert("section", &serde_json::json!({
+        "section_type": "hero", "style": spec.style, "mode": mode,
+        "slots": slots, "posts": section_preview_sample(),
+        "props": { "decorator": "", "top_bar": false },
+    }));
+    let html = engine.render(theme, "partials/hero.html", &ctx)?;
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
+}
+
+/// Render the `rune` (or any) decorator wrapping a neutral focus hero, for the
+/// decorator picker tiles.
+pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) -> Result<String> {
+    if !build_hero_decorator_catalog(themes_dir, theme).contains_key(key) {
+        anyhow::bail!("unknown hero decorator '{key}' for theme '{theme}'");
+    }
+    let heroes = build_hero_catalog(themes_dir, theme);
+    let (hstyle, spec) = heroes.iter().find(|(_, s)| s.mode == crate::render::manifest::HeroMode::Focus)
+        .or_else(|| heroes.iter().next())
+        .map(|(k, s)| (k.clone(), s.clone()))
+        .ok_or_else(|| anyhow::anyhow!("no hero style to preview decorator against"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+    let slots = serde_json::to_value(&spec.slots)?;
+    let mode = format!("{:?}", spec.mode).to_lowercase();
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
+    ctx.insert("section", &serde_json::json!({
+        "section_type": "hero", "style": hstyle, "mode": mode,
+        "slots": slots, "posts": section_preview_sample(),
+        "props": { "decorator": key, "top_bar": true },
+    }));
+    let html = engine.render(theme, "partials/hero.html", &ctx)?;
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
+}
+
 /// Render the home page's spaces section for the theme editor's live preview: the
 /// real `home_spaces.html` partial against a fixed set of sample spaces and the
 /// theme's catalog, so the preview's space cards are byte-identical to what the
@@ -3797,5 +3847,29 @@ mod scope_threading_tests {
             rune_css.contains(".hero-deco--rune"),
             "sakka-hero-deco:rune block must contain .hero-deco--rune",
         );
+    }
+
+    #[test]
+    fn hero_style_preview_renders_sample() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        // Skip if scaffold path differs in CI; the assertion is structural.
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let html = render_hero_style_preview(&themes, "vanilla-base", "focus").unwrap();
+        assert!(html.contains("hero--focus"));
+    }
+
+    #[test]
+    fn hero_decorator_preview_renders_sample() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        // Skip if scaffold path differs in CI; the assertion is structural.
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let html = render_hero_decorator_preview(&themes, "vanilla-base", "rune").unwrap();
+        assert!(html.contains("hero-deco--rune"));
     }
 }
