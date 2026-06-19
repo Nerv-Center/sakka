@@ -1999,6 +1999,7 @@ mod serve_media_gate_tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         }).await.unwrap();
 
         let res = serve_media(
@@ -2049,6 +2050,7 @@ mod serve_media_gate_tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   true,
+            probe_json:   None,
         }).await.unwrap();
 
         let res = serve_media(
@@ -2100,6 +2102,7 @@ mod serve_media_gate_tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   true,
+            probe_json:   None,
         }).await.unwrap();
 
         // Variant file written to disk (simulating the convert pipeline output).
@@ -2179,6 +2182,7 @@ mod serve_media_gate_tests {
             uploaded_by:  Some(user_id),
             backend:      "local".into(),
             is_private:   true,
+            probe_json:   None,
         }).await.unwrap();
 
         let req = authed_request(&state, user_id).await;
@@ -2217,6 +2221,7 @@ mod serve_media_gate_tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         }).await.unwrap();
 
         let res = serve_media(

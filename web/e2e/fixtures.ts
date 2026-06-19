@@ -13,7 +13,7 @@
 // `workerServer()`.
 import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
-import { cpSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, existsSync, createWriteStream } from 'fs'
+import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -27,6 +27,8 @@ export interface WorkerServer {
   baseURL: string
   sessionValue: string
   adminId: number
+  /** Absolute path to the worker's SQLite database file (sakka.sqlite). */
+  dbPath: string
 }
 
 // Set by the auto worker fixture at worker start, before any test or beforeAll.
@@ -74,8 +76,9 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
     join(tempDir, 'sakka.toml'),
     `title = "Test Blog"\nbase_url = "http://localhost:${port}"\ndescription = "E2E worker ${workerIndex}"\n\n[git]\nenabled = true\n\n[server]\ndev_mode = true\n`,
   )
-  mkdirSync(join(tempDir, 'web'), { recursive: true })
-  cpSync(join(ROOT, 'web', 'dist'), join(tempDir, 'web', 'dist'), { recursive: true })
+  // The frontend is rust_embed-compiled into the sakka binary at cargo-build
+  // time (CmsAssets, ../web/dist/), so the served binary ignores any web/dist on
+  // disk here — no copy needed; rebuild the binary to pick up frontend changes.
 
   const binary = findBinary()
   execSync(`"${binary}" build`, { cwd: tempDir, stdio: 'pipe' })
@@ -109,7 +112,7 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
     body: JSON.stringify({ role: 'space-admin' }),
   }).catch(() => {})
 
-  return { server: { port, baseURL, sessionValue, adminId }, proc, tempDir }
+  return { server: { port, baseURL, sessionValue, adminId, dbPath: join(tempDir, 'sakka.sqlite') }, proc, tempDir }
 }
 
 export const test = base.extend<object, { perWorkerServer: WorkerServer }>({

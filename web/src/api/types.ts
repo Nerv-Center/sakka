@@ -336,6 +336,12 @@ export interface UpdateSettings {
   media_convert_jxl?: boolean
   media_convert_quality?: number
   media_convert_video_thumbnails?: boolean
+  // Video transcoding
+  media_convert_video_normalize?: boolean
+  media_convert_video_optimize?: boolean
+  media_convert_video_crf?: number
+  media_convert_video_av1?: boolean
+  media_convert_video_max_height?: number
   custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
@@ -935,4 +941,56 @@ export interface UpdateRemixRequest {
 
 export interface RemixUsage {
   spaces: string[]
+}
+
+// --- Baitai (media encoder queue) ---
+
+/** Per-attempt failure entry stored in `error_log`. */
+export interface BaitaiErrorLogEntry {
+  attempt: number
+  at: number // unix timestamp
+  stage: string
+  exit_code: number | null
+  summary: string
+  log: string
+}
+
+/** Encode params for video jobs (`params` field on BaitaiJobView). */
+export interface BaitaiVideoParams {
+  normalize: boolean
+  optimize: boolean
+  crf: number
+  av1: boolean
+  /** 0 = unlimited (never null on the wire — Rust `u32`). */
+  max_height: number
+}
+
+/** One job row from `GET /api/admin/baitai/jobs`. */
+export interface BaitaiJobView {
+  id: number
+  media_filename: string
+  space: string | null
+  backend: string
+  kind: 'avif' | 'jxl' | 'video' | 'blender'
+  status: 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
+  progress: number
+  attempts: number
+  last_error: string | null
+  created_at: number
+  completed_at: number | null
+  claimed_at: number | null
+  /** Generic per-kind params parsed from params_json.  Shape is kind-specific:
+   *  video → {normalize, optimize, crf, av1, max_height};
+   *  blender → {frame, format, engine}.
+   *  Null for image kinds (avif/jxl) which carry no params. */
+  params: Record<string, unknown> | null
+  output_path: string | null
+  error_log: BaitaiErrorLogEntry[] | null
+  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe not stored. */
+  source_specs: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
+}
+
+export interface BaitaiJobsResponse {
+  jobs: BaitaiJobView[]
+  encoder_online: boolean
 }

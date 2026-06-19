@@ -2308,6 +2308,7 @@ async fn seed_media(pool: &sakka_db::Pool, space: &str, name: &str, is_private: 
         uploaded_by:  None,
         backend:      "local".into(),
         is_private,
+        probe_json:   None,
     })
     .await
     .expect("seed_media upsert");

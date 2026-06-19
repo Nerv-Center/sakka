@@ -1,0 +1,250 @@
+//! Versioned control-plane DTOs for the baitai worker contract
+//! (`/api/v1/baitai`). Shared by the engine (serializes) and the
+//! `baitai` worker (deserializes). These are WIRE types — keep them
+//! stable; within v1 make additive changes only.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Which heavy variant a job produces. `Avif`/`Jxl` are image variants;
+/// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1);
+/// `Blender` renders a single frame from a self-contained `.blend` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum JobKind {
+    Avif,
+    Jxl,
+    Video,
+    Blender,
+}
+
+impl JobKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JobKind::Avif => "avif",
+            JobKind::Jxl => "jxl",
+            JobKind::Video => "video",
+            JobKind::Blender => "blender",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "avif" => Some(JobKind::Avif),
+            "jxl" => Some(JobKind::Jxl),
+            "video" => Some(JobKind::Video),
+            "blender" => Some(JobKind::Blender),
+            _ => None,
+        }
+    }
+}
+
+/// Per-job video transcoding parameters. Snapshotted at enqueue time from the
+/// instance settings so the worker has a stable spec even if settings change
+/// mid-flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct VideoParams {
+    /// Re-encode even if already MP4/H.264 to normalise container/codec.
+    pub normalize: bool,
+    /// Apply size-optimising CRF encode (vs. copy-through).
+    pub optimize: bool,
+    /// CRF quality (lower = better; H.264 typical 18–28, AV1 typical 30–50).
+    pub crf: u8,
+    /// Encode with libsvtav1 instead of libx264 when true.
+    pub av1: bool,
+    /// Maximum output height in pixels; 0 = unlimited.
+    pub max_height: u32,
+}
+
+/// Per-job Blender render parameters, snapshotted into params_json. Spike scope:
+/// a single frame of a self-contained .blend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlenderParams {
+    pub frame: i64,
+    pub format: String,
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+/// A claimed job handed to the worker. `download_url` and `variants` are paths
+/// relative to the Sakka API base (the worker joins them with `--sakka-url`),
+/// which keeps a future signed-absolute-URL swap transparent to the worker.
+///
+/// `variants` lists the format slots the worker must produce and upload,
+/// e.g. `["/v1/baitai/jobs/1/variant/mp4", "/v1/baitai/jobs/1/variant/av1"]`
+/// for a dual-encode video job. The worker uploads each variant in order;
+/// only after all succeed does it POST `/complete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Job {
+    pub id: i64,
+    pub media_filename: String,
+    pub kind: JobKind,
+    /// Encoder quality on a 1–100 scale (the engine clamps before enqueue).
+    /// Used by AVIF; JXL ignores it in v1.
+    pub quality: u8,
+    /// Video transcoding parameters; `None` for image jobs. Additive — image
+    /// jobs omit this field and deserialize cleanly via `#[serde(default)]`.
+    #[serde(default)]
+    pub video: Option<VideoParams>,
+    /// Blender render parameters; `None` for non-Blender jobs. Additive —
+    /// other job kinds omit this field and deserialize cleanly via `#[serde(default)]`.
+    #[serde(default)]
+    pub blender: Option<BlenderParams>,
+    pub download_url: String,
+    /// Ordered list of variant upload URLs this job must produce.
+    /// Video jobs with av1=true carry two entries (`mp4` + `av1`); all other
+    /// jobs carry exactly one. The format slug is the last path segment
+    /// (e.g. `"mp4"`, `"av1"`, `"avif"`, `"jxl"`, `"png"`).
+    pub variants: Vec<String>,
+}
+
+/// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NextJobResponse {
+    pub job: Option<Job>,
+}
+
+/// Worker → engine: incremental progress (0–100) for a claimed job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProgressRequest {
+    pub percent: u8,
+}
+
+/// Worker → engine: the job failed.
+///
+/// `error` is a concise human-readable summary (no stack traces). The remaining
+/// fields are optional diagnostics added in the same wire version; old senders
+/// that omit them still deserialize correctly via `#[serde(default)]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FailRequest {
+    /// Concise human summary of the failure (unchanged from v1 baseline).
+    pub error: String,
+    /// Pipeline stage that failed: `"probe"` | `"download"` | `"transcode"` |
+    /// `"encode"` | `"upload"`. Callers that don't set this field default to `None`.
+    #[serde(default)]
+    pub stage: Option<String>,
+    /// Exit code reported by the external tool (ffmpeg, etc.), if any.
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    /// Full captured tool stderr (the server caps to 8 KB before persisting).
+    /// Empty string or absent when no tool stderr was captured.
+    #[serde(default)]
+    pub log: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_params_round_trip() {
+        let p = VideoParams { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 };
+        let j = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
+        // A video Job carries Some(params); an image Job carries None.
+        let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
+            video: Some(p), blender: None, download_url: "/v1/baitai/jobs/1/source".into(),
+            variants: vec!["/v1/baitai/jobs/1/variant/mp4".into()] };
+        assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
+    }
+
+    #[test]
+    fn job_kind_round_trips_through_json() {
+        for k in [JobKind::Avif, JobKind::Jxl, JobKind::Video] {
+            let json = serde_json::to_string(&k).unwrap();
+            let back: JobKind = serde_json::from_str(&json).unwrap();
+            assert_eq!(k, back);
+            assert_eq!(JobKind::parse(k.as_str()), Some(k));
+        }
+        assert_eq!(serde_json::to_string(&JobKind::Avif).unwrap(), "\"avif\"");
+    }
+
+    /// Old workers send only `{ "error": "..." }`. New fields must deserialize
+    /// to `None` / default so the server never panics on partial payloads.
+    #[test]
+    fn fail_request_backward_compat_missing_optional_fields() {
+        let old_payload = r#"{"error":"encoder produced no output"}"#;
+        let req: FailRequest = serde_json::from_str(old_payload).unwrap();
+        assert_eq!(req.error, "encoder produced no output");
+        assert!(req.stage.is_none());
+        assert!(req.exit_code.is_none());
+        assert!(req.log.is_none());
+    }
+
+    /// New workers send all fields; they must round-trip cleanly.
+    #[test]
+    fn fail_request_full_round_trip() {
+        let req = FailRequest {
+            error: "ffmpeg transcode failed".into(),
+            stage: Some("transcode".into()),
+            exit_code: Some(1),
+            log: Some("ffmpeg: invalid data found when processing input".into()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let back: FailRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, req);
+        // Verify the JSON contains the expected keys.
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["stage"], "transcode");
+        assert_eq!(v["exit_code"], 1i64);
+    }
+
+    #[test]
+    fn job_serializes_with_expected_fields() {
+        let job = Job {
+            id: 7,
+            media_filename: "blog/photo.png".into(),
+            kind: JobKind::Avif,
+            quality: 80,
+            video: None,
+            blender: None,
+            download_url: "/v1/baitai/jobs/7/source".into(),
+            variants: vec!["/v1/baitai/jobs/7/variant/avif".into()],
+        };
+        let v: serde_json::Value = serde_json::to_value(&job).unwrap();
+        assert_eq!(v["kind"], "avif");
+        assert_eq!(v["media_filename"], "blog/photo.png");
+        // variants must serialize as an array
+        assert!(v["variants"].is_array(), "variants must be a JSON array");
+        assert_eq!(v["variants"][0], "/v1/baitai/jobs/7/variant/avif");
+        let back: Job = serde_json::from_value(v).unwrap();
+        assert_eq!(back, job);
+    }
+
+    #[test]
+    fn job_variants_round_trip_dual_video() {
+        // A video job with av1=true must carry two variant URLs.
+        let vp = VideoParams { normalize: true, optimize: true, crf: 28, av1: true, max_height: 0 };
+        let job = Job {
+            id: 42,
+            media_filename: "media/clip.mkv".into(),
+            kind: JobKind::Video,
+            quality: 0,
+            video: Some(vp),
+            blender: None,
+            download_url: "/v1/baitai/jobs/42/source".into(),
+            variants: vec![
+                "/v1/baitai/jobs/42/variant/mp4".into(),
+                "/v1/baitai/jobs/42/variant/av1".into(),
+            ],
+        };
+        let json = serde_json::to_string(&job).unwrap();
+        let back: Job = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, job);
+        assert_eq!(back.variants.len(), 2, "dual-encode job must carry two variant URLs");
+        assert!(back.variants[0].ends_with("/variant/mp4"));
+        assert!(back.variants[1].ends_with("/variant/av1"));
+    }
+
+    #[test]
+    fn blender_kind_and_params_round_trip() {
+        assert_eq!(JobKind::parse("blender"), Some(JobKind::Blender));
+        assert_eq!(JobKind::Blender.as_str(), "blender");
+        let p = BlenderParams { frame: 7, format: "png".into(), engine: Some("CYCLES".into()) };
+        let s = serde_json::to_string(&p).unwrap();
+        let back: BlenderParams = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.frame, 7);
+        assert_eq!(back.format, "png");
+        assert_eq!(back.engine.as_deref(), Some("CYCLES"));
+    }
+}

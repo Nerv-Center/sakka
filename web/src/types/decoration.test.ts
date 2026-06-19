@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   createWallpaperLayer,
   createFloatingLayer,
+  createGrainLayer,
+  domDecoLayers,
   BG_POSITIONS,
   BLEND_MODES,
 } from './decoration'
@@ -82,6 +84,54 @@ describe('type discrimination', () => {
     expect(isFloating(wall)).toBe(false)
     expect(isFloating(float)).toBe(true)
     expect(isWallpaper(float)).toBe(false)
+  })
+})
+
+describe('domDecoLayers', () => {
+  it('excludes grain layers (they render via a separate canvas, no deco div)', () => {
+    const grain = createGrainLayer('g')
+    const wall = createWallpaperLayer('w', '/a.jpg', 'a.jpg')
+    const result = domDecoLayers([grain, wall])
+    expect(result).toHaveLength(1)
+    expect(result[0]!.id).toBe('w')
+  })
+
+  it('excludes non-visible layers', () => {
+    const wall = createWallpaperLayer('w', '/a.jpg', 'a.jpg')
+    const hidden = { ...createFloatingLayer('f', '/b.png', 'b.png'), visible: false }
+    expect(domDecoLayers([wall, hidden])).toHaveLength(1)
+    expect(domDecoLayers([wall, hidden])[0]!.id).toBe('w')
+  })
+
+  it('keeps wallpaper + floating in array order', () => {
+    const layers: DecorationLayer[] = [
+      createFloatingLayer('f', '/b.png', 'b.png'),
+      createWallpaperLayer('w', '/a.jpg', 'a.jpg'),
+    ]
+    const result = domDecoLayers(layers)
+    expect(result.map(l => l.id)).toEqual(['f', 'w'])
+  })
+
+  it('excludes a non-visible grain layer (placement AND visibility both filter)', () => {
+    const hiddenGrain = { ...createGrainLayer('g'), visible: false }
+    const wall = createWallpaperLayer('w', '/a.jpg', 'a.jpg')
+    expect(domDecoLayers([hiddenGrain, wall]).map(l => l.id)).toEqual(['w'])
+  })
+
+  it('yields an empty list when every layer is grain (no deco div is built)', () => {
+    expect(domDecoLayers([createGrainLayer('g1'), createGrainLayer('g2')])).toEqual([])
+  })
+
+  it('regression: a visible grain layer before a wallpaper does not shift the pairing', () => {
+    // The build (HTML) and inject (style fast-path) both iterate this list, so
+    // grain must drop out of BOTH or the wallpaper element below it gets the
+    // grain layer's styles. domDecoLayers([grain, wallpaper]) must yield just
+    // the wallpaper at index 0 — matching the single DOM element produced.
+    const grain = createGrainLayer('g')
+    const wall = createWallpaperLayer('w', '/a.jpg', 'a.jpg')
+    const result = domDecoLayers([grain, wall])
+    expect(result).toEqual([wall])
+    expect(result[0]!.placement).toBe('wallpaper')
   })
 })
 
