@@ -160,6 +160,59 @@ struct PostCard {
     tags: Vec<String>,
 }
 
+/// A surface-agnostic hero feed item — a post OR a blog projects into this one
+/// shape, so `partials/hero.html` renders either without knowing the source.
+#[derive(Serialize)]
+struct FeaturedItem {
+    title: String,
+    summary: String,
+    cover: String,
+    kicker: String,
+    link: String,
+    date: String,
+}
+
+fn featured_from_post(p: &PostView) -> FeaturedItem {
+    FeaturedItem {
+        title: p.title.clone(),
+        summary: p.summary.clone(),
+        cover: p.cover.clone(),
+        kicker: p.tags.first().cloned().unwrap_or_default(),
+        link: p.url.clone(),
+        date: p.date.clone(),
+    }
+}
+
+/// The image `src` a card visual contributes to a hero `<img>` (animations and
+/// faceless spaces contribute none — the item renders title/summary only).
+fn card_visual_image(v: &crate::content::space::CardVisual) -> String {
+    use crate::content::space::CardVisual;
+    match v {
+        CardVisual::Cover { src } => src.clone(),
+        CardVisual::Og { src } => src.clone(),
+        CardVisual::Video { poster, .. } => poster.clone(),
+        CardVisual::Animation { .. } | CardVisual::None => String::new(),
+    }
+}
+
+fn featured_from_space(s: &SpaceView) -> FeaturedItem {
+    let kicker = {
+        let mut c = s.space_type.chars();
+        match c.next() {
+            Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+            None => String::new(),
+        }
+    };
+    FeaturedItem {
+        title: s.name.clone(),
+        summary: s.description.clone(),
+        cover: card_visual_image(&s.card_visual),
+        kicker,
+        link: format!("{}/", s.base_path),
+        date: String::new(),
+    }
+}
+
 /// A resolved home page section for template rendering.
 #[derive(Serialize)]
 struct HomeSectionView {
@@ -2899,6 +2952,75 @@ mod tests {
                     "longer text should have >= read_time");
             }
         }
+    }
+
+    #[test]
+    fn featured_from_post_maps_fields() {
+        let p = PostView {
+            title: "Lisbon in spring".into(),
+            date: "2026-04-01".into(),
+            tags: vec!["travel".into(), "europe".into()],
+            summary: "A trip".into(),
+            slug: "lisbon".into(),
+            body: String::new(),
+            url: "/b/travel/lisbon/".into(),
+            sticky: false,
+            visibility: "public".into(),
+            parent: String::new(),
+            license: String::new(),
+            license_name: String::new(),
+            license_badge: String::new(),
+            license_url: String::new(),
+            cover: "/media/lisbon.jpg".into(),
+            og_image: String::new(),
+            read_time: 4,
+            toc: vec![],
+        };
+        let f = featured_from_post(&p);
+        assert_eq!(f.title, "Lisbon in spring");
+        assert_eq!(f.summary, "A trip");
+        assert_eq!(f.cover, "/media/lisbon.jpg");
+        assert_eq!(f.kicker, "travel"); // first tag
+        assert_eq!(f.link, "/b/travel/lisbon/");
+        assert_eq!(f.date, "2026-04-01");
+    }
+
+    #[test]
+    fn card_visual_image_picks_a_displayable_src() {
+        use crate::content::space::CardVisual;
+        assert_eq!(card_visual_image(&CardVisual::Cover { src: "/media/c.jpg".into() }), "/media/c.jpg");
+        assert_eq!(card_visual_image(&CardVisual::Og { src: "/b/x/og-image.png".into() }), "/b/x/og-image.png");
+        assert_eq!(card_visual_image(&CardVisual::Video { src: "/media/v.mp4".into(), poster: "/media/p.jpg".into() }), "/media/p.jpg");
+        assert_eq!(card_visual_image(&CardVisual::Animation { anim: "drift".into() }), "");
+        assert_eq!(card_visual_image(&CardVisual::None), "");
+    }
+
+    #[test]
+    fn featured_from_space_maps_fields_and_blanks_date() {
+        use crate::content::space::CardVisual;
+        let s = SpaceView {
+            name: "Travel".into(),
+            slug: "travel".into(),
+            base_path: "/b/travel".into(),
+            description: "wanderings".into(),
+            post_count: 3,
+            space_type: "blog".into(),
+            latest_post: None,
+            cover: "travel.jpg".into(),
+            cover_video: String::new(),
+            cover_focal: String::new(),
+            theme: String::new(),
+            card_label: String::new(),
+            accent_color: String::new(),
+            card_visual: CardVisual::Cover { src: "/media/travel.jpg".into() },
+        };
+        let f = featured_from_space(&s);
+        assert_eq!(f.title, "Travel");
+        assert_eq!(f.summary, "wanderings");
+        assert_eq!(f.cover, "/media/travel.jpg");
+        assert_eq!(f.kicker, "Blog");        // capitalized space_type
+        assert_eq!(f.link, "/b/travel/");    // base_path + trailing slash
+        assert_eq!(f.date, "");              // spaces have no date
     }
 }
 
