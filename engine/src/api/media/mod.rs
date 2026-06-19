@@ -66,7 +66,7 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
         v.map(|s| s == "true").unwrap_or(default)
     };
 
-    let crf = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF).await.ok().flatten()
+    let crf_raw = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF).await.ok().flatten()
         .and_then(|v| v.parse::<u8>().ok())
         .unwrap_or(23);
 
@@ -74,11 +74,16 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(0);
 
+    let av1 = bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1).await.ok().flatten(), false);
+    // Codec-aware CRF clamp: libx264 max = 51, SVT-AV1 max = 63.
+    // An out-of-range stored value is silently clamped here so encoding never fails.
+    let crf = crf_raw.min(if av1 { 63 } else { 51 });
+
     baitai_types::VideoParams {
         normalize:  bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE).await.ok().flatten(), true),
         optimize:   bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE).await.ok().flatten(), true),
         crf,
-        av1:        bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1).await.ok().flatten(), false),
+        av1,
         max_height,
     }
 }
@@ -145,6 +150,38 @@ mod enqueue_policy_tests {
     fn only_enabled_formats_enqueue() {
         assert_eq!(jobs_to_enqueue(&cfg(true, false)), vec![("avif", 80)]);
         assert_eq!(jobs_to_enqueue(&cfg(false, true)), vec![("jxl", 80)]);
+    }
+
+    // --- CRF clamp ---
+
+    /// H.264 (av1=false): an out-of-range CRF stored as 200 must clamp to 51.
+    #[tokio::test]
+    async fn crf_clamp_h264_out_of_range() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 51, "H.264 CRF must clamp to 51 max; got {}", p.crf);
+    }
+
+    /// AV1 (av1=true): an out-of-range CRF stored as 200 must clamp to 63.
+    #[tokio::test]
+    async fn crf_clamp_av1_out_of_range() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "true").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 63, "AV1 CRF must clamp to 63 max; got {}", p.crf);
+    }
+
+    /// In-range values pass through unchanged.
+    #[tokio::test]
+    async fn crf_in_range_passes_through() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "28").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 28, "In-range CRF must not be modified; got {}", p.crf);
     }
 }
 

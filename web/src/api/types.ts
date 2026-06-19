@@ -340,6 +340,12 @@ export interface UpdateSettings {
   media_convert_jxl?: boolean
   media_convert_quality?: number
   media_convert_video_thumbnails?: boolean
+  // Video transcoding
+  media_convert_video_normalize?: boolean
+  media_convert_video_optimize?: boolean
+  media_convert_video_crf?: number
+  media_convert_video_av1?: boolean
+  media_convert_video_max_height?: number
   custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
