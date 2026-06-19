@@ -20,6 +20,7 @@ function makeJob(status: BaitaiJobView['status']): BaitaiJobView {
     params: null,
     output_path: null,
     error_log: null,
+    source_specs: null,
   }
 }
 
@@ -40,6 +41,14 @@ describe('hasActiveJobs', () => {
 
   it('returns false when all jobs are done or failed', () => {
     expect(hasActiveJobs([makeJob('done'), makeJob('failed'), makeJob('done')])).toBe(false)
+  })
+
+  it('returns false when a job is canceled (canceled is terminal)', () => {
+    expect(hasActiveJobs([makeJob('canceled')])).toBe(false)
+  })
+
+  it('returns false for a mix of done, failed, and canceled', () => {
+    expect(hasActiveJobs([makeJob('done'), makeJob('failed'), makeJob('canceled')])).toBe(false)
   })
 })
 

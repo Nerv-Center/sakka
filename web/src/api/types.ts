@@ -340,6 +340,12 @@ export interface UpdateSettings {
   media_convert_jxl?: boolean
   media_convert_quality?: number
   media_convert_video_thumbnails?: boolean
+  // Video transcoding
+  media_convert_video_normalize?: boolean
+  media_convert_video_optimize?: boolean
+  media_convert_video_crf?: number
+  media_convert_video_av1?: boolean
+  media_convert_video_max_height?: number
   custom_snippets?: string
   crawler_policy?: string
   crawler_seo_index?: boolean
@@ -970,7 +976,7 @@ export interface BaitaiJobView {
   space: string | null
   backend: string
   kind: 'avif' | 'jxl' | 'video' | 'blender'
-  status: 'pending' | 'processing' | 'done' | 'failed'
+  status: 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
   progress: number
   attempts: number
   last_error: string | null
@@ -984,6 +990,8 @@ export interface BaitaiJobView {
   params: Record<string, unknown> | null
   output_path: string | null
   error_log: BaitaiErrorLogEntry[] | null
+  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe not stored. */
+  source_specs: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
 }
 
 export interface BaitaiJobsResponse {

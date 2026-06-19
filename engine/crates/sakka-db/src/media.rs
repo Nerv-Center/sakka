@@ -14,6 +14,7 @@ pub struct MediaRow {
     pub uploaded_by:  Option<i64>,
     pub backend:      String,
     pub is_private:   bool,
+    pub probe_json:   Option<String>,
 }
 
 /// Executor-generic so callers can pass either `&Pool` (the common case) or a
@@ -95,6 +96,17 @@ pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Re
     Ok(())
 }
 
+/// Set the `probe_json` column for a media file identified by canonical filename.
+/// Affects zero rows if the file does not exist (no error).
+pub async fn set_probe_json(pool: &Pool, filename: &str, probe_json: &str) -> Result<()> {
+    sqlx::query(&q("UPDATE media SET probe_json = $1 WHERE filename = $2"))
+        .bind(probe_json)
+        .bind(filename)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
         &q("SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2"),
@@ -152,7 +164,7 @@ pub async fn list_with_usernames(
         .into_iter()
         .map(|(filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private, uploader_name)| {
             MediaRowWithUser {
-                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private },
+                row: MediaRow { filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private, probe_json: None },
                 uploaded_by_name: uploader_name,
             }
         })
@@ -294,6 +306,7 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         };
 
         upsert(pool, &row).await?;
@@ -324,6 +337,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         }
     }
 
@@ -450,6 +464,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         };
         upsert(&pool, &updated).await.unwrap();
 
@@ -488,6 +503,7 @@ mod tests {
                 uploaded_by:  None,
                 backend:      "local".into(),
                 is_private:   false,
+                probe_json:   None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -605,6 +621,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, injection).await.unwrap().expect("must survive");
@@ -625,6 +642,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         };
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, filename).await.unwrap().unwrap();
@@ -646,6 +664,7 @@ mod tests {
                 uploaded_by:  None,
                 backend:      "local".into(),
                 is_private:   false,
+                probe_json:   None,
             };
             upsert(&pool, &row).await.unwrap();
         }
@@ -739,6 +758,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".to_string(),
             is_private,
+            probe_json:   None,
         }
     }
 
@@ -789,4 +809,22 @@ mod tests {
         let found = find(&pool, "doc.pdf").await.unwrap().unwrap();
         assert!(found.is_private, "ON CONFLICT must NOT clobber is_private");
     }
+
+    #[tokio::test]
+    async fn set_probe_json_round_trips() {
+        let pool = init_in_memory().await.unwrap();
+        upsert(&pool, &make_row("video.mp4")).await.unwrap();
+        let probe = r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":60.0}"#;
+        set_probe_json(&pool, "video.mp4", probe).await.unwrap();
+        let found = find(&pool, "video.mp4").await.unwrap().unwrap();
+        assert_eq!(found.probe_json.as_deref(), Some(probe));
+    }
+
+    #[tokio::test]
+    async fn set_probe_json_on_missing_file_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        // Must not error even if the file does not exist.
+        set_probe_json(&pool, "ghost.mp4", "{}").await.unwrap();
+    }
+
 }

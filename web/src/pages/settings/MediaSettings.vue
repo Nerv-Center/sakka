@@ -25,9 +25,18 @@ const convertJxl = ref(false)
 const convertQuality = ref(80)
 const videoThumbnails = ref(true)
 
+// --- Video transcoding settings ---
+const videoNormalize = ref(true)
+const videoOptimize = ref(true)
+const videoCrf = ref(23)
+const videoAv1 = ref(false)
+const videoMaxHeight = ref(0)
+
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   convertWebp.value, convertAvif.value, convertJxl.value,
   convertQuality.value, videoThumbnails.value,
+  videoNormalize.value, videoOptimize.value, videoCrf.value,
+  videoAv1.value, videoMaxHeight.value,
 ])
 
 async function saveConversion() {
@@ -37,6 +46,11 @@ async function saveConversion() {
     media_convert_jxl: convertJxl.value,
     media_convert_quality: convertQuality.value,
     media_convert_video_thumbnails: videoThumbnails.value,
+    media_convert_video_normalize: videoNormalize.value,
+    media_convert_video_optimize: videoOptimize.value,
+    media_convert_video_crf: videoCrf.value,
+    media_convert_video_av1: videoAv1.value,
+    media_convert_video_max_height: videoMaxHeight.value,
   })
   takeSnapshot()
 }
@@ -49,6 +63,11 @@ async function loadConversionSettings() {
   convertJxl.value = rs['media.convert.jxl'] === 'true'
   convertQuality.value = parseInt(rs['media.convert.quality'] ?? '80', 10) || 80
   videoThumbnails.value = (rs['media.convert.video_thumbnails'] ?? 'true') === 'true'
+  videoNormalize.value = (rs['media.convert.video.normalize'] ?? 'true') === 'true'
+  videoOptimize.value = (rs['media.convert.video.optimize'] ?? 'true') === 'true'
+  videoCrf.value = parseInt(rs['media.convert.video.crf'] ?? '23', 10) || 23
+  videoAv1.value = rs['media.convert.video.av1'] === 'true'
+  videoMaxHeight.value = parseInt(rs['media.convert.video.max_height'] ?? '0', 10) || 0
   takeSnapshot()
 }
 
@@ -291,6 +310,61 @@ async function runMigration() {
             <div class="text-xs text-admin-muted">Extract a frame at 1 second as JPEG poster image.</div>
           </div>
           <ToggleSwitch v-model="videoThumbnails" />
+        </div>
+      </SectionCard>
+
+      <!-- Video Transcoding -->
+      <SectionCard title="Video Transcoding">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">
+          Settings for baitai worker video transcoding jobs. Requires <span class="font-mono">ffmpeg</span> on the worker.
+        </p>
+
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-admin-fg">Normalize audio</div>
+              <div class="text-xs text-admin-muted">Apply loudness normalization (EBU R128) to transcoded video.</div>
+            </div>
+            <ToggleSwitch v-model="videoNormalize" />
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-admin-fg">Optimize for streaming</div>
+              <div class="text-xs text-admin-muted">Move moov atom to start of file for fast web playback.</div>
+            </div>
+            <ToggleSwitch v-model="videoOptimize" />
+          </div>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-admin-fg">AV1 codec (advanced)</div>
+              <div class="text-xs text-admin-muted">Use SVT-AV1 instead of H.264. Better compression, slower encoding.</div>
+            </div>
+            <ToggleSwitch v-model="videoAv1" />
+          </div>
+
+          <FormField label="Quality (CRF)" :hint="`CRF ${videoCrf} — lower = better quality, larger file`">
+            <RangeSlider
+              v-model="videoCrf"
+              :min="0"
+              :max="videoAv1 ? 63 : 51"
+              :step="1"
+              :defaultValue="23"
+              :snaps="[18, 23, 28]"
+            />
+          </FormField>
+
+          <FormField label="Max height (px)" hint="Downscale to this height at most. 0 = no downscale.">
+            <input
+              v-model.number="videoMaxHeight"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="0"
+              class="input-base font-mono"
+            >
+          </FormField>
         </div>
       </SectionCard>
 

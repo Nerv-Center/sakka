@@ -49,6 +49,9 @@ pub struct BaitaiJobView {
     /// frontend receives structured data.  `None` if no failures have been
     /// recorded or the stored value cannot be parsed.
     pub error_log: Option<serde_json::Value>,
+    /// Parsed `probe_json` from the media record for video jobs -- codec, resolution,
+    /// fps, duration.  `None` for non-video jobs or when no probe has been stored.
+    pub source_specs: Option<serde_json::Value>,
 }
 // NOTE: deliberately omit claimed_by/quality/raw params_json — internal.
 
@@ -68,6 +71,11 @@ pub struct RetryResponse {
     pub retried: bool,
 }
 
+#[derive(Serialize)]
+pub struct CancelResponse {
+    pub canceled: bool,
+}
+
 /// `GET /api/admin/baitai/jobs[?limit=N]`
 ///
 /// Returns the most-recent jobs (default 100, capped at 500) and a heuristic
@@ -81,6 +89,20 @@ pub async fn list_jobs(
     require_admin(&auth_user)?;
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
     let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
+
+    // Batch-fetch probe_json for video jobs. Collect video filenames, look up
+    // in one query, build a filename->probe_json map for use in the mapping below.
+    let video_filenames: Vec<String> = rows
+        .iter()
+        .filter(|r| r.kind == "video")
+        .map(|r| r.media_filename.clone())
+        .collect();
+    let media_map = if video_filenames.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        sakka_db::media::find_many(&state.pool, &video_filenames).await?
+    };
+
     let jobs = rows
         .into_iter()
         .map(|r| {
@@ -123,6 +145,16 @@ pub async fn list_jobs(
                 .as_deref()
                 .and_then(|s| serde_json::from_str(s).ok());
 
+            // For video jobs, parse probe_json from the batched media map.
+            let source_specs: Option<serde_json::Value> = if r.kind == "video" {
+                media_map
+                    .get(&r.media_filename)
+                    .and_then(|m| m.probe_json.as_deref())
+                    .and_then(|s| serde_json::from_str(s).ok())
+            } else {
+                None
+            };
+
             BaitaiJobView {
                 id: r.id,
                 media_filename: r.media_filename,
@@ -139,6 +171,7 @@ pub async fn list_jobs(
                 params,
                 output_path,
                 error_log,
+                source_specs,
             }
         })
         .collect();
@@ -164,8 +197,8 @@ pub async fn list_jobs(
 /// - Caller must be an instance admin (`require_admin`).
 /// - `media_filename` must end with `.blend` (allow-list extension check).
 /// - `format` must be `"png"` or `"jpeg"` (exhaustive allow-list; a bad value
-///   must never reach `params_json` because `next_job` derives `upload_url` and
-///   `put_variant` derives the filesystem path directly from the stored format).
+///   must never reach `params_json` because `next_job` derives the variant URLs
+///   and `put_variant` derives the filesystem path directly from the stored format).
 /// - `frame` must be ≥ 0.
 /// - The `.blend` file must exist as a known media DB row (→ 404 otherwise).
 #[derive(Deserialize)]
@@ -196,9 +229,9 @@ pub async fn render_job(
     }
     let fmt = req.format.to_lowercase();
     // CRITICAL: exhaustive allow-list. A bad value must never reach params_json
-    // because next_job derives upload_url and put_variant derives the filesystem
-    // path directly from the stored format string — arbitrary values there are
-    // a path-injection vector.
+    // because next_job derives the variant URLs and put_variant derives the
+    // filesystem path directly from the stored format string — arbitrary values
+    // there are a path-injection vector.
     if fmt != "png" && fmt != "jpeg" {
         return Err(ApiError::bad_request("format must be png or jpeg"));
     }
@@ -256,6 +289,30 @@ pub async fn retry_job(
         Err(ApiError::not_found(format!(
             "no failed baitai job with id {id}"
         )))
+    }
+}
+
+/// `POST /api/admin/baitai/jobs/{id}/cancel`
+///
+/// Soft-cancels a `pending` or `processing` job: marks it `canceled` and
+/// clears the claim. A processing job's worker has no inbound channel so it
+/// keeps encoding, but its later `mark_done`/`mark_failed` are guarded
+/// `WHERE status='processing'` and become no-ops — the result is discarded.
+///
+/// Returns `{"canceled": true}` on success; 404 if no pending/processing job
+/// with that id exists (terminal `done`/`failed`/`canceled` and missing ids).
+pub async fn cancel_job(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(id): Path<i64>,
+) -> Result<Json<CancelResponse>, ApiError> {
+    require_admin(&auth_user)?;
+    if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
+        Ok(Json(CancelResponse { canceled: true }))
+    } else {
+        Err(ApiError::not_found(
+            "no pending/processing baitai job with that id",
+        ))
     }
 }
 
@@ -549,6 +606,158 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 
+    // ── POST /api/admin/baitai/jobs/{id}/cancel ────────────────────────────────
+
+    /// Admin cancels a pending job → 200 `{canceled:true}` + row is `canceled`.
+    #[tokio::test]
+    async fn cancel_pending_job_returns_true_and_canceled_status() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/clip.mp4",
+            None,
+            "local",
+            "video",
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let admin_tok = create_session(
+            &state.pool,
+            "admin-cancel",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let app = crate::api::router(state.clone());
+        let resp = app
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/cancel"),
+                Some(&admin_tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            val.get("canceled").and_then(|v| v.as_bool()),
+            Some(true),
+            "canceled must be true"
+        );
+
+        let post = sakka_db::baitai_jobs::get(&state.pool, jid)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(post.status, "canceled", "job must be canceled");
+        assert!(post.claimed_by.is_none(), "claimed_by must be cleared");
+    }
+
+    /// Cancel a `done` job → 404.
+    #[tokio::test]
+    async fn cancel_done_job_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Create an API token owner (claimed_by FK).
+        let hash = crate::api::auth::hash_password("pw").expect("hash");
+        let uid = sakka_db::users::create(
+            &state.pool,
+            "enc-cancel-done",
+            &hash,
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let tok_hash = crate::api::auth::sha256_hex("baitai-raw-tok-cancel-done");
+        let tid = sakka_db::api_tokens::create(
+            &state.pool,
+            uid,
+            "enc-c",
+            &tok_hash,
+            "baitai",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/done.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Drive to done.
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+            .await
+            .unwrap();
+        sakka_db::baitai_jobs::mark_done(&state.pool, jid).await.unwrap();
+
+        let tok = create_session(
+            &state.pool,
+            "admin-cancel-done",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/cancel"),
+                Some(&tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_FOUND,
+            "cancel of a done job must be 404"
+        );
+    }
+
+    /// Non-admin → 403 on cancel.
+    #[tokio::test]
+    async fn cancel_non_admin_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok = create_session(
+            &state.pool,
+            "user-cancel",
+            sakka_db::users::Role::User,
+        )
+        .await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req("/admin/baitai/jobs/1/cancel", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// Unauthenticated → 401 on cancel.
+    #[tokio::test]
+    async fn cancel_unauthenticated_gets_401() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req("/admin/baitai/jobs/1/cancel", None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
     // ── Regression: require_admin is present in handler source ───────────────
 
     #[test]
@@ -759,6 +968,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         })
         .await
         .unwrap();
@@ -949,4 +1159,130 @@ mod tests {
             "no blender job must exist when format validation fails"
         );
     }
+
+    // -- DTO enrichment: source_specs -----------------------------------------------
+
+    /// A video job whose media row has probe_json exposes source_specs.
+    #[tokio::test]
+    async fn list_jobs_video_with_probe_exposes_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Insert a media row and then set probe_json (upsert does not write probe_json).
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "studio/clip.mkv".to_string(),
+            content_type: "video/x-matroska".into(),
+            size:         42,
+            sha256:       "aabbcc".into(),
+            uploaded_at:  1_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+            probe_json:   None,
+        }).await.unwrap();
+        sakka_db::media::set_probe_json(
+            &state.pool,
+            "studio/clip.mkv",
+            r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":123.0}"#,
+        ).await.unwrap();
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "studio/clip.mkv",
+            Some("studio"),
+            "local",
+            "video",
+            0,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+
+        let specs = &job["source_specs"];
+        assert!(!specs.is_null(), "source_specs must be present for a video job with probe_json");
+        assert_eq!(specs["codec"], "h264");
+        assert_eq!(specs["width"], 1920);
+        assert_eq!(specs["height"], 1080);
+    }
+
+    /// A video job whose media row has NO probe_json -> source_specs is null.
+    #[tokio::test]
+    async fn list_jobs_video_without_probe_has_null_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Insert a media row WITHOUT probe_json (the default).
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "blog/video.mp4".to_string(),
+            content_type: "video/mp4".into(),
+            size:         100,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+            probe_json:   None,
+        }).await.unwrap();
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "blog/video.mp4",
+            Some("blog"),
+            "local",
+            "video",
+            0,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe-null", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+        assert!(job["source_specs"].is_null(), "source_specs must be null when no probe_json stored");
+    }
+
+    /// Non-video (avif) job -> source_specs is always null.
+    #[tokio::test]
+    async fn list_jobs_non_video_has_null_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "blog/photo.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe-nv", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+        assert!(job["source_specs"].is_null(), "non-video job must always have null source_specs");
+    }
+
 }
