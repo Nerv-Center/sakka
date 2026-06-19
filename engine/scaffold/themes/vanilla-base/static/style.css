@@ -3715,73 +3715,79 @@ table.sortable th:hover { background: var(--border); }
 /* <<< sakka-hero:focus */
 
 /* >>> sakka-hero:carousel */
-.hero--carousel { border-radius: 14px; overflow: hidden; }
-.carousel-viewport { overflow: hidden; border-radius: 14px; }
-.carousel-track { display: flex; transition: transform .45s cubic-bezier(.16, 1, .3, 1); }
-.carousel-slide {
-    min-width: 100%; position: relative; display: grid;
-    grid-template-columns: 1.55fr 1fr; height: 330px; background: var(--hero-panel);
+/* All rules scoped to .hero--carousel so they don't override the post-body
+   `.sakka-carousel` component (which is fully self-styled above). */
+.hero--carousel { border-radius: 14px; overflow: hidden; border: 1px solid var(--border); }
+.hero--carousel .carousel-viewport { overflow: hidden; border-radius: 14px; }
+.hero--carousel .carousel-track { display: flex; transition: transform .45s cubic-bezier(.16, 1, .3, 1); }
+.hero--carousel .carousel-slide {
+    min-width: 100%; position: relative; display: grid; align-items: stretch;
+    grid-template-columns: 1.55fr 1fr; grid-template-rows: 1fr; height: 330px; background: var(--hero-panel);
 }
-.carousel-slide .item-media { position: relative; overflow: hidden; }
-.carousel-slide .slide-panel { position: relative; background: var(--hero-panel); overflow: hidden; }
-.slide-panel .pshape { position: absolute; color: rgba(255, 255, 255, .9); width: 26px; height: 26px; }
-.ps1 { top: 24px; left: 30px; }
-.ps2 { top: 60px; right: 38px; opacity: .85; }
-.ps3 { bottom: 54px; left: 52px; opacity: .7; }
-.ps4 { bottom: 28px; right: 58px; opacity: .8; }
-.play-btn {
+.hero--carousel .carousel-slide .item-media { position: relative; overflow: hidden; }
+.hero--carousel .carousel-slide .slide-panel { position: relative; background: var(--hero-panel); overflow: hidden; }
+.hero--carousel .slide-panel .pshape { position: absolute; color: rgba(255, 255, 255, .9); width: 26px; height: 26px; }
+.hero--carousel .ps1 { top: 24px; left: 30px; }
+.hero--carousel .ps2 { top: 60px; right: 38px; opacity: .85; }
+.hero--carousel .ps3 { bottom: 54px; left: 52px; opacity: .7; }
+.hero--carousel .ps4 { bottom: 28px; right: 58px; opacity: .8; }
+.hero--carousel .play-btn {
     position: absolute; top: 50%; left: 38%; transform: translate(-50%, -50%);
     width: 66px; height: 66px; border-radius: 50%; border: none; cursor: pointer;
     background: rgba(255, 255, 255, .95); display: grid; place-items: center;
     z-index: 3; box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .6);
 }
-.play-btn svg { width: 24px; height: 24px; color: var(--hero-panel); margin-left: 3px; }
-.slide-caption {
+.hero--carousel .play-btn svg { width: 24px; height: 24px; color: var(--hero-panel); margin-left: 3px; }
+/* The caption is a deliberate light-glass card; its text is paired dark so it
+   stays legible regardless of the theme's --fg. */
+.hero--carousel .slide-caption {
     position: absolute; left: 34%; right: 7%; bottom: 22px; z-index: 3;
     background: rgba(255, 255, 255, .92); backdrop-filter: blur(4px);
     border-radius: 12px; padding: 14px 16px;
     box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .5);
 }
-.slide-caption .item-kicker {
+.hero--carousel .slide-caption .item-kicker {
     position: static; color: var(--accent); background: none;
     padding: 0; margin-bottom: 6px; display: block;
 }
-.slide-caption .item-title {
+.hero--carousel .slide-caption .item-title {
     font-family: var(--font-display); font-weight: 800; font-size: 19px;
-    line-height: 1.12; margin: 0 0 5px;
+    line-height: 1.12; margin: 0 0 5px; color: #16161d;
 }
-.slide-caption .item-summary { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin: 0 0 10px; }
-.slide-caption .item-cta {
+.hero--carousel .slide-caption .item-summary { font-size: 12.5px; line-height: 1.5; color: #4a4a55; margin: 0 0 10px; }
+.hero--carousel .slide-caption .item-cta {
     display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700;
     text-decoration: none; color: #fff; background: var(--hero-panel); padding: 7px 14px;
     border-radius: 999px;
 }
-.slide-caption .item-cta svg { width: 12px; height: 12px; }
-.carousel-prev,
-.carousel-next {
+.hero--carousel .slide-caption .item-cta svg { width: 12px; height: 12px; }
+.hero--carousel .carousel-prev,
+.hero--carousel .carousel-next {
     position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
     width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
-    background: rgba(255, 255, 255, .9); color: var(--fg); display: grid;
+    background: rgba(255, 255, 255, .9); color: var(--hero-panel); display: grid;
     place-items: center; box-shadow: 0 8px 24px -8px rgba(0, 0, 0, .4);
 }
-.carousel-prev { left: 8px; }
-.carousel-next { right: 8px; }
-.carousel-prev svg,
-.carousel-next svg { width: 17px; height: 17px; }
-.carousel-dots {
+.hero--carousel .carousel-prev { left: 8px; }
+.hero--carousel .carousel-next { right: 8px; }
+.hero--carousel .carousel-prev svg,
+.hero--carousel .carousel-next svg { width: 17px; height: 17px; }
+.hero--carousel .carousel-dots {
     display: flex; gap: 7px; justify-content: center; padding: 14px 0 4px;
     position: relative; z-index: 1;
 }
-.carousel-dot {
+.hero--carousel .carousel-dot {
     width: 8px; height: 8px; border-radius: 50%; border: none;
     cursor: pointer; background: #cfcfda; padding: 0;
 }
-.carousel-dot.is-active { background: var(--accent); width: 22px; border-radius: 999px; }
+/* components.js toggles `carousel-dot-active` (not `is-active`). */
+.hero--carousel .carousel-dot-active { background: var(--accent); width: 22px; border-radius: 999px; }
 
 @media (max-width: 880px) {
-    .carousel-slide { grid-template-columns: 1fr; height: auto; }
-    .carousel-slide .slide-panel { height: 110px; }
-    .slide-caption { position: static; margin: 12px; }
+    .hero--carousel .carousel-slide { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
+    .hero--carousel .carousel-slide .item-media { height: 200px; }
+    .hero--carousel .carousel-slide .slide-panel { height: 110px; }
+    .hero--carousel .slide-caption { position: static; margin: 12px; }
     .hero-deco-image { opacity: .4; height: 50%; }
 }
 /* <<< sakka-hero:carousel */
