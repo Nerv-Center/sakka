@@ -43,6 +43,34 @@ pub struct AttemptFailure {
 const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 
+/// For each video that has a completed encode job, whether an AV1 variant exists
+/// (the value); a normalized H.264 MP4 always exists for any returned key, since
+/// a `done` video job guarantees every listed variant was produced and uploaded.
+/// The site builder uses this to emit AV1/MP4 `<source>` elements preferring the
+/// better-compressed variant. The latest job per filename wins, so it reflects
+/// the current encode settings.
+pub async fn video_variant_manifest(
+    pool: &Pool,
+) -> Result<std::collections::HashMap<String, bool>> {
+    let rows = sqlx::query_as::<_, (String, Option<String>)>(&q(
+        "SELECT media_filename, params_json FROM baitai_jobs \
+         WHERE kind = 'video' AND status = 'done' ORDER BY created_at, id",
+    ))
+    .fetch_all(pool)
+    .await?;
+
+    let mut map = std::collections::HashMap::new();
+    for (filename, params_json) in rows {
+        let av1 = params_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+            .and_then(|v| v.get("av1").and_then(|b| b.as_bool()))
+            .unwrap_or(false);
+        map.insert(filename, av1); // newer rows overwrite older
+    }
+    Ok(map)
+}
+
 /// Enqueue a pending job. Returns the new job id.
 pub async fn enqueue(
     pool: &Pool,
@@ -320,6 +348,45 @@ mod tests {
 
     const LEASE: i64 = 600;
     const MAX_ATTEMPTS: i64 = 3;
+
+    /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
+    /// `mark_done` only transitions a `processing` job, so the claim is required.
+    async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
+        let id = enqueue(pool, filename, None, "local", kind, 0, params).await.unwrap();
+        let claimed = claim_next(pool, token, LEASE, &[kind.to_string()]).await.unwrap();
+        assert_eq!(claimed.as_ref().map(|j| j.id), Some(id), "claim should grab the new {kind} job");
+        mark_done(pool, id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn video_variant_manifest_reflects_done_video_jobs() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "vvm").await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"crf":23}"#)).await;
+        enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":false}"#)).await;
+        enqueue_done(&pool, token, "d.png", "avif", None).await;
+        // c.mp4 stays pending (never claimed) → must be excluded.
+        enqueue(&pool, "c.mp4", None, "local", "video", 0, Some(r#"{"av1":true}"#)).await.unwrap();
+
+        let m = video_variant_manifest(&pool).await.unwrap();
+        assert_eq!(m.get("a.mp4"), Some(&true), "av1 video → true: {m:?}");
+        assert_eq!(m.get("b.mp4"), Some(&false), "non-av1 video → false: {m:?}");
+        assert!(!m.contains_key("c.mp4"), "pending video excluded: {m:?}");
+        assert!(!m.contains_key("d.png"), "non-video excluded: {m:?}");
+        assert_eq!(m.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn video_variant_manifest_latest_job_wins() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "vvm2").await;
+        // Re-encoded: first av1=true, then av1=false. The later job (higher id)
+        // wins, reflecting the current encode settings.
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true}"#)).await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
+        let m = video_variant_manifest(&pool).await.unwrap();
+        assert_eq!(m.get("a.mp4"), Some(&false), "latest job wins: {m:?}");
+    }
 
     /// Create a real api_tokens row so claimed_by satisfies the FK constraint.
     /// The baitai_jobs.claimed_by column is REFERENCES api_tokens(id).

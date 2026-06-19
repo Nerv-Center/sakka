@@ -35,6 +35,7 @@ fn main() -> Result<()> {
             None, // No canary in CLI build (no DB access)
             true, // minify
             None, // No preloaded DB data in CLI build (reads TOML)
+            &std::collections::HashMap::new(), // No baitai variant manifest (no DB)
         ),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {

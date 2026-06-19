@@ -39,6 +39,10 @@ pub fn build(
     canary_secret: Option<&str>,
     minify: bool,
     preloaded: Option<&sakka_content::content::graph::PreloadedConfig>,
+    // Map of media filename -> whether an AV1 variant exists, for videos baitai
+    // has encoded. A normalized H.264 MP4 always exists for any entry. Empty for
+    // CLI/watcher builds (no DB); `build_async` fills it from `baitai_jobs`.
+    video_variants: &std::collections::HashMap<String, bool>,
 ) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
@@ -187,6 +191,33 @@ pub fn build(
         graph.set_compiled_html(cid, html);
         for target_cid in targets {
             graph.add_reference(cid, target_cid);
+        }
+    }
+
+    // Video variant pass: rewrite `<video src="…">` to AV1/MP4 `<source>` children
+    // for videos baitai has encoded. Runs every build (not cached) so a rebuild
+    // after an encode finishes picks up new variants; only content with a `<video`
+    // is touched, and each page uses its own space's media base.
+    if !video_variants.is_empty() {
+        let vid_ids: Vec<(ContentId, SpaceId)> = graph
+            .all_content()
+            .into_iter()
+            .filter_map(|(cid, sid, _)| {
+                let html = graph.content(cid).compiled_html.as_ref()?;
+                if html.contains("<video") { Some((cid, sid)) } else { None }
+            })
+            .collect();
+        let rewritten: Vec<_> = vid_ids
+            .par_iter()
+            .filter_map(|&(cid, sid)| {
+                let html = graph.content(cid).compiled_html.as_ref()?;
+                let media_base = space_media_base.get(&sid).unwrap_or(&default_media_base);
+                let out = rewrite_video_variants(html, media_base, video_variants);
+                (out != *html).then_some((cid, out))
+            })
+            .collect();
+        for (cid, html) in rewritten {
+            graph.set_compiled_html(cid, html);
         }
     }
 
@@ -1463,6 +1494,95 @@ fn extract_wikilink_targets(html: &str, graph: &ContentGraph) -> Vec<ContentId> 
     targets
 }
 
+/// Find a `name="value"` attribute inside an opening tag's attribute string.
+/// Returns `(start, end, value)` where `[start, end)` spans `name="value"`
+/// (without leading whitespace). Matches only at a token boundary, so
+/// `data-src=` is not mistaken for `src=`.
+fn attr_span(attrs: &str, name: &str) -> Option<(usize, usize, String)> {
+    let pat = format!("{name}=\"");
+    let bytes = attrs.as_bytes();
+    let mut from = 0;
+    while let Some(rel) = attrs[from..].find(&pat) {
+        let pos = from + rel;
+        let boundary = pos == 0 || bytes[pos - 1].is_ascii_whitespace();
+        if boundary {
+            let val_start = pos + pat.len();
+            if let Some(qrel) = attrs[val_start..].find('"') {
+                let val_end = val_start + qrel;
+                return Some((pos, val_end + 1, attrs[val_start..val_end].to_string()));
+            }
+        }
+        from = pos + pat.len();
+    }
+    None
+}
+
+/// Rewrite content `<video src="{media_base}/{file}">` elements into `<source>`
+/// children preferring AV1, then the normalized H.264 MP4, for videos baitai has
+/// already encoded. `manifest` maps a media filename to whether an AV1 variant
+/// exists; a normalized MP4 always exists for any entry (a *done* video job
+/// guarantees every listed variant was produced and uploaded). Videos with no
+/// completed job — and external/absolute URLs — are left untouched, so they keep
+/// serving the original upload until an encode lands.
+fn rewrite_video_variants(
+    html: &str,
+    media_base: &str,
+    manifest: &std::collections::HashMap<String, bool>,
+) -> String {
+    use sakka_media::convert::video::video_variant_path;
+    let prefix = format!("{}/", media_base.trim_end_matches('/'));
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find("<video") {
+        out.push_str(&rest[..start]);
+        let tag_region = &rest[start..];
+        // The opening tag ends at the first '>'.
+        let Some(gt) = tag_region.find('>') else {
+            out.push_str(tag_region);
+            return out;
+        };
+        let attrs = &tag_region[6..gt]; // between "<video" and ">"
+        let after_open = &tag_region[gt + 1..];
+        // The #media() video element is empty-bodied (`<video …></video>`).
+        let Some(close_rel) = after_open.find("</video>") else {
+            out.push_str(&tag_region[..=gt]);
+            rest = after_open;
+            continue;
+        };
+        let elem_end = gt + 1 + close_rel + "</video>".len();
+        let original = &tag_region[..elem_end];
+
+        let replacement = match attr_span(attrs, "src") {
+            Some((s, e, src))
+                if src.starts_with(&prefix) && manifest.contains_key(&src[prefix.len()..]) =>
+            {
+                let file = &src[prefix.len()..];
+                let av1 = manifest[file];
+                // Drop the src attribute (and one leading space) from the tag.
+                let lead = if s > 0 && attrs.as_bytes()[s - 1] == b' ' { s - 1 } else { s };
+                let kept = format!("{}{}", &attrs[..lead], &attrs[e..]);
+                let mut sources = String::new();
+                if av1 {
+                    sources.push_str(&format!(
+                        "<source src=\"{prefix}{}\" type='video/mp4; codecs=\"av01.0.08M.08\"'>",
+                        video_variant_path(file, "av1"),
+                    ));
+                }
+                sources.push_str(&format!(
+                    "<source src=\"{prefix}{}\" type=\"video/mp4\">",
+                    video_variant_path(file, "mp4"),
+                ));
+                format!("<video{kept}>{sources}</video>")
+            }
+            _ => original.to_string(),
+        };
+        out.push_str(&replacement);
+        rest = &tag_region[elem_end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Async version: loads DB overrides, runs the full build on the blocking
 /// thread pool, then appends component CSS vars to the output style.css.
 pub async fn build_async(
@@ -1611,6 +1731,12 @@ pub async fn build_async(
         PreloadedConfig { spaces, categories, structure_by_theme }
     };
 
+    // Which videos have baitai-encoded variants (filename -> av1 exists). Read
+    // from completed video jobs so the build can prefer AV1 / normalized MP4.
+    let video_variants = sakka_db::baitai_jobs::video_variant_manifest(&pool)
+        .await
+        .unwrap_or_default();
+
     // Run the build on a dedicated thread (not tokio's blocking pool) so
     // preview compilations and other spawn_blocking tasks aren't starved.
     let proj_for_build = project_dir.clone();
@@ -1619,7 +1745,7 @@ pub async fn build_async(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded));
+            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants);
             let _ = tx.send(result);
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
@@ -2249,6 +2375,75 @@ mod tests {
     use super::*;
     use sakka_content::config::SiteConfig;
     use std::fs;
+
+    /// Compile `#media(src)` to the real `<video>`/`<img>` HTML the builder sees.
+    fn media_html(src: &str) -> String {
+        let source = format!("#import \"sakka.typ\": media\n#media(\"{src}\")\n");
+        compile_typst(&source, &[], "", "/media").unwrap()
+    }
+
+    #[test]
+    fn video_variant_rewrite_prefers_av1_then_mp4() {
+        let html = media_html("clip.mp4");
+        let mut manifest = std::collections::HashMap::new();
+        manifest.insert("clip.mp4".to_string(), true); // av1 was produced
+        let out = rewrite_video_variants(&html, "/media", &manifest);
+        assert!(
+            out.contains("<source src=\"/media/.variants/clip.mp4.av1.mp4\" type='video/mp4; codecs=\"av01.0.08M.08\"'>"),
+            "av1 source missing: {out}"
+        );
+        assert!(
+            out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
+            "normalized mp4 source missing: {out}"
+        );
+        assert!(!out.contains("src=\"/media/clip.mp4\""), "original single src must be gone: {out}");
+        assert!(out.contains("controls"), "other <video> attrs must be preserved: {out}");
+        // AV1 must precede MP4 so the browser picks AV1 when it can.
+        let av1_at = out.find("clip.mp4.av1.mp4").unwrap();
+        let mp4_at = out.find(".variants/clip.mp4.mp4\"").unwrap();
+        assert!(av1_at < mp4_at, "av1 <source> must come first: {out}");
+    }
+
+    #[test]
+    fn video_variant_rewrite_mp4_only_when_no_av1() {
+        let html = media_html("clip.mp4");
+        let mut manifest = std::collections::HashMap::new();
+        manifest.insert("clip.mp4".to_string(), false); // only the normalized MP4
+        let out = rewrite_video_variants(&html, "/media", &manifest);
+        assert!(!out.contains("av01"), "no av1 source expected: {out}");
+        assert!(
+            out.contains("<source src=\"/media/.variants/clip.mp4.mp4\" type=\"video/mp4\">"),
+            "normalized mp4 source missing: {out}"
+        );
+        assert!(!out.contains("src=\"/media/clip.mp4\""), "original single src must be gone: {out}");
+    }
+
+    #[test]
+    fn video_variant_rewrite_leaves_unencoded_video_untouched() {
+        let html = media_html("clip.mp4");
+        let out = rewrite_video_variants(&html, "/media", &std::collections::HashMap::new());
+        assert!(out.contains("src=\"/media/clip.mp4\""), "original src must be kept: {out}");
+        assert!(!out.contains("<source"), "no <source> for an unencoded video: {out}");
+    }
+
+    #[test]
+    fn video_variant_rewrite_ignores_external_urls_and_images() {
+        let ext = rewrite_video_variants(
+            &media_html("https://cdn.example.com/clip.mp4"),
+            "/media",
+            &std::collections::HashMap::from([("clip.mp4".to_string(), true)]),
+        );
+        assert!(ext.contains("src=\"https://cdn.example.com/clip.mp4\""), "external URL untouched: {ext}");
+        assert!(!ext.contains("<source"), "no rewrite for external URL: {ext}");
+        // An image is never a <video> and must be left alone.
+        let img = rewrite_video_variants(
+            &media_html("photo.jpg"),
+            "/media",
+            &std::collections::HashMap::from([("photo.jpg".to_string(), true)]),
+        );
+        assert!(img.contains("<img"), "image stays an <img>: {img}");
+        assert!(!img.contains("<source"), "no <source> for an image: {img}");
+    }
 
     #[test]
     fn merge_component_cfg_db_wins_manifest_fills() {
