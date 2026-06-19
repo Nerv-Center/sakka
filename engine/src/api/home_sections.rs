@@ -480,6 +480,16 @@ mod tests {
         assert!(validate_sections(&ok).is_ok());
     }
 
+    #[test]
+    fn home_validate_rejects_out_of_range_hero_limit() {
+        let zero = vec![serde_json::json!({"type":"hero","source":"spaces","limit":0})];
+        assert!(validate_sections(&zero).is_err(), "limit 0 is below the 1..=100 bound");
+        let over = vec![serde_json::json!({"type":"hero","source":"spaces","limit":101})];
+        assert!(validate_sections(&over).is_err(), "limit 101 is above the 1..=100 bound");
+        let ok = vec![serde_json::json!({"type":"hero","source":"spaces","limit":50})];
+        assert!(validate_sections(&ok).is_ok(), "limit 50 is within the 1..=100 bound");
+    }
+
     /// The server-side Portal preview renders the PRODUCTION home template
     /// ("home.html") — "exactly what visitors see". Regression for the preview
     /// rendering a non-existent "test-home.html" and 500ing instead.
