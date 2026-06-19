@@ -3603,4 +3603,133 @@ mod scope_threading_tests {
         assert!(decos["rune"].accepts_image);
         assert!(read_hero_css(dir.path(), "base", "focus").contains(".hero--focus"));
     }
+
+    #[test]
+    fn hero_partial_focus_mode_renders_expected_structure() {
+        use tera::Context;
+        // Verify partials/hero.html is syntactically valid Tera and renders the
+        // expected structural markers for focus mode (focus lead + marquee sidebar).
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme");
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "section_type": "hero",
+            "style": "focus",
+            "mode": "focus",
+            "slots": [],
+            "posts": [
+                {
+                    "url": "/b/tales/post-one/",
+                    "cover": "/media/cover1.jpg",
+                    "title": "First Post Title",
+                    "summary": "Summary of the first post.",
+                    "tags": ["fiction", "shorts"],
+                    "date": "2026-06-01",
+                },
+                {
+                    "url": "/b/tales/post-two/",
+                    "cover": "/media/cover2.jpg",
+                    "title": "Second Post Title",
+                    "summary": "Summary of the second post.",
+                    "tags": ["fantasy"],
+                    "date": "2026-06-05",
+                },
+                {
+                    "url": "/b/tales/post-three/",
+                    "cover": "/media/cover3.jpg",
+                    "title": "Third Post Title",
+                    "summary": "Summary of the third post.",
+                    "tags": ["sci-fi"],
+                    "date": "2026-06-10",
+                },
+            ],
+            "props": {
+                "decorator": "rune",
+            },
+        }));
+        ctx.insert("space", &serde_json::json!({
+            "name": "The Rune Tales",
+            "base_path": "/b/tales",
+            "description": "Stories from the rune world.",
+        }));
+        ctx.insert("categories", &serde_json::json!([
+            { "slug": "fiction", "name": "Fiction" },
+            { "slug": "essays", "name": "Essays" },
+        ]));
+        ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+
+        let html = engine
+            .render("vanilla-base", "partials/hero.html", &ctx)
+            .expect("hero partial renders without template error");
+
+        // Outer decorator frame with the correct variant class.
+        assert!(
+            html.contains("hero-deco--rune"),
+            "decorator class rendered; html snippet: {}",
+            &html[..html.len().min(600)]
+        );
+        // Inner hero variant class.
+        assert!(html.contains("hero--focus"), "hero style class rendered");
+        // Focus mode sidebar: the marquee index element.
+        assert!(html.contains("np-index"), "np-index sidebar rendered in focus mode");
+        // Focus lead article.
+        assert!(html.contains("focus-lead"), "focus-lead article rendered");
+        // No carousel markup in focus mode.
+        assert!(!html.contains("sakka-carousel"), "carousel must not appear in focus mode");
+    }
+
+    #[test]
+    fn hero_partial_carousel_mode_renders_expected_structure() {
+        use tera::Context;
+        // Verify partials/hero.html carousel mode renders carousel-slide elements.
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme");
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "section_type": "hero",
+            "style": "carousel",
+            "mode": "carousel",
+            "slots": [],
+            "posts": [
+                {
+                    "url": "/b/blog/slide-one/",
+                    "cover": "/media/slide1.jpg",
+                    "title": "Slide One",
+                    "summary": "First slide summary.",
+                    "tags": ["news"],
+                    "date": "2026-06-01",
+                },
+                {
+                    "url": "/b/blog/slide-two/",
+                    "cover": "/media/slide2.jpg",
+                    "title": "Slide Two",
+                    "summary": "Second slide summary.",
+                    "tags": ["tech"],
+                    "date": "2026-06-02",
+                },
+            ],
+            "props": {},
+        }));
+        ctx.insert("space", &serde_json::json!({
+            "name": "Sample Blog",
+            "base_path": "/b/blog",
+            "description": "A sample blog.",
+        }));
+        ctx.insert("categories", &serde_json::json!([
+            { "slug": "news", "name": "News" },
+        ]));
+        ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+
+        let html = engine
+            .render("vanilla-base", "partials/hero.html", &ctx)
+            .expect("hero partial carousel renders without template error");
+
+        // Carousel mode: the sakka-carousel hook and slide elements.
+        assert!(html.contains("sakka-carousel"), "sakka-carousel class rendered");
+        assert!(html.contains("carousel-slide"), "carousel-slide articles rendered");
+        // No focus-mode sidebar in carousel mode.
+        assert!(!html.contains("np-index"), "np-index must not appear in carousel mode");
+    }
 }
