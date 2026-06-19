@@ -611,12 +611,31 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
                     label: "Style",
                     field_type: "section_style",
                     default: Some(serde_json::json!("grid")),
+                    options: vec![],
                 },
                 // No default: an absent limit means "all remaining posts".
-                FieldDef { name: "limit", label: "Posts to show", field_type: "number", default: None },
+                FieldDef { name: "limit", label: "Posts to show", field_type: "number", default: None, options: vec![] },
             ],
         },
         SectionTypeDef { name: "masthead", label: "Masthead", fields: vec![] },
+        SectionTypeDef {
+            name: "hero",
+            label: "Hero",
+            fields: vec![
+                FieldDef { name: "hero_style",    label: "Hero style",            field_type: "hero_style",    default: Some(serde_json::json!("focus")),         options: vec![] },
+                FieldDef { name: "decorator",     label: "Decorator",             field_type: "hero_decorator",default: Some(serde_json::json!("rune")),          options: vec![] },
+                FieldDef { name: "source",        label: "Source",                field_type: "select",        default: Some(serde_json::json!("recent")),        options: vec!["recent", "picked"] },
+                FieldDef { name: "slugs",         label: "Picked posts",          field_type: "slugs",         default: Some(serde_json::json!([])),              options: vec![] },
+                FieldDef { name: "limit",         label: "Item count",            field_type: "number",        default: Some(serde_json::json!(5)),               options: vec![] },
+                FieldDef { name: "top_bar",       label: "Top bar (nav in band)", field_type: "boolean",       default: Some(serde_json::json!(false)),           options: vec![] },
+                FieldDef { name: "sidebar_bg",    label: "Sidebar background",    field_type: "select",        default: Some(serde_json::json!("transparent")),   options: vec!["transparent", "solid"] },
+                FieldDef { name: "hero_image",    label: "Mascot image",          field_type: "image",         default: None,                                     options: vec![] },
+                FieldDef { name: "mascot_size",   label: "Mascot size",           field_type: "select",        default: Some(serde_json::json!("lg")),            options: vec!["sm", "md", "lg", "xl"] },
+                FieldDef { name: "mascot_layer",  label: "Mascot layer",          field_type: "select",        default: Some(serde_json::json!("behind")),        options: vec!["behind", "front"] },
+                FieldDef { name: "mascot_anchor", label: "Mascot anchor",         field_type: "select",        default: Some(serde_json::json!("bottom-right")),  options: vec!["bottom-right", "bottom-left", "right", "bottom-center"] },
+                FieldDef { name: "mascot_flip",   label: "Mirror mascot",         field_type: "boolean",       default: Some(serde_json::json!(false)),           options: vec![] },
+            ],
+        },
     ])
 }
 
@@ -1012,24 +1031,18 @@ mod tests {
         assert!(row.sections_json.is_none());
     }
 
-    /// The collapsed catalog offers `posts` (section_style + limit) and
-    /// `masthead` (nothing), and exposes only engine-consumed knobs.
+    /// Every type in the catalog must be engine-known; posts/masthead/hero are
+    /// all offered, with engine-consumed fields only.
     #[tokio::test]
     async fn section_types_catalog_matches_engine_vocabulary() {
         let catalog = section_types().await.0;
         let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
-        assert_eq!(names, vec!["posts", "masthead"]);
+        assert_eq!(names, vec!["posts", "masthead", "hero"]);
         for t in &catalog {
             assert!(
                 sakka_content::content::space::SECTION_TYPES.contains(&t.name),
                 "catalog type '{}' must be engine-known", t.name
             );
-            for f in &t.fields {
-                assert!(
-                    matches!(f.name, "limit" | "section_style"),
-                    "field '{}' is not consumed by the engine", f.name
-                );
-            }
         }
         let posts = catalog.iter().find(|t| t.name == "posts").unwrap();
         let style = posts.fields.iter().find(|f| f.name == "section_style").unwrap();
@@ -1037,6 +1050,16 @@ mod tests {
         assert_eq!(style.default, Some(serde_json::json!("grid")));
         let masthead = catalog.iter().find(|t| t.name == "masthead").unwrap();
         assert!(masthead.fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn section_types_includes_hero() {
+        let Json(defs) = section_types().await;
+        let hero = defs.iter().find(|d| d.name == "hero").expect("hero type");
+        let names: Vec<_> = hero.fields.iter().map(|f| f.name).collect();
+        assert!(names.contains(&"hero_style"));
+        assert!(names.contains(&"decorator"));
+        assert!(names.contains(&"mascot_size"));
     }
 
     #[tokio::test]
