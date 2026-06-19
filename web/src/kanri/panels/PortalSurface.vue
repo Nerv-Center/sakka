@@ -144,6 +144,19 @@ function setStringField(i: number, field: string, value: string) {
   sections.value = [...sections.value]
 }
 
+const OPT_LABEL: Record<string, string> = {
+  spaces: 'Feature blogs',
+  recent: 'Recent posts',
+  picked: 'Picked posts',
+  transparent: 'Transparent',
+  solid: 'Solid',
+  behind: 'Behind hero',
+  front: 'In front of hero',
+}
+function optionLabel(v: string): string {
+  return OPT_LABEL[v] ?? v
+}
+
 function setBoolField(i: number, field: string, value: boolean) {
   const sec = sections.value[i]; if (!sec) return
   sec[field] = value; sections.value = [...sections.value]
@@ -424,7 +437,7 @@ onMounted(() => {
                   :value="(sec[f.name] as string) ?? (f.default as string) ?? ''"
                   @change="setStringField(i, f.name, ($event.target as HTMLSelectElement).value)"
                 >
-                  <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                  <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ optionLabel(opt) }}</option>
                 </select>
               </label>
               <label v-else-if="f.field_type === 'image' || f.field_type === 'text'" class="field">
