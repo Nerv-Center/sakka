@@ -1044,6 +1044,25 @@ mod tests {
                 "catalog type '{}' must be engine-known", t.name
             );
         }
+        // Every field name in the catalog must be one the engine actually consumes.
+        // This guards against typo'd magic strings in section_types() going unnoticed
+        // (the engine reads them via props.get("...") with no compile-time tie).
+        for t in &catalog {
+            for f in &t.fields {
+                assert!(
+                    matches!(
+                        f.name,
+                        "section_style" | "limit"                               // posts
+                        | "hero_style" | "decorator" | "source" | "slugs"       // hero
+                        | "top_bar" | "sidebar_bg" | "hero_image"
+                        | "mascot_size" | "mascot_layer" | "mascot_anchor" | "mascot_flip"
+                    ),
+                    "catalog field '{}' on type '{}' is not engine-consumed",
+                    f.name,
+                    t.name
+                );
+            }
+        }
         let posts = catalog.iter().find(|t| t.name == "posts").unwrap();
         let style = posts.fields.iter().find(|f| f.name == "section_style").unwrap();
         assert_eq!(style.field_type, "section_style");
