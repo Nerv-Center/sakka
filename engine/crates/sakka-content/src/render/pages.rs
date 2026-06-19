@@ -252,6 +252,15 @@ struct HomeSectionView {
     // Card display style for the spaces section ("standard", "editorial", "gallery", "chapter", "minimal")
     #[serde(skip_serializing_if = "String::is_empty")]
     card_style: String,
+    // Catalog hero (style/mode/items/props feed the shared partials/hero.html)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    props: HashMap<String, serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<FeaturedItem>,
 }
 
 #[derive(Serialize)]
@@ -1622,11 +1631,14 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
+    themes_dir: &Path,
+    theme: &str,
 ) -> Vec<HomeSectionView> {
     let sections: Vec<serde_json::Value> = serde_json::from_str(sections_json)
         .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
 
     let all_posts = all_public_posts(graph);
+    let hero_catalog = build_hero_catalog(themes_dir, theme);
 
     sections
         .into_iter()
@@ -1638,22 +1650,27 @@ fn resolve_home_sections(
             let sticky = sec.get("sticky").and_then(|v| v.as_bool()).unwrap_or(false);
             let sticky_height = sec.get("sticky_height").and_then(|v| v.as_str()).map(String::from);
             match section_type.as_str() {
-                "hero" => Some(HomeSectionView {
-                    section_type,
-                    title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
-                    subtitle: sec.get("subtitle").and_then(|v| v.as_str()).map(String::from),
-                    cta_text: sec.get("cta_text").and_then(|v| v.as_str()).map(String::from),
-                    cta_url: sec.get("cta_url").and_then(|v| v.as_str()).map(String::from),
-                    bg_image: sec.get("bg_image").and_then(|v| v.as_str()).map(String::from),
-                    bg_color,
-                    full_bleed,
-                    sticky,
-                    sticky_height: sticky_height.clone(),
-                    body: None,
-                    posts: vec![],
-                    spaces: vec![],
-                    card_style: String::new(),
-                }),
+                "hero" => {
+                    let requested = sec.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+                    let (style, mode, _slots) = match resolve_hero(requested, &hero_catalog) {
+                        Some((s, m, sl)) => (Some(s), Some(m), sl),
+                        None => (None, None, vec![]),
+                    };
+                    let source = sec.get("source").and_then(|v| v.as_str()).unwrap_or("spaces");
+                    let limit = sec.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
+                    let items = home_hero_feed(graph, source, limit);
+                    let props = sec.as_object()
+                        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                        .unwrap_or_default();
+                    Some(HomeSectionView {
+                        section_type,
+                        title: None, subtitle: None, cta_text: None, cta_url: None,
+                        bg_image: None, bg_color, full_bleed, sticky,
+                        sticky_height: sticky_height.clone(),
+                        body: None, posts: vec![], spaces: vec![], card_style: String::new(),
+                        style, mode, props, items,
+                    })
+                }
                 "recent_posts" => {
                     let count = sec.get("count")
                         .and_then(|v| v.as_u64())
@@ -1692,6 +1709,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
                 "featured_posts" => {
@@ -1722,6 +1740,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
                 "spaces" => Some(HomeSectionView {
@@ -1743,6 +1762,7 @@ fn resolve_home_sections(
                         .filter(|s| crate::content::space::CARD_STYLES.contains(s))
                         .unwrap_or("standard")
                         .to_string(),
+                    style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 "text" => Some(HomeSectionView {
                     section_type,
@@ -1759,6 +1779,7 @@ fn resolve_home_sections(
                     posts: vec![],
                     spaces: vec![],
                     card_style: String::new(),
+                    style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 _ => None,
             }
@@ -1780,7 +1801,7 @@ pub fn render_home(
     insert_site_scoped(&mut ctx, graph, theme, "homepage");
     insert_nav(&mut ctx, graph);
 
-    let sections = resolve_home_sections(graph, sections_json);
+    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme);
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
     ctx.insert("spaces", &build_spaces_list(graph));
@@ -1793,6 +1814,10 @@ pub fn render_home(
     // The cascade root: a section with no card_style falls back to the theme's
     // declared default (home_spaces resolves it).
     ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    // The shared hero partial reads `space.name` (brand) + `categories` (band nav).
+    // The home has neither, so provide the site as the brand and no category nav.
+    ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
     engine.render(theme, "home.html", &ctx)
 }
 
@@ -4069,6 +4094,19 @@ mod scope_threading_tests {
             rune_css.contains(".hero-deco--rune"),
             "sakka-hero-deco:rune block must contain .hero-deco--rune",
         );
+    }
+
+    #[test]
+    fn render_home_renders_catalog_hero_for_spaces_source() {
+        // Wires the catalog-driven hero arm: resolve_home_sections now calls
+        // resolve_hero + home_hero_feed (no longer dead_code) and the home
+        // includes partials/hero.html (not the retired home_hero.html).
+        let graph = build_test_graph();
+        let sections = r#"[{"type":"hero","hero_style":"focus","decorator":"rune","source":"spaces","limit":5}]"#;
+        let html = render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+            .expect("home renders with catalog hero");
+        assert!(html.contains("hero-stage"), "home must render the catalog hero shell");
+        assert!(html.contains("hero--focus"), "focus hero style hook present");
     }
 
     #[test]
