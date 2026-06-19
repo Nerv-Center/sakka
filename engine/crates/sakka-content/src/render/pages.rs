@@ -1207,7 +1207,7 @@ fn wrap_preview_page(
 <style>{style_css}</style>\
 <style>{anim_css}</style>\
 <style>{extra_css}</style>\
-<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
+<style>html,body{{margin:0;background:var(--bg,#f6f7f9)}}body{{padding:16px;box-sizing:border-box}}\
 .space-grid{{display:block;width:100%}}</style></head><body>\
 <svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
 <filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
