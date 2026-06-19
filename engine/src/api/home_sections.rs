@@ -41,18 +41,24 @@ fn layout_fields() -> Vec<FieldDef> {
 
 fn section_type_defs() -> Vec<SectionTypeDef> {
     vec![
-        // NOTE: this HOME `hero` (title/subtitle/cta typed block) is distinct from
-        // the SPACE `hero` in `api::spaces::section_types` (the catalog-driven
-        // decorator×hero banner). Separate registries + validators.
+        // The catalog-driven decorator×hero banner — the SAME shape as the space
+        // hero (api::spaces::section_types), but with home content sources
+        // (feature blogs / latest articles across blogs) and no picked-by-slug.
         SectionTypeDef {
             name: "hero",
-            label: "Hero Banner",
+            label: "Hero",
             fields: vec![
-                FieldDef { name: "title",    label: "Title",       field_type: "text",  default: None, options: vec![] },
-                FieldDef { name: "subtitle", label: "Subtitle",    field_type: "text",  default: None, options: vec![] },
-                FieldDef { name: "cta_text", label: "Button Text", field_type: "text",  default: None, options: vec![] },
-                FieldDef { name: "cta_url",  label: "Button URL",  field_type: "text",  default: None, options: vec![] },
-                FieldDef { name: "bg_image", label: "Background Image", field_type: "image", default: None, options: vec![] },
+                FieldDef { name: "hero_style",    label: "Hero style",            field_type: "hero_style",    default: Some(serde_json::json!("focus")),         options: vec![] },
+                FieldDef { name: "decorator",     label: "Decorator",             field_type: "hero_decorator",default: Some(serde_json::json!("rune")),          options: vec![] },
+                FieldDef { name: "source",        label: "Content",               field_type: "select",        default: Some(serde_json::json!("spaces")),        options: vec!["spaces", "recent"] },
+                FieldDef { name: "limit",         label: "Item count",            field_type: "number",        default: Some(serde_json::json!(5)),               options: vec![] },
+                FieldDef { name: "top_bar",       label: "Top bar (nav in band)", field_type: "boolean",       default: Some(serde_json::json!(false)),           options: vec![] },
+                FieldDef { name: "sidebar_bg",    label: "Sidebar background",    field_type: "select",        default: Some(serde_json::json!("transparent")),   options: vec!["transparent", "solid"] },
+                FieldDef { name: "hero_image",    label: "Mascot image",          field_type: "image",         default: None,                                     options: vec![] },
+                FieldDef { name: "mascot_size",   label: "Mascot size",           field_type: "select",        default: Some(serde_json::json!("lg")),            options: vec!["sm", "md", "lg", "xl"] },
+                FieldDef { name: "mascot_layer",  label: "Mascot layer",          field_type: "select",        default: Some(serde_json::json!("behind")),        options: vec!["behind", "front"] },
+                FieldDef { name: "mascot_anchor", label: "Mascot anchor",         field_type: "select",        default: Some(serde_json::json!("bottom-right")),  options: vec!["bottom-right", "bottom-left", "right", "bottom-center"] },
+                FieldDef { name: "mascot_flip",   label: "Mirror mascot",         field_type: "boolean",       default: Some(serde_json::json!(false)),           options: vec![] },
             ],
         },
         SectionTypeDef {
@@ -147,6 +153,28 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             return Err(ApiError::bad_request(
                 format!("Unknown section type '{}' at index {}", sec_type, i)
             ));
+        }
+        if sec_type == "hero" {
+            let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
+                match sec.get(key).and_then(|v| v.as_str()) {
+                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(
+                        format!("Section {i}: '{key}' must be one of {allowed:?}")
+                    )),
+                    _ => Ok(()),
+                }
+            };
+            str_enum("source", &["spaces", "recent"])?;
+            str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
+            str_enum("mascot_layer", &["behind", "front"])?;
+            str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
+            str_enum("sidebar_bg", &["transparent", "solid"])?;
+            if let Some(limit) = sec.get("limit") {
+                let n = limit.as_i64().ok_or_else(|| ApiError::bad_request(
+                    format!("Section {i}: 'limit' must be an integer")))?;
+                if !(1..=100).contains(&n) {
+                    return Err(ApiError::bad_request(format!("Section {i}: 'limit' must be between 1 and 100")));
+                }
+            }
         }
     }
     Ok(())
@@ -426,6 +454,30 @@ mod tests {
             }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn home_hero_type_def_exposes_catalog_fields() {
+        let defs = section_type_defs();
+        let hero = defs.iter().find(|d| d.name == "hero").expect("hero type");
+        let names: Vec<&str> = hero.fields.iter().map(|f| f.name).collect();
+        assert!(names.contains(&"hero_style"));
+        assert!(names.contains(&"decorator"));
+        assert!(names.contains(&"source"));
+        assert!(names.contains(&"mascot_size"));
+        assert!(!names.contains(&"slugs"), "home hero has no picked-by-slug source");
+        let source = hero.fields.iter().find(|f| f.name == "source").unwrap();
+        assert_eq!(source.options, vec!["spaces", "recent"]);
+    }
+
+    #[test]
+    fn home_validate_rejects_bad_hero_source_and_mascot() {
+        let bad_source = vec![serde_json::json!({"type":"hero","source":"picked"})];
+        assert!(validate_sections(&bad_source).is_err(), "picked is not a home source");
+        let bad_mascot = vec![serde_json::json!({"type":"hero","mascot_size":"huge"})];
+        assert!(validate_sections(&bad_mascot).is_err());
+        let ok = vec![serde_json::json!({"type":"hero","source":"recent","mascot_size":"xl","sidebar_bg":"solid"})];
+        assert!(validate_sections(&ok).is_ok());
     }
 
     /// The server-side Portal preview renders the PRODUCTION home template
