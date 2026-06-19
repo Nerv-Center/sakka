@@ -57,6 +57,134 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
     }
 }
 
+/// Load video transcoding settings from DB, falling back to documented defaults:
+/// normalize=true, optimize=true, crf=23, av1=false, max_height=0.
+async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
+    use sakka_db::settings as s;
+
+    let bool_setting = |v: Option<String>, default: bool| -> bool {
+        v.map(|s| s == "true").unwrap_or(default)
+    };
+
+    let crf_raw = s::get(pool, s::MEDIA_CONVERT_VIDEO_CRF).await.ok().flatten()
+        .and_then(|v| v.parse::<u8>().ok())
+        .unwrap_or(23);
+
+    let max_height = s::get(pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT).await.ok().flatten()
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(0);
+
+    let av1 = bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_AV1).await.ok().flatten(), false);
+    // Codec-aware CRF clamp: libx264 max = 51, SVT-AV1 max = 63.
+    // An out-of-range stored value is silently clamped here so encoding never fails.
+    let crf = crf_raw.min(if av1 { 63 } else { 51 });
+
+    baitai_types::VideoParams {
+        normalize:  bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE).await.ok().flatten(), true),
+        optimize:   bool_setting(s::get(pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE).await.ok().flatten(), true),
+        crf,
+        av1,
+        max_height,
+    }
+}
+
+/// Decide which heavy variants to enqueue for an image upload, given the
+/// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
+/// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
+fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str, i64)> {
+    let mut jobs = Vec::new();
+    if config.avif_enabled {
+        jobs.push(("avif", config.avif_quality as i64));
+    }
+    if config.jxl_enabled {
+        // ConvertConfig has a single shared quality (avif_quality); JXL ignores quality in v1,
+        // so this is a uniform placeholder.
+        jobs.push(("jxl", config.avif_quality as i64));
+    }
+    jobs
+}
+
+#[cfg(test)]
+mod enqueue_policy_tests {
+    use super::*;
+
+    #[test]
+    fn video_params_snapshot_serializes() {
+        let p = baitai_types::VideoParams {
+            normalize: true,
+            optimize: true,
+            crf: 23,
+            av1: false,
+            max_height: 1080,
+        };
+        let s = serde_json::to_string(&p).unwrap();
+        assert!(s.contains("\"crf\":23"), "snapshot must contain crf: got {s}");
+        assert!(s.contains("\"max_height\":1080"), "snapshot must contain max_height: got {s}");
+    }
+
+    fn cfg(avif: bool, jxl: bool) -> media::convert::ConvertConfig {
+        media::convert::ConvertConfig {
+            webp_enabled: true,
+            webp_quality: 80.0,
+            avif_enabled: avif,
+            avif_quality: 80,
+            jxl_enabled: jxl,
+            generate_video_thumbnails: true,
+        }
+    }
+
+    #[test]
+    fn webp_is_never_enqueued() {
+        // Even with everything on, the list contains only avif/jxl.
+        let jobs = jobs_to_enqueue(&cfg(true, true));
+        assert_eq!(jobs, vec![("avif", 80), ("jxl", 80)]);
+        assert!(!jobs.iter().any(|(k, _)| *k == "webp"));
+    }
+
+    #[test]
+    fn nothing_enqueued_when_heavy_formats_disabled() {
+        assert!(jobs_to_enqueue(&cfg(false, false)).is_empty());
+    }
+
+    #[test]
+    fn only_enabled_formats_enqueue() {
+        assert_eq!(jobs_to_enqueue(&cfg(true, false)), vec![("avif", 80)]);
+        assert_eq!(jobs_to_enqueue(&cfg(false, true)), vec![("jxl", 80)]);
+    }
+
+    // --- CRF clamp ---
+
+    /// H.264 (av1=false): an out-of-range CRF stored as 200 must clamp to 51.
+    #[tokio::test]
+    async fn crf_clamp_h264_out_of_range() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 51, "H.264 CRF must clamp to 51 max; got {}", p.crf);
+    }
+
+    /// AV1 (av1=true): an out-of-range CRF stored as 200 must clamp to 63.
+    #[tokio::test]
+    async fn crf_clamp_av1_out_of_range() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "true").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 63, "AV1 CRF must clamp to 63 max; got {}", p.crf);
+    }
+
+    /// In-range values pass through unchanged.
+    #[tokio::test]
+    async fn crf_in_range_passes_through() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "28").await.unwrap();
+        sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
+        let p = load_video_params(&pool).await;
+        assert_eq!(p.crf, 28, "In-range CRF must not be modified; got {}", p.crf);
+    }
+}
+
 /// Derive the default `is_private` flag for a newly-uploaded file from the
 /// home space's `visibility`.
 ///
@@ -475,6 +603,7 @@ pub async fn upload(
                 uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
                 backend:      target_backend.to_string(),
                 is_private,
+                probe_json: None,
             },
         ).await {
             eprintln!("DB media upsert failed: {}", e);
@@ -486,37 +615,56 @@ pub async fn upload(
             Some("media"), Some(&scoped_name), None, None,
         ).await;
 
-        // Generate optimized image variants in the background.
-        // CPU-bound conversion runs in spawn_blocking; async uploads run
-        // in a separate tokio task. Semaphore caps concurrency to avoid
-        // exhausting the blocking thread pool under upload bursts.
+        // WebP stays inline (fast, libwebp, no external CLI) so every image gets
+        // an immediate optimized variant. AVIF/JXL are offloaded to the
+        // standalone baitai worker via the job queue — the main process
+        // never spends CPU on them. No worker connected → those jobs simply wait.
         if media::convert::is_image_convertible(&scoped_name) {
-            let backend = media_backend.clone();
-            let name = scoped_name.clone();
-            let source = data.to_vec();
-            let config = load_convert_config(&state.pool).await;
-            let sem = state.conversion_semaphore.clone();
-            tokio::spawn(async move {
-                let Ok(_permit) = sem.acquire().await else { return };
-                let name2 = name.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    media::convert::generate_image_variants(&source, &config)
-                }).await;
-                let Ok(variants) = result else { return };
-                let paths = media::convert::image_variant_paths(&name2);
-                let uploads: [(Option<Vec<u8>>, String, &str); 3] = [
-                    (variants.webp, paths.webp, "image/webp"),
-                    (variants.avif, paths.avif, "image/avif"),
-                    (variants.jxl,  paths.jxl,  "image/jxl"),
-                ];
-                for (bytes, path, ct) in uploads {
-                    if let Some(data) = bytes {
-                        if let Err(e) = backend.upload(&path, &data, ct).await {
-                            eprintln!("{ct} variant for '{name2}' failed: {e}");
+            let full_config = load_convert_config(&state.pool).await;
+
+            if full_config.webp_enabled {
+                let backend = media_backend.clone();
+                let name = scoped_name.clone();
+                let source = data.to_vec();
+                let webp_only = media::convert::ConvertConfig {
+                    avif_enabled: false,
+                    jxl_enabled: false,
+                    ..full_config.clone()
+                };
+                let sem = state.conversion_semaphore.clone();
+                tokio::spawn(async move {
+                    let Ok(_permit) = sem.acquire().await else { return };
+                    let name2 = name.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        media::convert::generate_image_variants(&source, &webp_only)
+                    })
+                    .await;
+                    if let Ok(variants) = result
+                        && let Some(webp) = variants.webp {
+                            let path = media::convert::image_variant_paths(&name2).webp;
+                            if let Err(e) = backend.upload(&path, &webp, "image/webp").await {
+                                eprintln!("webp variant for '{name2}' failed: {e}");
+                            }
                         }
-                    }
+                });
+            }
+
+            let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
+            for (kind, quality) in jobs_to_enqueue(&full_config) {
+                if let Err(e) = sakka_db::baitai_jobs::enqueue(
+                    &state.pool,
+                    &scoped_name,
+                    space.as_deref(),
+                    target_backend,
+                    kind,
+                    quality,
+                    None,
+                )
+                .await
+                {
+                    eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}");
                 }
-            });
+            }
         }
 
         // Generate video thumbnail in the background (same semaphore).
@@ -537,6 +685,49 @@ pub async fn upload(
                         let thumb_path = media::convert::video::thumbnail_path(&name2);
                         if let Err(e) = backend.upload(&thumb_path, &thumb, "image/jpeg").await {
                             eprintln!("Video thumbnail for '{name2}' failed: {e}");
+                        }
+                    }
+                });
+            }
+
+            // Enqueue a video transcode job when any transcoding flag is on.
+            // The sanitized `scoped_name` (same as the image enqueue uses) is
+            // the canonical filename; params are snapshotted at enqueue time so
+            // the worker has a stable spec even if settings change mid-flight.
+            let v = load_video_params(&state.pool).await;
+            if v.normalize || v.optimize || v.av1 {
+                let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
+                let params = serde_json::to_string(&v).ok();
+                if let Err(e) = sakka_db::baitai_jobs::enqueue(
+                    &state.pool,
+                    &scoped_name,
+                    space.as_deref(),
+                    target_backend,
+                    "video",
+                    0,
+                    params.as_deref(),
+                ).await {
+                    eprintln!("enqueue video job for '{scoped_name}' failed: {e}");
+                }
+            }
+
+            // Probe video source specs and store on the media row (best-effort).
+            {
+                let pool2 = state.pool.clone();
+                let name2 = scoped_name.clone();
+                let source2 = data.to_vec();
+                let sem = state.conversion_semaphore.clone();
+                tokio::spawn(async move {
+                    let Ok(_permit) = sem.acquire().await else { return };
+                    let name3 = name2.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        sakka_media::convert::video::probe(&source2, &name3)
+                    }).await;
+                    if let Ok(Some(p)) = result {
+                        if let Ok(json) = serde_json::to_string(&p) {
+                            if let Err(e) = sakka_db::media::set_probe_json(&pool2, &name2, &json).await {
+                                eprintln!("probe_json set for '{name2}' failed: {e}");
+                            }
                         }
                     }
                 });
@@ -1043,6 +1234,7 @@ mod tests {
             uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
             backend:      "local".into(),
             is_private,
+            probe_json:   None,
         }).await
     }
 
@@ -1150,6 +1342,7 @@ mod tests {
             filename: "blog/photo.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: Some(user_id), backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let auth = crate::api::auth::AuthUser {
@@ -1175,6 +1368,7 @@ mod tests {
             filename: "test.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: None, backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let anon = crate::api::auth::AuthUser {
@@ -1224,6 +1418,7 @@ mod tests {
             filename: "blog/photo.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: Some(alice_id), backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let bob_auth = crate::api::auth::AuthUser {
@@ -1305,6 +1500,7 @@ mod tests {
             uploaded_by,
             backend:      "local".into(),
             is_private,
+            probe_json:   None,
         }).await.unwrap();
         // Persist the visibility flag — upsert preserves it on conflict,
         // but on the first insert this is the source of truth.

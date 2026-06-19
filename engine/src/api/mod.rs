@@ -82,6 +82,18 @@ mod rate_limit_burst_tests {
     }
 }
 
+#[cfg(test)]
+mod token_scope_tests {
+    use super::token_authenticates_user_routes;
+
+    #[test]
+    fn only_user_scope_authenticates_user_routes() {
+        assert!(token_authenticates_user_routes("user"));
+        assert!(!token_authenticates_user_routes("baitai"));
+        assert!(!token_authenticates_user_routes("anything-else"));
+    }
+}
+
 pub mod access;
 pub mod addons;
 pub mod api_tokens_handler;
@@ -114,6 +126,8 @@ pub mod pages_handler;
 pub mod remix_handler;
 pub mod media;
 pub mod media_config;
+pub mod baitai_handler;
+pub mod baitai_admin_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -247,11 +261,19 @@ async fn rate_limit_middleware(
     next.run(req).await
 }
 
-fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
+pub(super) fn bearer_token(req: &axum::http::Request<axum::body::Body>) -> Option<&str> {
     req.headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+/// Whether a personal API token of the given scope may authenticate ordinary
+/// (user/session) routes. Only `"user"`-scoped tokens carry the owner's full
+/// privilege; machine scopes (e.g. `"baitai"`) are valid ONLY on their own
+/// sub-router and must not impersonate the owner elsewhere.
+fn token_authenticates_user_routes(scope: &str) -> bool {
+    scope == "user"
 }
 
 /// Extract session token from the `sakka_session` cookie.
@@ -351,6 +373,7 @@ async fn auth_middleware(
     {
         let hash = auth::sha256_hex(token);
         if let Ok(Some(tok)) = sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await
+            && token_authenticates_user_routes(&tok.scope)
             && let Ok(Some(user)) = sakka_db::users::find_by_id(&state.pool, tok.user_id).await {
                 let pool = state.pool.clone();
                 tokio::spawn(async move {
@@ -740,6 +763,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/git-remotes/{codename}",      axum::routing::put(git_remotes_handler::update).delete(git_remotes_handler::delete))
         .route("/admin/git-remotes/{codename}/sync", post(git_remotes_handler::sync))
         .route("/admin/stats",                  get(stats::get_stats))
+        .route("/admin/baitai/jobs",             get(baitai_admin_handler::list_jobs))
+        .route("/admin/baitai/jobs/{id}/retry",  post(baitai_admin_handler::retry_job))
+        .route("/admin/baitai/jobs/{id}/cancel", post(baitai_admin_handler::cancel_job))
+        .route("/admin/baitai/render",           post(baitai_admin_handler::render_job))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
@@ -847,6 +874,7 @@ pub fn router(state: ApiState) -> Router {
 
     public
         .merge(protected)
+        .merge(baitai_handler::baitai_routes(state.clone()))
         // Unknown paths and wrong-method requests both return the same 401 as
         // missing-token requests on protected routes. Without this, an attacker
         // can probe `/api/admin/foo` (returns 401 from the auth middleware on

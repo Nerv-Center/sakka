@@ -62,7 +62,7 @@ pub struct SettingsResponse {
     pub runtime_settings: std::collections::HashMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct UpdateSettings {
     // Mutable site settings (stored in DB)
     pub title: Option<String>,
@@ -119,12 +119,18 @@ pub struct UpdateSettings {
     pub geoip_allowed_countries: Option<String>,
     // Security — MAC config (JSON, stored in DB)
     pub mac_config: Option<String>,
-    // Media conversion
+    // Media conversion — image
     pub media_convert_webp: Option<bool>,
     pub media_convert_avif: Option<bool>,
     pub media_convert_jxl: Option<bool>,
     pub media_convert_quality: Option<u8>,
     pub media_convert_video_thumbnails: Option<bool>,
+    // Media conversion — video transcoding
+    pub media_convert_video_normalize: Option<bool>,
+    pub media_convert_video_optimize: Option<bool>,
+    pub media_convert_video_crf: Option<u8>,
+    pub media_convert_video_av1: Option<bool>,
+    pub media_convert_video_max_height: Option<u32>,
 }
 
 pub async fn get_settings(
@@ -383,6 +389,21 @@ pub async fn update_settings(
     }
     if let Some(v) = payload.media_convert_video_thumbnails {
         s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_video_normalize {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_video_optimize {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_video_crf {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_CRF, &v.to_string()).await?;
+    }
+    if let Some(v) = payload.media_convert_video_av1 {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_AV1, if v { "true" } else { "false" }).await?;
+    }
+    if let Some(v) = payload.media_convert_video_max_height {
+        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT, &v.to_string()).await?;
     }
 
     let _ = sakka_db::audit::log(
@@ -721,5 +742,116 @@ base_url = "http://localhost"
         );
         assert!(!resp.0.runtime_settings.contains_key("security.abuseipdb_key"),
             "secrets stay stripped even in dev mode");
+    }
+}
+
+// ── update_settings: video transcoding fields round-trip ─────────────
+//
+// Verify that PUTting the five media.convert.video.* fields persists them
+// and that GET /settings reflects them back via runtime_settings.
+
+#[cfg(test)]
+mod video_transcoding_settings_tests {
+    use super::*;
+    use axum::http::HeaderMap;
+    use crate::api::auth::AuthUser;
+
+    fn admin_auth() -> AuthUser {
+        AuthUser { id: 1, username: "admin".to_string(), role: "admin".to_string() }
+    }
+
+    async fn admin_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let state = crate::api::posts::tests::make_state(tmp).await;
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+        state
+    }
+
+    #[tokio::test]
+    async fn video_fields_persist_and_round_trip() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        // PUT the five video transcoding fields
+        update_settings(
+            axum::extract::State(state.clone()),
+            Extension(admin_auth()),
+            Json(UpdateSettings {
+                media_convert_video_normalize: Some(false),
+                media_convert_video_optimize: Some(false),
+                media_convert_video_crf: Some(28),
+                media_convert_video_av1: Some(true),
+                media_convert_video_max_height: Some(720),
+                ..Default::default()
+            }),
+        ).await.unwrap();
+
+        // GET reflects them via runtime_settings
+        let resp = get_settings(
+            axum::extract::State(state.clone()),
+            {
+                // Build an admin bearer to get the full runtime_settings map
+                let user_id = sakka_db::users::create(
+                    &state.pool, "rt-admin",
+                    "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                    sakka_db::users::Role::Admin,
+                ).await.unwrap();
+                let token = "rt-admin-token";
+                sakka_db::sessions::create(&state.pool, token, user_id, 3600).await.unwrap();
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {token}").parse().unwrap(),
+                );
+                headers
+            },
+        ).await.unwrap();
+
+        let rs = &resp.0.runtime_settings;
+        assert_eq!(rs.get("media.convert.video.normalize").map(String::as_str), Some("false"),
+            "normalize=false must persist");
+        assert_eq!(rs.get("media.convert.video.optimize").map(String::as_str), Some("false"),
+            "optimize=false must persist");
+        assert_eq!(rs.get("media.convert.video.crf").map(String::as_str), Some("28"),
+            "crf=28 must persist");
+        assert_eq!(rs.get("media.convert.video.av1").map(String::as_str), Some("true"),
+            "av1=true must persist");
+        assert_eq!(rs.get("media.convert.video.max_height").map(String::as_str), Some("720"),
+            "max_height=720 must persist");
+    }
+
+    #[tokio::test]
+    async fn video_fields_absent_from_payload_are_not_overwritten() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        // First PUT: set crf=18
+        update_settings(
+            axum::extract::State(state.clone()),
+            Extension(admin_auth()),
+            Json(UpdateSettings {
+                media_convert_video_crf: Some(18),
+                ..Default::default()
+            }),
+        ).await.unwrap();
+
+        // Second PUT: change only av1 — crf must stay 18
+        update_settings(
+            axum::extract::State(state.clone()),
+            Extension(admin_auth()),
+            Json(UpdateSettings {
+                media_convert_video_av1: Some(true),
+                ..Default::default()
+            }),
+        ).await.unwrap();
+
+        let crf = sakka_db::settings::get(&state.pool, "media.convert.video.crf")
+            .await.unwrap();
+        assert_eq!(crf.as_deref(), Some("18"), "crf must not be overwritten by an unrelated PUT");
     }
 }

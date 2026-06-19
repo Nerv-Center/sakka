@@ -226,6 +226,19 @@ export const atoms: Atom[] = [
       admin: () => import('@/pages/AuditPage.vue'),
     },
   },
+  {
+    id: 'baitai',
+    label: 'nav.baitai',
+    icon: 'i-carbon-task',
+    category: 'configure',
+    requiredRole: 'admin',
+    // Owns its own scroll: the dockable detail panel requires flex layout that
+    // the shell scroll would collapse.
+    ownScroll: true,
+    views: {
+      admin: () => import('@/pages/BaitaiPage.vue'),
+    },
+  },
 ]
 
 /** Look up an atom by its ID. Returns undefined if not found. */

@@ -123,6 +123,55 @@ pub fn scoped_prefix(name: &str) -> Option<&str> {
     }
 }
 
+/// Check if a filename is a variant path produced by the convert pipeline.
+///
+/// Two forms are accepted:
+/// - `.variants/{name}.{ext}` — flat (no space scope)
+/// - `{space}/.variants/{name}.{ext}` — space-scoped
+///
+/// In both cases the final filename component must be non-empty, must not
+/// contain slashes or backslashes, and must not itself start with `.` (so
+/// `.variants/.hidden` is rejected). The space prefix, when present, must
+/// be a valid slug (same rules as `is_scoped_path`). No path traversal is
+/// possible because `..` or absolute components would require a segment
+/// starting with `.` followed by something, and `.variants` is the only
+/// `.`-prefixed segment we accept.
+pub fn is_variant_path(name: &str) -> bool {
+    use crate::convert::VARIANTS_DIR; // ".variants"
+
+    // Flat: ".variants/{filename}"
+    if let Some(rest) = name.strip_prefix(&format!("{}/", VARIANTS_DIR)) {
+        // rest must be a simple non-empty filename
+        return !rest.is_empty()
+            && !rest.contains('/')
+            && !rest.contains('\\')
+            && !rest.contains('\0')
+            && !rest.starts_with('.');
+    }
+
+    // Scoped: "{space}/.variants/{filename}"
+    // Split on first '/' to get the space prefix.
+    let Some((prefix, after_prefix)) = name.split_once('/') else {
+        return false;
+    };
+    // Prefix must be a valid slug (same as is_scoped_path).
+    if prefix.is_empty()
+        || prefix.starts_with('_')
+        || !prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return false;
+    }
+    // after_prefix must be ".variants/{filename}"
+    let Some(rest) = after_prefix.strip_prefix(&format!("{}/", VARIANTS_DIR)) else {
+        return false;
+    };
+    !rest.is_empty()
+        && !rest.contains('/')
+        && !rest.contains('\\')
+        && !rest.contains('\0')
+        && !rest.starts_with('.')
+}
+
 /// Map a media path to its canonical (original) filename candidates when the
 /// path refers to a variant produced by the convert pipeline.
 ///
@@ -310,6 +359,87 @@ mod tests {
         assert_eq!(scoped_prefix("_meta/categories/icon.png"), None);
     }
 
+    // --- Variant path tests ---
+
+    #[test]
+    fn variant_path_valid_flat() {
+        assert!(is_variant_path(".variants/photo.png.avif"));
+        assert!(is_variant_path(".variants/image.jpg.webp"));
+        assert!(is_variant_path(".variants/doc.png.jxl"));
+    }
+
+    #[test]
+    fn variant_path_valid_scoped() {
+        assert!(is_variant_path("blog/.variants/photo.png.webp"));
+        assert!(is_variant_path("wiki-karryns/.variants/map.jpg.webp"));
+        assert!(is_variant_path("my_space/.variants/cover.png.avif"));
+    }
+
+    #[test]
+    fn variant_path_rejects_traversal() {
+        assert!(!is_variant_path(".variants/../../etc/passwd"));
+        assert!(!is_variant_path("a/.variants/../../x"));
+    }
+
+    #[test]
+    fn variant_path_rejects_empty_filename() {
+        assert!(!is_variant_path(".variants/"));
+        assert!(!is_variant_path("blog/.variants/"));
+    }
+
+    #[test]
+    fn variant_path_rejects_hidden_filename() {
+        assert!(!is_variant_path(".variants/.hidden"));
+        assert!(!is_variant_path("blog/.variants/.hidden"));
+    }
+
+    #[test]
+    fn variant_path_rejects_bare_prefix_only() {
+        // ".variants" without a trailing slash and filename
+        assert!(!is_variant_path(".variants"));
+    }
+
+    #[test]
+    fn variant_path_rejects_underscore_prefix_scope() {
+        // A space slug starting with '_' is reserved — must be rejected.
+        assert!(!is_variant_path("_meta/.variants/x.webp"));
+        assert!(!is_variant_path("_system/.variants/x.avif"));
+    }
+
+    #[test]
+    fn variant_path_rejects_extra_nesting() {
+        // Only one level of nesting after .variants/ is allowed (no slashes in the filename).
+        assert!(!is_variant_path("blog/.variants/sub/deep.webp"));
+        assert!(!is_variant_path(".variants/sub/deep.webp"));
+    }
+
+    #[test]
+    fn variant_path_rejects_backslash() {
+        assert!(!is_variant_path("blog/.variants/file\\x.webp"));
+        assert!(!is_variant_path(".variants/file\\x.avif"));
+    }
+
+    #[test]
+    fn variant_path_rejects_nul_byte() {
+        assert!(!is_variant_path(".variants/a\0b"));
+        assert!(!is_variant_path("blog/.variants/a\0b.webp"));
+    }
+
+    #[test]
+    fn variant_path_rejects_dot_segments() {
+        assert!(!is_variant_path(".variants/."));
+        assert!(!is_variant_path(".variants/.."));
+        assert!(!is_variant_path("blog/.variants/."));
+        assert!(!is_variant_path("blog/.variants/.."));
+    }
+
+    #[test]
+    fn variant_path_rejects_plain_paths() {
+        // Ordinary media paths are not variant paths.
+        assert!(!is_variant_path("photo.png"));
+        assert!(!is_variant_path("blog/photo.png"));
+    }
+
     mod proptests {
         use super::*;
         use proptest::prelude::*;
@@ -323,6 +453,11 @@ mod tests {
             #[test]
             fn is_scoped_path_never_panics(s in "\\PC*") {
                 let _ = is_scoped_path(&s);
+            }
+
+            #[test]
+            fn is_variant_path_never_panics(s in "\\PC*") {
+                let _ = is_variant_path(&s);
             }
 
             #[test]
@@ -349,6 +484,25 @@ mod tests {
             fn scoped_path_rejects_underscore_prefix(prefix in "_[a-z]{1,10}", file in "[a-z]{1,10}\\.[a-z]{2,4}") {
                 let path = format!("{}/{}", prefix, file);
                 prop_assert!(!is_scoped_path(&path));
+            }
+
+            #[test]
+            fn variant_path_true_implies_contains_variants_dir(s in "\\PC*") {
+                if is_variant_path(&s) {
+                    prop_assert!(s.contains(".variants/"),
+                        "is_variant_path returned true but '.variants/' not in: {:?}", s);
+                }
+            }
+
+            #[test]
+            fn variant_path_true_implies_no_dotdot_segment(s in "\\PC*") {
+                if is_variant_path(&s) {
+                    // No path segment may be ".." — traversal is impossible.
+                    for seg in s.split('/') {
+                        prop_assert_ne!(seg, "..",
+                            "is_variant_path returned true but '..' segment found in: {:?}", s);
+                    }
+                }
             }
         }
     }
