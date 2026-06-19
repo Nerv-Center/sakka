@@ -121,12 +121,10 @@ describe('HomeSectionsPage — renderHero catalog preview', () => {
     const previewCall = fetchMock.mock.calls.find((c) =>
       typeof c[0] === 'string' && c[0].includes('/api/preview/html')
     )
-    if (!previewCall) {
-      // If no preview call yet, skip HTML assertions — the preview is optional
-      // in test environments where the iframe is not visible.
-      return
-    }
-    const body = JSON.parse((previewCall[1] as RequestInit).body as string)
+    // The preview fetch MUST have fired — renderHero was supposed to run.
+    expect(previewCall).toBeTruthy()
+
+    const body = JSON.parse((previewCall![1] as RequestInit).body as string)
     const html: string = body.html
 
     expect(html).toContain('hero-stage')

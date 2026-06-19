@@ -438,11 +438,16 @@ function renderHero(sec: Section): string {
         <div class="item-meta">${esc(lead.date)}</div>
       </a>
     </article>` : ''
+    const sidebarBg = (sec.sidebar_bg as string) || ''
     const sideItems = rest.map(item => `<li class="np-item">
       <a class="np-row" href="${esc(item.link)}"><span class="np-title">${esc(item.title)}</span><span class="np-meta">${esc(item.date)}</span></a>
+      <div class="np-reveal"><div class="np-marquee">
+        <span class="np-tick">${item.cover ? `<span class="thumb" style="background-image:url('${esc(item.cover)}')"></span>` : ''}<span class="tk">${esc(item.title)}<b>//</b></span></span>
+        <span class="np-tick" aria-hidden="true">${item.cover ? `<span class="thumb" style="background-image:url('${esc(item.cover)}')"></span>` : ''}<span class="tk">${esc(item.title)}<b>//</b></span></span>
+      </div></div>
     </li>`).join('')
     const sideHtml = rest.length
-      ? `<aside class="focus-side"><div class="side-head">Homepage</div><ul class="np-index">${sideItems}</ul></aside>`
+      ? `<aside class="focus-side${sidebarBg === 'solid' ? ' solid' : ''}"><div class="side-head">Homepage</div><ul class="np-index">${sideItems}</ul></aside>`
       : ''
     heroInner = `<div class="hero hero--${esc(heroStyle)}">${leadHtml}${sideHtml}</div>`
   }
