@@ -603,6 +603,7 @@ pub async fn upload(
                 uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
                 backend:      target_backend.to_string(),
                 is_private,
+                probe_json: None,
             },
         ).await {
             eprintln!("DB media upsert failed: {}", e);
@@ -708,6 +709,28 @@ pub async fn upload(
                 ).await {
                     eprintln!("enqueue video job for '{scoped_name}' failed: {e}");
                 }
+            }
+
+            // Probe video source specs and store on the media row (best-effort).
+            {
+                let pool2 = state.pool.clone();
+                let name2 = scoped_name.clone();
+                let source2 = data.to_vec();
+                let sem = state.conversion_semaphore.clone();
+                tokio::spawn(async move {
+                    let Ok(_permit) = sem.acquire().await else { return };
+                    let name3 = name2.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        sakka_media::convert::video::probe(&source2, &name3)
+                    }).await;
+                    if let Ok(Some(p)) = result {
+                        if let Ok(json) = serde_json::to_string(&p) {
+                            if let Err(e) = sakka_db::media::set_probe_json(&pool2, &name2, &json).await {
+                                eprintln!("probe_json set for '{name2}' failed: {e}");
+                            }
+                        }
+                    }
+                });
             }
         }
 
@@ -1213,6 +1236,7 @@ mod tests {
             uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
             backend:      "local".into(),
             is_private,
+            probe_json:   None,
         }).await
     }
 
@@ -1321,6 +1345,7 @@ mod tests {
             filename: "blog/photo.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: Some(user_id), backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let auth = crate::api::auth::AuthUser {
@@ -1346,6 +1371,7 @@ mod tests {
             filename: "test.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: None, backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let anon = crate::api::auth::AuthUser {
@@ -1396,6 +1422,7 @@ mod tests {
             filename: "blog/photo.png".into(), content_type: "image/png".into(),
             size: 100, sha256: "deadbeef".into(), uploaded_at: 1000,
             uploaded_by: Some(alice_id), backend: "local".into(), is_private: false,
+            probe_json:   None,
         }).await.unwrap();
 
         let bob_auth = crate::api::auth::AuthUser {
@@ -1477,6 +1504,7 @@ mod tests {
             uploaded_by,
             backend:      "local".into(),
             is_private,
+            probe_json:   None,
         }).await.unwrap();
         // Persist the visibility flag — upsert preserves it on conflict,
         // but on the first insert this is the source of truth.

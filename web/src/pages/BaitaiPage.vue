@@ -200,6 +200,21 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
   if (!job.error_log || job.error_log.length === 0) return null
   return [...job.error_log].sort((a, b) => b.attempt - a.attempt)[0] ?? null
 }
+
+/** Format duration_secs as m:ss */
+function formatDuration(secs: number): string {
+  const m = Math.floor(secs / 60)
+  const s = Math.floor(secs % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+/** Format source_specs as a single readable line: "h264 * 1920x1080 * 29.97fps * 1:23" */
+function sourceSpecsLine(job: BaitaiJobView): string | null {
+  const s = job.source_specs
+  if (!s) return null
+  const fps = s.fps % 1 === 0 ? `${s.fps}fps` : `${s.fps.toFixed(2)}fps`
+  return `${s.codec} · ${s.width}×${s.height} · ${fps} · ${formatDuration(s.duration_secs)}`
+}
 </script>
 
 <template>
@@ -536,6 +551,10 @@ function lastErrorEntry(job: BaitaiJobView): BaitaiErrorLogEntry | null {
                 </div>
 
                 <dl class="grid text-xs gap-x-2 gap-y-1" style="grid-template-columns: 72px 1fr">
+                  <template v-if="selectedJob.kind === 'video' && selectedJob.source_specs">
+                    <dt class="text-admin-muted">Source</dt>
+                    <dd class="text-admin-fg m-0 font-mono text-[11px]">{{ sourceSpecsLine(selectedJob) }}</dd>
+                  </template>
                   <dt class="text-admin-muted">Backend</dt>
                   <dd class="text-admin-fg m-0">{{ selectedJob.backend }}</dd>
                   <dt class="text-admin-muted">Output</dt>

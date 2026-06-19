@@ -20,6 +20,7 @@ function makeJob(status: BaitaiJobView['status']): BaitaiJobView {
     params: null,
     output_path: null,
     error_log: null,
+    source_specs: null,
   }
 }
 

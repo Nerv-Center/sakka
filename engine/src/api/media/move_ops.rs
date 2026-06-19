@@ -200,6 +200,7 @@ pub async fn move_file(
             uploaded_by:  old_row.uploaded_by,
             backend:      old_row.backend,
             is_private:   old_row.is_private,
+            probe_json:   None,
         }).await?;
     }
 
@@ -303,6 +304,7 @@ pub async fn bulk_move(
                         uploaded_by:  old_row.uploaded_by,
                         backend:      old_row.backend,
                         is_private:   old_row.is_private,
+                        probe_json:   None,
                     }));
                 }
                 moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
@@ -496,6 +498,7 @@ pub async fn migrate(
             uploaded_by:  row.uploaded_by,
             backend:      body.destination.clone(),
             is_private:   row.is_private,
+            probe_json:   None,
         }).await {
             // Uploaded but DB update failed — try to clean up
             let _ = dst.delete(&row.filename).await;

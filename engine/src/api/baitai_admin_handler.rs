@@ -49,6 +49,9 @@ pub struct BaitaiJobView {
     /// frontend receives structured data.  `None` if no failures have been
     /// recorded or the stored value cannot be parsed.
     pub error_log: Option<serde_json::Value>,
+    /// Parsed `probe_json` from the media record for video jobs -- codec, resolution,
+    /// fps, duration.  `None` for non-video jobs or when no probe has been stored.
+    pub source_specs: Option<serde_json::Value>,
 }
 // NOTE: deliberately omit claimed_by/quality/raw params_json — internal.
 
@@ -81,6 +84,20 @@ pub async fn list_jobs(
     require_admin(&auth_user)?;
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
     let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
+
+    // Batch-fetch probe_json for video jobs. Collect video filenames, look up
+    // in one query, build a filename->probe_json map for use in the mapping below.
+    let video_filenames: Vec<String> = rows
+        .iter()
+        .filter(|r| r.kind == "video")
+        .map(|r| r.media_filename.clone())
+        .collect();
+    let media_map = if video_filenames.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        sakka_db::media::find_many(&state.pool, &video_filenames).await?
+    };
+
     let jobs = rows
         .into_iter()
         .map(|r| {
@@ -123,6 +140,16 @@ pub async fn list_jobs(
                 .as_deref()
                 .and_then(|s| serde_json::from_str(s).ok());
 
+            // For video jobs, parse probe_json from the batched media map.
+            let source_specs: Option<serde_json::Value> = if r.kind == "video" {
+                media_map
+                    .get(&r.media_filename)
+                    .and_then(|m| m.probe_json.as_deref())
+                    .and_then(|s| serde_json::from_str(s).ok())
+            } else {
+                None
+            };
+
             BaitaiJobView {
                 id: r.id,
                 media_filename: r.media_filename,
@@ -139,6 +166,7 @@ pub async fn list_jobs(
                 params,
                 output_path,
                 error_log,
+                source_specs,
             }
         })
         .collect();
@@ -759,6 +787,7 @@ mod tests {
             uploaded_by:  None,
             backend:      "local".into(),
             is_private:   false,
+            probe_json:   None,
         })
         .await
         .unwrap();
@@ -949,4 +978,130 @@ mod tests {
             "no blender job must exist when format validation fails"
         );
     }
+
+    // -- DTO enrichment: source_specs -----------------------------------------------
+
+    /// A video job whose media row has probe_json exposes source_specs.
+    #[tokio::test]
+    async fn list_jobs_video_with_probe_exposes_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Insert a media row and then set probe_json (upsert does not write probe_json).
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "studio/clip.mkv".to_string(),
+            content_type: "video/x-matroska".into(),
+            size:         42,
+            sha256:       "aabbcc".into(),
+            uploaded_at:  1_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+            probe_json:   None,
+        }).await.unwrap();
+        sakka_db::media::set_probe_json(
+            &state.pool,
+            "studio/clip.mkv",
+            r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":123.0}"#,
+        ).await.unwrap();
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "studio/clip.mkv",
+            Some("studio"),
+            "local",
+            "video",
+            0,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+
+        let specs = &job["source_specs"];
+        assert!(!specs.is_null(), "source_specs must be present for a video job with probe_json");
+        assert_eq!(specs["codec"], "h264");
+        assert_eq!(specs["width"], 1920);
+        assert_eq!(specs["height"], 1080);
+    }
+
+    /// A video job whose media row has NO probe_json -> source_specs is null.
+    #[tokio::test]
+    async fn list_jobs_video_without_probe_has_null_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Insert a media row WITHOUT probe_json (the default).
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "blog/video.mp4".to_string(),
+            content_type: "video/mp4".into(),
+            size:         100,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+            probe_json:   None,
+        }).await.unwrap();
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "blog/video.mp4",
+            Some("blog"),
+            "local",
+            "video",
+            0,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe-null", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+        assert!(job["source_specs"].is_null(), "source_specs must be null when no probe_json stored");
+    }
+
+    /// Non-video (avif) job -> source_specs is always null.
+    #[tokio::test]
+    async fn list_jobs_non_video_has_null_source_specs() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "blog/photo.png",
+            Some("blog"),
+            "local",
+            "avif",
+            80,
+            None,
+        ).await.unwrap();
+
+        let tok = create_session(&state.pool, "admin-probe-nv", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(get_req("/admin/baitai/jobs", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let job = &val["jobs"][0];
+        assert!(job["source_specs"].is_null(), "non-video job must always have null source_specs");
+    }
+
 }
