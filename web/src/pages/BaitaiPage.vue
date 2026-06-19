@@ -6,7 +6,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
 import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
-import { retryBaitaiJob } from '@/api/client'
+import { retryBaitaiJob, cancelBaitaiJob } from '@/api/client'
 import type { BaitaiJobView, BaitaiErrorLogEntry } from '@/api/types'
 
 // ── Live queue composable ──────────────────────────────────────────────────
@@ -32,7 +32,7 @@ async function handleRefresh() {
 
 // ── Filters ─────────────────────────────────────────────────────────────────
 
-type StatusFilter = 'all' | 'pending' | 'processing' | 'done' | 'failed'
+type StatusFilter = 'all' | 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
 type KindFilter = 'all' | 'image' | 'video' | 'blender'
 
 const statusFilter = ref<StatusFilter>('all')
@@ -44,6 +44,7 @@ const counts = computed(() => ({
   processing: jobs.value.filter(j => j.status === 'processing').length,
   done: jobs.value.filter(j => j.status === 'done').length,
   failed: jobs.value.filter(j => j.status === 'failed').length,
+  canceled: jobs.value.filter(j => j.status === 'canceled').length,
 }))
 
 const filteredJobs = computed(() => {
@@ -157,6 +158,28 @@ async function handleRetry(job: BaitaiJobView) {
   }
 }
 
+// ── Cancel ────────────────────────────────────────────────────────────────────
+
+const cancelError = ref('')
+const canceling = ref(false)
+
+async function handleCancel(job: BaitaiJobView) {
+  cancelError.value = ''
+  canceling.value = true
+  try {
+    await cancelBaitaiJob(job.id)
+    await refresh()
+    if (selectedJob.value?.id === job.id) {
+      const updated = jobs.value.find(j => j.id === job.id)
+      selectedJob.value = updated ?? null
+    }
+  } catch (e: unknown) {
+    cancelError.value = e instanceof Error ? e.message : 'Cancel failed'
+  } finally {
+    canceling.value = false
+  }
+}
+
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
 function relativeTime(unixSecs: number): string {
@@ -182,6 +205,7 @@ function statusVariant(status: string): string {
     case 'processing': return 'blue'
     case 'done': return 'emerald'
     case 'failed': return 'red'
+    case 'canceled': return 'slate'
     default: return 'gray'
   }
 }
@@ -277,7 +301,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
             aria-label="Filter by status"
           >
             <button
-              v-for="s in (['all', 'pending', 'processing', 'done', 'failed'] as const)"
+              v-for="s in (['all', 'pending', 'processing', 'done', 'failed', 'canceled'] as const)"
               :key="s"
               class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5"
               :class="statusFilter === s
@@ -343,8 +367,9 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
           </div>
         </div>
 
-        <!-- Retry error banner -->
+        <!-- Retry / cancel error banners -->
         <ErrorBanner v-if="retryError" :message="retryError" @dismiss="retryError = ''" />
+        <ErrorBanner v-if="cancelError" :message="cancelError" @dismiss="cancelError = ''" />
 
         <!-- Main content area: table + optional side panel -->
         <div
@@ -425,6 +450,14 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                       @click.stop="handleRetry(job)"
                     >
                       Retry
+                    </button>
+                    <button
+                      v-else-if="job.status === 'pending' || job.status === 'processing'"
+                      class="text-[11.5px] text-slate-500 hover:underline font-medium disabled:opacity-50"
+                      :disabled="canceling"
+                      @click.stop="handleCancel(job)"
+                    >
+                      Cancel
                     </button>
                   </td>
                 </tr>
@@ -655,11 +688,30 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                   </div>
                 </template>
 
+                <template v-else-if="selectedJob.status === 'canceled'">
+                  <div class="text-xs text-admin-muted italic py-2">Job was canceled.</div>
+                </template>
+
                 <template v-else>
                   <div class="text-xs text-admin-muted italic py-2">
                     <template v-if="selectedJob.status === 'done'">Job completed successfully.</template>
                     <template v-else-if="selectedJob.status === 'processing'">Job is currently being processed.</template>
                     <template v-else>Job is queued and waiting for a worker.</template>
+                  </div>
+
+                  <!-- Cancel action for pending / processing jobs -->
+                  <div
+                    v-if="selectedJob.status === 'pending' || selectedJob.status === 'processing'"
+                    class="flex items-center justify-end mt-1"
+                  >
+                    <button
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-admin-surface text-slate-600 text-sm font-medium hover:bg-slate-100 transition-colors disabled:opacity-50"
+                      :disabled="canceling"
+                      @click="handleCancel(selectedJob)"
+                    >
+                      <span class="i-carbon-close text-base" />
+                      {{ canceling ? 'Canceling…' : 'Cancel job' }}
+                    </button>
                   </div>
                 </template>
               </div>

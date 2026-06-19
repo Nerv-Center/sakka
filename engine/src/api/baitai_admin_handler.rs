@@ -71,6 +71,11 @@ pub struct RetryResponse {
     pub retried: bool,
 }
 
+#[derive(Serialize)]
+pub struct CancelResponse {
+    pub canceled: bool,
+}
+
 /// `GET /api/admin/baitai/jobs[?limit=N]`
 ///
 /// Returns the most-recent jobs (default 100, capped at 500) and a heuristic
@@ -284,6 +289,30 @@ pub async fn retry_job(
         Err(ApiError::not_found(format!(
             "no failed baitai job with id {id}"
         )))
+    }
+}
+
+/// `POST /api/admin/baitai/jobs/{id}/cancel`
+///
+/// Soft-cancels a `pending` or `processing` job: marks it `canceled` and
+/// clears the claim. A processing job's worker has no inbound channel so it
+/// keeps encoding, but its later `mark_done`/`mark_failed` are guarded
+/// `WHERE status='processing'` and become no-ops — the result is discarded.
+///
+/// Returns `{"canceled": true}` on success; 404 if no pending/processing job
+/// with that id exists (terminal `done`/`failed`/`canceled` and missing ids).
+pub async fn cancel_job(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(id): Path<i64>,
+) -> Result<Json<CancelResponse>, ApiError> {
+    require_admin(&auth_user)?;
+    if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
+        Ok(Json(CancelResponse { canceled: true }))
+    } else {
+        Err(ApiError::not_found(
+            "no pending/processing baitai job with that id",
+        ))
     }
 }
 
@@ -572,6 +601,158 @@ mod tests {
         let app = crate::api::router(state);
         let resp = app
             .oneshot(post_req("/admin/baitai/jobs/1/retry", None))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // ── POST /api/admin/baitai/jobs/{id}/cancel ────────────────────────────────
+
+    /// Admin cancels a pending job → 200 `{canceled:true}` + row is `canceled`.
+    #[tokio::test]
+    async fn cancel_pending_job_returns_true_and_canceled_status() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/clip.mp4",
+            None,
+            "local",
+            "video",
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let admin_tok = create_session(
+            &state.pool,
+            "admin-cancel",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let app = crate::api::router(state.clone());
+        let resp = app
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/cancel"),
+                Some(&admin_tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            val.get("canceled").and_then(|v| v.as_bool()),
+            Some(true),
+            "canceled must be true"
+        );
+
+        let post = sakka_db::baitai_jobs::get(&state.pool, jid)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(post.status, "canceled", "job must be canceled");
+        assert!(post.claimed_by.is_none(), "claimed_by must be cleared");
+    }
+
+    /// Cancel a `done` job → 404.
+    #[tokio::test]
+    async fn cancel_done_job_returns_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // Create an API token owner (claimed_by FK).
+        let hash = crate::api::auth::hash_password("pw").expect("hash");
+        let uid = sakka_db::users::create(
+            &state.pool,
+            "enc-cancel-done",
+            &hash,
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let tok_hash = crate::api::auth::sha256_hex("baitai-raw-tok-cancel-done");
+        let tid = sakka_db::api_tokens::create(
+            &state.pool,
+            uid,
+            "enc-c",
+            &tok_hash,
+            "baitai",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/done.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Drive to done.
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+            .await
+            .unwrap();
+        sakka_db::baitai_jobs::mark_done(&state.pool, jid).await.unwrap();
+
+        let tok = create_session(
+            &state.pool,
+            "admin-cancel-done",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/cancel"),
+                Some(&tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_FOUND,
+            "cancel of a done job must be 404"
+        );
+    }
+
+    /// Non-admin → 403 on cancel.
+    #[tokio::test]
+    async fn cancel_non_admin_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok = create_session(
+            &state.pool,
+            "user-cancel",
+            sakka_db::users::Role::User,
+        )
+        .await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req("/admin/baitai/jobs/1/cancel", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// Unauthenticated → 401 on cancel.
+    #[tokio::test]
+    async fn cancel_unauthenticated_gets_401() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(post_req("/admin/baitai/jobs/1/cancel", None))
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);

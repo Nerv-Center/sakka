@@ -1807,3 +1807,11 @@ export function listBaitaiJobs(limit = 100): Promise<BaitaiJobsResponse> {
 export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
   return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' })
 }
+
+/** `POST /api/admin/baitai/jobs/{id}/cancel`
+ *  Soft-cancels a pending or processing job. Returns `{ canceled: true }` on
+ *  success; throws on 404 (job not found, or already done/failed/canceled).
+ *  Instance admin only. */
+export function cancelBaitaiJob(id: number): Promise<{ canceled: boolean }> {
+  return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' })
+}

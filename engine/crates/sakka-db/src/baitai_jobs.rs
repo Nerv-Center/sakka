@@ -275,6 +275,27 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
     Ok(rows)
 }
 
+/// Soft-cancel a pending or processing job (clears the claim; the worker's
+/// later writes no-op via the status guards). Returns `true` if a job moved to
+/// `canceled` (false for done/failed/canceled/missing). Used by the admin cancel action.
+///
+/// A *processing* job has no inbound cancellation channel — the worker keeps
+/// encoding. Its subsequent `mark_done`/`mark_failed` calls are guarded
+/// `WHERE status='processing'`, so they become no-ops and the DB stays
+/// `canceled`. Net: the result is discarded and the status is authoritative
+/// immediately.
+pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
+    let res = sqlx::query(&q(
+        "UPDATE baitai_jobs
+            SET status='canceled', claimed_by=NULL, claimed_at=NULL
+          WHERE id=$1 AND status IN ('pending','processing')",
+    ))
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
 /// Reset a terminally-`failed` job back to `pending` so the worker re-processes
 /// it (clears the claim, error, progress, attempt count, and error log). Returns
 /// `true` only if a failed job with this id was reset — guarded so it never
@@ -506,6 +527,77 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let result = retry(&pool, 9999).await.unwrap();
         assert!(!result, "retry on a missing id must return false");
+    }
+
+    // --- Cancel tests ---
+
+    #[tokio::test]
+    async fn cancel_pending_job_returns_true_and_marks_canceled() {
+        let pool = init_in_memory().await.unwrap();
+        let id = enqueue_one(&pool).await;
+
+        let result = cancel(&pool, id).await.unwrap();
+        assert!(result, "cancel on a pending job must return true");
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "canceled");
+        assert!(j.claimed_by.is_none(), "claimed_by must be cleared");
+        assert!(j.claimed_at.is_none(), "claimed_at must be cleared");
+    }
+
+    #[tokio::test]
+    async fn cancel_processing_job_returns_true_then_mark_done_is_noop() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "cp1").await;
+        let id = enqueue_one(&pool).await;
+
+        // Claim it — now processing.
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "processing", "precondition: must be processing");
+
+        // Cancel it.
+        let result = cancel(&pool, id).await.unwrap();
+        assert!(result, "cancel on a processing job must return true");
+
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "canceled", "status must be canceled after cancel");
+        assert!(j.claimed_by.is_none(), "claimed_by must be cleared");
+
+        // Now mark_done — guarded WHERE status='processing', so it's a no-op.
+        mark_done(&pool, id).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(
+            j.status, "canceled",
+            "mark_done must not override canceled status — guard verified"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_done_job_returns_false() {
+        let pool = init_in_memory().await.unwrap();
+        let tid = make_token(&pool, "cd1").await;
+        let id = enqueue_one(&pool).await;
+
+        claim_next(&pool, tid, LEASE, &[]).await.unwrap();
+        mark_done(&pool, id).await.unwrap();
+        let j = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(j.status, "done", "precondition: job must be done");
+
+        let result = cancel(&pool, id).await.unwrap();
+        assert!(!result, "cancel on a done job must return false");
+        assert_eq!(
+            get(&pool, id).await.unwrap().unwrap().status,
+            "done",
+            "done job must remain done"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_missing_id_returns_false() {
+        let pool = init_in_memory().await.unwrap();
+        let result = cancel(&pool, 9999).await.unwrap();
+        assert!(!result, "cancel on a missing id must return false");
     }
 
     // --- New tests for mark_failed_detailed and error_log ---

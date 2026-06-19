@@ -976,7 +976,7 @@ export interface BaitaiJobView {
   space: string | null
   backend: string
   kind: 'avif' | 'jxl' | 'video' | 'blender'
-  status: 'pending' | 'processing' | 'done' | 'failed'
+  status: 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
   progress: number
   attempts: number
   last_error: string | null
