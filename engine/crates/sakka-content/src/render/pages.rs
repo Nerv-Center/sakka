@@ -144,6 +144,10 @@ struct SectionView {
     mode: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     slots: Vec<SectionSlot>,
+    /// For a hero section: the projected feed items the generic hero partial
+    /// renders. Empty for non-hero sections (which use `posts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<FeaturedItem>,
 }
 
 /// Lightweight post card for home page sections (no body/toc).
@@ -1418,6 +1422,38 @@ fn section_preview_sample() -> serde_json::Value {
     ])
 }
 
+/// Sample `FeaturedItem` values for hero preview rendering (style/decorator pickers
+/// and unit tests). Shape mirrors `FeaturedItem` (`cover`, `title`, `kicker`,
+/// `link`, `date`, `summary`).
+fn hero_preview_sample() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Hello World",
+            "kicker": "rust",
+            "link": "/b/blog/hello-world/",
+            "date": "2026-06-15",
+            "summary": "A short summary of the first sample post.",
+        },
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Second Post",
+            "kicker": "design",
+            "link": "/b/blog/second-post/",
+            "date": "2026-06-10",
+            "summary": "Another short summary for the section layout.",
+        },
+        {
+            "cover": SAMPLE_CARD_COVER,
+            "title": "Third Post",
+            "kicker": "css",
+            "link": "/b/blog/third-post/",
+            "date": "2026-06-01",
+            "summary": "A third sample entry so the grid has something to wrap.",
+        },
+    ])
+}
+
 /// Render one sample section in `style` for the CMS picker's live preview tile:
 /// the real `section.html` partial with synthetic sample posts, wrapped in a
 /// minimal self-contained page. Each picker tile is an iframe of this, so a tile
@@ -1498,7 +1534,7 @@ pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
     ctx.insert("section", &serde_json::json!({
         "section_type": "hero", "style": spec.style, "mode": mode,
-        "slots": slots, "posts": section_preview_sample(),
+        "slots": slots, "items": hero_preview_sample(),
         "props": { "decorator": "", "top_bar": false },
     }));
     let html = engine.render(theme, "partials/hero.html", &ctx)?;
@@ -1526,7 +1562,7 @@ pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) 
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
     ctx.insert("section", &serde_json::json!({
         "section_type": "hero", "style": hstyle, "mode": mode,
-        "slots": slots, "posts": section_preview_sample(),
+        "slots": slots, "items": hero_preview_sample(),
         "props": { "decorator": key, "top_bar": true },
     }));
     let html = engine.render(theme, "partials/hero.html", &ctx)?;
@@ -1832,19 +1868,14 @@ fn resolve_section_style(
 /// Resolve a hero section's inner style against the `[heroes.*]` catalog. Returns
 /// `(style_key, mode, slots)`. An unknown/missing `hero_style` falls back to any
 /// available hero, so a renamed style never blanks the hero. `None` only when the
-/// catalog is empty.
+/// catalog is empty. Takes the requested key (the caller extracts it from toml or
+/// JSON props) so it serves both the space and the home.
 fn resolve_hero(
-    props: &HashMap<String, toml::Value>,
+    requested: &str,
     catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
 ) -> Option<(String, String, Vec<SectionSlot>)> {
-    let requested = props
-        .get("hero_style")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_default();
-    let key = if catalog.contains_key(&requested) {
-        requested
+    let key = if !requested.is_empty() && catalog.contains_key(requested) {
+        requested.to_string()
     } else {
         catalog.keys().next().cloned()?
     };
@@ -1877,15 +1908,19 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
-            let (style, mode, slots) = if sec.section_type == "hero" {
-                match resolve_hero(&sec.props, hero_catalog) {
-                    Some((s, m, sl)) => (Some(s), Some(m), sl),
-                    None => (None, None, Vec::new()),
+            let (style, mode, slots, items) = if sec.section_type == "hero" {
+                let requested = sec.props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+                match resolve_hero(requested, hero_catalog) {
+                    Some((s, m, sl)) => {
+                        let items = allocated.iter().map(featured_from_post).collect();
+                        (Some(s), Some(m), sl, items)
+                    }
+                    None => (None, None, Vec::new(), Vec::new()),
                 }
             } else {
                 match resolve_section_style(&sec.section_type, &sec.props, catalog) {
-                    Some((s, sl)) => (Some(s), None, sl),
-                    None => (None, None, Vec::new()),
+                    Some((s, sl)) => (Some(s), None, sl, Vec::new()),
+                    None => (None, None, Vec::new(), Vec::new()),
                 }
             };
             SectionView {
@@ -1895,6 +1930,7 @@ fn allocate_posts_to_sections(
                 style,
                 mode,
                 slots,
+                items,
             }
         })
         .collect()
@@ -3452,21 +3488,40 @@ mod scope_threading_tests {
         );
 
         // Known key resolves directly.
-        let mut props = HashMap::new();
-        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
-        let (style, mode, _slots) = resolve_hero(&props, &catalog).unwrap();
+        let (style, mode, _slots) = resolve_hero("focus", &catalog).unwrap();
         assert_eq!(style, "focus");
         assert_eq!(mode, "focus");
 
         // Unknown key falls back to first available (BTreeMap order: carousel < focus).
-        let mut props2 = HashMap::new();
-        props2.insert("hero_style".to_string(), toml::Value::String("nonexistent".into()));
-        let (fb_style, _fb_mode, _) = resolve_hero(&props2, &catalog).unwrap();
+        let (fb_style, _fb_mode, _) = resolve_hero("nonexistent", &catalog).unwrap();
         assert_eq!(fb_style, "carousel", "unknown hero_style falls back to first catalog entry");
 
         // Empty catalog returns None.
         let empty: std::collections::BTreeMap<String, HeroSpec> = Default::default();
-        assert!(resolve_hero(&props, &empty).is_none());
+        assert!(resolve_hero("focus", &empty).is_none());
+    }
+
+    #[test]
+    fn space_hero_section_carries_featured_items() {
+        use crate::content::space::Section;
+        use crate::render::manifest::{HeroSpec, HeroMode};
+        let mut hero_catalog = BTreeMap::new();
+        hero_catalog.insert("focus".to_string(), HeroSpec { style: "focus".into(), mode: HeroMode::Focus, slots: vec![] });
+        let catalog = BTreeMap::new();
+        let mut props = HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let sections = vec![Section { section_type: "hero".into(), props }];
+        let posts = vec![PostView {
+            title: "P1".into(), date: "2026-01-01".into(), tags: vec!["t".into()], summary: "s".into(),
+            slug: "p1".into(), body: String::new(), url: "/b/x/p1/".into(), sticky: false,
+            visibility: "public".into(), parent: String::new(), license: String::new(),
+            license_name: String::new(), license_badge: String::new(), license_url: String::new(),
+            cover: "/media/p1.jpg".into(), og_image: String::new(), read_time: 1, toc: vec![],
+        }];
+        let views = allocate_posts_to_sections(&sections, posts, &catalog, &hero_catalog);
+        assert_eq!(views[0].items.len(), 1);
+        assert_eq!(views[0].items[0].title, "P1");
+        assert_eq!(views[0].mode.as_deref(), Some("focus"));
     }
 
     #[test]
@@ -3835,29 +3890,29 @@ mod scope_threading_tests {
             "style": "focus",
             "mode": "focus",
             "slots": [],
-            "posts": [
+            "items": [
                 {
-                    "url": "/b/tales/post-one/",
+                    "link": "/b/tales/post-one/",
                     "cover": "/media/cover1.jpg",
                     "title": "First Post Title",
                     "summary": "Summary of the first post.",
-                    "tags": ["fiction", "shorts"],
+                    "kicker": "fiction",
                     "date": "2026-06-01",
                 },
                 {
-                    "url": "/b/tales/post-two/",
+                    "link": "/b/tales/post-two/",
                     "cover": "/media/cover2.jpg",
                     "title": "Second Post Title",
                     "summary": "Summary of the second post.",
-                    "tags": ["fantasy"],
+                    "kicker": "fantasy",
                     "date": "2026-06-05",
                 },
                 {
-                    "url": "/b/tales/post-three/",
+                    "link": "/b/tales/post-three/",
                     "cover": "/media/cover3.jpg",
                     "title": "Third Post Title",
                     "summary": "Summary of the third post.",
-                    "tags": ["sci-fi"],
+                    "kicker": "sci-fi",
                     "date": "2026-06-10",
                 },
             ],
@@ -3909,21 +3964,21 @@ mod scope_threading_tests {
             "style": "carousel",
             "mode": "carousel",
             "slots": [],
-            "posts": [
+            "items": [
                 {
-                    "url": "/b/blog/slide-one/",
+                    "link": "/b/blog/slide-one/",
                     "cover": "/media/slide1.jpg",
                     "title": "Slide One",
                     "summary": "First slide summary.",
-                    "tags": ["news"],
+                    "kicker": "news",
                     "date": "2026-06-01",
                 },
                 {
-                    "url": "/b/blog/slide-two/",
+                    "link": "/b/blog/slide-two/",
                     "cover": "/media/slide2.jpg",
                     "title": "Slide Two",
                     "summary": "Second slide summary.",
-                    "tags": ["tech"],
+                    "kicker": "tech",
                     "date": "2026-06-02",
                 },
             ],

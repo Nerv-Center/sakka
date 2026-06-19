@@ -1,6 +1,6 @@
 {# Generic hero — outer decorator (chrome) wraps inner hero (feed). Mirrors
    partials/section.html's slot ladder; markup ported from mockups/hero-rune-tales.html.
-   Context: section.{style,mode,slots,posts,props}, space, categories, site. #}
+   Context: section.{style,mode,slots,items,props}, space, categories, site. #}
 {%- set p = section.props %}
 {%- set deco = p.decorator | default(value="") %}
 {%- set img = p.hero_image | default(value="") %}
@@ -22,15 +22,15 @@
     {%- if section.mode == "carousel" %}
     <div class="hero hero--{{ section.style }} sakka-carousel" data-autoplay="true" data-interval="6000">
       <div class="carousel-viewport"><div class="carousel-track">
-        {%- for post in section.posts %}
+        {%- for item in section.items %}
         <article class="carousel-slide hero-item">
-          <div class="item-media">{% if post.cover %}<img src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">{% endif %}</div>
+          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}</div>
           <div class="slide-panel"></div>
           <div class="slide-caption">
-            {% if post.tags.0 %}<span class="item-kicker">{{ post.tags.0 }}</span>{% endif %}
-            <h2 class="item-title">{{ post.title }}</h2>
-            {% if post.summary %}<p class="item-summary">{{ post.summary }}</p>{% endif %}
-            <a class="item-cta" href="{{ post.url }}">Read</a>
+            {% if item.kicker %}<span class="item-kicker">{{ item.kicker }}</span>{% endif %}
+            <h2 class="item-title">{{ item.title }}</h2>
+            {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
+            <a class="item-cta" href="{{ item.link }}">Read</a>
           </div>
         </article>
         {%- endfor %}
@@ -41,23 +41,23 @@
     </div>
     {%- else %}
     <div class="hero hero--{{ section.style }}">
-      {%- for post in section.posts %}
+      {%- for item in section.items %}
       {%- if loop.first %}
       <article class="focus-lead hero-item" data-hero-lead="true">
-        <a class="lead-link" href="{{ post.url }}">
-          <div class="item-media">{% if post.cover %}<img src="{{ post.cover }}" alt="{{ post.title }}" loading="lazy">{% endif %}{% if post.tags.0 %}<span class="lead-kicker"><span class="item-kicker">{{ post.tags.0 }}</span></span>{% endif %}</div>
-          <h2 class="item-title">{{ post.title }}</h2>
-          {% if post.summary %}<p class="item-summary">{{ post.summary }}</p>{% endif %}
-          <div class="item-meta">{{ post.date }}</div>
+        <a class="lead-link" href="{{ item.link }}">
+          <div class="item-media">{% if item.cover %}<img src="{{ item.cover }}" alt="{{ item.title }}" loading="lazy">{% endif %}{% if item.kicker %}<span class="lead-kicker"><span class="item-kicker">{{ item.kicker }}</span></span>{% endif %}</div>
+          <h2 class="item-title">{{ item.title }}</h2>
+          {% if item.summary %}<p class="item-summary">{{ item.summary }}</p>{% endif %}
+          <div class="item-meta">{{ item.date }}</div>
         </a>
       </article>
       {%- else %}
       {%- if loop.index == 2 %}<aside class="focus-side{% if p.sidebar_bg | default(value="") == "solid" %} solid{% endif %}"><div class="side-head">{{ space.name }}</div><ul class="np-index">{% endif %}
         <li class="np-item">
-          <a class="np-row" href="{{ post.url }}"><span class="np-title">{{ post.title }}</span><span class="np-meta">{{ post.date }}</span></a>
+          <a class="np-row" href="{{ item.link }}"><span class="np-title">{{ item.title }}</span><span class="np-meta">{{ item.date }}</span></a>
           <div class="np-reveal"><div class="np-marquee">
-            <span class="np-tick">{% if post.cover %}<span class="thumb" style="background-image:url('{{ post.cover }}')"></span>{% endif %}<span class="tk">{{ post.title }}<b>//</b></span></span>
-            <span class="np-tick" aria-hidden="true">{% if post.cover %}<span class="thumb" style="background-image:url('{{ post.cover }}')"></span>{% endif %}<span class="tk">{{ post.title }}<b>//</b></span></span>
+            <span class="np-tick">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
+            <span class="np-tick" aria-hidden="true">{% if item.cover %}<span class="thumb" style="background-image:url('{{ item.cover }}')"></span>{% endif %}<span class="tk">{{ item.title }}<b>//</b></span></span>
           </div></div>
         </li>
       {%- if loop.last %}</ul></aside>{% endif %}
