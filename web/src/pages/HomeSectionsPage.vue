@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings } from '@/api/client'
+import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings, getHeroStyles } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { toErrorMessage } from '@/utils/error'
+import { optionLabel } from '@/utils/optionLabels'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
 import CardStyleGallery from '@/components/CardStyleGallery.vue'
+import HeroStyleGallery from '@/components/HeroStyleGallery.vue'
+import HeroDecoratorGallery from '@/components/HeroDecoratorGallery.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 
 const route = useRoute()
@@ -66,7 +69,7 @@ const footerText = ref('')
 const originalFooterText = ref('')
 
 type Section = Record<string, unknown>
-type FieldDef = { name: string; label: string; field_type: string; default?: unknown }
+type FieldDef = { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 type SectionTypeDef = { name: string; label: string; fields: FieldDef[] }
 
 const sections = ref<Section[]>([])
@@ -81,6 +84,9 @@ const showFooter = ref(true)
 // Data for client-side preview rendering
 const spacesData = ref<SpaceInfo[]>([])
 const postsData = ref<PostEntry[]>([])
+// Hero style mode lookup: key → mode ('focus' | 'carousel'). Loaded once at
+// page load alongside the other data; used by renderHero to pick the layout.
+const heroModes = ref<Record<string, string>>({})
 
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
   || showHeader.value !== originalToggles.header
@@ -96,11 +102,12 @@ const { loading } = usePageLoad(async () => {
     resolvedDefault.value = s.config.default_theme ?? 'vanilla-base'
   }
   // Portal data is instance-scoped; themeSlug is only the PREVIEW context.
-  const [data, portal, spaces, posts] = await Promise.all([
+  const [data, portal, spaces, posts, heroStylePairs] = await Promise.all([
     getHomeSections(),
     getPortalConfig(),
     listSpaces(),
     listAllPosts(),
+    getHeroStyles(themeSlug.value).catch(() => [] as [string, string][]),
   ])
   sections.value = data.sections
   sectionTypes.value = data.types
@@ -108,6 +115,7 @@ const { loading } = usePageLoad(async () => {
   original.value = JSON.stringify(data.sections)
   spacesData.value = spaces
   postsData.value = posts.sort((a: PostEntry, b: PostEntry) => (b.date || '').localeCompare(a.date || ''))
+  heroModes.value = Object.fromEntries(heroStylePairs)
   // Nav links from portal config
   navLinks.value = portal.nav_links?.length ? portal.nav_links.map(l => ({ label: l.label, url: l.url, icon: l.icon ?? '' })) : []
   originalNavLinks.value = JSON.stringify(validNavLinks.value)
@@ -174,9 +182,11 @@ function slugsText(sec: Section): string {
 const previewRef = ref<HTMLIFrameElement | null>(null)
 const previewLoading = ref(false)
 // The live (client) preview re-implements rendering in JS; its spaces section
-// only approximates the universal card partial. The server preview (cloud) is
-// the exact render — flag the gap when a spaces section is present.
-const hasSpacesSection = computed(() => sections.value.some(s => s.type === 'spaces'))
+// and catalog hero only approximate the server render. The server preview (cloud)
+// is the exact render — flag the gap when either is present.
+const hasSpacesSection = computed(() =>
+  sections.value.some(s => s.type === 'spaces' || s.type === 'hero')
+)
 // Asset URLs are relative on purpose: the preview document is served
 // same-origin by /api/preview/html/{token}, and in dev Vite proxies
 // /media + /static to the backend. An absolute backend origin here is
@@ -335,7 +345,9 @@ function renderSection(sec: Section): string {
 }
 
 function renderHero(sec: Section): string {
-  return `<section class="home-hero${sec.bg_image ? ' home-hero--bg' : ''}">
+  // Old splash fallback — back-compat for stored heroes with title/subtitle and no hero_style.
+  if (!sec.hero_style && !sec.source && (sec.title || sec.subtitle)) {
+    return `<section class="home-hero${sec.bg_image ? ' home-hero--bg' : ''}">
     ${sec.bg_image ? `<img src="/media/${esc(sec.bg_image)}" alt="" class="home-hero-bg-img">` : ''}
     <div class="home-hero-inner">
         ${sec.title ? '<h1>' + esc(sec.title) + '</h1>' : ''}
@@ -343,6 +355,109 @@ function renderHero(sec: Section): string {
         ${sec.cta_text && sec.cta_url ? '<a href="' + esc(sec.cta_url) + '" class="home-hero-cta">' + esc(sec.cta_text) + '</a>' : ''}
     </div>
 </section>`
+  }
+
+  // Catalog hero — mirrors engine/scaffold/themes/vanilla-base/partials/hero.html.
+  // Build items from already-loaded data based on source.
+  const source = (sec.source as string) || 'spaces'
+  const limit = Number(sec.limit) || 5
+  interface HeroItem {
+    title: string
+    summary: string | null
+    cover: string | null
+    kicker: string
+    link: string
+    date: string
+  }
+  let items: HeroItem[]
+  if (source === 'spaces') {
+    items = spacesData.value.slice(0, limit).map(s => ({
+      title: s.name,
+      summary: s.description || null,
+      cover: s.cover ? '/media/' + s.cover : null,
+      kicker: s.space_type,
+      link: '#',
+      date: '',
+    }))
+  } else {
+    // recent (or any other source) — fall back to postsData
+    items = postsData.value.slice(0, limit).map(p => ({
+      title: p.title,
+      summary: p.summary || null,
+      cover: p.cover ? '/media/' + p.cover : null,
+      kicker: p.tags?.[0] || '',
+      link: '#',
+      date: p.date || '',
+    }))
+  }
+
+  const heroStyle = (sec.hero_style as string) || 'focus'
+  const mode = heroModes.value[heroStyle] || 'focus'
+  const deco = (sec.decorator as string) || ''
+  const img = (sec.hero_image as string) || ''
+  const mascotSize = (sec.mascot_size as string) || 'lg'
+  const mascotLayer = (sec.mascot_layer as string) || 'behind'
+  const mascotAnchor = (sec.mascot_anchor as string) || 'bottom-right'
+  const mascotFlip = !!sec.mascot_flip
+  const topBar = !!sec.top_bar
+
+  const decoClass = deco ? ` hero-deco--${esc(deco)}` : ''
+
+  // Optional topbar
+  const topBarHtml = topBar
+    ? `<div class="hero-topbar"><div class="hero-brand">Homepage</div></div>`
+    : ''
+
+  let heroInner: string
+  if (mode === 'carousel') {
+    const slides = items.map(item => `<article class="carousel-slide hero-item">
+      <div class="item-media">${item.cover ? `<img src="${esc(item.cover)}" alt="" loading="lazy">` : ''}</div>
+      <div class="slide-panel"></div>
+      <div class="slide-caption">
+        ${item.kicker ? `<span class="item-kicker">${esc(item.kicker)}</span>` : ''}
+        <h2 class="item-title">${esc(item.title)}</h2>
+        ${item.summary ? `<p class="item-summary">${esc(item.summary)}</p>` : ''}
+        <a class="item-cta" href="${esc(item.link)}">Read</a>
+      </div>
+    </article>`).join('')
+    heroInner = `<div class="hero hero--${esc(heroStyle)} sakka-carousel" data-autoplay="true" data-interval="6000">
+      <div class="carousel-viewport"><div class="carousel-track">${slides}</div></div>
+      <button class="carousel-prev" aria-label="Previous"></button>
+      <button class="carousel-next" aria-label="Next"></button>
+      <div class="carousel-dots"></div>
+    </div>`
+  } else {
+    // Focus layout: first item as lead, rest in sidebar
+    const lead = items[0]
+    const rest = items.slice(1)
+    const leadHtml = lead ? `<article class="focus-lead hero-item" data-hero-lead="true">
+      <a class="lead-link" href="${esc(lead.link)}">
+        <div class="item-media">${lead.cover ? `<img src="${esc(lead.cover)}" alt="" loading="lazy">` : ''}${lead.kicker ? `<span class="lead-kicker"><span class="item-kicker">${esc(lead.kicker)}</span></span>` : ''}</div>
+        <h2 class="item-title">${esc(lead.title)}</h2>
+        ${lead.summary ? `<p class="item-summary">${esc(lead.summary)}</p>` : ''}
+        <div class="item-meta">${esc(lead.date)}</div>
+      </a>
+    </article>` : ''
+    const sideItems = rest.map(item => `<li class="np-item">
+      <a class="np-row" href="${esc(item.link)}"><span class="np-title">${esc(item.title)}</span><span class="np-meta">${esc(item.date)}</span></a>
+    </li>`).join('')
+    const sideHtml = rest.length
+      ? `<aside class="focus-side"><div class="side-head">Homepage</div><ul class="np-index">${sideItems}</ul></aside>`
+      : ''
+    heroInner = `<div class="hero hero--${esc(heroStyle)}">${leadHtml}${sideHtml}</div>`
+  }
+
+  // Scroll cue when a decorator is set
+  const scrollCue = deco ? `<a class="hero-scroll-cue" href="#content">Scroll</a>` : ''
+
+  // Mascot when decorator + image are both set
+  const mascotHtml = (deco && img)
+    ? `<div class="hero-deco-image m-${esc(mascotSize)} m-${esc(mascotLayer)} m-anchor-${esc(mascotAnchor)}${mascotFlip ? ' m-flip' : ''}" aria-hidden="true">
+      <img class="mascot-photo" src="/media/${esc(img)}" alt="">
+    </div>`
+    : ''
+
+  return `<div class="hero-stage"><div class="hero-deco${decoClass}">${topBarHtml}${heroInner}${scrollCue}</div>${mascotHtml}</div>`
 }
 
 // ── Layout-aware collection renderers ──────────────────────────────
@@ -681,6 +796,28 @@ function renderText(sec: Section): string {
                 </template>
                 <template v-else-if="field.field_type === 'card_style'">
                   <CardStyleGallery
+                    :model-value="(sec[field.name] as string) || ''"
+                    :theme="themeSlug"
+                    @update:model-value="updateField(i, field.name, $event)"
+                  />
+                </template>
+                <template v-else-if="field.field_type === 'select'">
+                  <select
+                    :value="(sec[field.name] as string) ?? field.default ?? ''"
+                    @change="updateField(i, field.name, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option v-for="opt in field.options || []" :key="opt" :value="opt">{{ optionLabel(opt) }}</option>
+                  </select>
+                </template>
+                <template v-else-if="field.field_type === 'hero_style'">
+                  <HeroStyleGallery
+                    :model-value="(sec[field.name] as string) || 'focus'"
+                    :theme="themeSlug"
+                    @update:model-value="updateField(i, field.name, $event)"
+                  />
+                </template>
+                <template v-else-if="field.field_type === 'hero_decorator'">
+                  <HeroDecoratorGallery
                     :model-value="(sec[field.name] as string) || ''"
                     :theme="themeSlug"
                     @update:model-value="updateField(i, field.name, $event)"

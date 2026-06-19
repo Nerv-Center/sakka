@@ -25,6 +25,7 @@ import {
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, SpaceWithSections, PostEntry } from '@/api/types'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { optionLabel } from '@/utils/optionLabels'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
 import SectionStyleGallery from '@/components/SectionStyleGallery.vue'
@@ -142,19 +143,6 @@ function setStringField(i: number, field: string, value: string) {
   if (!sec) return
   sec[field] = value
   sections.value = [...sections.value]
-}
-
-const OPT_LABEL: Record<string, string> = {
-  spaces: 'Feature blogs',
-  recent: 'Recent posts',
-  picked: 'Picked posts',
-  transparent: 'Transparent',
-  solid: 'Solid',
-  behind: 'Behind hero',
-  front: 'In front of hero',
-}
-function optionLabel(v: string): string {
-  return OPT_LABEL[v] ?? v
 }
 
 function setBoolField(i: number, field: string, value: boolean) {
