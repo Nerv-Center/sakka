@@ -138,6 +138,10 @@ struct SectionView {
     /// `masthead`, which keeps its bespoke banner partial.
     #[serde(skip_serializing_if = "Option::is_none")]
     style: Option<String>,
+    /// For a hero section: the layout mode (`"carousel"`/`"focus"`) the partial
+    /// branches on. `None` for non-hero sections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     slots: Vec<SectionSlot>,
 }
@@ -1701,15 +1705,41 @@ fn resolve_section_style(
     Some((key, slots))
 }
 
+/// Resolve a hero section's inner style against the `[heroes.*]` catalog. Returns
+/// `(style_key, mode, slots)`. An unknown/missing `hero_style` falls back to any
+/// available hero, so a renamed style never blanks the hero. `None` only when the
+/// catalog is empty.
+fn resolve_hero(
+    props: &HashMap<String, toml::Value>,
+    catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
+) -> Option<(String, String, Vec<SectionSlot>)> {
+    let requested = props
+        .get("hero_style")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_default();
+    let key = if catalog.contains_key(&requested) {
+        requested
+    } else {
+        catalog.keys().next().cloned()?
+    };
+    let spec = catalog.get(&key)?;
+    let mode = format!("{:?}", spec.mode).to_lowercase();
+    Some((key, mode, spec.slots.clone()))
+}
+
 /// Allocate posts across sections from a shared pool.
 /// Each section consumes posts sequentially; earlier sections get first pick.
 /// `catalog` is the theme's `[sections.*]` set, used to resolve each
 /// post-collection section's display style + item slots (see
-/// [`resolve_section_style`]).
+/// [`resolve_section_style`]). `hero_catalog` is the theme's `[heroes.*]` set,
+/// used to resolve `hero` sections into style + mode + slots.
 fn allocate_posts_to_sections(
     sections: &[crate::content::space::Section],
     mut posts: Vec<PostView>,
     catalog: &BTreeMap<String, SectionSpec>,
+    hero_catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
 ) -> Vec<SectionView> {
     sections
         .iter()
@@ -1723,15 +1753,23 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
-            let (style, slots) = match resolve_section_style(&sec.section_type, &sec.props, catalog) {
-                Some((s, sl)) => (Some(s), sl),
-                None => (None, Vec::new()),
+            let (style, mode, slots) = if sec.section_type == "hero" {
+                match resolve_hero(&sec.props, hero_catalog) {
+                    Some((s, m, sl)) => (Some(s), Some(m), sl),
+                    None => (None, None, Vec::new()),
+                }
+            } else {
+                match resolve_section_style(&sec.section_type, &sec.props, catalog) {
+                    Some((s, sl)) => (Some(s), None, sl),
+                    None => (None, None, Vec::new()),
+                }
             };
             SectionView {
                 section_type: sec.section_type.clone(),
                 posts: allocated,
                 props: toml_props_to_json(&sec.props),
                 style,
+                mode,
                 slots,
             }
         })
@@ -1806,7 +1844,8 @@ fn render_blog_space_index(
     // display style + item slots from the theme's [sections.*] catalog so they
     // render through the generic partials/section.html.
     let section_catalog = build_section_catalog(themes_dir, &theme);
-    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog);
+    let hero_catalog = build_hero_catalog(themes_dir, &theme);
+    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog, &hero_catalog);
     ctx.insert("sections", &section_views);
 
     // Admin bar: link to space editor
@@ -2508,7 +2547,7 @@ mod tests {
     fn allocate_cards_gets_all_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("cards");
-        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].section_type, "posts");
         assert_eq!(views[0].posts.len(), 10);
@@ -2518,7 +2557,7 @@ mod tests {
     fn allocate_magazine_splits_hero_and_grid() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
         assert_eq!(views.len(), 2);
         assert_eq!(views[0].section_type, "posts"); // hero style, limit 4
         assert_eq!(views[0].posts.len(), 4);
@@ -2530,7 +2569,7 @@ mod tests {
     fn allocate_broadsheet_three_sections() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default(), &Default::default());
         assert_eq!(views.len(), 3);
         assert_eq!(views[0].section_type, "masthead");
         assert_eq!(views[0].posts.len(), 0);
@@ -2544,7 +2583,7 @@ mod tests {
     fn allocate_fewer_posts_than_demand() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default(), &Default::default());
         // Hero wants 4 but only 2 available
         assert_eq!(views[0].posts.len(), 2);
         // Grid gets nothing
@@ -2555,7 +2594,7 @@ mod tests {
     fn allocate_empty_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default());
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default(), &Default::default());
         assert_eq!(views[0].posts.len(), 0);
         assert_eq!(views[1].posts.len(), 0);
         assert_eq!(views[2].posts.len(), 0);
@@ -2566,7 +2605,7 @@ mod tests {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
         let posts = make_posts(8);
-        let views = allocate_posts_to_sections(&sections, posts, &Default::default());
+        let views = allocate_posts_to_sections(&sections, posts, &Default::default(), &Default::default());
         // Hero gets first 4, grid gets next 4
         assert_eq!(views[0].posts[0].title, "Post 0");
         assert_eq!(views[0].posts[3].title, "Post 3");
@@ -3114,7 +3153,7 @@ mod scope_threading_tests {
             Section { section_type: "masthead".into(), props: HashMap::new() },
             Section { section_type: "post_lead".into(), props: HashMap::new() },
         ];
-        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog);
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog, &Default::default());
         assert_eq!(views[0].style, None);
         assert_eq!(views[1].style.as_deref(), Some("lead"));
         assert!(!views[1].slots.is_empty());
@@ -3142,7 +3181,7 @@ mod scope_threading_tests {
             posts_section("list", 4),
             posts_section("grid", 4),
         ];
-        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog);
+        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog, &Default::default());
 
         assert_eq!(views.len(), 5);
         let expected: [(&str, usize); 5] = [
@@ -3180,6 +3219,37 @@ mod scope_threading_tests {
         let (style, slots) = resolve_section_style("post_lead", &HashMap::new(), &catalog).unwrap();
         assert_eq!(style, "lead");
         assert!(!slots.is_empty());
+    }
+
+    #[test]
+    fn resolve_hero_returns_style_mode_slots_for_known_key() {
+        use crate::render::manifest::{HeroMode, HeroSpec};
+        let mut catalog = std::collections::BTreeMap::new();
+        catalog.insert(
+            "focus".to_string(),
+            HeroSpec { style: "focus".into(), mode: HeroMode::Focus, slots: vec![] },
+        );
+        catalog.insert(
+            "carousel".to_string(),
+            HeroSpec { style: "carousel".into(), mode: HeroMode::Carousel, slots: vec![] },
+        );
+
+        // Known key resolves directly.
+        let mut props = HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let (style, mode, _slots) = resolve_hero(&props, &catalog).unwrap();
+        assert_eq!(style, "focus");
+        assert_eq!(mode, "focus");
+
+        // Unknown key falls back to first available (BTreeMap order: carousel < focus).
+        let mut props2 = HashMap::new();
+        props2.insert("hero_style".to_string(), toml::Value::String("nonexistent".into()));
+        let (fb_style, _fb_mode, _) = resolve_hero(&props2, &catalog).unwrap();
+        assert_eq!(fb_style, "carousel", "unknown hero_style falls back to first catalog entry");
+
+        // Empty catalog returns None.
+        let empty: std::collections::BTreeMap<String, HeroSpec> = Default::default();
+        assert!(resolve_hero(&props, &empty).is_none());
     }
 
     #[test]
