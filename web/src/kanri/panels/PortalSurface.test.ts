@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import type { SpaceInfo } from '@/api/types'
+import type { SpaceInfo, SpaceSectionTypeDef } from '@/api/types'
 
 vi.mock('@/api/client', () => ({
   getSpace: vi.fn(),
@@ -9,12 +9,32 @@ vi.mock('@/api/client', () => ({
   updateSpaceSettings: vi.fn(),
   getSettings: vi.fn(),
   getSectionStyles: vi.fn(),
+  getHeroStyles: vi.fn(),
+  getHeroDecorators: vi.fn(),
 }))
 
 import {
   getSpace, getSpaceSectionTypes, listSpacePosts, updateSpaceSettings, getSettings, getSectionStyles,
+  getHeroStyles, getHeroDecorators,
 } from '@/api/client'
 import PortalSurface from './PortalSurface.vue'
+
+// Hero section catalog — mirrors the engine's SectionTypeDef for the `hero` type.
+const HERO_CATALOG: SpaceSectionTypeDef[] = [
+  {
+    name: 'hero',
+    label: 'Hero',
+    fields: [
+      { name: 'hero_style', label: 'Hero style', field_type: 'hero_style', default: 'focus' },
+      { name: 'decorator', label: 'Decorator', field_type: 'hero_decorator', default: 'rune' },
+      { name: 'mascot_size', label: 'Mascot size', field_type: 'select', default: 'lg', options: ['sm', 'md', 'lg', 'xl'] },
+      { name: 'hero_image', label: 'Mascot image', field_type: 'image' },
+      { name: 'top_bar', label: 'Top bar', field_type: 'boolean', default: false },
+      { name: 'limit', label: 'Item count', field_type: 'number', default: 5 },
+    ],
+  },
+  { name: 'masthead', label: 'Masthead', fields: [] },
+]
 
 // The collapsed vocabulary: one `posts` type whose arrangement is a
 // `section_style` prop, plus the bespoke `masthead`. Mirrors section_types().
@@ -53,11 +73,13 @@ const PresetPickerStub = {
   template: '<div />',
 }
 
-async function mountSurface(scope: SpaceInfo, fetched: SpaceInfo = scope) {
+async function mountSurface(scope: SpaceInfo, fetched: SpaceInfo = scope, catalog: SpaceSectionTypeDef[] = CATALOG) {
   vi.mocked(getSpace).mockResolvedValue(fetched)
-  vi.mocked(getSpaceSectionTypes).mockResolvedValue(CATALOG)
+  vi.mocked(getSpaceSectionTypes).mockResolvedValue(catalog)
   vi.mocked(listSpacePosts).mockResolvedValue([])
   vi.mocked(getSectionStyles).mockResolvedValue(STYLES)
+  vi.mocked(getHeroStyles).mockResolvedValue([['focus', 'focus'], ['carousel', 'carousel']])
+  vi.mocked(getHeroDecorators).mockResolvedValue([['rune', true], ['plain', false]])
   vi.mocked(getSettings).mockResolvedValue(
     { config: { default_theme: 'vanilla-base' } } as never,
   )
@@ -185,5 +207,67 @@ describe('PortalSurface — non-blog spaces', () => {
     expect(wrapper.find('[data-testid="portal-non-blog"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="portal-save"]').exists()).toBe(false)
     expect(vi.mocked(getSpace)).not.toHaveBeenCalled()
+  })
+})
+
+describe('PortalSurface — hero section fields', () => {
+  it('renders hero-style-gallery and a select for mascot_size when a hero section is added', async () => {
+    // Start with an explicit hero section so no preset expansion fires.
+    const wrapper = await mountSurface(
+      makeSpace(),
+      makeSpace({ sections: [{ type: 'hero' }] }),
+      HERO_CATALOG,
+    )
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="portal-section-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.find('.row-label').text()).toBe('Hero')
+
+    // The hero_style field arm must render the HeroStyleGallery.
+    expect(rows[0]!.find('[data-testid="hero-style-gallery"]').exists()).toBe(true)
+
+    // The mascot_size field is a `select` type — must render a <select> element.
+    expect(rows[0]!.find('select').exists()).toBe(true)
+  })
+
+  it('renders hero-decorator-gallery for the decorator field', async () => {
+    const wrapper = await mountSurface(
+      makeSpace(),
+      makeSpace({ sections: [{ type: 'hero' }] }),
+      HERO_CATALOG,
+    )
+    await flushPromises()
+
+    const row = wrapper.find('[data-testid="portal-section-row"]')
+    expect(row.find('[data-testid="hero-decorator-gallery"]').exists()).toBe(true)
+  })
+
+  it('renders an input for the image field and a checkbox for the boolean field', async () => {
+    const wrapper = await mountSurface(
+      makeSpace(),
+      makeSpace({ sections: [{ type: 'hero' }] }),
+      HERO_CATALOG,
+    )
+    await flushPromises()
+
+    const row = wrapper.find('[data-testid="portal-section-row"]')
+    // hero_image is type 'image' — a text input with placeholder 'media/…'
+    const textInputs = row.findAll('input[type="text"]')
+    expect(textInputs.length).toBeGreaterThan(0)
+    // top_bar is type 'boolean' — a checkbox
+    const checkbox = row.find('input[type="checkbox"]')
+    expect(checkbox.exists()).toBe(true)
+  })
+
+  it('preserves the numeric limit fallback for posts sections', async () => {
+    const wrapper = await mountSurface(makeSpace(), makeSpace({ sections: [{ type: 'posts', section_style: 'grid', limit: 3 }] }))
+    await flushPromises()
+
+    const row = wrapper.find('[data-testid="portal-section-row"]')
+    // Must still have the number input for posts limit.
+    const numInput = row.find('input[type="number"]')
+    expect(numInput.exists()).toBe(true)
+    expect((numInput.element as HTMLInputElement).value).toBe('3')
   })
 })
