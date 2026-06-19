@@ -271,6 +271,11 @@ pub struct AppState {
     /// serializing on the git lock (4 commits → 1 commit).
     pub commit_queue: sakka_git::CommitQueue,
     pub build_queue: Arc<crate::builder::BuildQueue>,
+    /// Broadcasts baitai job-state changes to connected admin SSE clients
+    /// (`GET /api/admin/baitai/events`). Handlers fire after a successful DB
+    /// mutation; with no admin watching, sends are dropped (the queue reconciles
+    /// on connect via the initial list fetch).
+    pub baitai_events: tokio::sync::broadcast::Sender<crate::api::baitai_admin_handler::BaitaiEvent>,
 }
 
 impl AppState {
@@ -368,6 +373,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         )),
         commit_queue,
         build_queue,
+        baitai_events: tokio::sync::broadcast::channel(256).0,
     }
 }
 
@@ -854,6 +860,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 output_dir.clone(),
                 pool.clone(),
             ),
+            baitai_events: tokio::sync::broadcast::channel(256).0,
         });
 
         // Load initial crawler cache from DB

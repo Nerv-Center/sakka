@@ -12,6 +12,9 @@ use axum::response::Json;
 use axum::Extension;
 use serde::{Deserialize, Serialize};
 
+use axum::response::sse::{Event, KeepAlive, Sse};
+use tokio_stream::{wrappers::BroadcastStream, Stream, StreamExt as _};
+
 use crate::api::auth::AuthUser;
 use crate::api::{require_admin, ApiError};
 use crate::serve::AppState;
@@ -20,6 +23,16 @@ use crate::serve::AppState;
 /// recent `last_used_at` means an encoder is connected. Heuristic window
 /// (covers slow poll intervals with slack); not an exact liveness signal.
 const ENCODER_ONLINE_WINDOW_SECS: i64 = 120;
+
+/// A live job-state change pushed to admins over SSE (`GET /api/admin/baitai/events`).
+/// Carries just enough for the queue UI to patch a row's `progress` in place, or
+/// to refetch the enriched list on a status transition / newly-seen job.
+#[derive(Debug, Clone, Serialize)]
+pub struct BaitaiEvent {
+    pub job_id: i64,
+    pub status: String,
+    pub progress: i64,
+}
 
 #[derive(Serialize)]
 pub struct BaitaiJobView {
@@ -269,6 +282,7 @@ pub async fn render_job(
     )
     .await?;
 
+    emit(&state, job_id, "pending", 0);
     Ok(Json(RenderResponse { job_id }))
 }
 
@@ -284,6 +298,7 @@ pub async fn retry_job(
 ) -> Result<Json<RetryResponse>, ApiError> {
     require_admin(&auth_user)?;
     if sakka_db::baitai_jobs::retry(&state.pool, id).await? {
+        emit(&state, id, "pending", 0);
         Ok(Json(RetryResponse { retried: true }))
     } else {
         Err(ApiError::not_found(format!(
@@ -308,12 +323,40 @@ pub async fn cancel_job(
 ) -> Result<Json<CancelResponse>, ApiError> {
     require_admin(&auth_user)?;
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
+        emit(&state, id, "canceled", 0);
         Ok(Json(CancelResponse { canceled: true }))
     } else {
         Err(ApiError::not_found(
             "no pending/processing baitai job with that id",
         ))
     }
+}
+
+/// `GET /api/admin/baitai/events` — Server-Sent Events stream of baitai job-state
+/// changes for the live admin queue (instance-admin–gated). Each message is a
+/// JSON `BaitaiEvent`; the client patches a row's `progress` in place, or
+/// refetches the enriched list when a job's status changes or a new job appears.
+/// Lagged events (a very slow client) are skipped — the next reconcile fills the
+/// gap.
+pub async fn events(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError> {
+    require_admin(&auth_user)?;
+    let stream = BroadcastStream::new(state.baitai_events.subscribe())
+        .filter_map(|res| res.ok().map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default())));
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+
+/// Push a job-state change to connected admin SSE clients. A send error just
+/// means no admin is watching; the queue reconciles on the next connect/refetch,
+/// so it's intentionally ignored.
+pub(crate) fn emit(state: &AppState, job_id: i64, status: &str, progress: i64) {
+    let _ = state.baitai_events.send(BaitaiEvent {
+        job_id,
+        status: status.to_string(),
+        progress,
+    });
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -338,6 +381,18 @@ mod tests {
             api_token_hash: Some(token_hash),
             ..crate::serve::test_app_state(tmp, pool.clone()).await
         })
+    }
+
+    #[tokio::test]
+    async fn emit_broadcasts_job_state_to_subscribers() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let mut rx = state.baitai_events.subscribe();
+        emit(&state, 42, "done", 100);
+        let ev = rx.recv().await.expect("subscriber receives the broadcast event");
+        assert_eq!(ev.job_id, 42);
+        assert_eq!(ev.status, "done");
+        assert_eq!(ev.progress, 100);
     }
 
     /// Create a user + session and return the raw session token.

@@ -171,11 +171,9 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(failedPill).toBeVisible()
     await expect(failedPill.locator('span.tabular-nums')).toContainText('1')
 
-    // "synced … ago" label is present in the header status pill.
-    // Target by the pill title attr to avoid matching the "2m ago" table cells.
-    await expect(
-      page.locator('[title="Queue is idle — polling stopped"], [title="Polling every 8s while jobs are active"]'),
-    ).toBeVisible()
+    // The header pill opens an EventSource to /api/admin/baitai/events; a broken
+    // or unrouted endpoint would leave it "reconnecting", so assert it connects.
+    await expect(page.locator('[title="Live updates connected"]')).toBeVisible({ timeout: 10_000 })
   })
 
   // ── Test 2: status filter ─────────────────────────────────────────────────────

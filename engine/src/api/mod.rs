@@ -771,6 +771,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/baitai/jobs/{id}/retry",  post(baitai_admin_handler::retry_job))
         .route("/admin/baitai/jobs/{id}/cancel", post(baitai_admin_handler::cancel_job))
         .route("/admin/baitai/render",           post(baitai_admin_handler::render_job))
+        .route("/admin/baitai/events",           get(baitai_admin_handler::events))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))

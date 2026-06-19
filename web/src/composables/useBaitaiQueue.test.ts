@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { BaitaiJobView } from '@/api/types'
-import { hasActiveJobs, formatElapsed, formatSyncedAgo } from './useBaitaiQueue'
+import { hasActiveJobs, formatElapsed, formatSyncedAgo, classifyEvent, type BaitaiEvent } from './useBaitaiQueue'
 
 // Minimal job shape for these unit tests.
 function makeJob(status: BaitaiJobView['status']): BaitaiJobView {
@@ -107,5 +107,39 @@ describe('formatSyncedAgo', () => {
     const now = 1_000_000
     // syncedAt > now (clock skew) → clamp to 0
     expect(formatSyncedAgo(now, now + 5_000)).toBe('0s ago')
+  })
+})
+
+// ── classifyEvent ────────────────────────────────────────────────────────────
+
+function jobWithId(id: number, status: BaitaiJobView['status']): BaitaiJobView {
+  return { ...makeJob(status), id }
+}
+
+describe('classifyEvent', () => {
+  it('patches in place when the job exists and the status is unchanged (progress tick)', () => {
+    const jobs = [jobWithId(1, 'processing'), jobWithId(2, 'pending')]
+    const ev: BaitaiEvent = { job_id: 1, status: 'processing', progress: 60 }
+    expect(classifyEvent(jobs, ev)).toBe('patch')
+  })
+
+  it('refetches on a status transition (pending → processing) to pull the enriched row', () => {
+    const jobs = [jobWithId(1, 'pending')]
+    expect(classifyEvent(jobs, { job_id: 1, status: 'processing', progress: 0 })).toBe('refetch')
+  })
+
+  it('refetches for a job not yet in the list (newly enqueued upload/render)', () => {
+    const jobs = [jobWithId(1, 'processing')]
+    expect(classifyEvent(jobs, { job_id: 99, status: 'pending', progress: 0 })).toBe('refetch')
+  })
+
+  it('refetches when a processing job completes', () => {
+    const jobs = [jobWithId(1, 'processing')]
+    expect(classifyEvent(jobs, { job_id: 1, status: 'done', progress: 100 })).toBe('refetch')
+  })
+
+  it('refetches when a processing job fails', () => {
+    const jobs = [jobWithId(1, 'processing')]
+    expect(classifyEvent(jobs, { job_id: 1, status: 'failed', progress: 0 })).toBe('refetch')
   })
 })

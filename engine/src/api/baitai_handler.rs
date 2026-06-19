@@ -100,6 +100,8 @@ async fn next_job(
     let Some(r) = row else {
         return Ok(Json(NextJobResponse { job: None }));
     };
+    // The job just transitioned pending → processing — notify the admin queue.
+    crate::api::baitai_admin_handler::emit(&state, r.id, "processing", r.progress);
     // Unrecognised kind → mark the job terminal so it is never re-dispatched, and
     // tell the worker there is nothing to do. A corrupted DB row must not be
     // silently treated as Avif and written to the wrong variant path.
@@ -283,7 +285,9 @@ async fn progress(
     Json(body): Json<ProgressRequest>,
 ) -> Result<StatusCode, ApiError> {
     claimed_job(&state, id, tid).await?;
-    sakka_db::baitai_jobs::set_progress(&state.pool, id, body.percent.min(100) as i64).await?;
+    let pct = body.percent.min(100) as i64;
+    sakka_db::baitai_jobs::set_progress(&state.pool, id, pct).await?;
+    crate::api::baitai_admin_handler::emit(&state, id, "processing", pct);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -295,6 +299,7 @@ async fn complete(
 ) -> Result<StatusCode, ApiError> {
     claimed_job(&state, id, tid).await?;
     sakka_db::baitai_jobs::mark_done(&state.pool, id).await?;
+    crate::api::baitai_admin_handler::emit(&state, id, "done", 100);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -320,6 +325,10 @@ async fn fail(
         log,
         MAX_ATTEMPTS,
     ).await?;
+    // The resulting status may be `failed` or (auto-retry) `pending`; either way
+    // this differs from the worker's `processing`, so the client refetches and
+    // reads the true status from the enriched list.
+    crate::api::baitai_admin_handler::emit(&state, id, "failed", 0);
     Ok(StatusCode::NO_CONTENT)
 }
 

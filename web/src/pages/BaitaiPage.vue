@@ -244,13 +244,13 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
 <template>
   <PageHeader title="Media encoder queue">
     <template #actions>
-      <!-- Live indicator: pulsing when polling, static when idle -->
+      <!-- Live indicator: pulsing when the SSE channel is connected, static when reconnecting -->
       <span
         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
         :class="polling
           ? 'border-admin-accent/40 bg-admin-accent-soft text-admin-accent'
           : 'border-admin-border bg-admin-surface text-admin-muted'"
-        :title="polling ? 'Polling every 8s while jobs are active' : 'Queue is idle — polling stopped'"
+        :title="polling ? 'Live updates connected' : 'Live updates reconnecting…'"
       >
         <span
           class="w-2 h-2 rounded-full flex-none"

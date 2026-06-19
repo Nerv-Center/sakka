@@ -651,7 +651,7 @@ pub async fn upload(
 
             let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
             for (kind, quality) in jobs_to_enqueue(&full_config) {
-                if let Err(e) = sakka_db::baitai_jobs::enqueue(
+                match sakka_db::baitai_jobs::enqueue(
                     &state.pool,
                     &scoped_name,
                     space.as_deref(),
@@ -662,7 +662,8 @@ pub async fn upload(
                 )
                 .await
                 {
-                    eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}");
+                    Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                    Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
                 }
             }
         }
@@ -698,7 +699,7 @@ pub async fn upload(
             if v.normalize || v.optimize || v.av1 {
                 let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
                 let params = serde_json::to_string(&v).ok();
-                if let Err(e) = sakka_db::baitai_jobs::enqueue(
+                match sakka_db::baitai_jobs::enqueue(
                     &state.pool,
                     &scoped_name,
                     space.as_deref(),
@@ -707,7 +708,8 @@ pub async fn upload(
                     0,
                     params.as_deref(),
                 ).await {
-                    eprintln!("enqueue video job for '{scoped_name}' failed: {e}");
+                    Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                    Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
                 }
             }
 
