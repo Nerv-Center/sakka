@@ -145,20 +145,29 @@ async fn next_job(
     } else {
         None
     };
-    // The upload URL encodes the target format slot.
-    // - Video: "mp4" (H.264) or "av1" depending on snapshotted params.
-    // - Blender: the format from params (e.g. "png", "jpeg").
-    // - Image: kind.as_str() ("avif", "jxl").
-    // Use an owned String so `blender` is not borrowed when it is moved into Job.
-    let variant_format: String = match kind {
+    // Compute the variant format slots for this job.
+    // - Video with av1=true: ["mp4", "av1"] (dual-encode: H.264 first, then AV1).
+    // - Video with av1=false: ["mp4"] (H.264 only).
+    // - Blender: [params.format] (e.g. "png" or "jpeg").
+    // - Image (avif/jxl): [kind.as_str()].
+    // Use owned Strings so `blender`/`video` are not borrowed when moved into Job.
+    let fmt_slots: Vec<String> = match kind {
         JobKind::Video => {
-            if video.as_ref().is_some_and(|p| p.av1) { "av1" } else { "mp4" }
+            if video.as_ref().is_some_and(|p| p.av1) {
+                vec!["mp4".into(), "av1".into()]
+            } else {
+                vec!["mp4".into()]
+            }
         }
         JobKind::Blender => {
-            blender.as_ref().map(|p| p.format.as_str()).unwrap_or("png")
+            vec![blender.as_ref().map(|p| p.format.clone()).unwrap_or_else(|| "png".into())]
         }
-        _ => kind.as_str(),
-    }.to_string();
+        _ => vec![kind.as_str().to_string()],
+    };
+    let variants: Vec<String> = fmt_slots
+        .iter()
+        .map(|fmt| format!("/v1/baitai/jobs/{}/variant/{}", r.id, fmt))
+        .collect();
     let job = Job {
         id: r.id,
         media_filename: r.media_filename,
@@ -167,7 +176,7 @@ async fn next_job(
         video,
         blender,
         download_url: format!("/v1/baitai/jobs/{}/source", r.id),
-        upload_url: format!("/v1/baitai/jobs/{}/variant/{}", r.id, variant_format),
+        variants,
     };
     Ok(Json(NextJobResponse { job: Some(job) }))
 }
@@ -433,9 +442,13 @@ mod tests {
         let src = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
         assert_eq!(&src[..], b"PNGDATA");
 
+        // avif job has exactly one variant URL.
+        assert_eq!(job.variants.len(), 1, "avif job must have one variant");
+        assert!(job.variants[0].ends_with("/variant/avif"), "variant URL must end with /variant/avif");
+
         // PUT the variant.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.upload_url)
+            Request::builder().method("PUT").uri(&job.variants[0])
                 .header("authorization", &auth).body(Body::from("AVIFDATA")).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
 
@@ -502,18 +515,19 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
         let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
         let job = parsed.job.expect("a job should be claimed");
-        let upload_url = &job.upload_url;
+        assert_eq!(job.variants.len(), 1, "avif job must have one variant");
+        let upload_url = job.variants[0].clone();
 
         // First PUT — simulates the worker writing the variant before dying.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(upload_url)
+            Request::builder().method("PUT").uri(&upload_url)
                 .header("authorization", &auth).body(Body::from("AVIFDATA_V1")).unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "first PUT must succeed");
 
         // Second PUT (retry) — must NOT 500 even though the file already exists.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(upload_url)
+            Request::builder().method("PUT").uri(&upload_url)
                 .header("authorization", &auth).body(Body::from("AVIFDATA_V2")).unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "retried PUT must be idempotent (not 500)");
@@ -525,7 +539,7 @@ mod tests {
     }
 
     /// Full video round-trip: enqueue a video job with params_json, claim via
-    /// next_job (assert Job.video is populated + upload_url ends with /variant/mp4),
+    /// next_job (assert Job.video is populated + variants has /variant/mp4),
     /// PUT fake MP4 bytes, complete, verify storage at the server-derived path.
     #[tokio::test]
     async fn video_job_round_trip() {
@@ -549,7 +563,7 @@ mod tests {
         let app = crate::api::router(state.clone());
         let auth = format!("Bearer {raw}");
 
-        // Claim — next_job must populate Job.video and route to /variant/mp4.
+        // Claim — next_job must populate Job.video and give exactly one variant (mp4 only).
         let res = app.clone().oneshot(
             Request::builder().uri("/v1/baitai/jobs/next")
                 .header("authorization", &auth).body(Body::empty()).unwrap(),
@@ -563,15 +577,16 @@ mod tests {
         let vp = job.video.unwrap();
         assert_eq!(vp.crf, 23);
         assert!(!vp.av1);
+        assert_eq!(job.variants.len(), 1, "av1=false video job must have exactly one variant");
         assert!(
-            job.upload_url.ends_with("/variant/mp4"),
-            "upload_url must end with /variant/mp4 for H.264 job, got: {}",
-            job.upload_url
+            job.variants[0].ends_with("/variant/mp4"),
+            "variant URL must end with /variant/mp4 for H.264 job, got: {}",
+            job.variants[0]
         );
 
-        // PUT fake MP4 bytes to the server-assigned upload_url.
+        // PUT fake MP4 bytes to the server-assigned variant URL.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.upload_url)
+            Request::builder().method("PUT").uri(&job.variants[0])
                 .header("authorization", &auth).body(Body::from("MP4DATA")).unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "PUT variant must succeed");
@@ -589,6 +604,138 @@ mod tests {
         assert_eq!(&stored[..], b"MP4DATA", "video bytes must land at the server-derived path");
         let done = sakka_db::baitai_jobs::get(&state.pool, job.id).await.unwrap().unwrap();
         assert_eq!(done.status, "done");
+    }
+
+    /// Video job with av1=true must carry two variant URLs: /variant/mp4 first,
+    /// /variant/av1 second. Both PUTs must succeed and land at their derived paths.
+    #[tokio::test]
+    async fn video_job_av1_dual_variant_round_trip() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+
+        let backend = state.backend(&state.default_backend).unwrap();
+        backend.upload("media/film.mkv", b"VIDEODATA", "video/x-matroska").await.unwrap();
+
+        // Enqueue a video job with av1=true.
+        let params = baitai_types::VideoParams {
+            normalize: true, optimize: true, crf: 28, av1: true, max_height: 0,
+        };
+        let params_json = serde_json::to_string(&params).unwrap();
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "media/film.mkv", Some("media"), &state.default_backend,
+            "video", 0, Some(&params_json),
+        ).await.unwrap();
+
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+
+        // Claim — must give exactly two variants: mp4 first, av1 second.
+        let res = app.clone().oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
+        let job = parsed.job.expect("a video job with av1=true");
+        assert_eq!(job.kind, baitai_types::JobKind::Video);
+        assert_eq!(job.variants.len(), 2, "av1=true video job must have two variants");
+        assert!(job.variants[0].ends_with("/variant/mp4"), "first variant must be mp4, got: {}", job.variants[0]);
+        assert!(job.variants[1].ends_with("/variant/av1"), "second variant must be av1, got: {}", job.variants[1]);
+
+        // PUT both variants.
+        let res = app.clone().oneshot(
+            Request::builder().method("PUT").uri(&job.variants[0])
+                .header("authorization", &auth).body(Body::from("MP4BYTES")).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "PUT mp4 variant must succeed");
+
+        let res = app.clone().oneshot(
+            Request::builder().method("PUT").uri(&job.variants[1])
+                .header("authorization", &auth).body(Body::from("AV1BYTES")).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "PUT av1 variant must succeed");
+
+        // Complete.
+        let res = app.clone().oneshot(
+            Request::builder().method("POST")
+                .uri(format!("/v1/baitai/jobs/{}/complete", job.id))
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+        // Both variants must land at their server-derived paths.
+        let mp4 = backend.get("media/.variants/film.mkv.mp4").await.unwrap();
+        assert_eq!(&mp4[..], b"MP4BYTES", "mp4 bytes must land at .variants/film.mkv.mp4");
+        let av1 = backend.get("media/.variants/film.mkv.av1.mp4").await.unwrap();
+        assert_eq!(&av1[..], b"AV1BYTES", "av1 bytes must land at .variants/film.mkv.av1.mp4");
+
+        let done = sakka_db::baitai_jobs::get(&state.pool, job.id).await.unwrap().unwrap();
+        assert_eq!(done.status, "done");
+    }
+
+    /// Video with av1=false: variants has exactly ["mp4"]; av1=true: ["mp4","av1"].
+    /// Avif: ["avif"]. Blender: ["png"]. Validates the per-kind variant slots.
+    #[tokio::test]
+    async fn next_job_variants_per_kind() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+        let backend = state.backend(&state.default_backend).unwrap();
+        let auth = format!("Bearer {raw}");
+
+        // Helper: extract format slugs from a claimed job's variant URLs.
+        let fmt_slugs_of = |job: baitai_types::Job| -> Vec<String> {
+            job.variants.iter()
+                .map(|u| u.rsplit('/').next().unwrap_or("").to_string())
+                .collect()
+        };
+
+        // avif → ["avif"]
+        backend.upload("img.png", b"x", "image/png").await.unwrap();
+        sakka_db::baitai_jobs::enqueue(&state.pool, "img.png", None, &state.default_backend, "avif", 80, None).await.unwrap();
+        let res = crate::api::router(state.clone()).oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let j = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes).unwrap().job.expect("avif job");
+        assert_eq!(fmt_slugs_of(j), ["avif"], "avif job must have variants=[avif]");
+
+        // video av1=false → ["mp4"]
+        backend.upload("v.mkv", b"x", "video/x-matroska").await.unwrap();
+        let vp_no_av1 = serde_json::to_string(&baitai_types::VideoParams { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 }).unwrap();
+        sakka_db::baitai_jobs::enqueue(&state.pool, "v.mkv", None, &state.default_backend, "video", 0, Some(&vp_no_av1)).await.unwrap();
+        let res = crate::api::router(state.clone()).oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let j = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes).unwrap().job.expect("video mp4 job");
+        assert_eq!(fmt_slugs_of(j), ["mp4"], "video av1=false must have variants=[mp4]");
+
+        // video av1=true → ["mp4","av1"]
+        backend.upload("a.mkv", b"x", "video/x-matroska").await.unwrap();
+        let vp_av1 = serde_json::to_string(&baitai_types::VideoParams { normalize: true, optimize: true, crf: 28, av1: true, max_height: 0 }).unwrap();
+        sakka_db::baitai_jobs::enqueue(&state.pool, "a.mkv", None, &state.default_backend, "video", 0, Some(&vp_av1)).await.unwrap();
+        let res = crate::api::router(state.clone()).oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let j = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes).unwrap().job.expect("video av1 job");
+        assert_eq!(fmt_slugs_of(j), ["mp4", "av1"], "video av1=true must have variants=[mp4,av1]");
+
+        // blender → ["png"]
+        backend.upload("s.blend", b"x", "application/x-blender").await.unwrap();
+        let bp = r#"{"frame":1,"format":"png","engine":null}"#;
+        sakka_db::baitai_jobs::enqueue(&state.pool, "s.blend", None, &state.default_backend, "blender", 0, Some(bp)).await.unwrap();
+        let res = crate::api::router(state.clone()).oneshot(
+            Request::builder().uri("/v1/baitai/jobs/next")
+                .header("authorization", &auth).body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let j = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes).unwrap().job.expect("blender job");
+        assert_eq!(fmt_slugs_of(j), ["png"], "blender png job must have variants=[png]");
     }
 
     /// A job with an unrecognised kind must be terminally failed and NOT
@@ -808,7 +955,7 @@ mod tests {
         assert_eq!(job.kind, baitai_types::JobKind::Blender);
     }
 
-    /// Full blender round-trip: enqueue, claim, verify Job.blender + upload_url,
+    /// Full blender round-trip: enqueue, claim, verify Job.blender + variants,
     /// PUT bytes, complete, verify storage path, job done.
     #[tokio::test]
     async fn blender_job_round_trip() {
@@ -827,7 +974,7 @@ mod tests {
         let app = crate::api::router(state.clone());
         let auth = format!("Bearer {raw}");
 
-        // Claim — next_job must populate Job.blender and route to /variant/png.
+        // Claim — next_job must populate Job.blender with exactly one variant (/variant/png).
         let res = app.clone().oneshot(
             Request::builder().uri("/v1/baitai/jobs/next")
                 .header("authorization", &auth).body(Body::empty()).unwrap(),
@@ -841,16 +988,17 @@ mod tests {
         let bp = job.blender.as_ref().unwrap();
         assert_eq!(bp.frame, 3, "frame must match params_json");
         assert_eq!(bp.format, "png", "format must match params_json");
+        assert_eq!(job.variants.len(), 1, "blender job must have exactly one variant");
         assert!(
-            job.upload_url.ends_with("/variant/png"),
-            "upload_url must end with /variant/png, got: {}",
-            job.upload_url
+            job.variants[0].ends_with("/variant/png"),
+            "variant URL must end with /variant/png, got: {}",
+            job.variants[0]
         );
         assert!(job.video.is_none(), "video must be None for a blender job");
 
-        // PUT fake PNG bytes to the server-assigned upload_url.
+        // PUT fake PNG bytes to the server-assigned variant URL.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.upload_url)
+            Request::builder().method("PUT").uri(&job.variants[0])
                 .header("authorization", &auth).body(Body::from("PNGDATA")).unwrap(),
         ).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK, "PUT variant must succeed");

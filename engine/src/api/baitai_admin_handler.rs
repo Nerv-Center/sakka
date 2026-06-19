@@ -197,8 +197,8 @@ pub async fn list_jobs(
 /// - Caller must be an instance admin (`require_admin`).
 /// - `media_filename` must end with `.blend` (allow-list extension check).
 /// - `format` must be `"png"` or `"jpeg"` (exhaustive allow-list; a bad value
-///   must never reach `params_json` because `next_job` derives `upload_url` and
-///   `put_variant` derives the filesystem path directly from the stored format).
+///   must never reach `params_json` because `next_job` derives the variant URLs
+///   and `put_variant` derives the filesystem path directly from the stored format).
 /// - `frame` must be ≥ 0.
 /// - The `.blend` file must exist as a known media DB row (→ 404 otherwise).
 #[derive(Deserialize)]
@@ -229,9 +229,9 @@ pub async fn render_job(
     }
     let fmt = req.format.to_lowercase();
     // CRITICAL: exhaustive allow-list. A bad value must never reach params_json
-    // because next_job derives upload_url and put_variant derives the filesystem
-    // path directly from the stored format string — arbitrary values there are
-    // a path-injection vector.
+    // because next_job derives the variant URLs and put_variant derives the
+    // filesystem path directly from the stored format string — arbitrary values
+    // there are a path-injection vector.
     if fmt != "png" && fmt != "jpeg" {
         return Err(ApiError::bad_request("format must be png or jpeg"));
     }

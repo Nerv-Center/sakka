@@ -66,9 +66,14 @@ pub struct BlenderParams {
     pub engine: Option<String>,
 }
 
-/// A claimed job handed to the worker. `download_url`/`upload_url` are paths
+/// A claimed job handed to the worker. `download_url` and `variants` are paths
 /// relative to the Sakka API base (the worker joins them with `--sakka-url`),
 /// which keeps a future signed-absolute-URL swap transparent to the worker.
+///
+/// `variants` lists the format slots the worker must produce and upload,
+/// e.g. `["/v1/baitai/jobs/1/variant/mp4", "/v1/baitai/jobs/1/variant/av1"]`
+/// for a dual-encode video job. The worker uploads each variant in order;
+/// only after all succeed does it POST `/complete`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: i64,
@@ -86,7 +91,11 @@ pub struct Job {
     #[serde(default)]
     pub blender: Option<BlenderParams>,
     pub download_url: String,
-    pub upload_url: String,
+    /// Ordered list of variant upload URLs this job must produce.
+    /// Video jobs with av1=true carry two entries (`mp4` + `av1`); all other
+    /// jobs carry exactly one. The format slug is the last path segment
+    /// (e.g. `"mp4"`, `"av1"`, `"avif"`, `"jxl"`, `"png"`).
+    pub variants: Vec<String>,
 }
 
 /// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
@@ -135,7 +144,7 @@ mod tests {
         // A video Job carries Some(params); an image Job carries None.
         let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
             video: Some(p), blender: None, download_url: "/v1/baitai/jobs/1/source".into(),
-            upload_url: "/v1/baitai/jobs/1/variant/mp4".into() };
+            variants: vec!["/v1/baitai/jobs/1/variant/mp4".into()] };
         assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
     }
 
@@ -190,13 +199,41 @@ mod tests {
             video: None,
             blender: None,
             download_url: "/v1/baitai/jobs/7/source".into(),
-            upload_url: "/v1/baitai/jobs/7/variant/avif".into(),
+            variants: vec!["/v1/baitai/jobs/7/variant/avif".into()],
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
         assert_eq!(v["media_filename"], "blog/photo.png");
+        // variants must serialize as an array
+        assert!(v["variants"].is_array(), "variants must be a JSON array");
+        assert_eq!(v["variants"][0], "/v1/baitai/jobs/7/variant/avif");
         let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
+    }
+
+    #[test]
+    fn job_variants_round_trip_dual_video() {
+        // A video job with av1=true must carry two variant URLs.
+        let vp = VideoParams { normalize: true, optimize: true, crf: 28, av1: true, max_height: 0 };
+        let job = Job {
+            id: 42,
+            media_filename: "media/clip.mkv".into(),
+            kind: JobKind::Video,
+            quality: 0,
+            video: Some(vp),
+            blender: None,
+            download_url: "/v1/baitai/jobs/42/source".into(),
+            variants: vec![
+                "/v1/baitai/jobs/42/variant/mp4".into(),
+                "/v1/baitai/jobs/42/variant/av1".into(),
+            ],
+        };
+        let json = serde_json::to_string(&job).unwrap();
+        let back: Job = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, job);
+        assert_eq!(back.variants.len(), 2, "dual-encode job must carry two variant URLs");
+        assert!(back.variants[0].ends_with("/variant/mp4"));
+        assert!(back.variants[1].ends_with("/variant/av1"));
     }
 
     #[test]

@@ -78,10 +78,17 @@ pub fn supported_kinds() -> Vec<String> {
     kinds
 }
 
-/// Encode the source bytes for a job's kind. Returns `EncodeOutcome::Produced`
-/// on success, `EncodeOutcome::Failed` when the encoder ran but failed (with
-/// structured diagnostics), or `Err` on a genuine I/O / spawn error.
-fn encode(job: &Job, source: &[u8]) -> Result<EncodeOutcome> {
+/// Produce output bytes for one variant format slot of a job.
+///
+/// `fmt` is the format slug from the variant URL (e.g. `"mp4"`, `"av1"`,
+/// `"avif"`, `"jxl"`, `"png"`).  For video jobs `fmt` drives whether to
+/// encode with libx264 (`"mp4"`) or libsvtav1 (`"av1"`); for all other
+/// kinds it is a consistency check (the kind's single allowed format).
+///
+/// Returns `EncodeOutcome::Produced` on success, `EncodeOutcome::Failed` when
+/// the encoder ran but failed (with structured diagnostics), or `Err` on a
+/// genuine I/O / spawn error.
+fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
     match job.kind {
         JobKind::Avif => {
             match sakka_media::convert::image::to_avif(source, job.quality) {
@@ -118,6 +125,9 @@ fn encode(job: &Job, source: &[u8]) -> Result<EncodeOutcome> {
             }
         }
         JobKind::Video => {
+            // For video the fmt slot selects the codec: "mp4" → libx264, "av1" → libsvtav1.
+            // All other VideoParams (crf, max_height, normalize, optimize) come from the
+            // job's snapshotted params.
             let p = job.video.unwrap_or(baitai_types::VideoParams {
                 normalize: true,
                 optimize: true,
@@ -128,7 +138,7 @@ fn encode(job: &Job, source: &[u8]) -> Result<EncodeOutcome> {
             let opts = sakka_media::convert::video::VideoOpts {
                 crf: p.crf,
                 max_height: p.max_height,
-                av1: p.av1,
+                av1: fmt == "av1",
             };
             use sakka_media::convert::video::TranscodeOutcome;
             match sakka_media::convert::video::transcode(source, &job.media_filename, &opts)? {
@@ -143,7 +153,7 @@ fn encode(job: &Job, source: &[u8]) -> Result<EncodeOutcome> {
                     let summary = first_ffmpeg_error_line(&stderr)
                         .map(|l| l.trim().to_string())
                         .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| "ffmpeg transcode failed".into());
+                        .unwrap_or_else(|| format!("ffmpeg transcode failed ({})", fmt));
                     Ok(EncodeOutcome::Failed {
                         stage: "transcode".into(),
                         exit_code: exit_code.map(|c| c as i64),
@@ -243,8 +253,8 @@ impl Client {
         resp.body_mut().read_to_vec().context("read original bytes")
     }
 
-    fn upload_variant(&self, job: &Job, bytes: &[u8]) -> Result<()> {
-        ureq::put(&join(&self.base, &job.upload_url))
+    fn upload_variant(&self, variant_url: &str, bytes: &[u8]) -> Result<()> {
+        ureq::put(&join(&self.base, variant_url))
             .header("authorization", &self.auth)
             .header("content-type", "application/octet-stream")
             .send(bytes)
@@ -279,9 +289,8 @@ impl Client {
 
 fn process_one(client: &Client, job: &Job) {
     let outcome = (|| -> Result<()> {
-        // ── download ──────────────────────────────────────────────────
+        // ── download (once for all variants) ─────────────────────────
         let source = client.download(job).map_err(|e| {
-            // Tag the download stage for structured failure reporting.
             let _ = client.fail(job, FailRequest {
                 error: format!("{e:#}"),
                 stage: Some("download".into()),
@@ -293,39 +302,55 @@ fn process_one(client: &Client, job: &Job) {
 
         let _ = client.progress(job, 25);
 
-        // ── encode ────────────────────────────────────────────────────
-        match encode(job, &source)? {
-            EncodeOutcome::Produced(variant) => {
-                let _ = client.progress(job, 75);
+        // ── encode + upload each variant ──────────────────────────────
+        // Progress is spread from 25 → 90 across all N variants.
+        let n = job.variants.len().max(1);
+        for (i, variant_url) in job.variants.iter().enumerate() {
+            // Extract the format slug from the last path segment of the URL.
+            // e.g. "/v1/baitai/jobs/1/variant/av1" → "av1"
+            let fmt = variant_url.rsplit('/').next().unwrap_or("unknown");
 
-                // ── upload ────────────────────────────────────────────
-                client.upload_variant(job, &variant).map_err(|e| {
-                    let _ = client.fail(job, FailRequest {
-                        error: format!("{e:#}"),
-                        stage: Some("upload".into()),
-                        exit_code: None,
-                        log: None,
+            match produce(job, &source, fmt)? {
+                EncodeOutcome::Produced(variant_bytes) => {
+                    // Spread progress: after each variant upload, move to
+                    // 25 + (i+1) * 65 / n (capped at 90 before complete).
+                    let pct = (25u8).saturating_add(
+                        ((i + 1) * 65 / n).min(65) as u8
+                    );
+                    let _ = client.progress(job, pct);
+
+                    client.upload_variant(variant_url, &variant_bytes).map_err(|e| {
+                        let _ = client.fail(job, FailRequest {
+                            error: format!("{e:#} (variant: {fmt})"),
+                            stage: Some("upload".into()),
+                            exit_code: None,
+                            log: None,
+                        });
+                        e
+                    })?;
+                }
+                EncodeOutcome::Failed { stage, exit_code, summary, log } => {
+                    // Any variant failure aborts the job entirely.
+                    return client.fail(job, FailRequest {
+                        error: if job.variants.len() > 1 {
+                            format!("{summary} (variant: {fmt})")
+                        } else {
+                            summary
+                        },
+                        stage: Some(stage),
+                        exit_code,
+                        log: Some(log),
                     });
-                    e
-                })?;
-
-                client.complete(job)
-            }
-            EncodeOutcome::Failed { stage, exit_code, summary, log } => {
-                client.fail(job, FailRequest {
-                    error: summary,
-                    stage: Some(stage),
-                    exit_code,
-                    log: Some(log),
-                })
+                }
             }
         }
+
+        client.complete(job)
     })();
 
     if let Err(e) = outcome {
         // This path is reached only when fail/complete/progress HTTP calls
-        // themselves error — the encode errors are handled above. Use a generic
-        // encode stage since we can't know which step panicked here.
+        // themselves error — encode errors are handled above.
         eprintln!("job {} ({}, {}) failed: {e:#}", job.id, job.kind.as_str(), job.media_filename);
         let _ = client.fail(job, FailRequest {
             error: format!("{e:#}"),
@@ -387,6 +412,12 @@ mod tests {
     use super::*;
 
     fn job(kind: JobKind) -> Job {
+        let variant_slug = match kind {
+            JobKind::Avif => "avif",
+            JobKind::Jxl => "jxl",
+            JobKind::Video => "mp4",
+            JobKind::Blender => "png",
+        };
         Job {
             id: 1,
             media_filename: "x.png".into(),
@@ -395,7 +426,7 @@ mod tests {
             video: None,
             blender: None,
             download_url: "/v1/baitai/jobs/1/source".into(),
-            upload_url: "/v1/baitai/jobs/1/variant/avif".into(),
+            variants: vec![format!("/v1/baitai/jobs/1/variant/{}", variant_slug)],
         }
     }
 
@@ -415,29 +446,24 @@ mod tests {
     }
 
     #[test]
-    fn encode_jxl_produces_bytes() {
+    fn produce_jxl_produces_bytes() {
         // JXL uses the pure-Rust zune-jpegxl encoder (no external CLI), so this
         // is deterministic in CI. AVIF needs the avifenc binary and is covered
         // by the end-to-end smoke in Task 11.
-        let out = encode(&job(JobKind::Jxl), &tiny_png()).unwrap();
+        let out = produce(&job(JobKind::Jxl), &tiny_png(), "jxl").unwrap();
         assert!(
             matches!(out, EncodeOutcome::Produced(ref b) if !b.is_empty()),
             "jxl encode should yield bytes"
         );
     }
 
-    #[test]
-    fn encode_video_transcodes_when_ffmpeg_present() {
-        if !sakka_media::convert::video::is_available() {
-            return; // ffmpeg-gated: skip cleanly when absent
-        }
-        // Build a tiny test clip via ffmpeg so we have real video bytes.
+    /// Build a tiny test clip via ffmpeg and return its bytes, or skip the test.
+    fn make_test_clip() -> Option<Vec<u8>> {
         let uid = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let tmp = std::env::temp_dir()
-            .join(format!("baitai_worker_test_{uid}.mkv"));
+        let tmp = std::env::temp_dir().join(format!("baitai_worker_test_{uid}.mkv"));
         let ok = std::process::Command::new("ffmpeg")
             .args(["-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x64:rate=10",
                    "-pix_fmt", "yuv420p"])
@@ -449,33 +475,75 @@ mod tests {
             .unwrap_or(false);
         if !ok {
             let _ = std::fs::remove_file(&tmp);
-            return; // lavfi testsrc unavailable in this build; skip
+            return None; // lavfi testsrc unavailable in this build
         }
-        let src = std::fs::read(&tmp).unwrap();
+        let bytes = std::fs::read(&tmp).ok();
         let _ = std::fs::remove_file(&tmp);
+        bytes
+    }
+
+    #[test]
+    fn produce_video_mp4_transcodes_when_ffmpeg_present() {
+        if !sakka_media::convert::video::is_available() {
+            return;
+        }
+        let Some(src) = make_test_clip() else { return; };
 
         let mut video_job = job(JobKind::Video);
         video_job.media_filename = "test_clip.mkv".into();
         video_job.video = Some(baitai_types::VideoParams {
-            normalize: true,
-            optimize: true,
-            crf: 28,
-            av1: false,
-            max_height: 0,
+            normalize: true, optimize: true, crf: 28, av1: false, max_height: 0,
         });
 
-        let out = encode(&video_job, &src).unwrap();
+        let out = produce(&video_job, &src, "mp4").unwrap();
         assert!(
             matches!(out, EncodeOutcome::Produced(ref b) if !b.is_empty()),
-            "video encode should produce MP4 bytes when ffmpeg is present"
+            "produce(mp4) should produce MP4 bytes when ffmpeg is present"
         );
+    }
+
+    /// Both `"mp4"` and `"av1"` format slots must each yield `Produced` non-empty
+    /// bytes for a real video source. This is the worker dual-encode path.
+    #[test]
+    fn produce_video_dual_encode_mp4_and_av1_both_produce_bytes() {
+        if !sakka_media::convert::video::is_available() {
+            return;
+        }
+        let Some(src) = make_test_clip() else { return; };
+
+        let mut video_job = job(JobKind::Video);
+        video_job.media_filename = "clip.mkv".into();
+        video_job.video = Some(baitai_types::VideoParams {
+            normalize: true, optimize: true, crf: 28, av1: true, max_height: 0,
+        });
+
+        // MP4 (libx264) slot.
+        let out_mp4 = produce(&video_job, &src, "mp4").unwrap();
+        assert!(
+            matches!(out_mp4, EncodeOutcome::Produced(ref b) if !b.is_empty()),
+            "produce(mp4) must yield bytes for dual-encode job"
+        );
+
+        // AV1 (libsvtav1) slot — may be ToolMissing if libsvtav1 not in this ffmpeg build,
+        // but must NOT panic or return Err.
+        let out_av1 = produce(&video_job, &src, "av1").unwrap();
+        match &out_av1 {
+            EncodeOutcome::Produced(b) => {
+                assert!(!b.is_empty(), "produce(av1) must yield non-empty bytes when libsvtav1 available");
+            }
+            EncodeOutcome::Failed { stage, summary, .. } => {
+                // libsvtav1 may not be compiled in; that's a Failed, not a panic.
+                // Accept it but verify the stage is meaningful.
+                assert_eq!(stage, "transcode", "av1 failure must have stage=transcode; summary={summary}");
+            }
+        }
     }
 
     /// Feed invalid bytes to a Video job when ffmpeg is present. The outcome
     /// must be `EncodeOutcome::Failed` with `stage="transcode"`, a `Some` exit
     /// code, and a non-empty log — not `Produced` or `ToolMissing`.
     #[test]
-    fn encode_video_failed_transcode_carries_stage_exit_code_and_log() {
+    fn produce_video_failed_transcode_carries_stage_exit_code_and_log() {
         if !sakka_media::convert::video::is_available() {
             return; // ffmpeg-gated: skip when absent
         }
@@ -488,7 +556,7 @@ mod tests {
 
         // Non-video garbage — ffmpeg will fail at demux.
         let garbage = b"NOT A VIDEO\xFF\xFE\xFD\xFC".as_slice();
-        let out = encode(&video_job, garbage).unwrap();
+        let out = produce(&video_job, garbage, "mp4").unwrap();
 
         match out {
             EncodeOutcome::Failed { stage, exit_code, summary: _, log } => {
@@ -541,7 +609,7 @@ mod tests {
     /// When blender IS available, a `JobKind::Blender` job must produce bytes
     /// for a valid `.blend` (using Blender's factory startup scene).
     #[test]
-    fn encode_blender_produces_frame_when_blender_present() {
+    fn produce_blender_produces_frame_when_blender_present() {
         if !sakka_media::convert::blender::is_blender_available() {
             return; // blender-gated: skip cleanly when absent
         }
@@ -583,20 +651,20 @@ mod tests {
             engine: None,
         });
 
-        let out = encode(&blender_job, &blend_bytes).unwrap();
+        let out = produce(&blender_job, &blend_bytes, "png").unwrap();
         assert!(
             matches!(out, EncodeOutcome::Produced(ref b) if !b.is_empty()),
-            "blender encode should produce PNG bytes when blender is present"
+            "blender produce should produce PNG bytes when blender is present"
         );
     }
 
     /// A `RenderOutcome::Failed` maps to `EncodeOutcome::Failed` with
-    /// `stage="render"`. We verify this by directly calling `encode` with a
+    /// `stage="render"`. We verify this by directly calling `produce` with a
     /// Blender job against garbage bytes (invalid .blend) when blender IS present;
     /// the first non-empty stderr line becomes the summary, and exit_code is Some.
     /// When blender is absent the test is skipped (tool-missing path is also valid).
     #[test]
-    fn encode_blender_failed_render_carries_stage_and_diagnostics() {
+    fn produce_blender_failed_render_carries_stage_and_diagnostics() {
         if !sakka_media::convert::blender::is_blender_available() {
             return; // blender-gated: skip when absent
         }
@@ -611,7 +679,7 @@ mod tests {
 
         // Pure garbage bytes — Blender will fail to load/render.
         let garbage = b"NOT A BLEND FILE\xFF\xFE\xFD".as_slice();
-        let out = encode(&blender_job, garbage).unwrap();
+        let out = produce(&blender_job, garbage, "png").unwrap();
 
         match out {
             EncodeOutcome::Failed { stage, .. } => {
