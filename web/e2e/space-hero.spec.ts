@@ -15,6 +15,17 @@
 import { test, expect, type Page } from './fixtures'
 import { seedPost, deletePost } from './_helpers'
 
+// POST /api/build with retry — the static site must be rebuilt after a settings
+// save before the public landing reflects it (same pattern as card-patterns.spec.ts).
+async function triggerBuild(request: Page['request']) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await request.post('/api/build')
+    if (res.ok()) return
+    if (attempt < 4) await new Promise(r => setTimeout(r, 2000 * (attempt + 1)))
+    else throw new Error(`Build failed after 5 attempts (${res.status()}): ${await res.text()}`)
+  }
+}
+
 const PORTAL = '/_kanri/s/example/portal'
 const PUBLIC = '/blogs/example/'
 
@@ -25,7 +36,9 @@ const DRAFT_TITLE = 'Hero E2E DRAFT ONLY 97531'
 
 async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('space-portal')).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByTestId('portal-add-post_list')).toBeVisible()
+  // The hero add-chip confirms the portal loaded AND the section-types catalog
+  // (posts/masthead/hero) reached the editor.
+  await expect(page.getByTestId('portal-add-hero')).toBeVisible()
 }
 
 /** Wait for the PUT /spaces/example/settings response and confirm the save
@@ -65,6 +78,12 @@ test.describe('Space Hero', { tag: '@heavy' }, () => {
     // A new section row for the hero type must now be present.
     await expect(page.getByTestId('portal-section-row').last()).toBeVisible()
 
+    // Remove the default "Card Grid" row so the hero is the ONLY section and
+    // therefore receives the space's posts. A leading grid with no limit drains
+    // the whole post pool, leaving the hero empty.
+    await page.locator('[title="Remove"]').first().click()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(1)
+
     // Pick the `focus` hero style: gallery tile carries data-style="focus"
     // (HeroStyleGallery.vue renders each button with :data-style="key").
     await page
@@ -95,29 +114,28 @@ test.describe('Space Hero', { tag: '@heavy' }, () => {
     expect(heroSection!['hero_style']).toBe('focus')
     expect(heroSection!['decorator']).toBe('rune')
 
+    // Rebuild the static site so the public landing reflects the saved hero.
+    await triggerBuild(page.request)
+
     // Public render: the space_index route renders `partials/hero.html` which
     // emits `.hero-deco--rune` when decorator="rune" and `.hero--<style>` using
     // the resolved mode name (confirmed in hero.html: class="hero hero--{{ section.style }}").
     await page.goto(PUBLIC)
     await expect(page.locator('.hero-deco--rune')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('.hero--focus')).toBeVisible()
+    // The hero is populated (the featured lead renders), so the draft-exclusion
+    // check in the next test is meaningful rather than vacuously true.
+    await expect(page.locator('.focus-lead')).toBeVisible()
   })
 
   test('draft posts are excluded from the hero feed', async ({ page }) => {
-    // The hero section saved in the previous test is now the landing; navigate
-    // to the public page and confirm the feed content visibility rules hold.
+    // The populated hero saved in the previous test is the landing.
     await page.goto(PUBLIC)
     await expect(page.locator('.hero-deco--rune')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.focus-lead')).toBeVisible()
 
-    // The published post may appear in .focus-lead or .np-title (the sidebar
-    // list) — we only assert it's reachable (soft check: it may or may not be
-    // the top post depending on other seeded content, so we just confirm no
-    // error rather than an exact title match).
-    // The draft post MUST NOT appear anywhere in the hero feed.
-    await expect(page.locator('.focus-lead')).not.toContainText(DRAFT_TITLE)
-    await expect(page.locator('.np-index')).not.toContainText(DRAFT_TITLE)
-
-    // Belt-and-suspenders: scan the full hero-stage subtree.
+    // The DRAFT post must not appear anywhere in the hero — scan the whole
+    // hero-stage subtree (it exists, so the negated assertion is valid).
     await expect(page.locator('.hero-stage')).not.toContainText(DRAFT_TITLE)
   })
 })
