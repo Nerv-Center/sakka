@@ -155,6 +155,7 @@ pub struct Section {
 /// offered in the authoring menu (see `api::spaces::section_types`).
 pub const SECTION_TYPES: &[&str] = &[
     "posts",
+    "hero",
     "post_grid",
     "post_hero",
     "post_masonry",
@@ -186,6 +187,14 @@ pub fn section_post_demand(section: &Section) -> Option<usize> {
                 .unwrap_or(4) as usize;
             Some(1 + sidebar)
         }
+        "hero" => Some(
+            section
+                .props
+                .get("limit")
+                .and_then(|v| v.as_integer())
+                .map(|n| n as usize)
+                .unwrap_or(5),
+        ),
         // posts (and the legacy grid/masonry/list/columns/editorial arrangements):
         // a `limit` or all remaining. The arrangement's feature/sidebar split, if
         // any, is pure CSS (:first-child), so the count is just how many to show.
@@ -259,8 +268,10 @@ pub const MAX_SECTIONS: usize = 20;
 ///
 /// Types must be known ([`SECTION_TYPES`]) and the props the engine consumes
 /// must be in-range integers when present: `limit` 1..=100 (post allocation),
-/// `sidebar_count` 0..=10 (hero/lead allocation). Unknown prop keys pass —
-/// templates ignore them, and rejecting them would break forward compat.
+/// `sidebar_count` 0..=10 (hero/lead allocation). Hero string-enum props
+/// (`source`, `mascot_size`, `mascot_layer`, `mascot_anchor`, `sidebar_bg`) must
+/// be in their allowed set when present. Unknown prop keys pass — templates
+/// ignore them, and rejecting them would break forward compat.
 pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
     if sections.len() > MAX_SECTIONS {
         return Err(format!("Maximum {MAX_SECTIONS} sections allowed"));
@@ -292,6 +303,21 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
                 ));
             }
         }
+        // String-enum props (hero). Absent passes; present must be in-set. Unknown
+        // keys still pass (templates ignore them; rejecting breaks forward compat).
+        let str_enum = |key: &str, allowed: &[&str]| -> Result<(), String> {
+            match sec.props.get(key).and_then(|v| v.as_str()) {
+                Some(v) if !allowed.contains(&v) => Err(format!(
+                    "Section {i}: '{key}' must be one of {allowed:?}"
+                )),
+                _ => Ok(()),
+            }
+        };
+        str_enum("source", &["recent", "picked"])?;
+        str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
+        str_enum("mascot_layer", &["behind", "front"])?;
+        str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
+        str_enum("sidebar_bg", &["transparent", "solid"])?;
     }
     Ok(())
 }
@@ -717,6 +743,37 @@ columns = 4
         for s in ["standard", "editorial", "gallery", "chapter", "minimal", "custom"] {
             assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
         }
+    }
+
+    #[test]
+    fn hero_section_type_is_known_and_demands_limit_or_default() {
+        let mut props = std::collections::HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let sec = Section { section_type: "hero".to_string(), props };
+        assert!(SECTION_TYPES.contains(&"hero"));
+        assert_eq!(section_post_demand(&sec), Some(5)); // default when no limit
+
+        let mut props2 = std::collections::HashMap::new();
+        props2.insert("limit".to_string(), toml::Value::Integer(3));
+        let sec2 = Section { section_type: "hero".to_string(), props: props2 };
+        assert_eq!(section_post_demand(&sec2), Some(3));
+    }
+
+    #[test]
+    fn validate_sections_rejects_bad_hero_enums() {
+        let mut props = std::collections::HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        props.insert("mascot_size".to_string(), toml::Value::String("huge".into()));
+        let bad = vec![Section { section_type: "hero".to_string(), props }];
+        assert!(validate_sections(&bad).is_err());
+
+        let mut ok = std::collections::HashMap::new();
+        ok.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        ok.insert("mascot_size".to_string(), toml::Value::String("xl".into()));
+        ok.insert("source".to_string(), toml::Value::String("recent".into()));
+        ok.insert("sidebar_bg".to_string(), toml::Value::String("solid".into()));
+        let good = vec![Section { section_type: "hero".to_string(), props: ok }];
+        assert!(validate_sections(&good).is_ok());
     }
 
 }

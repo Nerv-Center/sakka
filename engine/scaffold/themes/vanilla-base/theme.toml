@@ -148,6 +148,49 @@ slots = [
 
 # Editorial: borderless stacked cards in a responsive grid — tall cover, first-tag
 # kicker, title + summary. The display-font title gives serif themes a magazine look.
+# ── Hero styles ([heroes.*]) and decorators ([hero_decorators.*]) — the two-layer
+# hero catalog. A hero section picks an inner style (`hero_style`) + an outer
+# decorator (`decorator`); partials/hero.html renders them.
+
+# Focus: featured article left, marquee sidebar right.
+# >>> sakka-hero:focus
+[heroes.focus]
+style = "focus"
+mode = "focus"
+slots = [
+  { region = "body",    source = "cover" },
+  { region = "eyebrow", source = "tags" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+  { region = "meta",    source = "date" },
+]
+# <<< sakka-hero:focus
+
+# Carousel: full-width slide deck with caption panel.
+# >>> sakka-hero:carousel
+[heroes.carousel]
+style = "carousel"
+mode = "carousel"
+slots = [
+  { region = "body",    source = "cover" },
+  { region = "eyebrow", source = "tags" },
+  { region = "title",   source = "title" },
+  { region = "desc",    source = "summary" },
+]
+# <<< sakka-hero:carousel
+
+# Rune decorator: geometric SVG shapes + optional mascot cutout (accepts an image).
+# >>> sakka-hero-deco:rune
+[hero_decorators.rune]
+style = "rune"
+accepts_image = true
+# <<< sakka-hero-deco:rune
+
+# ── Post-section styles ([sections.*]) — CMS-authorable, like cards. Built-in
+# arrangements ship read-only + duplicatable; the arrangement lives in the
+# matching `.section--<key>` CSS. The generic partials/section.html renders the
+# container + a per-post item from these slots.
+
 # >>> sakka-section:editorial
 [sections.editorial]
 style = "editorial"

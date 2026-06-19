@@ -61,7 +61,7 @@ export type SpaceWithSections = import('./generated').SpaceInfo & { sections?: S
 export interface SpaceSectionTypeDef {
   name: string
   label: string
-  fields: { name: string; label: string; field_type: string; default?: unknown }[]
+  fields: { name: string; label: string; field_type: string; default?: unknown; options?: string[] }[]
 }
 
 /** Narrow payload for the per-space space-admin settings endpoint.

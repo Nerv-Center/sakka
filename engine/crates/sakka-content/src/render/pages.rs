@@ -11,7 +11,7 @@ use crate::content::graph::{
 };
 use crate::content::space::{resolve_sections, section_post_demand, resolve_card_visual, CardVisual};
 
-use super::manifest::{CardSource, CardSpec, SectionSlot, SectionSpec, ThemeManifest};
+use super::manifest::{CardSource, CardSpec, HeroDecoratorSpec, HeroSpec, SectionSlot, SectionSpec, ThemeManifest};
 use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
@@ -138,6 +138,10 @@ struct SectionView {
     /// `masthead`, which keeps its bespoke banner partial.
     #[serde(skip_serializing_if = "Option::is_none")]
     style: Option<String>,
+    /// For a hero section: the layout mode (`"carousel"`/`"focus"`) the partial
+    /// branches on. `None` for non-hero sections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     slots: Vec<SectionSlot>,
 }
@@ -1070,6 +1074,65 @@ pub fn read_section_css(themes_dir: &Path, theme: &str, key: &str) -> String {
     super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
 }
 
+// ── Hero catalog (Inc 1) — the two-layer analogue of the section catalog. A
+//    `hero` section picks an inner style (`[heroes.*]`) + an outer decorator
+//    (`[hero_decorators.*]`); `partials/hero.html` renders them.
+
+fn build_hero_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, HeroSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.heroes);
+    }
+    catalog
+}
+
+fn build_hero_decorator_catalog(themes_dir: &Path, theme: &str) -> BTreeMap<String, HeroDecoratorSpec> {
+    let mut catalog = BTreeMap::new();
+    for manifest in load_manifest_chain(themes_dir, theme) {
+        catalog.extend(manifest.hero_decorators);
+    }
+    catalog
+}
+
+/// One hero style's `HeroSpec`, or None.
+pub fn theme_hero_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<HeroSpec> {
+    build_hero_catalog(themes_dir, theme).remove(key)
+}
+
+/// Hero styles for the picker: `(key, mode)` where mode is `"carousel"`/`"focus"`.
+pub fn theme_hero_styles(themes_dir: &Path, theme: &str) -> Vec<(String, String)> {
+    build_hero_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(k, s)| (k, s.mode.as_str().to_string()))
+        .collect()
+}
+
+/// Hero decorators for the picker: `(key, accepts_image)`.
+pub fn theme_hero_decorators(themes_dir: &Path, theme: &str) -> Vec<(String, bool)> {
+    build_hero_decorator_catalog(themes_dir, theme)
+        .into_iter()
+        .map(|(k, d)| (k, d.accepts_image))
+        .collect()
+}
+
+/// The CSS block a hero style owns (`/* >>> sakka-hero:<key> */`), or "".
+pub fn read_hero_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-hero:{key} */");
+    let close = format!("/* <<< sakka-hero:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
+/// The CSS block a hero decorator owns (`/* >>> sakka-hero-deco:<key> */`), or "".
+pub fn read_hero_deco_css(themes_dir: &Path, theme: &str, key: &str) -> String {
+    let css_path = themes_dir.join(theme).join("static/style.css");
+    let Ok(css) = std::fs::read_to_string(css_path) else { return String::new() };
+    let open = format!("/* >>> sakka-hero-deco:{key} */");
+    let close = format!("/* <<< sakka-hero-deco:{key} */");
+    super::card_blocks::extract_block(&css, &open, &close).unwrap_or_default()
+}
+
 /// A self-contained sample cover (an inline gradient) so preview tiles need no
 /// media fixture and every theme renders comparably.
 const SAMPLE_CARD_COVER: &str = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='480'%20height='320'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233a7bd5'/%3E%3Cstop%20offset='1'%20stop-color='%233aa17e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='480'%20height='320'%20fill='url(%23g)'/%3E%3C/svg%3E";
@@ -1144,7 +1207,7 @@ fn wrap_preview_page(
 <style>{style_css}</style>\
 <style>{anim_css}</style>\
 <style>{extra_css}</style>\
-<style>html,body{{margin:0;background:#f6f7f9}}body{{padding:16px;box-sizing:border-box}}\
+<style>html,body{{margin:0;background:var(--bg,#f6f7f9)}}body{{padding:16px;box-sizing:border-box}}\
 .space-grid{{display:block;width:100%}}</style></head><body>\
 <svg style=\"position:absolute;width:0;height:0\" aria-hidden=\"true\">\
 <filter id=\"sakka-goo\" color-interpolation-filters=\"sRGB\">\
@@ -1345,6 +1408,56 @@ pub fn render_section_preview_adhoc(
     // Append the in-progress section CSS after the theme's saved CSS so it
     // overrides any saved `.section--<key>` rules for the same style.
     Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
+}
+
+/// Render one hero style against sample posts, self-contained, for picker tiles.
+pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    let spec = build_hero_catalog(themes_dir, theme)
+        .remove(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown hero style '{style}' for theme '{theme}'"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+    let slots = serde_json::to_value(&spec.slots)?;
+    let mode = spec.mode.as_str().to_string();
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
+    ctx.insert("section", &serde_json::json!({
+        "section_type": "hero", "style": spec.style, "mode": mode,
+        "slots": slots, "posts": section_preview_sample(),
+        "props": { "decorator": "", "top_bar": false },
+    }));
+    let html = engine.render(theme, "partials/hero.html", &ctx)?;
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
+}
+
+/// Render the `rune` (or any) decorator wrapping a neutral focus hero, for the
+/// decorator picker tiles.
+pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) -> Result<String> {
+    if !build_hero_decorator_catalog(themes_dir, theme).contains_key(key) {
+        anyhow::bail!("unknown hero decorator '{key}' for theme '{theme}'");
+    }
+    let heroes = build_hero_catalog(themes_dir, theme);
+    let (hstyle, spec) = heroes.iter().find(|(_, s)| s.mode == crate::render::manifest::HeroMode::Focus)
+        .or_else(|| heroes.iter().next())
+        .map(|(k, s)| (k.clone(), s.clone()))
+        .ok_or_else(|| anyhow::anyhow!("no hero style to preview decorator against"))?;
+    let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+    let slots = serde_json::to_value(&spec.slots)?;
+    let mode = spec.mode.as_str().to_string();
+    let mut ctx = Context::new();
+    ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+    ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
+    ctx.insert("section", &serde_json::json!({
+        "section_type": "hero", "style": hstyle, "mode": mode,
+        "slots": slots, "posts": section_preview_sample(),
+        "props": { "decorator": key, "top_bar": true },
+    }));
+    let html = engine.render(theme, "partials/hero.html", &ctx)?;
+    let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
+    Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
 }
 
 /// Render the home page's spaces section for the theme editor's live preview: the
@@ -1642,15 +1755,41 @@ fn resolve_section_style(
     Some((key, slots))
 }
 
+/// Resolve a hero section's inner style against the `[heroes.*]` catalog. Returns
+/// `(style_key, mode, slots)`. An unknown/missing `hero_style` falls back to any
+/// available hero, so a renamed style never blanks the hero. `None` only when the
+/// catalog is empty.
+fn resolve_hero(
+    props: &HashMap<String, toml::Value>,
+    catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
+) -> Option<(String, String, Vec<SectionSlot>)> {
+    let requested = props
+        .get("hero_style")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_default();
+    let key = if catalog.contains_key(&requested) {
+        requested
+    } else {
+        catalog.keys().next().cloned()?
+    };
+    let spec = catalog.get(&key)?;
+    let mode = spec.mode.as_str().to_string();
+    Some((key, mode, spec.slots.clone()))
+}
+
 /// Allocate posts across sections from a shared pool.
 /// Each section consumes posts sequentially; earlier sections get first pick.
 /// `catalog` is the theme's `[sections.*]` set, used to resolve each
 /// post-collection section's display style + item slots (see
-/// [`resolve_section_style`]).
+/// [`resolve_section_style`]). `hero_catalog` is the theme's `[heroes.*]` set,
+/// used to resolve `hero` sections into style + mode + slots.
 fn allocate_posts_to_sections(
     sections: &[crate::content::space::Section],
     mut posts: Vec<PostView>,
     catalog: &BTreeMap<String, SectionSpec>,
+    hero_catalog: &BTreeMap<String, crate::render::manifest::HeroSpec>,
 ) -> Vec<SectionView> {
     sections
         .iter()
@@ -1664,15 +1803,23 @@ fn allocate_posts_to_sections(
                 }
                 None => std::mem::take(&mut posts), // all remaining
             };
-            let (style, slots) = match resolve_section_style(&sec.section_type, &sec.props, catalog) {
-                Some((s, sl)) => (Some(s), sl),
-                None => (None, Vec::new()),
+            let (style, mode, slots) = if sec.section_type == "hero" {
+                match resolve_hero(&sec.props, hero_catalog) {
+                    Some((s, m, sl)) => (Some(s), Some(m), sl),
+                    None => (None, None, Vec::new()),
+                }
+            } else {
+                match resolve_section_style(&sec.section_type, &sec.props, catalog) {
+                    Some((s, sl)) => (Some(s), None, sl),
+                    None => (None, None, Vec::new()),
+                }
             };
             SectionView {
                 section_type: sec.section_type.clone(),
                 posts: allocated,
                 props: toml_props_to_json(&sec.props),
                 style,
+                mode,
                 slots,
             }
         })
@@ -1747,7 +1894,8 @@ fn render_blog_space_index(
     // display style + item slots from the theme's [sections.*] catalog so they
     // render through the generic partials/section.html.
     let section_catalog = build_section_catalog(themes_dir, &theme);
-    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog);
+    let hero_catalog = build_hero_catalog(themes_dir, &theme);
+    let section_views = allocate_posts_to_sections(&sections, posts, &section_catalog, &hero_catalog);
     ctx.insert("sections", &section_views);
 
     // Admin bar: link to space editor
@@ -2449,7 +2597,7 @@ mod tests {
     fn allocate_cards_gets_all_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("cards");
-        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].section_type, "posts");
         assert_eq!(views[0].posts.len(), 10);
@@ -2459,7 +2607,7 @@ mod tests {
     fn allocate_magazine_splits_hero_and_grid() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(10), &Default::default(), &Default::default());
         assert_eq!(views.len(), 2);
         assert_eq!(views[0].section_type, "posts"); // hero style, limit 4
         assert_eq!(views[0].posts.len(), 4);
@@ -2471,7 +2619,7 @@ mod tests {
     fn allocate_broadsheet_three_sections() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(12), &Default::default(), &Default::default());
         assert_eq!(views.len(), 3);
         assert_eq!(views[0].section_type, "masthead");
         assert_eq!(views[0].posts.len(), 0);
@@ -2485,7 +2633,7 @@ mod tests {
     fn allocate_fewer_posts_than_demand() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
-        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default());
+        let views = allocate_posts_to_sections(&sections, make_posts(2), &Default::default(), &Default::default());
         // Hero wants 4 but only 2 available
         assert_eq!(views[0].posts.len(), 2);
         // Grid gets nothing
@@ -2496,7 +2644,7 @@ mod tests {
     fn allocate_empty_posts() {
         use crate::content::space::expand_preset;
         let sections = expand_preset("broadsheet");
-        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default());
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &Default::default(), &Default::default());
         assert_eq!(views[0].posts.len(), 0);
         assert_eq!(views[1].posts.len(), 0);
         assert_eq!(views[2].posts.len(), 0);
@@ -2507,7 +2655,7 @@ mod tests {
         use crate::content::space::expand_preset;
         let sections = expand_preset("magazine");
         let posts = make_posts(8);
-        let views = allocate_posts_to_sections(&sections, posts, &Default::default());
+        let views = allocate_posts_to_sections(&sections, posts, &Default::default(), &Default::default());
         // Hero gets first 4, grid gets next 4
         assert_eq!(views[0].posts[0].title, "Post 0");
         assert_eq!(views[0].posts[3].title, "Post 3");
@@ -3055,7 +3203,7 @@ mod scope_threading_tests {
             Section { section_type: "masthead".into(), props: HashMap::new() },
             Section { section_type: "post_lead".into(), props: HashMap::new() },
         ];
-        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog);
+        let views = allocate_posts_to_sections(&sections, Vec::new(), &catalog, &Default::default());
         assert_eq!(views[0].style, None);
         assert_eq!(views[1].style.as_deref(), Some("lead"));
         assert!(!views[1].slots.is_empty());
@@ -3083,7 +3231,7 @@ mod scope_threading_tests {
             posts_section("list", 4),
             posts_section("grid", 4),
         ];
-        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog);
+        let views = allocate_posts_to_sections(&sections, super::tests::make_posts(19), &catalog, &Default::default());
 
         assert_eq!(views.len(), 5);
         let expected: [(&str, usize); 5] = [
@@ -3121,6 +3269,37 @@ mod scope_threading_tests {
         let (style, slots) = resolve_section_style("post_lead", &HashMap::new(), &catalog).unwrap();
         assert_eq!(style, "lead");
         assert!(!slots.is_empty());
+    }
+
+    #[test]
+    fn resolve_hero_returns_style_mode_slots_for_known_key() {
+        use crate::render::manifest::{HeroMode, HeroSpec};
+        let mut catalog = std::collections::BTreeMap::new();
+        catalog.insert(
+            "focus".to_string(),
+            HeroSpec { style: "focus".into(), mode: HeroMode::Focus, slots: vec![] },
+        );
+        catalog.insert(
+            "carousel".to_string(),
+            HeroSpec { style: "carousel".into(), mode: HeroMode::Carousel, slots: vec![] },
+        );
+
+        // Known key resolves directly.
+        let mut props = HashMap::new();
+        props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
+        let (style, mode, _slots) = resolve_hero(&props, &catalog).unwrap();
+        assert_eq!(style, "focus");
+        assert_eq!(mode, "focus");
+
+        // Unknown key falls back to first available (BTreeMap order: carousel < focus).
+        let mut props2 = HashMap::new();
+        props2.insert("hero_style".to_string(), toml::Value::String("nonexistent".into()));
+        let (fb_style, _fb_mode, _) = resolve_hero(&props2, &catalog).unwrap();
+        assert_eq!(fb_style, "carousel", "unknown hero_style falls back to first catalog entry");
+
+        // Empty catalog returns None.
+        let empty: std::collections::BTreeMap<String, HeroSpec> = Default::default();
+        assert!(resolve_hero(&props, &empty).is_none());
     }
 
     #[test]
@@ -3446,5 +3625,251 @@ mod scope_threading_tests {
         let css = read_card_css(&scaffold_themes_dir(), "vanilla-base", "chapter");
         assert!(css.contains(".space-card--chapter"));
         assert!(read_card_css(&scaffold_themes_dir(), "vanilla-base", "nope").is_empty());
+    }
+
+    #[test]
+    fn hero_catalog_resolves_across_inheritance() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        std::fs::create_dir_all(base.join("static")).unwrap();
+        std::fs::write(
+            base.join("theme.toml"),
+            "name=\"base\"\n[heroes.focus]\nstyle=\"focus\"\nmode=\"focus\"\n[hero_decorators.rune]\nstyle=\"rune\"\naccepts_image=true\n"
+        ).unwrap();
+        std::fs::write(
+            base.join("static/style.css"),
+            "/* >>> sakka-hero:focus */\n.hero--focus{display:grid}\n/* <<< sakka-hero:focus */\n"
+        ).unwrap();
+        let child = dir.path().join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(
+            child.join("theme.toml"),
+            "name=\"child\"\ninherits=\"base\"\n"
+        ).unwrap();
+
+        let heroes = build_hero_catalog(dir.path(), "child");
+        assert!(heroes.contains_key("focus"), "child inherits base hero");
+        let decos = build_hero_decorator_catalog(dir.path(), "child");
+        assert!(decos["rune"].accepts_image);
+        assert!(read_hero_css(dir.path(), "base", "focus").contains(".hero--focus"));
+    }
+
+    #[test]
+    fn hero_partial_focus_mode_renders_expected_structure() {
+        use tera::Context;
+        // Verify partials/hero.html is syntactically valid Tera and renders the
+        // expected structural markers for focus mode (focus lead + marquee sidebar).
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme");
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "section_type": "hero",
+            "style": "focus",
+            "mode": "focus",
+            "slots": [],
+            "posts": [
+                {
+                    "url": "/b/tales/post-one/",
+                    "cover": "/media/cover1.jpg",
+                    "title": "First Post Title",
+                    "summary": "Summary of the first post.",
+                    "tags": ["fiction", "shorts"],
+                    "date": "2026-06-01",
+                },
+                {
+                    "url": "/b/tales/post-two/",
+                    "cover": "/media/cover2.jpg",
+                    "title": "Second Post Title",
+                    "summary": "Summary of the second post.",
+                    "tags": ["fantasy"],
+                    "date": "2026-06-05",
+                },
+                {
+                    "url": "/b/tales/post-three/",
+                    "cover": "/media/cover3.jpg",
+                    "title": "Third Post Title",
+                    "summary": "Summary of the third post.",
+                    "tags": ["sci-fi"],
+                    "date": "2026-06-10",
+                },
+            ],
+            "props": {
+                "decorator": "rune",
+            },
+        }));
+        ctx.insert("space", &serde_json::json!({
+            "name": "The Rune Tales",
+            "base_path": "/b/tales",
+            "description": "Stories from the rune world.",
+        }));
+        ctx.insert("categories", &serde_json::json!([
+            { "slug": "fiction", "name": "Fiction" },
+            { "slug": "essays", "name": "Essays" },
+        ]));
+        ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+
+        let html = engine
+            .render("vanilla-base", "partials/hero.html", &ctx)
+            .expect("hero partial renders without template error");
+
+        // Outer decorator frame with the correct variant class.
+        assert!(
+            html.contains("hero-deco--rune"),
+            "decorator class rendered; html snippet: {}",
+            &html[..html.len().min(600)]
+        );
+        // Inner hero variant class.
+        assert!(html.contains("hero--focus"), "hero style class rendered");
+        // Focus mode sidebar: the marquee index element.
+        assert!(html.contains("np-index"), "np-index sidebar rendered in focus mode");
+        // Focus lead article.
+        assert!(html.contains("focus-lead"), "focus-lead article rendered");
+        // No carousel markup in focus mode.
+        assert!(!html.contains("sakka-carousel"), "carousel must not appear in focus mode");
+    }
+
+    #[test]
+    fn hero_partial_carousel_mode_renders_expected_structure() {
+        use tera::Context;
+        // Verify partials/hero.html carousel mode renders carousel-slide elements.
+        let themes_dir = scaffold_themes_dir();
+        let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme");
+        let mut ctx = Context::new();
+        ctx.insert("section", &serde_json::json!({
+            "section_type": "hero",
+            "style": "carousel",
+            "mode": "carousel",
+            "slots": [],
+            "posts": [
+                {
+                    "url": "/b/blog/slide-one/",
+                    "cover": "/media/slide1.jpg",
+                    "title": "Slide One",
+                    "summary": "First slide summary.",
+                    "tags": ["news"],
+                    "date": "2026-06-01",
+                },
+                {
+                    "url": "/b/blog/slide-two/",
+                    "cover": "/media/slide2.jpg",
+                    "title": "Slide Two",
+                    "summary": "Second slide summary.",
+                    "tags": ["tech"],
+                    "date": "2026-06-02",
+                },
+            ],
+            "props": {},
+        }));
+        ctx.insert("space", &serde_json::json!({
+            "name": "Sample Blog",
+            "base_path": "/b/blog",
+            "description": "A sample blog.",
+        }));
+        ctx.insert("categories", &serde_json::json!([
+            { "slug": "news", "name": "News" },
+        ]));
+        ctx.insert("site", &serde_json::json!({ "base_url": "" }));
+
+        let html = engine
+            .render("vanilla-base", "partials/hero.html", &ctx)
+            .expect("hero partial carousel renders without template error");
+
+        // Carousel mode: the sakka-carousel hook and slide elements.
+        assert!(html.contains("sakka-carousel"), "sakka-carousel class rendered");
+        assert!(html.contains("carousel-slide"), "carousel-slide articles rendered");
+        // No focus-mode sidebar in carousel mode.
+        assert!(!html.contains("np-index"), "np-index must not appear in carousel mode");
+    }
+
+    #[test]
+    fn hero_catalog_presence_and_css_blocks_in_vanilla_base() {
+        // RED phase: fails until [heroes.focus], [heroes.carousel], [hero_decorators.rune]
+        // are added to theme.toml and their CSS marker blocks are added to style.css.
+        let dir = scaffold_themes_dir();
+
+        // Catalog: focus + carousel hero styles are present with correct mode strings.
+        let hero_styles: std::collections::HashMap<_, _> =
+            theme_hero_styles(&dir, "vanilla-base").into_iter().collect();
+        assert!(
+            hero_styles.contains_key("focus"),
+            "vanilla-base must declare [heroes.focus]; keys: {:?}",
+            hero_styles.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            hero_styles.get("focus").map(String::as_str),
+            Some("focus"),
+            "focus mode must be \"focus\"",
+        );
+        assert!(
+            hero_styles.contains_key("carousel"),
+            "vanilla-base must declare [heroes.carousel]",
+        );
+        assert_eq!(
+            hero_styles.get("carousel").map(String::as_str),
+            Some("carousel"),
+            "carousel mode must be \"carousel\"",
+        );
+
+        // Catalog: rune decorator with accepts_image = true.
+        let decos: std::collections::HashMap<_, _> =
+            theme_hero_decorators(&dir, "vanilla-base").into_iter().collect();
+        assert!(
+            decos.contains_key("rune"),
+            "vanilla-base must declare [hero_decorators.rune]; keys: {:?}",
+            decos.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            decos.get("rune").copied(),
+            Some(true),
+            "rune decorator must have accepts_image = true",
+        );
+
+        // CSS blocks: focus block is non-empty and contains .hero--focus.
+        let focus_css = read_hero_css(&dir, "vanilla-base", "focus");
+        assert!(
+            !focus_css.is_empty(),
+            "sakka-hero:focus CSS block must not be empty",
+        );
+        assert!(
+            focus_css.contains(".hero--focus"),
+            "sakka-hero:focus block must contain .hero--focus",
+        );
+
+        // CSS blocks: rune deco block is non-empty and contains .hero-deco--rune.
+        let rune_css = read_hero_deco_css(&dir, "vanilla-base", "rune");
+        assert!(
+            !rune_css.is_empty(),
+            "sakka-hero-deco:rune CSS block must not be empty",
+        );
+        assert!(
+            rune_css.contains(".hero-deco--rune"),
+            "sakka-hero-deco:rune block must contain .hero-deco--rune",
+        );
+    }
+
+    #[test]
+    fn hero_style_preview_renders_sample() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        // Skip if scaffold path differs in CI; the assertion is structural.
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let html = render_hero_style_preview(&themes, "vanilla-base", "focus").unwrap();
+        assert!(html.contains("hero--focus"));
+    }
+
+    #[test]
+    fn hero_decorator_preview_renders_sample() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        // Skip if scaffold path differs in CI; the assertion is structural.
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let html = render_hero_decorator_preview(&themes, "vanilla-base", "rune").unwrap();
+        assert!(html.contains("hero-deco--rune"));
     }
 }

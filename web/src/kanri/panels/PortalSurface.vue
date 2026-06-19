@@ -28,6 +28,8 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker from '@/components/ui/PresetPicker.vue'
 import SectionStyleGallery from '@/components/SectionStyleGallery.vue'
+import HeroStyleGallery from '@/components/HeroStyleGallery.vue'
+import HeroDecoratorGallery from '@/components/HeroDecoratorGallery.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 
 const props = defineProps<{ scope: SpaceInfo }>()
@@ -142,6 +144,11 @@ function setStringField(i: number, field: string, value: string) {
   sections.value = [...sections.value]
 }
 
+function setBoolField(i: number, field: string, value: boolean) {
+  const sec = sections.value[i]; if (!sec) return
+  sec[field] = value; sections.value = [...sections.value]
+}
+
 function applyPreset(slug: string) {
   if (!slug) return
   sections.value = expandPreset(slug)
@@ -183,6 +190,7 @@ function demand(sec: SpaceSection): number | null {
     case 'masthead': return 0
     case 'post_hero': return 1 + (typeof sec.sidebar_count === 'number' ? sec.sidebar_count : 3)
     case 'post_lead': return 1 + (typeof sec.sidebar_count === 'number' ? sec.sidebar_count : 4)
+    case 'hero': return typeof sec.limit === 'number' ? sec.limit : 5
     default: return typeof sec.limit === 'number' ? sec.limit : null
   }
 }
@@ -197,6 +205,52 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   if (sec.type === 'masthead') {
     return `<div class="broadsheet-masthead sakka-masthead"><h1>${esc(props.scope.name)}</h1>
       ${props.scope.description ? `<p class="dateline">${esc(props.scope.description)}</p>` : ''}</div>`
+  }
+  if (sec.type === 'hero') {
+    const heroStyle = typeof sec.hero_style === 'string' ? sec.hero_style : 'focus'
+    const deco = typeof sec.decorator === 'string' ? sec.decorator : ''
+    const img = typeof sec.hero_image === 'string' ? sec.hero_image : ''
+    const mascotSize = typeof sec.mascot_size === 'string' ? sec.mascot_size : 'lg'
+    const mascotLayer = typeof sec.mascot_layer === 'string' ? sec.mascot_layer : 'behind'
+    const mascotAnchor = typeof sec.mascot_anchor === 'string' ? sec.mascot_anchor : 'bottom-right'
+    const mascotFlip = !!sec.mascot_flip
+    // Structural mirror of partials/hero.html: .hero-stage > .hero-deco > .hero--<style>
+    const decoClass = deco ? ` hero-deco--${esc(deco)}` : ''
+    let inner: string
+    if (heroStyle === 'carousel') {
+      const slides = take.map(p => `<article class="carousel-slide hero-item">
+        <div class="item-media">${p.cover ? `<img class="item-media" src="/media/${esc(p.cover)}" alt="" loading="lazy">` : ''}</div>
+        <div class="slide-caption"><h2 class="item-title">${esc(p.title)}</h2></div>
+      </article>`).join('')
+      inner = `<div class="hero hero--${esc(heroStyle)} sakka-carousel" data-autoplay="true" data-interval="6000">
+        <div class="carousel-viewport"><div class="carousel-track">${slides}</div></div>
+        <button class="carousel-prev" aria-label="Previous"></button>
+        <button class="carousel-next" aria-label="Next"></button>
+        <div class="carousel-dots"></div>
+      </div>`
+    } else {
+      const lead = take[0]
+      const rest = take.slice(1)
+      const leadHtml = lead ? `<article class="focus-lead hero-item" data-hero-lead="true">
+        <a class="lead-link" href="#">
+          <div class="item-media">${lead.cover ? `<img src="/media/${esc(lead.cover)}" alt="" loading="lazy">` : ''}</div>
+          <h2 class="item-title">${esc(lead.title)}</h2>
+          ${lead.summary ? `<p class="item-summary">${esc(lead.summary)}</p>` : ''}
+          <div class="item-meta">${esc(lead.date)}</div>
+        </a>
+      </article>` : ''
+      const sideItems = rest.map(p => `<li class="np-item">
+        <a class="np-row" href="#"><span class="np-title">${esc(p.title)}</span><span class="np-meta">${esc(p.date)}</span></a>
+      </li>`).join('')
+      const sideHtml = rest.length ? `<aside class="focus-side"><div class="side-head">${esc(props.scope.name)}</div><ul class="np-index">${sideItems}</ul></aside>` : ''
+      inner = `<div class="hero hero--${esc(heroStyle)}">${leadHtml}${sideHtml}</div>`
+    }
+    const mascotHtml = (deco && img)
+      ? `<div class="hero-deco-image m-${esc(mascotSize)} m-${esc(mascotLayer)} m-anchor-${esc(mascotAnchor)}${mascotFlip ? ' m-flip' : ''}" aria-hidden="true">
+        <img class="mascot-photo" src="/media/${esc(img)}" alt="">
+      </div>`
+      : ''
+    return `<div class="hero-stage"><div class="hero-deco${decoClass}">${inner}</div>${mascotHtml}</div>`
   }
   // A `posts` section names its style directly; a legacy `post_<arr>` maps to <arr>.
   const t = typeof sec.type === 'string' ? sec.type : ''
@@ -347,6 +401,50 @@ onMounted(() => {
                   @update:model-value="setStringField(i, f.name, $event)"
                 />
               </div>
+              <div v-else-if="f.field_type === 'hero_style'" class="field field-style">
+                <span class="field-label">{{ f.label }}</span>
+                <HeroStyleGallery
+                  :model-value="(sec[f.name] as string) || (f.default as string) || 'focus'"
+                  :theme="themeSlug"
+                  @update:model-value="setStringField(i, f.name, $event)"
+                />
+              </div>
+              <div v-else-if="f.field_type === 'hero_decorator'" class="field field-style">
+                <span class="field-label">{{ f.label }}</span>
+                <HeroDecoratorGallery
+                  :model-value="(sec[f.name] as string) ?? (f.default as string) ?? ''"
+                  :theme="themeSlug"
+                  @update:model-value="setStringField(i, f.name, $event)"
+                />
+              </div>
+              <label v-else-if="f.field_type === 'select'" class="field">
+                <span class="field-label">{{ f.label }}</span>
+                <select
+                  class="field-input"
+                  :value="(sec[f.name] as string) ?? (f.default as string) ?? ''"
+                  @change="setStringField(i, f.name, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="opt in f.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                </select>
+              </label>
+              <label v-else-if="f.field_type === 'image' || f.field_type === 'text'" class="field">
+                <span class="field-label">{{ f.label }}</span>
+                <input
+                  type="text"
+                  class="field-input"
+                  :value="(sec[f.name] as string) ?? ''"
+                  :placeholder="f.field_type === 'image' ? 'media/…' : ''"
+                  @change="setStringField(i, f.name, ($event.target as HTMLInputElement).value)"
+                >
+              </label>
+              <label v-else-if="f.field_type === 'boolean'" class="field">
+                <span class="field-label">{{ f.label }}</span>
+                <input
+                  type="checkbox"
+                  :checked="!!sec[f.name]"
+                  @change="setBoolField(i, f.name, ($event.target as HTMLInputElement).checked)"
+                >
+              </label>
               <label v-else class="field">
                 <span class="field-label">{{ f.label }}</span>
                 <input

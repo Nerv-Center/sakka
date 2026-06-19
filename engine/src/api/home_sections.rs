@@ -25,64 +25,69 @@ pub struct FieldDef {
     pub(crate) field_type: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) default: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) options: Vec<&'static str>,
 }
 
 /// Layout fields shared by all section types.
 fn layout_fields() -> Vec<FieldDef> {
     vec![
-        FieldDef { name: "bg_color",      label: "Background Color",   field_type: "text",    default: None },
-        FieldDef { name: "full_bleed",     label: "Full Bleed",         field_type: "boolean", default: Some(serde_json::json!(false)) },
-        FieldDef { name: "sticky",         label: "Sticky Content",     field_type: "boolean", default: Some(serde_json::json!(false)) },
-        FieldDef { name: "sticky_height",  label: "Scroll Height",      field_type: "text",    default: Some(serde_json::json!("200vh")) },
+        FieldDef { name: "bg_color",      label: "Background Color",   field_type: "text",    default: None,                                      options: vec![] },
+        FieldDef { name: "full_bleed",     label: "Full Bleed",         field_type: "boolean", default: Some(serde_json::json!(false)),             options: vec![] },
+        FieldDef { name: "sticky",         label: "Sticky Content",     field_type: "boolean", default: Some(serde_json::json!(false)),             options: vec![] },
+        FieldDef { name: "sticky_height",  label: "Scroll Height",      field_type: "text",    default: Some(serde_json::json!("200vh")),           options: vec![] },
     ]
 }
 
 fn section_type_defs() -> Vec<SectionTypeDef> {
     vec![
+        // NOTE: this HOME `hero` (title/subtitle/cta typed block) is distinct from
+        // the SPACE `hero` in `api::spaces::section_types` (the catalog-driven
+        // decorator×hero banner). Separate registries + validators.
         SectionTypeDef {
             name: "hero",
             label: "Hero Banner",
             fields: vec![
-                FieldDef { name: "title",    label: "Title",       field_type: "text",  default: None },
-                FieldDef { name: "subtitle", label: "Subtitle",    field_type: "text",  default: None },
-                FieldDef { name: "cta_text", label: "Button Text", field_type: "text",  default: None },
-                FieldDef { name: "cta_url",  label: "Button URL",  field_type: "text",  default: None },
-                FieldDef { name: "bg_image", label: "Background Image", field_type: "image", default: None },
+                FieldDef { name: "title",    label: "Title",       field_type: "text",  default: None, options: vec![] },
+                FieldDef { name: "subtitle", label: "Subtitle",    field_type: "text",  default: None, options: vec![] },
+                FieldDef { name: "cta_text", label: "Button Text", field_type: "text",  default: None, options: vec![] },
+                FieldDef { name: "cta_url",  label: "Button URL",  field_type: "text",  default: None, options: vec![] },
+                FieldDef { name: "bg_image", label: "Background Image", field_type: "image", default: None, options: vec![] },
             ],
         },
         SectionTypeDef {
             name: "recent_posts",
             label: "Recent Posts",
             fields: vec![
-                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")) },
-                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)) },
-                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None },
+                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")), options: vec![] },
+                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)), options: vec![] },
+                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None, options: vec![] },
             ],
         },
         SectionTypeDef {
             name: "featured_posts",
             label: "Featured Posts",
             fields: vec![
-                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")) },
-                FieldDef { name: "title", label: "Section title", field_type: "text", default: None },
-                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])) },
+                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")), options: vec![] },
+                FieldDef { name: "title", label: "Section title", field_type: "text", default: None, options: vec![] },
+                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])), options: vec![] },
             ],
         },
         SectionTypeDef {
             name: "spaces",
             label: "Spaces",
             fields: vec![
-                FieldDef { name: "layout",     label: "Layout",      field_type: "preset",      default: Some(serde_json::json!("cards")) },
-                FieldDef { name: "count",      label: "Max spaces to show", field_type: "number", default: Some(serde_json::json!(6)) },
-                FieldDef { name: "card_style", label: "Card style",  field_type: "card_style",  default: Some(serde_json::json!("standard")) },
+                FieldDef { name: "layout",     label: "Layout",      field_type: "preset",      default: Some(serde_json::json!("cards")),      options: vec![] },
+                FieldDef { name: "count",      label: "Max spaces to show", field_type: "number", default: Some(serde_json::json!(6)),           options: vec![] },
+                FieldDef { name: "card_style", label: "Card style",  field_type: "card_style",  default: Some(serde_json::json!("standard")),   options: vec![] },
             ],
         },
         SectionTypeDef {
             name: "text",
             label: "Text Block",
             fields: vec![
-                FieldDef { name: "title", label: "Heading", field_type: "text", default: None },
-                FieldDef { name: "body",  label: "Content (HTML)", field_type: "textarea", default: None },
+                FieldDef { name: "title", label: "Heading", field_type: "text", default: None, options: vec![] },
+                FieldDef { name: "body",  label: "Content (HTML)", field_type: "textarea", default: None, options: vec![] },
             ],
         },
     ]

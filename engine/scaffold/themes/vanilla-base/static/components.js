@@ -132,7 +132,8 @@ document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(functi
 
     var total    = slides.length;
     var loop     = carousel.dataset.loop !== 'false';
-    var autoplay = carousel.dataset.autoplay === 'true';
+    var autoplay = carousel.dataset.autoplay === 'true'
+        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var interval = parseInt(carousel.dataset.interval) || 5000;
     var timer    = null;
     var transitioning = false;
@@ -659,3 +660,16 @@ document.querySelectorAll('pre:not([data-enhanced])').forEach(function(pre) {
         }
     });
 }());
+
+// ── Hero marquee sidebar — tap-to-expand on touch (desktop uses CSS :hover) ──
+document.querySelectorAll('.np-item .np-row:not([data-enhanced])').forEach(function(row) {
+    row.dataset.enhanced = '1';
+    row.addEventListener('click', function(e) {
+        if (window.matchMedia('(hover: hover)').matches) return; // desktop hover handles it
+        e.preventDefault();
+        var item = row.closest('.np-item');
+        var open = item.classList.contains('is-open');
+        item.parentNode.querySelectorAll('.np-item.is-open').forEach(function(o) { o.classList.remove('is-open'); });
+        if (!open) item.classList.add('is-open');
+    });
+});
