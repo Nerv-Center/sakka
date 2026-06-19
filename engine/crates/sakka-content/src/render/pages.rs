@@ -3732,4 +3732,70 @@ mod scope_threading_tests {
         // No focus-mode sidebar in carousel mode.
         assert!(!html.contains("np-index"), "np-index must not appear in carousel mode");
     }
+
+    #[test]
+    fn hero_catalog_presence_and_css_blocks_in_vanilla_base() {
+        // RED phase: fails until [heroes.focus], [heroes.carousel], [hero_decorators.rune]
+        // are added to theme.toml and their CSS marker blocks are added to style.css.
+        let dir = scaffold_themes_dir();
+
+        // Catalog: focus + carousel hero styles are present with correct mode strings.
+        let hero_styles: std::collections::HashMap<_, _> =
+            theme_hero_styles(&dir, "vanilla-base").into_iter().collect();
+        assert!(
+            hero_styles.contains_key("focus"),
+            "vanilla-base must declare [heroes.focus]; keys: {:?}",
+            hero_styles.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            hero_styles.get("focus").map(String::as_str),
+            Some("focus"),
+            "focus mode must be \"focus\"",
+        );
+        assert!(
+            hero_styles.contains_key("carousel"),
+            "vanilla-base must declare [heroes.carousel]",
+        );
+        assert_eq!(
+            hero_styles.get("carousel").map(String::as_str),
+            Some("carousel"),
+            "carousel mode must be \"carousel\"",
+        );
+
+        // Catalog: rune decorator with accepts_image = true.
+        let decos: std::collections::HashMap<_, _> =
+            theme_hero_decorators(&dir, "vanilla-base").into_iter().collect();
+        assert!(
+            decos.contains_key("rune"),
+            "vanilla-base must declare [hero_decorators.rune]; keys: {:?}",
+            decos.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            decos.get("rune").copied(),
+            Some(true),
+            "rune decorator must have accepts_image = true",
+        );
+
+        // CSS blocks: focus block is non-empty and contains .hero--focus.
+        let focus_css = read_hero_css(&dir, "vanilla-base", "focus");
+        assert!(
+            !focus_css.is_empty(),
+            "sakka-hero:focus CSS block must not be empty",
+        );
+        assert!(
+            focus_css.contains(".hero--focus"),
+            "sakka-hero:focus block must contain .hero--focus",
+        );
+
+        // CSS blocks: rune deco block is non-empty and contains .hero-deco--rune.
+        let rune_css = read_hero_deco_css(&dir, "vanilla-base", "rune");
+        assert!(
+            !rune_css.is_empty(),
+            "sakka-hero-deco:rune CSS block must not be empty",
+        );
+        assert!(
+            rune_css.contains(".hero-deco--rune"),
+            "sakka-hero-deco:rune block must contain .hero-deco--rune",
+        );
+    }
 }
