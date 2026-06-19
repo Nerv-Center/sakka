@@ -1103,7 +1103,7 @@ pub fn theme_hero_spec(themes_dir: &Path, theme: &str, key: &str) -> Option<Hero
 pub fn theme_hero_styles(themes_dir: &Path, theme: &str) -> Vec<(String, String)> {
     build_hero_catalog(themes_dir, theme)
         .into_iter()
-        .map(|(k, s)| (k, format!("{:?}", s.mode).to_lowercase()))
+        .map(|(k, s)| (k, s.mode.as_str().to_string()))
         .collect()
 }
 
@@ -1417,7 +1417,7 @@ pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) ->
         .ok_or_else(|| anyhow::anyhow!("unknown hero style '{style}' for theme '{theme}'"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
     let slots = serde_json::to_value(&spec.slots)?;
-    let mode = format!("{:?}", spec.mode).to_lowercase();
+    let mode = spec.mode.as_str().to_string();
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
     ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
@@ -1445,7 +1445,7 @@ pub fn render_hero_decorator_preview(themes_dir: &Path, theme: &str, key: &str) 
         .ok_or_else(|| anyhow::anyhow!("no hero style to preview decorator against"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
     let slots = serde_json::to_value(&spec.slots)?;
-    let mode = format!("{:?}", spec.mode).to_lowercase();
+    let mode = spec.mode.as_str().to_string();
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
     ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
@@ -1775,7 +1775,7 @@ fn resolve_hero(
         catalog.keys().next().cloned()?
     };
     let spec = catalog.get(&key)?;
-    let mode = format!("{:?}", spec.mode).to_lowercase();
+    let mode = spec.mode.as_str().to_string();
     Some((key, mode, spec.slots.clone()))
 }
 

@@ -449,6 +449,17 @@ pub enum HeroMode {
     Focus,
 }
 
+impl HeroMode {
+    /// The lowercase wire string used in templates/JSON and CSS hooks
+    /// (`"carousel"` / `"focus"`) — the canonical serialization, not the Debug name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeroMode::Carousel => "carousel",
+            HeroMode::Focus => "focus",
+        }
+    }
+}
+
 /// Authoring metadata about a theme — informational, not load-bearing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
