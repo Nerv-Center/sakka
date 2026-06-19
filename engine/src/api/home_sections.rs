@@ -41,6 +41,9 @@ fn layout_fields() -> Vec<FieldDef> {
 
 fn section_type_defs() -> Vec<SectionTypeDef> {
     vec![
+        // NOTE: this HOME `hero` (title/subtitle/cta typed block) is distinct from
+        // the SPACE `hero` in `api::spaces::section_types` (the catalog-driven
+        // decorator×hero banner). Separate registries + validators.
         SectionTypeDef {
             name: "hero",
             label: "Hero Banner",

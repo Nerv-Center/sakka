@@ -618,6 +618,10 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
             ],
         },
         SectionTypeDef { name: "masthead", label: "Masthead", fields: vec![] },
+        // NOTE: this SPACE `hero` (catalog-driven decorator×hero banner) is a
+        // distinct type from the home-page `hero` in
+        // `home_sections::section_type_defs` (title/subtitle/cta). Separate
+        // registries + validators — no shared path despite the shared name.
         SectionTypeDef {
             name: "hero",
             label: "Hero",

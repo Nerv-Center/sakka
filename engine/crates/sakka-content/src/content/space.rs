@@ -268,8 +268,10 @@ pub const MAX_SECTIONS: usize = 20;
 ///
 /// Types must be known ([`SECTION_TYPES`]) and the props the engine consumes
 /// must be in-range integers when present: `limit` 1..=100 (post allocation),
-/// `sidebar_count` 0..=10 (hero/lead allocation). Unknown prop keys pass —
-/// templates ignore them, and rejecting them would break forward compat.
+/// `sidebar_count` 0..=10 (hero/lead allocation). Hero string-enum props
+/// (`source`, `mascot_size`, `mascot_layer`, `mascot_anchor`, `sidebar_bg`) must
+/// be in their allowed set when present. Unknown prop keys pass — templates
+/// ignore them, and rejecting them would break forward compat.
 pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
     if sections.len() > MAX_SECTIONS {
         return Err(format!("Maximum {MAX_SECTIONS} sections allowed"));
