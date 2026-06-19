@@ -205,7 +205,7 @@ function statusVariant(status: string): string {
     case 'processing': return 'blue'
     case 'done': return 'emerald'
     case 'failed': return 'red'
-    case 'canceled': return 'slate'
+    case 'canceled': return 'gray'
     default: return 'gray'
   }
 }

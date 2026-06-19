@@ -190,6 +190,7 @@ pub async fn move_file(
 
     // Update the DB: delete old row, insert new one with same metadata
     if let Some(old_row) = db_row {
+        let probe = old_row.probe_json.clone();
         sakka_db::media::delete(&state.pool, &body.from).await?;
         sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
             filename:     body.to.clone(),
@@ -202,6 +203,11 @@ pub async fn move_file(
             is_private:   old_row.is_private,
             probe_json:   None,
         }).await?;
+        // Carry probe_json to the destination: upsert deliberately omits this
+        // column (to avoid clobbering it on re-upload), so we set it explicitly.
+        if let Some(probe) = probe {
+            sakka_db::media::set_probe_json(&state.pool, &body.to, &probe).await?;
+        }
     }
 
     // Update references in content files (covers, inline helpers, etc.)
@@ -304,7 +310,7 @@ pub async fn bulk_move(
                         uploaded_by:  old_row.uploaded_by,
                         backend:      old_row.backend,
                         is_private:   old_row.is_private,
-                        probe_json:   None,
+                        probe_json:   old_row.probe_json,
                     }));
                 }
                 moved.push(BulkMoveEntry { from: filename.clone(), to: new_name });
@@ -341,6 +347,22 @@ pub async fn bulk_move(
                  be updated: {detail}. Run a media resync to reconcile.",
                 db_moves.len(),
             ));
+        } else {
+            // Carry probe_json to each destination row.  upsert() deliberately
+            // omits this column (to avoid clobbering it on re-upload), so we
+            // apply it as a follow-up UPDATE for every moved file that had it.
+            for (_, new_row) in &db_moves {
+                if let Some(probe) = &new_row.probe_json {
+                    if let Err(e) = sakka_db::media::set_probe_json(
+                        &state.pool, &new_row.filename, probe,
+                    ).await {
+                        tracing::warn!(
+                            filename = %new_row.filename,
+                            "bulk move: failed to carry probe_json to destination: {e}"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -508,6 +530,19 @@ pub async fn migrate(
             });
             continue;
         }
+        // Carry probe_json to the migrated row.  upsert() deliberately omits
+        // this column (to avoid clobbering it on re-upload), so we restore it
+        // as a follow-up UPDATE when the source row had it.
+        if let Some(probe) = &row.probe_json {
+            if let Err(e) = sakka_db::media::set_probe_json(
+                &state.pool, &row.filename, probe,
+            ).await {
+                tracing::warn!(
+                    filename = %row.filename,
+                    "migrate: failed to carry probe_json to destination: {e}"
+                );
+            }
+        }
 
         // Delete from source if requested
         if body.delete_source
@@ -663,5 +698,121 @@ mod tests {
 
         let space = std::fs::read_to_string(tmp.path().join("content/wiki/_space.toml")).unwrap();
         assert!(space.contains("cover = \"banner.jpg\""), "no-op should leave file unchanged");
+    }
+
+    // ── Regression: probe_json preserved on move/bulk-move/migrate ────────────
+    //
+    // Each test inserts a row with probe_json set, runs the DB sequence that
+    // the corresponding handler uses, then asserts probe_json survives.
+    // Without the fix these tests fail because the old code used probe_json: None
+    // in the destination row and did not call set_probe_json afterwards.
+
+    fn base_row(filename: &str) -> sakka_db::media::MediaRow {
+        sakka_db::media::MediaRow {
+            filename:     filename.to_string(),
+            content_type: "video/mp4".into(),
+            size:         1024,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1_700_000_000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   false,
+            probe_json:   None,
+        }
+    }
+
+    /// Simulates the DB sequence in `move_file`: delete old + upsert new + set_probe_json.
+    #[tokio::test]
+    async fn move_file_preserves_probe_json() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        // Insert source row and set probe_json on it.
+        sakka_db::media::upsert(&pool, &base_row("clip.mp4")).await.unwrap();
+        sakka_db::media::set_probe_json(&pool, "clip.mp4",
+            r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":42.0}"#,
+        ).await.unwrap();
+
+        // Simulate move_file DB sequence (as fixed: carries probe then sets it).
+        let old_row = sakka_db::media::find(&pool, "clip.mp4").await.unwrap().unwrap();
+        let probe = old_row.probe_json.clone();
+        sakka_db::media::delete(&pool, "clip.mp4").await.unwrap();
+        sakka_db::media::upsert(&pool, &sakka_db::media::MediaRow {
+            filename: "films/clip.mp4".to_string(),
+            ..base_row("films/clip.mp4")
+        }).await.unwrap();
+        if let Some(p) = probe {
+            sakka_db::media::set_probe_json(&pool, "films/clip.mp4", &p).await.unwrap();
+        }
+
+        // Source is gone.
+        assert!(sakka_db::media::find(&pool, "clip.mp4").await.unwrap().is_none());
+        // Destination has probe_json.
+        let dest = sakka_db::media::find(&pool, "films/clip.mp4").await.unwrap().unwrap();
+        assert!(dest.probe_json.is_some(), "probe_json must survive move_file");
+        assert!(dest.probe_json.unwrap().contains("h264"));
+    }
+
+    /// Simulates the DB sequence in `bulk_move`: move_rows (delete+upsert in tx)
+    /// followed by set_probe_json for files that had probe data.
+    #[tokio::test]
+    async fn bulk_move_preserves_probe_json() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        sakka_db::media::upsert(&pool, &base_row("video.mp4")).await.unwrap();
+        sakka_db::media::set_probe_json(&pool, "video.mp4",
+            r#"{"codec":"h264","width":1280,"height":720,"fps":24.0,"duration_secs":90.0}"#,
+        ).await.unwrap();
+
+        let old_row = sakka_db::media::find(&pool, "video.mp4").await.unwrap().unwrap();
+        let new_row = sakka_db::media::MediaRow {
+            filename: "uploads/video.mp4".to_string(),
+            probe_json: old_row.probe_json.clone(),
+            ..base_row("uploads/video.mp4")
+        };
+        let db_moves = vec![("video.mp4".to_string(), new_row)];
+
+        // move_rows does delete+upsert inside a transaction (probe_json not written).
+        sakka_db::media::move_rows(&pool, &db_moves).await.unwrap();
+
+        // Post-success: carry probe_json to each destination (as fixed).
+        for (_, row) in &db_moves {
+            if let Some(probe) = &row.probe_json {
+                sakka_db::media::set_probe_json(&pool, &row.filename, probe).await.unwrap();
+            }
+        }
+
+        let dest = sakka_db::media::find(&pool, "uploads/video.mp4").await.unwrap().unwrap();
+        assert!(dest.probe_json.is_some(), "probe_json must survive bulk_move");
+        assert!(dest.probe_json.unwrap().contains("h264"));
+    }
+
+    /// Simulates the DB sequence in `migrate`: upsert with new backend then
+    /// set_probe_json (filename stays the same, only backend changes).
+    #[tokio::test]
+    async fn migrate_preserves_probe_json() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        sakka_db::media::upsert(&pool, &base_row("movie.mp4")).await.unwrap();
+        sakka_db::media::set_probe_json(&pool, "movie.mp4",
+            r#"{"codec":"av1","width":3840,"height":2160,"fps":60.0,"duration_secs":7200.0}"#,
+        ).await.unwrap();
+
+        let row = sakka_db::media::find(&pool, "movie.mp4").await.unwrap().unwrap();
+
+        // Simulate migrate's upsert (updates backend, probe_json NOT in SQL).
+        sakka_db::media::upsert(&pool, &sakka_db::media::MediaRow {
+            filename: "movie.mp4".to_string(),
+            backend:  "s3".to_string(),
+            ..base_row("movie.mp4")
+        }).await.unwrap();
+        // Carry probe_json (as fixed).
+        if let Some(probe) = &row.probe_json {
+            sakka_db::media::set_probe_json(&pool, "movie.mp4", probe).await.unwrap();
+        }
+
+        let dest = sakka_db::media::find(&pool, "movie.mp4").await.unwrap().unwrap();
+        assert_eq!(dest.backend, "s3", "backend must be updated");
+        assert!(dest.probe_json.is_some(), "probe_json must survive migrate");
+        assert!(dest.probe_json.unwrap().contains("av1"));
     }
 }

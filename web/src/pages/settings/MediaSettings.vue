@@ -348,7 +348,7 @@ async function runMigration() {
             <RangeSlider
               v-model="videoCrf"
               :min="0"
-              :max="51"
+              :max="videoAv1 ? 63 : 51"
               :step="1"
               :defaultValue="23"
               :snaps="[18, 23, 28]"
