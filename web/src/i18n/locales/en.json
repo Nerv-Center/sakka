@@ -303,6 +303,22 @@
     "noPostsYet": "No posts yet. Create your first one!",
     "noMatchingPosts": "No posts match your filters."
   },
+  "content": {
+    "filterBar": {
+      "searchPlaceholder": "Search title, tags, slug...",
+      "space": "Space",
+      "category": "Category",
+      "tags": "Tags",
+      "status": "Status",
+      "type": "Type",
+      "typeBlog": "Blog",
+      "typeWiki": "Wiki",
+      "typeNotes": "Notes",
+      "pillSearch": "search: {value}",
+      "pillSpace": "space: {value}",
+      "clearAll": "Clear all"
+    }
+  },
   "navigator": {
     "label": "Notes browser",
     "noteCount": "{n} notes",

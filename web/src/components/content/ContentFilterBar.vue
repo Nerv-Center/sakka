@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import FilterPill from '@/components/ui/FilterPill.vue'
@@ -28,6 +29,8 @@ const filterType = defineModel<string>('filterType', { required: true })
 const includeTags = defineModel<string[]>('includeTags', { required: true })
 const excludeTags = defineModel<string[]>('excludeTags', { required: true })
 
+const { t } = useI18n()
+
 const tagFilterCount = computed(() => includeTags.value.length + excludeTags.value.length)
 
 const hasActiveFilters = computed(() =>
@@ -44,11 +47,11 @@ function clearFilter(key: 'search' | 'space' | 'category' | 'status' | 'type') {
 }
 
 function removeIncludeTag(tag: string) {
-  includeTags.value = includeTags.value.filter(t => t !== tag)
+  includeTags.value = includeTags.value.filter(x => x !== tag)
 }
 
 function removeExcludeTag(tag: string) {
-  excludeTags.value = excludeTags.value.filter(t => t !== tag)
+  excludeTags.value = excludeTags.value.filter(x => x !== tag)
 }
 
 function clearAllFilters() {
@@ -65,13 +68,13 @@ function clearAllFilters() {
 <template>
   <FilterBar
     v-model:search="search"
-    expanded-placeholder="Search title, tags, slug..."
+    :expanded-placeholder="t('content.filterBar.searchPlaceholder')"
     class="mb-6"
   >
     <template #filters>
       <!-- Location -->
-      <SearchSelect v-if="showSpace" v-model="filterSpace" :options="spaceOptions" placeholder="Space" icon="i-carbon-folder" />
-      <SearchSelect v-model="filterCategory" :options="categoryOptions" placeholder="Category" :disabled="showSpace && !filterSpace" multiple multi-display="dropdown" icon="i-carbon-category" />
+      <SearchSelect v-if="showSpace" v-model="filterSpace" :options="spaceOptions" :placeholder="t('content.filterBar.space')" icon="i-carbon-folder" />
+      <SearchSelect v-model="filterCategory" :options="categoryOptions" :placeholder="t('content.filterBar.category')" :disabled="showSpace && !filterSpace" multiple multi-display="dropdown" icon="i-carbon-category" />
 
       <!-- Metadata -->
       <button
@@ -80,19 +83,19 @@ function clearAllFilters() {
         @click="$emit('open-tag-filter')"
       >
         <div class="i-carbon-tag text-xs" :class="tagFilterCount > 0 ? 'text-admin-accent' : 'text-admin-muted'" />
-        Tags
+        {{ t('content.filterBar.tags') }}
         <span v-if="tagFilterCount > 0" class="text-xs font-medium">({{ tagFilterCount }})</span>
       </button>
-      <SearchSelect v-model="filterStatus" :options="statusOptions" placeholder="Status" icon="i-carbon-circle-dash" />
+      <SearchSelect v-model="filterStatus" :options="statusOptions" :placeholder="t('content.filterBar.status')" icon="i-carbon-circle-dash" />
       <SearchSelect
         v-if="showType"
         v-model="filterType"
         :options="[
-          { label: 'Blog', value: 'blog', color: 'bg-admin-surface text-admin-fg' },
-          { label: 'Wiki', value: 'wiki', color: 'bg-blue-50 text-blue-700' }, /* theme-token-allow: content-type palette */
-          { label: 'Notes', value: 'notes', color: 'bg-amber-50 text-amber-700' },
+          { label: t('content.filterBar.typeBlog'), value: 'blog', color: 'bg-admin-surface text-admin-fg' },
+          { label: t('content.filterBar.typeWiki'), value: 'wiki', color: 'bg-blue-50 text-blue-700' }, /* theme-token-allow: content-type palette */
+          { label: t('content.filterBar.typeNotes'), value: 'notes', color: 'bg-amber-50 text-amber-700' },
         ]"
-        placeholder="Type"
+        :placeholder="t('content.filterBar.type')"
         label-key="label"
         value-key="value"
         icon="i-carbon-document"
@@ -101,8 +104,8 @@ function clearAllFilters() {
 
     <template v-if="hasActiveFilters" #pills>
       <div class="flex items-center gap-1.5 mt-3 flex-wrap">
-        <FilterPill v-if="search" @remove="clearFilter('search')">search: {{ search }}</FilterPill>
-        <FilterPill v-if="showSpace && filterSpace" color="indigo" @remove="clearFilter('space')">space: {{ filterSpace }}</FilterPill>
+        <FilterPill v-if="search" @remove="clearFilter('search')">{{ t('content.filterBar.pillSearch', { value: search }) }}</FilterPill>
+        <FilterPill v-if="showSpace && filterSpace" color="indigo" @remove="clearFilter('space')">{{ t('content.filterBar.pillSpace', { value: filterSpace }) }}</FilterPill>
         <FilterPill
           v-for="cat in filterCategory"
           :key="'cat-' + cat"
@@ -131,7 +134,7 @@ function clearAllFilters() {
           class="text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer"
           @click="clearAllFilters"
         >
-          Clear all
+          {{ t('content.filterBar.clearAll') }}
         </button>
       </div>
     </template>
