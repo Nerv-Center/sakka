@@ -44,22 +44,45 @@ describe('buildPreviewDoc', () => {
 
 describe('usePreviewFrame', () => {
   beforeEach(() => { vi.restoreAllMocks() })
-  it('POSTs the doc and points the BACK iframe at the token URL', async () => {
+  it('POSTs the doc and points the BACK iframe at the token URL (after swap)', async () => {
     const a = ref(document.createElement('iframe'))
     const b = ref(document.createElement('iframe'))
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 'TK' }) })))
-    const { render } = usePreviewFrame({ a, b })
-    await render({ theme: 't', body: 'b' })
-    // front starts 'A', so the BACK iframe (b) receives the src
+    const { render, frontIs } = usePreviewFrame({ a, b })
+    const p = render({ theme: 't', body: 'b' })
+    await new Promise<void>((r) => setTimeout(r, 0))   // flush the fetch chain → onload registered + src set
     expect(b.value!.src).toContain('/api/preview/html/TK')
+    b.value!.onload!(new Event('load'))                // simulate the iframe finishing load
+    await p
+    expect(frontIs.value).toBe('B')                    // swapped: back (b) is now front
   })
+
+  it('render resolves only AFTER the iframe swap completes', async () => {
+    const a = ref(document.createElement('iframe'))
+    const b = ref(document.createElement('iframe'))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 'TK' }) })))
+    const { render, frontIs } = usePreviewFrame({ a, b })
+    let resolved = false
+    const p = render({ theme: 't', body: 'b' }).then(() => { resolved = true })
+    await new Promise<void>((r) => setTimeout(r, 0))
+    expect(frontIs.value).toBe('A')                    // not swapped yet
+    expect(resolved).toBe(false)                       // render still pending — awaiting load
+    b.value!.onload!(new Event('load'))
+    await p
+    expect(resolved).toBe(true)
+    expect(frontIs.value).toBe('B')
+  })
+
   it('falls back to a blob URL when the POST fails', async () => {
     const a = ref(document.createElement('iframe'))
     const b = ref(document.createElement('iframe'))
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down') }))
     vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:x') })
     const { render } = usePreviewFrame({ a, b })
-    await render({ theme: 't', body: 'b' })
+    const p = render({ theme: 't', body: 'b' })
+    await new Promise<void>((r) => setTimeout(r, 0))
     expect(b.value!.src).toContain('blob:x')
+    b.value!.onload!(new Event('load'))
+    await p
   })
 })

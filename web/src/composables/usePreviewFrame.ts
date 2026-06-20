@@ -53,8 +53,14 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
   const frontIframe = computed(() => (frontIs.value === 'A' ? refs.a.value : refs.b.value))
   const backIframe = computed(() => (frontIs.value === 'A' ? refs.b.value : refs.a.value))
 
-  function swapOnLoad(back: HTMLIFrameElement) {
-    back.onload = () => { frontIs.value = frontIs.value === 'A' ? 'B' : 'A'; back.onload = null }
+  function swapOnLoad(back: HTMLIFrameElement): Promise<void> {
+    return new Promise<void>((resolve) => {
+      back.onload = () => {
+        frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
+        back.onload = null
+        resolve()
+      }
+    })
   }
 
   async function render(doc: PreviewDoc): Promise<void> {
@@ -69,13 +75,15 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
       })
       if (res.ok) {
         const { token } = await res.json()
-        swapOnLoad(back)
+        const swapped = swapOnLoad(back)
         back.src = `/api/preview/html/${token}`
+        await swapped
         return
       }
     } catch { /* fall through to blob */ }
-    swapOnLoad(back)
+    const swapped = swapOnLoad(back)
     back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    await swapped
   }
 
   return { render, frontIframe, frontIs }
