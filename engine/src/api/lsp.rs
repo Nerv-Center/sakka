@@ -733,9 +733,10 @@ mod tests {
 
     #[test]
     fn uri_within_root_accepts_in_tree_and_rejects_escapes() {
-        let root = std::env::temp_dir().join("lsp_root_test_alpha");
-        std::fs::create_dir_all(root.join("posts")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(root_dir.join("posts")).unwrap();
+        let root = root_dir.canonicalize().unwrap();
         let inside = format!("file://{}/posts/p.typ", root.to_string_lossy().replace('\\', "/"));
         assert!(uri_within_root(&inside, &root));
         // sibling space
@@ -748,15 +749,68 @@ mod tests {
         assert!(!uri_within_root("untitled:Untitled-1", &root));
     }
 
+    /// Regression: a symlinked directory inside the space root must not serve
+    /// as an escape hatch to files outside the root. `uri_within_root` must
+    /// reject both an existing file reachable via the symlink and an unsaved
+    /// buffer path that starts at the symlinked dir.
+    ///
+    /// Skips gracefully when symlink creation fails (e.g. Windows without
+    /// Developer Mode / SeCreateSymbolicLinkPrivilege) so CI stays green.
+    #[test]
+    fn uri_within_root_rejects_symlink_escape() {
+        let tmp = TempDir::new().unwrap();
+        // content/alpha is the space root; content/beta contains the secret.
+        let root_dir = tmp.path().join("content").join("alpha");
+        let beta_dir = tmp.path().join("content").join("beta");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        std::fs::create_dir_all(&beta_dir).unwrap();
+        // Place a file in beta that should never be reachable from alpha.
+        std::fs::write(beta_dir.join("secret.typ"), b"secret content").unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        // Create a directory symlink: <root>/link -> <tmp>/content/beta
+        let link_path = root_dir.join("link");
+        #[cfg(unix)]
+        let symlink_result = std::os::unix::fs::symlink(&beta_dir, &link_path);
+        #[cfg(windows)]
+        let symlink_result = std::os::windows::fs::symlink_dir(&beta_dir, &link_path);
+
+        if symlink_result.is_err() {
+            println!(
+                "uri_within_root_rejects_symlink_escape: symlink creation failed \
+                 (probably no privilege on this platform/mode) — skipping"
+            );
+            return;
+        }
+
+        // Build file:// URIs exactly as the existing tests do.
+        let root_slash = root.to_string_lossy().replace('\\', "/");
+
+        // Case 1: existing target through the symlink (file IS on disk).
+        let via_existing = format!("file:///{}/link/secret.typ", root_slash.trim_start_matches('/'));
+        assert!(
+            !uri_within_root(&via_existing, &root),
+            "symlink escape to existing file must be rejected"
+        );
+
+        // Case 2: unsaved buffer path under the symlinked dir (file does NOT exist yet).
+        let via_unsaved = format!("file:///{}/link/new.typ", root_slash.trim_start_matches('/'));
+        assert!(
+            !uri_within_root(&via_unsaved, &root),
+            "symlink escape to unsaved buffer path must be rejected"
+        );
+    }
+
     #[test]
     fn rewrite_initialize_forces_root_and_passes_through_others() {
-        let root = std::env::temp_dir().join("lsp_root_test_alpha2");
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha2");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
         let init = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///evil/project","capabilities":{}}}"#;
         let out = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
         let body = String::from_utf8(out).unwrap();
-        assert!(body.contains("lsp_root_test_alpha2"), "rootUri forced to the scoped dir");
+        assert!(body.contains("alpha2"), "rootUri forced to the scoped dir");
         assert!(!body.contains("/evil/project"), "client rootUri dropped");
         // S5 regression: initializationOptions carrying a root must be stripped.
         let evil = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///x","initializationOptions":{"typstExtraArgs":["--root","/evil/project"]},"capabilities":{"x":1}}}"#;
