@@ -184,6 +184,25 @@ async fn next_job(
 }
 
 /// Load a claimed job and assert it belongs to this worker and is processing.
+/// Reject a media filename that could escape its directory when used to build a
+/// backend path (`..`, absolute, backslash, null, or an empty/`.` component).
+/// Allows a normal space-scope prefix like `space/file.ext`. baitai self-defends
+/// here so a hostile or corrupted `media_filename` never reaches `backend.get`
+/// or a variant-path builder — even with no upstream Sakka sanitizer in front
+/// (the standalone case, where remote backends lack the local `is_variant_path`
+/// guard).
+fn reject_unsafe_media_filename(name: &str) -> Result<(), ApiError> {
+    let bad = name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.split('/').any(|c| c.is_empty() || c == "." || c == "..");
+    if bad {
+        return Err(ApiError::bad_request("invalid media filename"));
+    }
+    Ok(())
+}
+
 async fn claimed_job(
     state: &AppState,
     id: i64,
@@ -195,6 +214,8 @@ async fn claimed_job(
     if job.status != "processing" || job.claimed_by != Some(tid) {
         return Err(ApiError::forbidden("job is not claimed by this token"));
     }
+    // Self-defense: never derive a backend path from an unsafe media_filename.
+    reject_unsafe_media_filename(&job.media_filename)?;
     Ok(job)
 }
 
@@ -496,6 +517,34 @@ mod tests {
             .uri(format!("/v1/baitai/jobs/{id}/variant/jxl"))
             .header("authorization", &auth).body(Body::from("x")).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    /// A job whose media_filename tries to escape its directory (a hostile or
+    /// corrupted row, or a standalone deployment with no upstream sanitizer) must
+    /// be refused before any backend path op — both on source read and variant write.
+    #[tokio::test]
+    async fn claimed_job_rejects_traversal_media_filename() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "../../etc/evil.png", None, &state.default_backend, "avif", 80, None,
+        ).await.unwrap();
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+        // Claim it — the claim itself never touches the filename as a path.
+        let _ = app.clone().oneshot(Request::builder().uri("/v1/baitai/jobs/next")
+            .header("authorization", &auth).body(Body::empty()).unwrap()).await.unwrap();
+        let id = sakka_db::baitai_jobs::list_recent(&state.pool, 1).await.unwrap()[0].id;
+
+        let src = app.clone().oneshot(Request::builder()
+            .uri(format!("/v1/baitai/jobs/{id}/source"))
+            .header("authorization", &auth).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(src.status(), StatusCode::BAD_REQUEST, "source read must reject traversal");
+
+        let put = app.oneshot(Request::builder().method("PUT")
+            .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
+            .header("authorization", &auth).body(Body::from("x")).unwrap()).await.unwrap();
+        assert_eq!(put.status(), StatusCode::BAD_REQUEST, "variant write must reject traversal");
     }
 
     /// A retried job (one that PUT its variant but died before `complete`) must

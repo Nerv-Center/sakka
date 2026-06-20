@@ -206,6 +206,17 @@ pub async fn render_job(
     if req.frame < 0 {
         return Err(ApiError::bad_request("frame must be >= 0"));
     }
+    // Engine, like format, is snapshotted into params_json and passed to
+    // `blender -E <engine>` on the worker — allow-list it (None = blender default).
+    const BLENDER_ENGINES: &[&str] =
+        &["CYCLES", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"];
+    if let Some(engine) = req.engine.as_deref() {
+        if !BLENDER_ENGINES.contains(&engine) {
+            return Err(ApiError::bad_request(
+                "engine must be one of CYCLES, BLENDER_EEVEE, BLENDER_EEVEE_NEXT, BLENDER_WORKBENCH",
+            ));
+        }
+    }
 
     // ── 3. Existence check — 404 if the .blend isn't in the media DB ─────────
     let db_row = sakka_db::media::find(&state.pool, &req.media_filename)
@@ -1120,6 +1131,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "frame=-1 must be rejected");
+    }
+
+    #[tokio::test]
+    async fn render_job_unknown_engine_gets_400() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let tok =
+            create_session(&state.pool, "admin-rnd-eng", sakka_db::users::Role::Admin).await;
+        let app = crate::api::router(state);
+        let resp = app
+            .oneshot(render_req(
+                "/admin/baitai/render",
+                Some(&tok),
+                r#"{"media_filename":"x.blend","frame":1,"format":"png","engine":"NOT_AN_ENGINE"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "unknown blender engine must be rejected");
     }
 
     /// `.blend` filename that doesn't exist as a media row → 404.
