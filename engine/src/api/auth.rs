@@ -680,45 +680,39 @@ fn theme_token_css(themes_dir: &std::path::Path, theme: &str) -> String {
     .unwrap_or_default()
 }
 
-/// `POST /auth/lsp-ticket`
-///
-/// Issues a short-lived (60-second), single-use ticket for the LSP WebSocket.
-///
-/// Storing the session token directly in the WebSocket URL (`?token=`) is
-/// unsafe: the URL appears in proxy access logs, browser history, and Referer
-/// headers. Instead the CMS calls this endpoint to get a ticket, then passes
-/// the ticket in the WebSocket URL. The LSP handler redeems and discards the
-/// ticket on first use, so even if the URL is logged it cannot be replayed.
+#[derive(serde::Deserialize)]
+pub struct LspTicketRequest {
+    pub space: String,
+}
+
+/// `POST /auth/lsp-ticket` — issue a single-use, 60s ticket scoped to one space.
+/// Gated on a per-space write role (admin always passes). The space is bound to
+/// the ticket; the WebSocket handler scopes tinymist's root to it.
 pub async fn lsp_ticket(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
+    Json(body): Json<LspTicketRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    // The LSP runs `tinymist` with `current_dir = project_dir`, so any caller
-    // who redeems the ticket gets read access to `sakka.toml`, `.git/`, and
-    // every author's content via `textDocument/didOpen`. That is project-wide
-    // read authority — admin-only. Letting per-space authors preview their own
-    // posts safely needs the LSP working dir scoped per space (deferred);
-    // widening this gate without that scoping would leak every space's content
-    // to any author.
-    super::require_admin(&auth_user)?;
+    crate::api::validate_slug(&body.space)?;
+    let allowed = auth_user.role == "admin"
+        || sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &body.space)
+            .await
+            .map_err(ApiError::internal)?;
+    if !allowed {
+        return Err(ApiError::forbidden("no write access to this space"));
+    }
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let expiry = std::time::Instant::now() + std::time::Duration::from_secs(60);
-
     {
         let mut tickets = state.lsp_tickets.lock().await;
-        // Lazy cleanup: sweep expired tickets while we have the lock.
         let now = std::time::Instant::now();
-        tickets.retain(|_, exp| *exp > now);
+        tickets.retain(|_, t| t.expiry > now);
         if tickets.len() >= 100 { return Err(ApiError::too_many_requests()); }
-        tickets.insert(hash, expiry);
+        tickets.insert(hash, crate::api::lsp::LspTicket { expiry, space: body.space.clone() });
     }
-
     Ok((
-        [(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store, no-cache, must-revalidate"),
-        )],
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store, no-cache, must-revalidate"))],
         Json(serde_json::json!({ "ticket": raw })),
     ))
 }
@@ -1463,6 +1457,7 @@ mod tests {
     async fn test_lsp_ticket_issued_and_single_use() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+        // First-registered user becomes bootstrap admin — admin passes the gate.
         let auth = register_user(state.clone(), "tick-user", "password12345").await;
 
         let auth_user = AuthUser {
@@ -1471,8 +1466,12 @@ mod tests {
             role:     auth.user.role.clone(),
         };
 
-        // Issue a ticket
-        let resp = lsp_ticket(State(state.clone()), Extension(auth_user)).await;
+        // Issue a ticket (admin gate; space slug must be valid but need not exist in DB for admin)
+        let resp = lsp_ticket(
+            State(state.clone()),
+            Extension(auth_user),
+            Json(LspTicketRequest { space: "alpha".into() }),
+        ).await;
         let resp = resp.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
@@ -1488,8 +1487,8 @@ mod tests {
         let redeemed = {
             let mut tickets = state.lsp_tickets.lock().await;
             let now = std::time::Instant::now();
-            match tickets.get(&hash).copied() {
-                Some(exp) if exp > now => { tickets.remove(&hash); true }
+            match tickets.get(&hash).cloned() {
+                Some(t) if t.expiry > now => { tickets.remove(&hash); true }
                 _ => false,
             }
         };
@@ -1497,6 +1496,60 @@ mod tests {
 
         // After redemption the ticket must be gone (single-use)
         assert!(!state.lsp_tickets.lock().await.contains_key(&hash));
+    }
+
+    // --- lsp_ticket gate: per-space write role ────────────────────────────────
+
+    /// Seed a plain `user`-role account and grant it the given per-space role.
+    /// Returns an `AuthUser` ready to pass as an `Extension` to handlers.
+    async fn make_user_with_space_role(
+        pool: &sakka_db::Pool,
+        username: &str,
+        space: &str,
+        role: &str,
+    ) -> AuthUser {
+        let uid = sakka_db::users::create(
+            pool,
+            username,
+            "$argon2id$dummy_hash",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .expect("create user");
+        sakka_db::permissions::set(pool, uid, space, role)
+            .await
+            .expect("set space role");
+        AuthUser {
+            id:       uid,
+            username: username.to_string(),
+            role:     "user".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn lsp_ticket_requires_write_role_in_the_named_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // A reader-only user in space "alpha".
+        let reader = make_user_with_space_role(&state.pool, "rita", "alpha", "reader").await;
+        let resp = lsp_ticket(
+            State(state.clone()),
+            Extension(reader),
+            Json(LspTicketRequest { space: "alpha".into() }),
+        ).await;
+        assert!(matches!(resp, Err(ref e) if e.status() == StatusCode::FORBIDDEN),
+            "reader must be refused a ticket for the space");
+
+        // An author in "alpha" gets a ticket, and it records the space.
+        let author = make_user_with_space_role(&state.pool, "amy", "alpha", "author").await;
+        let resp = lsp_ticket(
+            State(state.clone()),
+            Extension(author),
+            Json(LspTicketRequest { space: "alpha".into() }),
+        ).await.expect("author gets a ticket").into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let tickets = state.lsp_tickets.lock().await;
+        assert!(tickets.values().any(|t| t.space == "alpha"), "ticket records the space");
     }
 
     // --- LSP auth: regression tests for the session-token bypass ───────────
@@ -1556,7 +1609,11 @@ mod tests {
             username: auth.user.username.clone(),
             role:     auth.user.role.clone(),
         };
-        let resp = lsp_ticket(State(state.clone()), Extension(auth_user))
+        let resp = lsp_ticket(
+            State(state.clone()),
+            Extension(auth_user),
+            Json(LspTicketRequest { space: "alpha".into() }),
+        )
             .await
             .into_response();
         let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
@@ -1631,7 +1688,10 @@ mod tests {
         {
             let mut tickets = state.lsp_tickets.lock().await;
             for i in 0..500 {
-                tickets.insert(format!("ticket_{i}"), std::time::Instant::now());
+                tickets.insert(format!("ticket_{i}"), crate::api::lsp::LspTicket {
+                    expiry: std::time::Instant::now(),
+                    space: format!("space-{i}"),
+                });
             }
             assert_eq!(tickets.len(), 500, "lsp_tickets accepts unlimited entries — no cap");
         }

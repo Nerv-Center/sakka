@@ -12,6 +12,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
+/// An issued LSP ticket: bound to one space at issuance time so the WebSocket
+/// handler can scope tinymist's root to that space's content dir.
+#[derive(Clone)]
+pub struct LspTicket {
+    pub expiry: std::time::Instant,
+    pub space: String,
+}
+
 /// LSP-friendly stub of the Sakka helper library (no html.elem calls).
 /// Injected into tinymist's workspace via `textDocument/didOpen` so that
 /// `#import "sakka.typ": …` resolves without errors and function signatures
@@ -127,8 +135,8 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> boo
     {
         let mut tickets = state.lsp_tickets.lock().await;
         let now = std::time::Instant::now();
-        match tickets.get(&hash).copied() {
-            Some(exp) if exp > now => {
+        match tickets.get(&hash).cloned() {
+            Some(t) if t.expiry > now => {
                 tickets.remove(&hash);
                 return true;
             }

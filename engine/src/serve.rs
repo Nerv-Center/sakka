@@ -224,7 +224,7 @@ pub struct AppState {
     /// single-use token. The LSP endpoint redeems it and then discards it.
     ///
     /// Map key: sha256(raw_ticket); value: expiry instant.
-    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::lsp::LspTicket>>>,
     /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
     pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
     /// In-flight passkey registration ceremonies.
