@@ -17,15 +17,25 @@ use tower::ServiceExt;
 
 // ── Policy types ─────────────────────────────────────────────────────
 
-/// Minimum auth level required for a route.
+/// Minimum auth level required for a route — the route's TRUE gate.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum AuthLevel {
     /// No authentication required (on the public sub-router).
     Public,
     /// Any authenticated user (on the protected sub-router).
     Auth,
-    /// Requires `require_admin()` check in handler body.
+    /// System admin — handler calls `require_admin()` (Phase 2: middleware).
     Admin,
+    /// Space-admin of the `{space}` path param — handler calls `require_space_admin()`.
+    SpaceAdmin,
+    /// Space-writer of the `{space}` path param — handler calls `require_space_write()`.
+    SpaceWrite,
+    /// Space-reader of the `{space}` path param (auth required) — `require_space_read()`.
+    SpaceRead,
+    /// Gate is bespoke and stays in the handler (optional-auth, owner-or-editor,
+    /// body-dependent, conditional). The string names why. Must be registered in
+    /// `HANDLER_GATED_TESTED` and covered by a behavioral test.
+    HandlerGated(&'static str),
 }
 
 struct RoutePolicy {
@@ -40,7 +50,7 @@ struct RoutePolicy {
 // the router without a matching policy entry will fail the
 // `all_routes_covered` test.
 
-use AuthLevel::{Admin, Auth, Public};
+use AuthLevel::{Admin, Auth, HandlerGated, Public, SpaceAdmin, SpaceRead, SpaceWrite};
 
 const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Public: auth flows (rate-limited) ────────────────────────────
@@ -585,6 +595,63 @@ async fn admin_routes_accept_admin() {
         "Admin routes rejecting admin user:\n  {}",
         failures.join("\n  ")
     );
+}
+
+/// Space-scoped routes must deny a plain authenticated user who holds no role
+/// on the target space. Like `admin_routes_reject_viewer`, this uses the literal
+/// `{space}` path: the per-space gate runs (the user has no role on "{space}")
+/// and denies before the handler cares about the param value.
+///
+/// If this fails (a 2xx), the handler is missing its `require_space_*` call.
+#[tokio::test]
+async fn space_routes_reject_non_member() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let token = create_user_session(&state.pool, "outsider1", sakka_db::users::Role::User).await;
+    let app = router(state);
+
+    let space_levels = [SpaceAdmin, SpaceWrite, SpaceRead];
+    let mut failures = Vec::new();
+
+    for p in ROUTE_POLICIES.iter().filter(|p| space_levels.contains(&p.auth)) {
+        let req = build_request(&p.method, p.path, Some(&token));
+        let resp = app.clone().oneshot(req).await.unwrap();
+        if resp.status().is_success() {
+            failures.push(format!(
+                "{} {} -> {} (non-member must not get 2xx from a space-scoped route)",
+                p.method, p.path, resp.status()
+            ));
+        }
+    }
+    assert!(failures.is_empty(),
+        "Space-scoped routes returning success to a non-member:\n  {}",
+        failures.join("\n  "));
+}
+
+/// Routes whose gate is bespoke (HandlerGated) and which HAVE a behavioral test
+/// proving they deny the relevant unauthorized principal. Adding a route here is
+/// the promise that such a test exists (in this file or rbac_http_test.rs).
+const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
+    // (filled in by Task 3, one line per HandlerGated route)
+];
+
+/// Every `HandlerGated` route in ROUTE_POLICIES must be registered in
+/// `HANDLER_GATED_TESTED` — i.e. someone wrote a behavioral test for it. This is
+/// what stops a bespoke gate from being silently dropped.
+#[test]
+fn handler_gated_routes_are_registered() {
+    let policy: BTreeSet<(String, &str)> = ROUTE_POLICIES.iter()
+        .filter(|p| matches!(p.auth, AuthLevel::HandlerGated(_)))
+        .map(|p| (p.method.to_string(), p.path))
+        .collect();
+    let registered: BTreeSet<(String, &str)> = HANDLER_GATED_TESTED.iter()
+        .map(|(m, path)| (m.to_string(), *path))
+        .collect();
+
+    let missing: Vec<_> = policy.difference(&registered).collect();
+    let stale: Vec<_> = registered.difference(&policy).collect();
+    assert!(missing.is_empty() && stale.is_empty(),
+        "HandlerGated registry out of sync.\n  Missing a test (add after writing one): {missing:?}\n  Stale (route no longer HandlerGated): {stale:?}");
 }
 
 /// A `baitai`-scoped API token must be refused (401) on ordinary user
