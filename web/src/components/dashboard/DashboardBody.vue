@@ -6,6 +6,7 @@
  * data and handles navigation.
  */
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import StatCard from '@/components/ui/StatCard.vue'
 import StorageWidget from '@/components/ui/StorageWidget.vue'
@@ -25,6 +26,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [post: PostEntry]; viewAll: [] }>()
 const { formatDate } = useLocale()
+const { t } = useI18n()
 
 const totalPosts = computed(() => props.posts.length)
 const publishedCount = computed(() => props.posts.filter(p => !p.draft).length)
@@ -34,14 +36,14 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading..." />
+  <LoadingPlaceholder v-if="loading" :text="t('dashboard.dashboardBody.loading')" />
   <template v-else>
     <!-- Stats -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
-      <StatCard label="Total Posts" :value="totalPosts" />
-      <StatCard label="Published" :value="publishedCount" value-class="text-emerald-600" />
-      <StatCard label="Drafts" :value="draftCount" value-class="text-amber-600" />
-      <StatCard label="Spaces" :value="spaceCount" />
+      <StatCard :label="t('dashboard.dashboardBody.totalPosts')" :value="totalPosts" />
+      <StatCard :label="t('dashboard.dashboardBody.published')" :value="publishedCount" value-class="text-emerald-600" />
+      <StatCard :label="t('dashboard.dashboardBody.drafts')" :value="draftCount" value-class="text-amber-600" />
+      <StatCard :label="t('dashboard.dashboardBody.spaces')" :value="spaceCount" />
     </div>
 
     <!-- Storage (admins only) -->
@@ -56,18 +58,18 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
     <!-- Recent posts -->
     <div class="bg-admin-surface rounded-lg border border-admin-border">
       <div class="px-4 sm:px-5 py-3 sm:py-4 border-b border-admin-border flex items-center">
-        <h2 class="text-sm font-semibold text-admin-fg">Recent Posts</h2>
+        <h2 class="text-sm font-semibold text-admin-fg">{{ t('dashboard.dashboardBody.recentPosts') }}</h2>
         <div class="flex-1"></div>
         <button
           v-if="showViewAll"
           class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer"
           @click="emit('viewAll')"
         >
-          View all
+          {{ t('dashboard.dashboardBody.viewAll') }}
         </button>
       </div>
       <div v-if="recentPosts.length === 0" class="px-5 py-8 text-sm text-admin-muted text-center">
-        No posts yet.
+        {{ t('dashboard.dashboardBody.noPostsYet') }}
       </div>
       <div v-else>
         <div
@@ -81,7 +83,7 @@ const recentPosts = computed(() => props.posts.slice(0, 5))
             <div class="text-xs text-admin-muted">{{ post.space }}/{{ post.category }}</div>
           </div>
           <Badge :variant="post.draft ? 'draft' : 'published'" class="shrink-0 hidden sm:inline-flex">
-            {{ post.draft ? 'Draft' : 'Published' }}
+            {{ post.draft ? t('dashboard.dashboardBody.draft') : t('dashboard.dashboardBody.published') }}
           </Badge>
           <div class="text-xs text-admin-muted shrink-0 hidden sm:block">{{ formatDate(post.date) }}</div>
         </div>

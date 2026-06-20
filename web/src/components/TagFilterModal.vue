@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { TagInfo } from '@/api/types'
 import BaseModal from './ui/BaseModal.vue'
 
@@ -15,6 +16,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const { t } = useI18n()
 const search = ref('')
 
 const filteredTags = computed(() => {
@@ -60,14 +62,14 @@ const hasSelections = computed(() =>
 </script>
 
 <template>
-  <BaseModal title="Filter by Tags" max-height="70vh" @close="emit('close')">
+  <BaseModal :title="t('components.tagFilterModal.title')" max-height="70vh" @close="emit('close')">
     <template #header-actions>
       <button
         v-if="hasSelections"
         class="text-xs text-admin-muted hover:text-admin-muted bg-transparent border-none cursor-pointer underline"
         @click="clearAll"
       >
-        Clear all
+        {{ t('components.tagFilterModal.clearAll') }}
       </button>
     </template>
 
@@ -78,7 +80,7 @@ const hasSelections = computed(() =>
         <input
           v-model="search"
           type="text"
-          placeholder="Search tags..."
+          :placeholder="t('components.tagFilterModal.searchPlaceholder')"
           class="w-full pl-8 pr-3 py-1.5 text-xs rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
           autofocus
         >
@@ -88,7 +90,7 @@ const hasSelections = computed(() =>
     <!-- Tag list -->
     <div class="flex-1 overflow-y-auto py-1">
       <div v-if="filteredTags.length === 0" class="text-xs text-admin-muted text-center py-6">
-        No tags found.
+        {{ t('components.tagFilterModal.noTagsFound') }}
       </div>
       <button
         v-for="tag in filteredTags"
@@ -99,7 +101,7 @@ const hasSelections = computed(() =>
           'bg-red-50 text-red-700 hover:bg-red-100': getState(tag.name) === 'exclude',
           'bg-transparent text-admin-fg hover:bg-admin-surface': getState(tag.name) === 'neutral',
         }"
-        :title="getState(tag.name) === 'neutral' ? 'Click to include' : getState(tag.name) === 'include' ? 'Click to exclude' : 'Click to clear'"
+        :title="getState(tag.name) === 'neutral' ? t('components.tagFilterModal.clickToInclude') : getState(tag.name) === 'include' ? t('components.tagFilterModal.clickToExclude') : t('components.tagFilterModal.clickToClear')"
         @click="cycleTag(tag.name)"
       >
         <!-- State icon -->

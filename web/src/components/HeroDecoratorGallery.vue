@@ -6,6 +6,7 @@
  * returns `[key, accepts_image][]` tuples; the gallery only needs the keys.
  */
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getHeroDecorators } from '@/api/client'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
   theme: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
+const { t } = useI18n()
 
 const styles = ref<string[]>([])
 
@@ -53,7 +55,7 @@ function previewSrc(key: string) {
             tabindex="-1"
             scrolling="no"
             sandbox="allow-same-origin"
-            :title="key + ' hero decorator preview'"
+            :title="t('components.heroDecoratorGallery.previewTitle', { key })"
           ></iframe>
         </span>
         <span class="ssg-label">
@@ -62,7 +64,7 @@ function previewSrc(key: string) {
         </span>
       </button>
     </div>
-    <p v-if="!styles.length" class="ssg-empty">No hero decorators in this theme's catalog.</p>
+    <p v-if="!styles.length" class="ssg-empty">{{ t('components.heroDecoratorGallery.empty') }}</p>
   </div>
 </template>
 

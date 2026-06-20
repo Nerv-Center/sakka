@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { VersionEntry } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { useI18n } from 'vue-i18n'
 
 defineProps<{
   entries: VersionEntry[]
@@ -14,9 +15,10 @@ const emit = defineEmits<{
 }>()
 
 const { formatRelative } = useLocale()
+const { t } = useI18n()
 
 function commitLabel(message: string): string {
-  if (!message) return 'Untitled change'
+  if (!message) return t('editor.historyPanel.untitledChange')
   const colon = message.indexOf(':')
   return colon > 0 ? message.slice(0, colon).trim() : message
 }
@@ -44,15 +46,15 @@ function tagStyle(tag: string): string {
 <template>
   <div class="bg-admin-surface flex flex-col overflow-hidden">
     <div class="px-3 py-1.5 border-b border-admin-border text-xs text-admin-muted shrink-0">
-      Version History
+      {{ t('editor.historyPanel.title') }}
     </div>
 
     <div v-if="loading" class="flex-1 flex items-center justify-center">
-      <span class="text-xs text-admin-muted">Loading...</span>
+      <span class="text-xs text-admin-muted">{{ t('editor.historyPanel.loading') }}</span>
     </div>
 
     <div v-else-if="entries.length === 0" class="flex-1 flex items-center justify-center p-4">
-      <span class="text-xs text-admin-muted text-center">No versions yet. Save some changes first.</span>
+      <span class="text-xs text-admin-muted text-center">{{ t('editor.historyPanel.empty') }}</span>
     </div>
 
     <div v-else class="flex-1 overflow-y-auto">

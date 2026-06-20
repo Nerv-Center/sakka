@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { reconstructCoverUrl, coverBasename } from '@/editor/coverUrl'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
+
+const { t } = useI18n()
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
@@ -29,14 +32,14 @@ function clear() {
   <template v-if="zone === 'header'">
     <div class="flex items-center gap-2">
       <div class="i-carbon-image text-sm text-admin-muted shrink-0"></div>
-      <span class="text-xs text-admin-muted">{{ cover ? coverFilename : 'No cover' }}</span>
+      <span class="text-xs text-admin-muted">{{ cover ? coverFilename : t('editor.coverBlock.noCover') }}</span>
     </div>
   </template>
 
   <!-- Panel mode: full picker -->
   <template v-else>
     <div class="p-3 space-y-3">
-      <label class="text-xs font-medium text-admin-muted mb-1.5 block">Cover Image</label>
+      <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.coverBlock.coverImage') }}</label>
 
       <!-- Thumbnail preview -->
       <div v-if="cover" class="space-y-2">
@@ -53,7 +56,7 @@ function clear() {
             class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0 shrink-0"
             @click="clear"
           >
-            Remove
+            {{ t('editor.coverBlock.remove') }}
           </button>
         </div>
       </div>
@@ -61,18 +64,18 @@ function clear() {
       <!-- No cover placeholder -->
       <div v-else class="text-center py-4 rounded-md border border-dashed border-admin-border bg-admin-bg">
         <div class="i-carbon-image text-2xl text-admin-muted mx-auto mb-1"></div>
-        <p class="text-xs text-admin-muted">No cover image set</p>
+        <p class="text-xs text-admin-muted">{{ t('editor.coverBlock.noCoverImageSet') }}</p>
       </div>
 
       <button
         class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-muted hover:bg-admin-accent-soft cursor-pointer"
         @click="showPicker = true"
       >
-        {{ cover ? 'Change cover' : 'Choose from media' }}
+        {{ cover ? t('editor.coverBlock.changeCover') : t('editor.coverBlock.chooseFromMedia') }}
       </button>
 
       <p class="text-xs text-admin-muted leading-relaxed">
-        Used as the background for social card previews (og:image).
+        {{ t('editor.coverBlock.ogImageHint') }}
       </p>
     </div>
 

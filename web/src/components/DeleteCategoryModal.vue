@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { CategoryInfo, PostInfo, SpaceInfo } from '@/api/types'
 import { listCategories } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
@@ -72,6 +73,8 @@ const targetCategoryOptions = computed(() =>
   targetCategories.value.map(c => ({ ...c, displayName: `${c.name} (${c.post_count})` }))
 )
 
+const { t } = useI18n()
+
 // Confirm handler
 function handleConfirm() {
   const slugs = [...selected.value]
@@ -90,10 +93,10 @@ function handleConfirm() {
 </script>
 
 <template>
-  <BaseModal :title="`Delete \u201C${category.name}\u201D`" width="480px" max-height="80vh" @close="emit('close')">
+  <BaseModal :title="t('components.deleteCategoryModal.title', { name: category.name })" width="480px" max-height="80vh" @close="emit('close')">
     <div class="px-5 py-4 space-y-3 overflow-y-auto">
       <p class="text-sm text-admin-muted">
-        {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be redistributed.
+        {{ t('components.deleteCategoryModal.willBeRedistributed', posts.length) }}
       </p>
 
       <!-- Post list with checkboxes -->
@@ -107,7 +110,7 @@ function handleConfirm() {
             class="accent-admin-accent"
             @change="toggleAll"
           >
-          <span class="text-xs font-medium text-admin-muted">Select all</span>
+          <span class="text-xs font-medium text-admin-muted">{{ t('components.deleteCategoryModal.selectAll') }}</span>
         </label>
 
         <!-- Individual posts -->
@@ -127,14 +130,14 @@ function handleConfirm() {
           <span
             v-if="post.draft"
             class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700"
-          >Draft</span>
+          >{{ t('components.deleteCategoryModal.draft') }}</span>
         </label>
       </div>
 
       <!-- Destination picker (only when posts are selected) -->
       <template v-if="selected.size > 0">
         <p class="text-xs font-medium text-admin-muted">
-          Move {{ selected.size }} selected to:
+          {{ t('components.deleteCategoryModal.moveSelectedTo', { count: selected.size }) }}
         </p>
         <div class="flex items-center gap-2">
           <SearchSelect
@@ -155,10 +158,10 @@ function handleConfirm() {
 
       <!-- Remaining info -->
       <p v-if="selected.size === 0" class="text-xs text-admin-muted">
-        All {{ posts.length }} post{{ posts.length === 1 ? '' : 's' }} will be moved to General.
+        {{ t('components.deleteCategoryModal.allMovedToGeneral', posts.length) }}
       </p>
       <p v-else-if="remainingCount > 0" class="text-xs text-admin-muted">
-        {{ remainingCount }} remaining post{{ remainingCount === 1 ? '' : 's' }} will be moved to General.
+        {{ t('components.deleteCategoryModal.remainingMovedToGeneral', remainingCount) }}
       </p>
     </div>
 
@@ -168,14 +171,14 @@ function handleConfirm() {
         :disabled="loading"
         @click="emit('close')"
       >
-        Cancel
+        {{ t('components.deleteCategoryModal.cancel') }}
       </button>
       <button
         class="btn-primary"
         :disabled="loading || (selected.size > 0 && !targetCategory)"
         @click="handleConfirm"
       >
-        {{ loading ? 'Deleting...' : 'Move & Delete' }}
+        {{ loading ? t('components.deleteCategoryModal.deleting') : t('components.deleteCategoryModal.moveAndDelete') }}
       </button>
     </template>
   </BaseModal>

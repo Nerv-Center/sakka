@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import {
   listShares, addShare, removeShare, listSpaceMembers,
@@ -7,6 +8,7 @@ import {
 } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
 
+const { t } = useI18n()
 const { selectedSpace, selectedCategory, slug, postStatus, isEditing } = useEditorState()
 
 // Sharing applies to a SAVED draft — it needs a slug on the server, and the
@@ -75,12 +77,11 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 
 <template>
   <section class="sharing-section">
-    <h3 class="sec-title">Share this draft</h3>
+    <h3 class="sec-title">{{ t('editor.settingsSharingSection.title') }}</h3>
 
     <template v-if="canShare">
       <p class="sec-help">
-        Only you can see this draft. Add people to give them read-only access.
-        Sharing is revoked automatically when you publish.
+        {{ t('editor.settingsSharingSection.help') }}
       </p>
 
       <div class="add-row">
@@ -88,7 +89,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
           v-model="query"
           class="add-input"
           type="text"
-          placeholder="Add a person by username…"
+          :placeholder="t('editor.settingsSharingSection.addPlaceholder')"
           autocomplete="off"
           data-testid="share-add-input"
           @focus="open = true"
@@ -106,23 +107,23 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
           >
             <span class="avatar">{{ initial(m.username) }}</span>
             <span class="opt-name">{{ m.username }}</span>
-            <span class="opt-tag">add</span>
+            <span class="opt-tag">{{ t('editor.settingsSharingSection.addTag') }}</span>
           </button>
         </div>
       </div>
 
       <p v-if="error" class="field-error">{{ error }}</p>
 
-      <div v-if="shares.length === 0" class="empty">Not shared with anyone yet.</div>
+      <div v-if="shares.length === 0" class="empty">{{ t('editor.settingsSharingSection.notShared') }}</div>
       <div v-else class="shared-list" data-testid="share-list">
         <div v-for="u in shares" :key="u.user_id" class="shared-row">
           <span class="avatar">{{ initial(u.username) }}</span>
           <span class="name">{{ u.username }}</span>
-          <span class="role">can read</span>
+          <span class="role">{{ t('editor.settingsSharingSection.canRead') }}</span>
           <button
             type="button"
             class="remove"
-            :aria-label="`Revoke ${u.username}`"
+            :aria-label="t('editor.settingsSharingSection.revoke', { username: u.username })"
             @click="remove(u.username)"
           >×</button>
         </div>
@@ -130,11 +131,10 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
     </template>
 
     <div v-else-if="!isEditing" class="info-note">
-      Save the draft first — then you can share it with specific people.
+      {{ t('editor.settingsSharingSection.saveDraftFirst') }}
     </div>
     <div v-else class="info-note">
-      This post is published, so it's visible per its visibility setting and
-      per-person sharing doesn't apply. Switch it back to a draft to share privately.
+      {{ t('editor.settingsSharingSection.publishedNote') }}
     </div>
   </section>
 </template>

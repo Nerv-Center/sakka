@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { createCategory } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 
 defineProps<{ zone: 'header' | 'panel' }>()
+
+const { t } = useI18n()
 
 const {
   selectedSpace, selectedCategory, customSlug, slug,
@@ -51,7 +54,7 @@ async function handleCreateCategory() {
       v-if="isNew"
       v-model="selectedSpace"
       :options="spaceOptions(allSpaces)"
-      placeholder="Space..."
+      :placeholder="t('editor.locationBlock.spacePlaceholder')"
     />
     <span v-else class="px-2.5 py-1 text-xs rounded-md text-admin-fg font-medium">{{ spaceName }}</span>
 
@@ -63,7 +66,7 @@ async function handleCreateCategory() {
         v-model="selectedCategory"
         :options="categories"
         :disabled="!selectedSpace"
-        placeholder="Category..."
+        :placeholder="t('editor.locationBlock.categoryPlaceholder')"
       />
       <!-- New category -->
       <template v-if="selectedSpace">
@@ -71,7 +74,7 @@ async function handleCreateCategory() {
           <input
             v-model="newCategoryName"
             type="text"
-            placeholder="Name..."
+            :placeholder="t('editor.locationBlock.namePlaceholder')"
             class="px-2 py-1 text-xs rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent w-24"
             @keydown.enter="handleCreateCategory"
             @keydown.escape="showNewCategory = false"
@@ -80,12 +83,12 @@ async function handleCreateCategory() {
             class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:bg-admin-accent transition-colors disabled:opacity-50 border-none cursor-pointer"
             :disabled="!newCategoryName.trim() || creatingNewCategory"
             @click="handleCreateCategory"
-          >Add</button>
+          >{{ t('editor.locationBlock.add') }}</button>
         </template>
         <button
           v-else
           class="p-1 text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer rounded hover:bg-admin-accent-soft transition-colors"
-          title="New category"
+          :title="t('editor.locationBlock.newCategory')"
           @click="showNewCategory = true"
         >
           <div class="i-carbon-add text-xs"></div>
@@ -109,13 +112,13 @@ async function handleCreateCategory() {
       <span
         v-else
         class="flex-1 text-xs font-mono font-medium text-admin-muted cursor-pointer hover:text-admin-fg px-1.5 py-0.5 rounded hover:bg-admin-accent-soft transition-colors truncate"
-        title="Click to customize slug"
+        :title="t('editor.locationBlock.customizeSlug')"
         @click="slugManuallyEdited = true; customSlug = clientSlugify(title ?? '')"
-      >{{ clientSlugify(title ?? '') || 'untitled' }}</span>
+      >{{ clientSlugify(title ?? '') || t('editor.locationBlock.untitled') }}</span>
       <button
         v-if="slugManuallyEdited"
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
-        title="Reset to auto-generated"
+        :title="t('editor.locationBlock.resetSlug')"
         @click="slugManuallyEdited = false; customSlug = ''"
       ><div class="i-carbon-reset text-xs"></div></button>
     </template>
@@ -134,13 +137,13 @@ async function handleCreateCategory() {
       <button
         v-if="!slugEditing"
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
-        title="Rename slug"
+        :title="t('editor.locationBlock.renameSlug')"
         @click="slugEditing = true; customSlug = slug"
       ><div class="i-carbon-edit text-xs"></div></button>
       <button
         v-if="slugEditing"
         class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-admin-accent-soft transition-colors"
-        title="Cancel rename"
+        :title="t('editor.locationBlock.cancelRename')"
         @click="slugEditing = false; customSlug = ''"
       ><div class="i-carbon-close text-xs"></div></button>
     </template>

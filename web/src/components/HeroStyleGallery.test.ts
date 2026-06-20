@@ -1,5 +1,8 @@
-import { mount } from '@vue/test-utils'
+import { mount, config } from '@vue/test-utils'
 import { vi, it, expect, describe } from 'vitest'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 import HeroStyleGallery from './HeroStyleGallery.vue'
 
 vi.mock('@/api/client', () => ({

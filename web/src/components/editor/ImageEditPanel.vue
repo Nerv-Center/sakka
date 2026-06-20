@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { MediaParams } from '@/editor/mediaParams'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   params: MediaParams
@@ -52,7 +55,7 @@ watch(() => props.params.filename, () => {
       <span class="text-[11px] text-admin-muted truncate flex-1 font-medium">{{ params.filename.split('/').pop() }}</span>
       <button
         class="w-5 h-5 flex items-center justify-center rounded text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft bg-transparent border-none cursor-pointer transition-colors shrink-0"
-        title="Close"
+        :title="t('editor.imageEditPanel.close')"
         @click="emit('close')"
       >
         <div class="i-carbon-close text-xs"></div>
@@ -62,66 +65,66 @@ watch(() => props.params.filename, () => {
     <!-- Controls grid -->
     <div class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-3 py-2.5 items-center" style="grid-template-columns: auto 1fr">
       <!-- Align -->
-      <span class="text-[11px] text-admin-muted">Align</span>
+      <span class="text-[11px] text-admin-muted">{{ t('editor.imageEditPanel.align') }}</span>
       <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="align === 'left' ? 'seg-active' : 'seg-idle'"
-          title="Image left, text wraps right"
+          :title="t('editor.imageEditPanel.alignLeft')"
           @click="align = 'left'"
         ><div class="i-sakka-img-align-left text-base"></div></button>
         <button
           class="seg-btn"
           :class="align === 'center' ? 'seg-active' : 'seg-idle'"
-          title="Image centered between text"
+          :title="t('editor.imageEditPanel.alignCenter')"
           @click="align = 'center'"
         ><div class="i-sakka-img-align-center text-base"></div></button>
         <button
           class="seg-btn"
           :class="align === 'right' ? 'seg-active' : 'seg-idle'"
-          title="Image right, text wraps left"
+          :title="t('editor.imageEditPanel.alignRight')"
           @click="align = 'right'"
         ><div class="i-sakka-img-align-right text-base"></div></button>
       </div>
 
       <!-- Fit -->
-      <span class="text-[11px] text-admin-muted">Fit</span>
+      <span class="text-[11px] text-admin-muted">{{ t('editor.imageEditPanel.fit') }}</span>
       <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="fit === 'cover' ? 'seg-active' : 'seg-idle'"
-          title="Cover — fill and crop"
+          :title="t('editor.imageEditPanel.fitCover')"
           @click="fit = 'cover'"
-        ><div class="i-carbon-crop text-sm"></div> <span class="seg-label">Cover</span></button>
+        ><div class="i-carbon-crop text-sm"></div> <span class="seg-label">{{ t('editor.imageEditPanel.cover') }}</span></button>
         <button
           class="seg-btn"
           :class="fit === 'contain' ? 'seg-active' : 'seg-idle'"
-          title="Contain — fit inside"
+          :title="t('editor.imageEditPanel.fitContain')"
           @click="fit = 'contain'"
-        ><div class="i-carbon-center-to-fit text-sm"></div> <span class="seg-label">Contain</span></button>
+        ><div class="i-carbon-center-to-fit text-sm"></div> <span class="seg-label">{{ t('editor.imageEditPanel.contain') }}</span></button>
         <button
           class="seg-btn"
           :class="fit === 'stretch' ? 'seg-active' : 'seg-idle'"
-          title="Stretch — distort to fill"
+          :title="t('editor.imageEditPanel.fitStretch')"
           @click="fit = 'stretch'"
-        ><div class="i-carbon-fit-to-width text-sm"></div> <span class="seg-label">Stretch</span></button>
+        ><div class="i-carbon-fit-to-width text-sm"></div> <span class="seg-label">{{ t('editor.imageEditPanel.stretch') }}</span></button>
       </div>
 
       <!-- Scale -->
-      <span class="text-[11px] text-admin-muted">Scale</span>
+      <span class="text-[11px] text-admin-muted">{{ t('editor.imageEditPanel.scale') }}</span>
       <div class="flex rounded border border-admin-border overflow-hidden w-fit">
         <button
           class="seg-btn"
           :class="scaling === 'smooth' ? 'seg-active' : 'seg-idle'"
-          title="Smooth scaling"
+          :title="t('editor.imageEditPanel.smoothScaling')"
           @click="scaling = 'smooth'"
-        ><div class="i-carbon-smoothing text-sm"></div> <span class="seg-label">Smooth</span></button>
+        ><div class="i-carbon-smoothing text-sm"></div> <span class="seg-label">{{ t('editor.imageEditPanel.smooth') }}</span></button>
         <button
           class="seg-btn"
           :class="scaling === 'pixelated' ? 'seg-active' : 'seg-idle'"
-          title="Pixelated — crisp pixels"
+          :title="t('editor.imageEditPanel.pixelatedScaling')"
           @click="scaling = 'pixelated'"
-        ><div class="i-carbon-grid text-sm"></div> <span class="seg-label">Pixel</span></button>
+        ><div class="i-carbon-grid text-sm"></div> <span class="seg-label">{{ t('editor.imageEditPanel.pixel') }}</span></button>
       </div>
 
       <!-- Width -->
