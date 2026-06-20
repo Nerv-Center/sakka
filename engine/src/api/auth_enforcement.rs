@@ -81,14 +81,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts",    auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}", auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/{category}/posts/{slug}/contributors", auth: Public },
-    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/{category}/posts/{slug}/shares",            auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/shares",            auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}/shares/{username}", auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/{category}/posts/{slug}/shares",            auth: HandlerGated("require_post_author: author-only, 404") },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/shares",            auth: HandlerGated("require_post_author: author-only, 404") },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}/shares/{username}", auth: HandlerGated("require_post_author: author-only, 404") },
     RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: SpaceRead },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: SpaceRead },
     RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts",                    auth: SpaceRead },
-    RoutePolicy { method: Method::GET,  path: "/posts/readable",                          auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/posts/readable",                          auth: HandlerGated("inline per-space + per-post RBAC filtering") },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
     RoutePolicy { method: Method::GET,  path: "/settings",                           auth: Public },
@@ -150,14 +150,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: SpaceWrite },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts",              auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: Auth },
-    RoutePolicy { method: Method::GET,    path: "/media",                                        auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/media",                                        auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts",              auth: HandlerGated("require_content_creator + space-write") },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-editor + space-write") },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-editor + space-write") },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: HandlerGated("owner-or-editor + dual space-write") },
+    RoutePolicy { method: Method::GET,    path: "/media",                                        auth: HandlerGated("inline private-file space-membership filter") },
+    RoutePolicy { method: Method::POST,   path: "/media",                                        auth: HandlerGated("require_content_creator + conditional space-write") },
+    RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: HandlerGated("owner-or-editor on uploaded_by") },
+    RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: HandlerGated("inline space-write or upload-ownership") },
 
     // ── Protected: settings & themes ─────────────────────────────────
     RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Admin },
@@ -192,21 +192,20 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/git/status",                                        auth: Auth },
     // git content reads run TWO gates: require_space_read + require_post_read
     // (draft/private post history is author/share-only — system admin does not
-    // bypass). Multi-gate -> Auth here, HandlerGated in Task 3 (covered by the
-    // rbac_http_test git-history private-space deny tests).
-    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: Auth },
-    // POST /git/restore: Auth (multi-gate: require_owner_or_editor + require_space_write).
-    RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: Auth },
+    // bypass). Multi-gate -> HandlerGated (covered by rbac_http_test git tests).
+    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
+    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
+    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
+    // POST /git/restore: HandlerGated (multi-gate: require_owner_or_editor + require_space_write).
+    RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: HandlerGated("owner-or-editor + space-write") },
     RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Admin },
     RoutePolicy { method: Method::GET,  path: "/git/config",                                        auth: Admin },
     RoutePolicy { method: Method::PUT,  path: "/git/config",                                        auth: Admin },
 
     // ── Protected: build & preview ───────────────────────────────────
     RoutePolicy { method: Method::POST, path: "/build",                              auth: Admin },
-    // POST /preview: Auth (require_any_space_writer — any space writer, not a named Space* gate).
-    RoutePolicy { method: Method::POST, path: "/preview",                            auth: Auth },
+    // POST /preview: HandlerGated (require_any_space_writer — any space writer, not a named Space* gate).
+    RoutePolicy { method: Method::POST, path: "/preview",                            auth: HandlerGated("require_any_space_writer") },
 
     // ── Protected: library, bundles, components, layout, portal ──────
     RoutePolicy { method: Method::PUT,    path: "/lib/{name}",                       auth: Admin },
@@ -322,17 +321,17 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                         auth: Admin },
 
     // ── Protected: caller's own per-space role ───────────────────────
-    // GET /spaces/{space}/permissions/me: Auth (inline logic — returns caller's own role;
+    // GET /spaces/{space}/permissions/me: HandlerGated (inline logic — returns caller's own role;
     // no require_* gate function; 404s for private spaces the caller has no role in).
-    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: Auth  },
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: HandlerGated("inline 404 for private space without role") },
 
     // ── Space permissions: space-admin of that space (or system admin) ───
     RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: SpaceAdmin },
     RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
     RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
-    // GET /spaces/{space}/members: Auth (conditional: system admins bypass require_space_write
+    // GET /spaces/{space}/members: HandlerGated (conditional: system admins bypass require_space_write
     // inline; handler is not a simple single-gate case).
-    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: Auth  },
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: HandlerGated("space-write or admin bypass") },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/members",                       auth: SpaceAdmin },
     // Space-scoped invitations: space-admin of this space (or system admin).
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/invitations",                   auth: SpaceAdmin },
@@ -633,7 +632,44 @@ async fn space_routes_reject_non_member() {
 /// proving they deny the relevant unauthorized principal. Adding a route here is
 /// the promise that such a test exists (in this file or rbac_http_test.rs).
 const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
-    // (filled in by Task 3, one line per HandlerGated route)
+    // POST /spaces/.../posts: write_no_space_role_post_create_denied
+    (Method::POST,   "/spaces/{space}/{category}/posts"),
+    // PUT /spaces/.../posts/{slug}: update_post_non_owner_non_editor_denied
+    (Method::PUT,    "/spaces/{space}/{category}/posts/{slug}"),
+    // DELETE /spaces/.../posts/{slug}: delete_post_non_owner_non_editor_denied
+    (Method::DELETE, "/spaces/{space}/{category}/posts/{slug}"),
+    // POST /spaces/.../posts/{slug}/move: move_post_non_owner_non_editor_denied
+    (Method::POST,   "/spaces/{space}/{category}/posts/{slug}/move"),
+    // GET /posts/readable: readable_excludes_private_space_not_joined
+    (Method::GET,    "/posts/readable"),
+    // GET /media: media_list_anonymous_gets_401
+    (Method::GET,    "/media"),
+    // POST /media: media_upload_no_write_role_denied
+    (Method::POST,   "/media"),
+    // DELETE /media/{*filename}: media_delete_non_owner_denied
+    (Method::DELETE, "/media/{*filename}"),
+    // PUT /media/visibility/{*path}: media_visibility_non_owner_denied
+    (Method::PUT,    "/media/visibility/{*path}"),
+    // GET /git/history/...: git_history_no_role_private_space_gets_404
+    (Method::GET,    "/git/history/{space}/{category}/{slug}"),
+    // GET /git/version/...: git_version_no_role_private_space_gets_404
+    (Method::GET,    "/git/version/{commit_id}/{space}/{category}/{slug}"),
+    // GET /git/diff/...: git_diff_no_role_private_space_gets_404
+    (Method::GET,    "/git/diff/{commit_id}/{space}/{category}/{slug}"),
+    // POST /git/restore: git_restore_no_space_role_denied
+    (Method::POST,   "/git/restore"),
+    // POST /preview: preview_no_write_role_gets_403
+    (Method::POST,   "/preview"),
+    // GET /spaces/{space}/permissions/me: permissions_me_no_role_private_space_gets_404
+    (Method::GET,    "/spaces/{space}/permissions/me"),
+    // GET /spaces/{space}/members: space_members_reader_denied
+    (Method::GET,    "/spaces/{space}/members"),
+    // GET /spaces/.../shares: draft_author_can_share_non_author_cannot
+    (Method::GET,    "/spaces/{space}/{category}/posts/{slug}/shares"),
+    // POST /spaces/.../shares: draft_author_can_share_non_author_cannot
+    (Method::POST,   "/spaces/{space}/{category}/posts/{slug}/shares"),
+    // DELETE /spaces/.../shares/{username}: remove_share_non_author_gets_404
+    (Method::DELETE, "/spaces/{space}/{category}/posts/{slug}/shares/{username}"),
 ];
 
 /// Every `HandlerGated` route in ROUTE_POLICIES must be registered in
