@@ -50,5 +50,7 @@ fn main() -> Result<()> {
         Command::PasswordAudit => commands::password_audit(&project_dir),
         #[cfg(feature = "serve")]
         Command::Setup => commands::setup(&project_dir),
+        #[cfg(feature = "serve")]
+        Command::BaitaiKey { action } => commands::baitai_key(&project_dir, action),
     }
 }
