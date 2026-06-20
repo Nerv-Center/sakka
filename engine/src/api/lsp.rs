@@ -477,8 +477,10 @@ fn parse_content_length(header: &[u8]) -> Option<usize> {
 /// the Windows `file:///C:/...` form. Returns `None` for non-file URIs.
 fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    // Drop an authority component if present (file://host/path) — we only allow local.
-    let path_part = rest.strip_prefix('/').unwrap_or(rest);
+    // Only a local `file:///…` URI is allowed: after `file://` the path must
+    // begin with `/` (empty authority). A non-empty authority (`file://host/…`)
+    // has no leading slash here, so reject it rather than treat it as a path.
+    let path_part = rest.strip_prefix('/')?;
     let decoded = percent_decode(path_part);
     // On Windows a leading "C:/..." is correct after stripping the first slash.
     Some(PathBuf::from(decoded))
@@ -588,16 +590,10 @@ pub(crate) fn rewrite_initialize_root(msg: &[u8], root: &Path) -> Option<Vec<u8>
     if v.get("method")?.as_str()? != "initialize" {
         return None;
     }
-    // On Windows, `canonicalize()` prepends `\\?\` (extended-length path
-    // prefix). Strip it before building the URI — it is not valid in a
-    // `file://` URL. The same stripping is done in `path_to_file_uri` in
-    // settings.rs; keep both in sync.
-    #[cfg(windows)]
-    let root_owned = root.to_string_lossy().strip_prefix(r"\\?\").map(str::to_owned).unwrap_or_else(|| root.to_string_lossy().into_owned());
-    #[cfg(not(windows))]
-    let root_owned = root.to_string_lossy().into_owned();
-    let root_str = root_owned.replace('\\', "/");
-    let root_uri = format!("file:///{}", root_str.trim_start_matches('/'));
+    // Build the rootUri with the shared path→file-URI helper (single source of
+    // truth for the Windows `\\?\` stripping; the frontend's project_root_uri is
+    // built the same way). `root` is already canonicalized by the caller.
+    let root_uri = super::settings::path_to_file_uri(root);
     if let Some(params) = v.get_mut("params").and_then(|p| p.as_object_mut()) {
         params.insert("rootUri".into(), serde_json::Value::String(root_uri.clone()));
         params.insert("rootPath".into(), serde_json::Value::String(root.to_string_lossy().into_owned()));
@@ -680,6 +676,17 @@ mod tests {
         }
         // single-use: gone after redemption
         assert!(state.lsp_tickets.lock().await.is_empty());
+    }
+
+    #[test]
+    fn file_uri_to_path_rejects_a_non_empty_authority() {
+        // file://host/... has no leading slash after the scheme → rejected,
+        // not silently treated as a relative path.
+        assert!(file_uri_to_path("file://evil-host/content/beta/secret.typ").is_none());
+        // a local file:///... is accepted.
+        assert!(file_uri_to_path("file:///legit/content/alpha/post.typ").is_some());
+        // non-file scheme rejected.
+        assert!(file_uri_to_path("untitled:Untitled-1").is_none());
     }
 
     #[test]

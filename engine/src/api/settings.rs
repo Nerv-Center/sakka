@@ -443,8 +443,10 @@ pub async fn update_settings(
     }))
 }
 
-/// Convert a filesystem path to a `file://` URI, handling Windows drive letters.
-fn path_to_file_uri(path: &std::path::Path) -> String {
+/// Convert a filesystem path to a `file://` URI, handling Windows drive letters
+/// and stripping the `\\?\` verbatim prefix. Single source of truth for the
+/// path→file-URI convention; also used by the LSP proxy to build the `rootUri`.
+pub(crate) fn path_to_file_uri(path: &std::path::Path) -> String {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let s = canonical.to_string_lossy();
     #[cfg(windows)]
