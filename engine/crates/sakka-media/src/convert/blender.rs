@@ -132,16 +132,28 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
     cmd.arg("-F").arg(&format_upper);
     cmd.arg("-f").arg(&frame_str);
 
-    // Capture stderr (errors/warnings) for diagnostics; discard stdout
-    // (Blender's verbose render progress goes there).
-    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    // Run with a hard timeout — a crafted .blend must not hang/peg the worker.
+    // stderr is captured (to a temp file in the helper) for diagnostics.
+    let stderr_path = tmp_dir.join(format!("baitai_blend_err_{id}.log"));
+    let run_res = super::run_with_timeout(cmd, super::BLENDER_RENDER_TIMEOUT, &stderr_path);
 
-    let output_res = cmd.output();
-
-    // Remove temp input on all paths, exactly mirroring transcode().
+    // Remove temp input + stderr on all paths, exactly mirroring transcode().
     let _ = fs::remove_file(&input);
+    let _ = fs::remove_file(&stderr_path);
 
-    let out = output_res.context("failed to spawn blender")?;
+    let out = match run_res.context("failed to spawn blender")? {
+        Some(out) => out,
+        None => {
+            let _ = fs::remove_dir_all(&outdir);
+            return Ok(RenderOutcome::Failed {
+                exit_code: None,
+                stderr: format!(
+                    "blender timed out after {}s and was killed",
+                    super::BLENDER_RENDER_TIMEOUT.as_secs()
+                ),
+            });
+        }
+    };
 
     if !out.status.success() {
         // Remove outdir even on failure (may be empty or partially written).

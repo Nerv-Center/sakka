@@ -5491,6 +5491,7 @@ dependencies = [
  "sha2 0.11.0",
  "tempfile",
  "tokio",
+ "wait-timeout",
  "webp",
  "zune-core 0.5.1",
  "zune-jpegxl",

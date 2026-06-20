@@ -249,15 +249,26 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
 
     cmd.args(["-c:a", "aac", "-movflags", "+faststart"]).arg(&output);
 
-    // Capture stderr so we can surface it on failure. Video data goes to the
-    // temp output file — stdout is kept null (ffmpeg reports progress to stderr).
-    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
-
-    // Use .output() (not .status()) to collect stderr.
-    let output_res = cmd.output();
-    // Always remove the input regardless of outcome.
+    // Run with a hard timeout — a crafted input must not hang/peg the worker.
+    // stderr is captured (to a temp file in the helper) and surfaced on failure.
+    let stderr_path = dir.join(format!("baitai_err_{id}.log"));
+    let run_res = super::run_with_timeout(cmd, super::VIDEO_ENCODE_TIMEOUT, &stderr_path);
+    // Always remove the input + stderr temp regardless of outcome.
     let _ = std::fs::remove_file(&input);
-    let out = output_res.context("Failed to spawn ffmpeg transcode")?;
+    let _ = std::fs::remove_file(&stderr_path);
+    let out = match run_res.context("Failed to spawn ffmpeg transcode")? {
+        Some(out) => out,
+        None => {
+            let _ = std::fs::remove_file(&output);
+            return Ok(TranscodeOutcome::Failed {
+                exit_code: None,
+                stderr: format!(
+                    "ffmpeg timed out after {}s and was killed",
+                    super::VIDEO_ENCODE_TIMEOUT.as_secs()
+                ),
+            });
+        }
+    };
 
     if !out.status.success() {
         let _ = std::fs::remove_file(&output);

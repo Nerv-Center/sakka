@@ -188,22 +188,28 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
     let min_q = ((100 - quality) as f32 * 0.63).round() as u8;
     let max_q = (min_q + 10).min(63);
 
-    let status = Command::new("avifenc")
-        .arg(&input)
+    let mut cmd = Command::new("avifenc");
+    cmd.arg(&input)
         .arg(&output)
         .args(["--min", &min_q.to_string()])
         .args(["--max", &max_q.to_string()])
-        .args(["--speed", "6"]) // 0=slowest/best, 10=fastest
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .args(["--speed", "6"]); // 0=slowest/best, 10=fastest
+    let stderr_path = tmp_dir.join(format!("sakka_avif_err_{id}.log"));
+    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path);
 
     if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
+    let _ = std::fs::remove_file(&stderr_path);
 
-    let status = status.context("failed to spawn avifenc")?;
-    if !status.success() {
+    let out = match run.context("failed to spawn avifenc")? {
+        Some(out) => out,
+        None => {
+            if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+            anyhow::bail!("avifenc timed out after {}s and was killed", super::IMAGE_ENCODE_TIMEOUT.as_secs());
+        }
+    };
+    if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
-        anyhow::bail!("avifenc exited with status {status}");
+        anyhow::bail!("avifenc exited with status {}", out.status);
     }
 
     let avif_bytes = std::fs::read(&output)?;
@@ -241,7 +247,7 @@ pub fn to_jxl(source: &[u8]) -> Result<ImageEncodeOutcome> {
 
 /// Shell out to `cjxl` for high-quality JXL encoding.
 fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     let check = Command::new("cjxl").arg("--version").output();
     if check.is_err() || !check.unwrap().status.success() {
@@ -256,20 +262,26 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
 
     std::fs::write(&input, source)?;
 
-    let status = Command::new("cjxl")
-        .arg(&input)
+    let mut cmd = Command::new("cjxl");
+    cmd.arg(&input)
         .arg(&output)
-        .args(["--quality", "80", "--effort", "7"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .args(["--quality", "80", "--effort", "7"]);
+    let stderr_path = tmp_dir.join(format!("sakka_jxl_err_{id}.log"));
+    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path);
 
     if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
+    let _ = std::fs::remove_file(&stderr_path);
 
-    let Ok(status) = status else {
-        return Ok(None);
+    // cjxl timed out (killed) or failed to spawn → fall back to the pure-Rust
+    // builtin (keeps JXL best-effort; a hung cjxl never blocks the worker).
+    let out = match run {
+        Ok(Some(out)) => out,
+        Ok(None) | Err(_) => {
+            let _ = std::fs::remove_file(&output);
+            return Ok(None);
+        }
     };
-    if !status.success() {
+    if !out.status.success() {
         if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
         return Ok(None);
     }
