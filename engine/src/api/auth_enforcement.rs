@@ -85,9 +85,9 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/shares",            auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}/shares/{username}", auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/users/{identity}",                       auth: Public },
-    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts",                    auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/{slug}/backlinks",  auth: SpaceRead },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts/light",              auth: SpaceRead },
+    RoutePolicy { method: Method::GET,  path: "/spaces/{space}/posts",                    auth: SpaceRead },
     RoutePolicy { method: Method::GET,  path: "/posts/readable",                          auth: Auth },
     RoutePolicy { method: Method::GET,  path: "/media/backends",                     auth: Public },
     RoutePolicy { method: Method::GET,  path: "/tags",                               auth: Public },
@@ -144,14 +144,12 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/lsp",                                auth: Public },
 
     // ── Protected: content management ────────────────────────────────
-    RoutePolicy { method: Method::POST,   path: "/spaces",                                       auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}",                               auth: Auth },
-    // Space settings: `Auth` here; the handler enforces `require_space_admin`
-    // (system admin OR per-space `space-admin` of that space).
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/settings",                      auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/spaces",                                       auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}",                               auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/settings",                      auth: SpaceAdmin },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: SpaceWrite },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts",              auth: Auth },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: Auth },
@@ -162,7 +160,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: Auth },
 
     // ── Protected: settings & themes ─────────────────────────────────
-    RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
@@ -185,38 +183,41 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/addon-placements",                 auth: Admin },
 
     // ── Protected: trash ─────────────────────────────────────────────
-    RoutePolicy { method: Method::GET,    path: "/trash",                            auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/trash/{space}/{category}/{slug}",  auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/trash/{space}/{category}/{slug}",  auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/trash",                            auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/trash/{space}/{category}/{slug}",  auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/trash/{space}/{category}/{slug}",  auth: Admin },
 
     // ── Protected: git ───────────────────────────────────────────────
+    // GET /git/status: Auth (inline admin-conditional redaction of remote_url, no hard gate).
     RoutePolicy { method: Method::GET,  path: "/git/status",                                        auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: SpaceRead },
+    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: SpaceRead },
+    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: SpaceRead },
+    // POST /git/restore: Auth (multi-gate: require_owner_or_editor + require_space_write).
     RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: Auth },
-    RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/config",                                        auth: Auth },
-    RoutePolicy { method: Method::PUT,  path: "/git/config",                                        auth: Auth },
+    RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Admin },
+    RoutePolicy { method: Method::GET,  path: "/git/config",                                        auth: Admin },
+    RoutePolicy { method: Method::PUT,  path: "/git/config",                                        auth: Admin },
 
     // ── Protected: build & preview ───────────────────────────────────
-    RoutePolicy { method: Method::POST, path: "/build",                              auth: Auth },
+    RoutePolicy { method: Method::POST, path: "/build",                              auth: Admin },
+    // POST /preview: Auth (require_any_space_writer — any space writer, not a named Space* gate).
     RoutePolicy { method: Method::POST, path: "/preview",                            auth: Auth },
 
     // ── Protected: library, bundles, components, layout, portal ──────
-    RoutePolicy { method: Method::PUT,    path: "/lib/{name}",                       auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/lib/{name}",                       auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/bundles/{slug}/freeze",            auth: Auth },
-    RoutePolicy { method: Method::GET,    path: "/media/config",                     auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/media/config",                     auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/media/config",                     auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/components/{name}/config",         auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/layout",                           auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/home-sections",                    auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/home-sections/preview",            auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Auth },
-    RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Auth },
+    RoutePolicy { method: Method::PUT,    path: "/lib/{name}",                       auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/lib/{name}",                       auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/bundles/{slug}/freeze",            auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/media/config",                     auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/media/config",                     auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/media/config",                     auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/components/{name}/config",         auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/layout",                           auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/home-sections",                    auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/home-sections/preview",            auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Admin },
 
     // ── Protected: user preferences & session ────────────────────────
@@ -317,27 +318,23 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/admin/users/{id}",                         auth: Admin },
 
     // ── Protected: caller's own per-space role ───────────────────────
+    // GET /spaces/{space}/permissions/me: Auth (inline logic — returns caller's own role;
+    // no require_* gate function; 404s for private spaces the caller has no role in).
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/permissions/me",                auth: Auth  },
 
-    // ── Space permissions: system-admin OR space-admin of that space ──
-    // This layer only needs `Auth`; the handler enforces `require_space_admin`
-    // (a per-space check this static table can't express). `list_for_user`
-    // above stays Admin — it spans all spaces.
-    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: Auth  },
-    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Auth  },
-    RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: Auth  },
-    // Space members: GET = share suggestions (require_space_write); POST =
-    // invite-by-username (require_space_admin). Both gated in the handler.
+    // ── Space permissions: space-admin of that space (or system admin) ───
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: SpaceAdmin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
+    // GET /spaces/{space}/members: Auth (conditional: system admins bypass require_space_write
+    // inline; handler is not a simple single-gate case).
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: Auth  },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/members",                       auth: Auth  },
-    // Space-scoped invitations: any authenticated caller passes this layer; the
-    // handler's require_space_admin + trust model do the real gate.
-    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/invitations",                   auth: Auth  },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/invitations",                   auth: Auth  },
-    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/invitations/{token_hash}",      auth: Auth  },
-    // Per-space media listing: any authenticated caller passes this layer; the
-    // handler's require_space_read does the per-space gate (404 if unreadable).
-    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/media",                         auth: Auth  },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/members",                       auth: SpaceAdmin },
+    // Space-scoped invitations: space-admin of this space (or system admin).
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/invitations",                   auth: SpaceAdmin },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/invitations",                   auth: SpaceAdmin },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/invitations/{token_hash}",      auth: SpaceAdmin },
+    RoutePolicy { method: Method::GET,    path: "/spaces/{space}/media",                         auth: SpaceRead  },
 
     // ── Admin: post access control ───────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/posts/{space}/{category}/{slug}/access",             auth: Admin },
