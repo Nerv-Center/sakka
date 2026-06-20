@@ -9,6 +9,7 @@ describe('typstLspExtension', () => {
     await typstLspExtension('file:///D:/site', 'alpha', 'blog', 'my-post')
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/lsp-ticket', expect.objectContaining({
       method: 'POST',
+      headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ space: 'alpha' }),
     }))
     fetchMock.mockRestore()

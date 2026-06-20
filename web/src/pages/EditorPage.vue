@@ -378,15 +378,10 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tab
 // Sync editorView into shared state
 watch(editorView, (v) => { es.editorView.value = v })
 
-// Per-space write permission — determines whether the LSP can be enabled
-// for the current post's space. Updated reactively when the space changes.
+// Per-space write permission — resolved sequentially in onMounted before
+// initCM reads it, so the LSP enable decision is race-free on initial load.
+// (initCM is one-shot per mount; no watcher needed for post-init updates.)
 const canWriteSpace = ref(false)
-watch(selectedSpace, async (space) => {
-  canWriteSpace.value = false
-  if (!space) return
-  try { canWriteSpace.value = (await getMySpacePermission(space)).can_write }
-  catch { canWriteSpace.value = false }
-}, { immediate: true })
 
 // --- Media ---
 const {
@@ -937,6 +932,16 @@ onMounted(async () => {
     es.siteConfig.value = settings?.config ?? null
     loading.value = false
     await nextTick()
+
+    // Resolve per-space write permission sequentially so initCM reads the
+    // correct value. The { immediate: true } watcher approach was a race:
+    // the permission fetch ran concurrently with the settings fetch, so
+    // initCM could read canWriteSpace.value === false even for an author.
+    canWriteSpace.value = false
+    if (selectedSpace.value) {
+      try { canWriteSpace.value = (await getMySpacePermission(selectedSpace.value)).can_write }
+      catch { canWriteSpace.value = false }
+    }
 
     await initCM({
       // Enable the Typst LSP only when (a) the instance setting is on and
