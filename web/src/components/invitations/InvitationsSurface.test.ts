@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import type { SpaceInfo, InvitationEntry } from '@/api/types'
 
 const techInvite: InvitationEntry = {
@@ -33,18 +34,8 @@ const techScope: SpaceInfo = {
 const i18n = createI18n({
   legacy: false,
   locale: 'en',
-  messages: {
-    en: {
-      roles: {
-        user: 'User',
-        admin: 'Admin',
-        reader: 'Reader',
-        author: 'Author',
-        editor: 'Editor',
-        'space-admin': 'Space admin',
-      },
-    },
-  },
+  fallbackLocale: 'en',
+  messages: { en },
 })
 
 function mountSurface(scope: SpaceInfo | null) {
