@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { mount, config } from '@vue/test-utils'
+import en from '@/i18n/locales/en.json'
 import SectionsEditor from './SectionsEditor.vue'
 import FieldRenderer from '@/components/FieldRenderer.vue'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 const SPACE_TYPES = [
   { name: 'posts', label: 'Posts', fields: [{ name: 'section_style', label: 'Style', field_type: 'section_style' }] },

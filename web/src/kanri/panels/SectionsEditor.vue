@@ -23,6 +23,7 @@
  * background_color on the section wrapper) survive a round-trip.
  */
 import { ref, computed, watch, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
 import { renderHeroPreview, escHtml, type HeroPreviewItem } from '@/kanri/portal/renderHeroPreview'
 import FieldRenderer from '@/components/FieldRenderer.vue'
@@ -70,6 +71,8 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: SpaceSection[]): void }>()
+
+const { t } = useI18n()
 
 // ── Controlled mutation ──────────────────────────────────────────────
 /** Every edit produces a fresh array and emits it; the shell holds the truth. */
@@ -485,13 +488,13 @@ onMounted(() => {
           <div class="row-head">
             <span class="row-label">{{ typeDef(sec.type)?.label ?? sec.type }}</span>
             <span class="row-actions">
-              <button class="icon-btn" :disabled="i === 0" title="Move up" @click="move(i, -1)">
+              <button class="icon-btn" :disabled="i === 0" :title="t('kanri.panels.sectionsEditor.moveUp')" @click="move(i, -1)">
                 <span class="i-carbon-chevron-up"></span>
               </button>
-              <button class="icon-btn" :disabled="i === modelValue.length - 1" title="Move down" @click="move(i, 1)">
+              <button class="icon-btn" :disabled="i === modelValue.length - 1" :title="t('kanri.panels.sectionsEditor.moveDown')" @click="move(i, 1)">
                 <span class="i-carbon-chevron-down"></span>
               </button>
-              <button class="icon-btn danger" title="Remove" @click="removeSection(i)">
+              <button class="icon-btn danger" :title="t('kanri.panels.sectionsEditor.remove')" @click="removeSection(i)">
                 <span class="i-carbon-trash-can"></span>
               </button>
             </span>
@@ -519,12 +522,12 @@ onMounted(() => {
           </div>
         </div>
         <EmptyState v-if="modelValue.length === 0" compact icon="i-carbon-row-insert">
-          <p>No sections — the page will render an empty index. Add one below.</p>
+          <p>{{ t('kanri.panels.sectionsEditor.noSections') }}</p>
         </EmptyState>
       </div>
 
       <div class="add-row">
-        <span class="add-label">Add section:</span>
+        <span class="add-label">{{ t('kanri.panels.sectionsEditor.addSection') }}</span>
         <button
           v-for="t in sectionTypes"
           :key="t.name"
@@ -535,18 +538,18 @@ onMounted(() => {
       </div>
 
       <div v-if="hasPicker" class="preset-row">
-        <span class="add-label">Start from preset</span>
-        <p class="muted preset-hint">Replaces the section list; customize after.</p>
+        <span class="add-label">{{ t('kanri.panels.sectionsEditor.startFromPreset') }}</span>
+        <p class="muted preset-hint">{{ t('kanri.panels.sectionsEditor.presetHint') }}</p>
         <PresetPicker v-model="presetPick" :presets="presets!" />
       </div>
     </div>
 
     <div class="preview-col">
       <div class="preview-bar">
-        <span>Preview</span>
+        <span>{{ t('kanri.panels.sectionsEditor.preview') }}</span>
         <span class="preview-theme">{{ theme }}</span>
       </div>
-      <iframe ref="previewRef" class="preview-frame" title="Landing page preview"></iframe>
+      <iframe ref="previewRef" class="preview-frame" :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"></iframe>
     </div>
   </div>
 </template>

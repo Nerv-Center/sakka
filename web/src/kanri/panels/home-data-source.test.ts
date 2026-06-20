@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount, config } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent, ref } from 'vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // The house (global) home must read from the RBAC-scoped cross-space source
 // (`listReadablePosts`), NOT the anonymous public feed (`listAllPosts`). The

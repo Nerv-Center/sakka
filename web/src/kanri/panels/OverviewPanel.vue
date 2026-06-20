@@ -6,6 +6,7 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listSpacePosts } from '@/api/client'
 import type { PostEntry, SpaceInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
@@ -18,6 +19,7 @@ const emit = defineEmits<{ openTab: [id: string] }>()
 
 const router = useRouter()
 const { formatDate } = useLocale()
+const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
 const loading = ref(true)
@@ -43,27 +45,27 @@ function handleNewPostConfirm(space: string, category: string) {
 <template>
   <div class="ov">
     <div class="ov-head">
-      <div class="ov-crumb">{{ space.slug }} <span class="sep">/</span> overview</div>
+      <div class="ov-crumb">{{ space.slug }} <span class="sep">/</span> {{ t('kanri.panels.overviewPanel.crumb') }}</div>
       <h2 class="ov-title">{{ space.name }}</h2>
       <p v-if="space.description" class="ov-sub">{{ space.description }}</p>
     </div>
     <div class="ov-actions" v-if="canWrite">
-      <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> New post</button>
+      <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> {{ t('kanri.panels.overviewPanel.newPost') }}</button>
     </div>
 
     <div class="stats">
-      <StatCard label="Posts" :value="postCount" />
-      <StatCard label="Drafts" :value="draftCount" value-class="text-amber-600" />
-      <StatCard label="Your role" :value="role || '—'" value-class="capitalize text-admin-fg !text-xl" />
+      <StatCard :label="t('kanri.panels.overviewPanel.statPosts')" :value="postCount" />
+      <StatCard :label="t('kanri.panels.overviewPanel.statDrafts')" :value="draftCount" value-class="text-amber-600" />
+      <StatCard :label="t('kanri.panels.overviewPanel.statYourRole')" :value="role || '—'" value-class="capitalize text-admin-fg !text-xl" />
     </div>
 
     <section class="recent">
       <div class="recent-head">
-        <div class="col-label">Recent</div>
-        <button class="viewall" @click="emit('openTab', 'posts')">View all posts</button>
+        <div class="col-label">{{ t('kanri.panels.overviewPanel.recentLabel') }}</div>
+        <button class="viewall" @click="emit('openTab', 'posts')">{{ t('kanri.panels.overviewPanel.viewAllPosts') }}</button>
       </div>
-      <div v-if="loading" class="muted">Loading…</div>
-      <div v-else-if="!recent.length" class="muted">No posts in this space yet.</div>
+      <div v-if="loading" class="muted">{{ t('kanri.panels.overviewPanel.loading') }}</div>
+      <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.overviewPanel.noPosts') }}</div>
       <button
         v-for="p in recent" :key="`${p.category}/${p.slug}`"
         class="row" @click="openPost(p)"
@@ -72,7 +74,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <span class="row-title">{{ p.title || p.slug }}</span>
           <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
         </span>
-        <Badge :variant="p.draft ? 'draft' : 'published'" class="shrink-0">{{ p.draft ? 'Draft' : 'Published' }}</Badge>
+        <Badge :variant="p.draft ? 'draft' : 'published'" class="shrink-0">{{ p.draft ? t('kanri.panels.overviewPanel.draft') : t('kanri.panels.overviewPanel.published') }}</Badge>
       </button>
     </section>
 

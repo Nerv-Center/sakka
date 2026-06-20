@@ -18,6 +18,7 @@
  * background_color on the section wrapper) survive a round-trip.
  */
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   getSpace, getSpaceSectionTypes, listSpacePosts, updateSpaceSettings, getSettings, getHeroStyles,
 } from '@/api/client'
@@ -30,6 +31,7 @@ import { blogLayoutPresets } from '@/components/ui/wireframes'
 import SectionsEditor from './SectionsEditor.vue'
 
 const props = defineProps<{ scope: SpaceInfo }>()
+const { t } = useI18n()
 
 const isBlog = computed(() => props.scope.space_type === 'blog')
 
@@ -124,31 +126,28 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
 
 <template>
   <div v-if="!isBlog" class="portal-punt">
-    <div class="crumb">{{ scope.slug }} <span class="sep">/</span> portal</div>
-    <h2 class="title">Portal</h2>
+    <div class="crumb">{{ scope.slug }} <span class="sep">/</span> {{ t('kanri.panels.portalSurface.crumb') }}</div>
+    <h2 class="title">{{ t('kanri.panels.portalSurface.title') }}</h2>
     <EmptyState icon="i-carbon-template" data-testid="portal-non-blog">
-      <p>
-        This {{ scope.space_type }} space's landing page is the theme's
-        {{ scope.space_type }} index — it has no composable sections.
-      </p>
+      <p>{{ t('kanri.panels.portalSurface.nonBlogExplanation', { spaceType: scope.space_type }) }}</p>
     </EmptyState>
   </div>
 
   <div v-else-if="loading" class="portal-punt">
-    <p class="muted">Loading portal…</p>
+    <p class="muted">{{ t('kanri.panels.portalSurface.loading') }}</p>
   </div>
 
   <div v-else class="portal" data-testid="space-portal">
     <div class="portal-head">
       <div>
-        <div class="crumb">{{ scope.slug }} <span class="sep">/</span> portal</div>
-        <h2 class="title">Portal</h2>
-        <p class="muted">The landing page readers see at {{ publicPath }}</p>
+        <div class="crumb">{{ scope.slug }} <span class="sep">/</span> {{ t('kanri.panels.portalSurface.crumb') }}</div>
+        <h2 class="title">{{ t('kanri.panels.portalSurface.title') }}</h2>
+        <p class="muted">{{ t('kanri.panels.portalSurface.landingPageNote', { path: publicPath }) }}</p>
       </div>
       <div class="head-actions">
-        <span v-if="saveStatus === 'saved'" class="save-status">Saved</span>
+        <span v-if="saveStatus === 'saved'" class="save-status">{{ t('kanri.panels.portalSurface.saved') }}</span>
         <button class="btn-save" :disabled="!isDirty || saving" data-testid="portal-save" @click="save">
-          {{ saving ? 'Saving…' : 'Save' }}
+          {{ saving ? t('kanri.panels.portalSurface.saving') : t('kanri.panels.portalSurface.save') }}
         </button>
       </div>
     </div>

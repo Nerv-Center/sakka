@@ -10,6 +10,7 @@
  * (house); /s/:space/posts renders it via SpaceView (space scope).
  */
 import { ref, computed, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   listReadablePosts, listSpacePosts, listSpaces, listTags,
@@ -35,6 +36,7 @@ const props = withDefaults(defineProps<{ scope?: SpaceInfo | null; canWrite?: bo
   canWrite: false,
 })
 
+const { t } = useI18n()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
@@ -107,7 +109,7 @@ const isNotes = computed(() => activeSpaceType.value === 'notes')
 // --- Filter-bar options ---
 const uniqueSpaces = computed(() => [...new Set(posts.value.map(p => p.space))].sort())
 const spaceOptions = computed(() => [
-  { name: 'All spaces', slug: '' },
+  { name: t('kanri.panels.postsPanel.allSpaces'), slug: '' },
   ...uniqueSpaces.value.map(s => ({ name: s, slug: s })),
 ])
 const categoryOptions = computed(() => {
@@ -116,11 +118,11 @@ const categoryOptions = computed(() => {
   const set = new Set(posts.value.filter(p => p.space === target).map(p => p.category))
   return [...set].sort().map(c => ({ name: c, slug: c }))
 })
-const statusOptions = [
-  { name: 'All status', slug: '' },
-  { name: 'Published', slug: 'published' },
-  { name: 'Draft', slug: 'draft' },
-]
+const statusOptions = computed(() => [
+  { name: t('kanri.panels.postsPanel.allStatus'), slug: '' },
+  { name: t('kanri.panels.postsPanel.published'), slug: 'published' },
+  { name: t('kanri.panels.postsPanel.draft'), slug: 'draft' },
+])
 
 // Tag list for the modal (name + count over the loaded posts).
 const tagOptions = computed(() => {
@@ -236,7 +238,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
         v-if="canWriteHere && newTargetSpace"
         class="posts-new" data-testid="kanri-posts-new"
         @click="showNewPost = true"
-      ><span class="i-carbon-add"></span> {{ isNotes ? 'New note' : 'New post' }}</button>
+      ><span class="i-carbon-add"></span> {{ isNotes ? t('kanri.panels.postsPanel.newNote') : t('kanri.panels.postsPanel.newPost') }}</button>
     </div>
 
     <ContentFilterBar
@@ -256,10 +258,10 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
     />
 
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
-    <LoadingPlaceholder v-if="loading" text="Loading posts…" />
+    <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
     <EmptyState v-else-if="!filteredPosts.length && !error">
-      <template v-if="!posts.length">No posts yet.</template>
-      <template v-else>No matching posts.</template>
+      <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
+      <template v-else>{{ t('kanri.panels.postsPanel.noMatchingPosts') }}</template>
     </EmptyState>
 
     <NotesList
@@ -298,11 +300,11 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 
     <ConfirmModal
       v-if="deleteAction.pending.value"
-      :title="deleteAction.pending.value.length === 1 ? 'Move to Trash' : `Trash ${deleteAction.pending.value.length} posts`"
+      :title="deleteAction.pending.value.length === 1 ? t('kanri.panels.postsPanel.moveToTrash') : t('kanri.panels.postsPanel.trashNPosts', { n: deleteAction.pending.value.length })"
       :message="deleteAction.pending.value.length === 1
-        ? `Move '${deleteAction.pending.value[0]!.title}' to trash? You can restore it later.`
-        : `Move ${deleteAction.pending.value.length} posts to trash? You can restore them later.`"
-      confirm-label="Move to Trash"
+        ? t('kanri.panels.postsPanel.moveToTrashConfirmOne', { title: deleteAction.pending.value[0]!.title })
+        : t('kanri.panels.postsPanel.moveToTrashConfirmMany', { n: deleteAction.pending.value.length })"
+      :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
       :loading="deleteAction.loading.value"
       @confirm="executeDelete"
       @close="deleteAction.cancel"

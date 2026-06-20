@@ -692,6 +692,143 @@
         "loadError": "Failed to load settings",
         "saveError": "Save failed"
       }
+    },
+    "panels": {
+      "homePanel": {
+        "goodMorning": "Good morning",
+        "goodAfternoon": "Good afternoon",
+        "goodEvening": "Good evening",
+        "newPost": "New post",
+        "yourSpaces": "Your spaces",
+        "noSpaces": "No spaces yet.",
+        "postCount": "{n} posts"
+      },
+      "mediaPanel": {
+        "searchPlaceholder": "Search media…",
+        "file": "file",
+        "files": "files",
+        "loading": "Loading media…",
+        "noMedia": "No media yet.",
+        "noMediaInSpace": "No media in this space yet.",
+        "noMatchingMedia": "No matching media.",
+        "private": "private",
+        "loadError": "Failed to load media"
+      },
+      "membersSurface": {
+        "title": "Members",
+        "member": "member",
+        "members": "members",
+        "columnMember": "Member",
+        "columnRole": "Role",
+        "invitePlaceholder": "Invite by username…",
+        "addButton": "Add",
+        "inviteNote": "Members are added by exact username — a space-admin can't browse the full user list. Your own membership isn't shown here.",
+        "removeButton": "Remove",
+        "removeAriaLabel": "Remove {username}",
+        "noMembers": "No other members yet.",
+        "loadError": "Failed to load members",
+        "roleUpdateError": "Couldn't update {username}'s role",
+        "removeError": "Couldn't remove {username}",
+        "inviteError": "Couldn't add \"{name}\""
+      },
+      "overviewPanel": {
+        "crumb": "overview",
+        "newPost": "New post",
+        "statPosts": "Posts",
+        "statDrafts": "Drafts",
+        "statYourRole": "Your role",
+        "recentLabel": "Recent",
+        "viewAllPosts": "View all posts",
+        "loading": "Loading…",
+        "noPosts": "No posts in this space yet.",
+        "draft": "Draft",
+        "published": "Published"
+      },
+      "portalSurface": {
+        "crumb": "portal",
+        "title": "Portal",
+        "nonBlogExplanation": "This {spaceType} space's landing page is the theme's {spaceType} index — it has no composable sections.",
+        "loading": "Loading portal…",
+        "landingPageNote": "The landing page readers see at {path}",
+        "saved": "Saved",
+        "saving": "Saving…",
+        "save": "Save"
+      },
+      "postsPanel": {
+        "allSpaces": "All spaces",
+        "allStatus": "All status",
+        "published": "Published",
+        "draft": "Draft",
+        "loadingPosts": "Loading posts…",
+        "noPostsYet": "No posts yet.",
+        "noMatchingPosts": "No matching posts.",
+        "newNote": "New note",
+        "newPost": "New post",
+        "moveToTrash": "Move to Trash",
+        "trashNPosts": "Trash {n} posts",
+        "moveToTrashConfirmOne": "Move '{title}' to trash? You can restore it later.",
+        "moveToTrashConfirmMany": "Move {n} posts to trash? You can restore them later."
+      },
+      "sectionsEditor": {
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "remove": "Remove",
+        "noSections": "No sections — the page will render an empty index. Add one below.",
+        "addSection": "Add section:",
+        "startFromPreset": "Start from preset",
+        "presetHint": "Replaces the section list; customize after.",
+        "preview": "Preview",
+        "previewFrameTitle": "Landing page preview"
+      },
+      "settingsPanel": {
+        "consoleLink": "Instance admin: manage infrastructure & lifecycle",
+        "crumbSettings": "settings",
+        "spaceSettings": "Space settings",
+        "readonlyNote": "Settings for this space are managed by a space admin."
+      },
+      "writePanel": {
+        "crumbWrite": "write",
+        "startWriting": "Start writing in {name}",
+        "newPost": "New post",
+        "continueADraft": "Continue a draft",
+        "draftTag": "Draft",
+        "recentlyPublished": "Recently published",
+        "loading": "Loading…",
+        "nothingPublishedYet": "Nothing published yet."
+      }
+    },
+    "shell": {
+      "hybridShell": {
+        "railAriaLabel": "Spaces",
+        "railHouseTitle": "Instance overview",
+        "railNewSpaceTitle": "New space",
+        "railSettingsTitle": "Site settings",
+        "accountFallback": "Account",
+        "accountProfile": "Profile",
+        "accountSignOut": "Sign out",
+        "ctxAccountTitle": "Your account",
+        "ctxAccountSub": "Profile, security, and preferences.",
+        "ctxInstanceTitle": "Instance",
+        "ctxInstanceSub": "All spaces and site administration.",
+        "jumpLabel": "Jump to anything",
+        "tabsAriaLabel": "Domains",
+        "subnavAriaLabel": "Views",
+        "launcherPlaceholder": "Jump to a space or view…",
+        "launcherEmpty": "Nothing matches \"{query}\".",
+        "launcherHintInstance": "instance",
+        "launcherHome": "Home",
+        "themeAutoTitle": "Theme: Auto (currently {mode})",
+        "themeTitle": "Theme: {mode}"
+      },
+      "spaceView": {
+        "loading": "Loading…",
+        "notFound": "Space not found, or you don't have access.",
+        "backHome": "Back home",
+        "portalAccessDenied": "You need space-admin access to edit the landing page.",
+        "membersAccessDenied": "You need space-admin access to manage members.",
+        "invitationsAccessDenied": "You need space-admin access to manage invitations.",
+        "unknownView": "Unknown view."
+      }
     }
   },
   "settings": {

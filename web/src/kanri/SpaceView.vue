@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import type { SpaceInfo } from '@/api/types'
 import { listSpaces, getMySpacePermission } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
@@ -14,6 +15,7 @@ import PortalSurface from './panels/PortalSurface.vue'
 import MembersSurface from './panels/MembersSurface.vue'
 import InvitationsSurface from '@/components/invitations/InvitationsSurface.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { isAdmin } = useAuth()
@@ -50,10 +52,10 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
 </script>
 
 <template>
-  <div v-if="loading" class="sv-state">Loading…</div>
+  <div v-if="loading" class="sv-state">{{ t('kanri.shell.spaceView.loading') }}</div>
   <div v-else-if="!space" class="sv-state">
-    <p>Space not found, or you don't have access.</p>
-    <RouterLink to="/home" class="sv-home">Back home</RouterLink>
+    <p>{{ t('kanri.shell.spaceView.notFound') }}</p>
+    <RouterLink to="/home" class="sv-home">{{ t('kanri.shell.spaceView.backHome') }}</RouterLink>
   </div>
   <template v-else>
     <!-- :key on the active space — a space change forces a clean remount, so a
@@ -66,12 +68,12 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <WritePanel    v-else-if="view === 'write'"    :key="space.slug" :space="space" />
     <SettingsPanel  v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
     <PortalSurface v-else-if="view === 'portal' && canManage" :key="space.slug" :scope="space" />
-    <div v-else-if="view === 'portal'" class="sv-state">You need space-admin access to edit the landing page.</div>
+    <div v-else-if="view === 'portal'" class="sv-state">{{ t('kanri.shell.spaceView.portalAccessDenied') }}</div>
     <MembersSurface v-else-if="view === 'members' && canManage"  :key="space.slug" :scope="space" />
-    <div v-else-if="view === 'members'" class="sv-state">You need space-admin access to manage members.</div>
+    <div v-else-if="view === 'members'" class="sv-state">{{ t('kanri.shell.spaceView.membersAccessDenied') }}</div>
     <InvitationsSurface v-else-if="view === 'invitations' && canManage" :key="space.slug" :scope="space" />
-    <div v-else-if="view === 'invitations'" class="sv-state">You need space-admin access to manage invitations.</div>
-    <div v-else class="sv-state">Unknown view.</div>
+    <div v-else-if="view === 'invitations'" class="sv-state">{{ t('kanri.shell.spaceView.invitationsAccessDenied') }}</div>
+    <div v-else class="sv-state">{{ t('kanri.shell.spaceView.unknownView') }}</div>
   </template>
 </template>
 

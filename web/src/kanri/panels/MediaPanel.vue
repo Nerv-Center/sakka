@@ -5,6 +5,7 @@
  * GET /spaces/{space}/media. Both shapes normalize to one grid item.
  */
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { listMedia, listSpaceMedia } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -13,6 +14,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{ scope: SpaceInfo | null }>()
+const { t } = useI18n()
 
 interface Item { key: string; name: string; url: string; size: number; isImage: boolean; isPrivate: boolean }
 
@@ -41,7 +43,7 @@ async function load() {
       }))
     }
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to load media')
+    error.value = toErrorMessage(e, t('kanri.panels.mediaPanel.loadError'))
   } finally {
     loading.value = false
   }
@@ -65,15 +67,15 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
 <template>
   <div class="media">
     <div class="media-bar">
-      <input v-model="search" class="media-search" type="text" placeholder="Search media…" data-testid="kanri-media-search" />
-      <div class="media-count">{{ filtered.length }} {{ filtered.length === 1 ? 'file' : 'files' }}</div>
+      <input v-model="search" class="media-search" type="text" :placeholder="t('kanri.panels.mediaPanel.searchPlaceholder')" data-testid="kanri-media-search" />
+      <div class="media-count">{{ filtered.length }} {{ filtered.length === 1 ? t('kanri.panels.mediaPanel.file') : t('kanri.panels.mediaPanel.files') }}</div>
     </div>
 
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
-    <LoadingPlaceholder v-if="loading" text="Loading media…" />
+    <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.mediaPanel.loading')" />
     <EmptyState v-else-if="!filtered.length && !error">
-      <template v-if="!items.length">No media{{ scope ? ' in this space' : '' }} yet.</template>
-      <template v-else>No matching media.</template>
+      <template v-if="!items.length">{{ scope ? t('kanri.panels.mediaPanel.noMediaInSpace') : t('kanri.panels.mediaPanel.noMedia') }}</template>
+      <template v-else>{{ t('kanri.panels.mediaPanel.noMatchingMedia') }}</template>
     </EmptyState>
 
     <div v-else class="grid" data-testid="kanri-media-grid">
@@ -87,7 +89,7 @@ function ext(name: string) { const i = name.lastIndexOf('.'); return i >= 0 ? na
         </div>
         <div class="meta">
           <span class="name">{{ it.name }}</span>
-          <span class="sub">{{ fmtSize(it.size) }}<span v-if="it.isPrivate" class="priv"> · private</span></span>
+          <span class="sub">{{ fmtSize(it.size) }}<span v-if="it.isPrivate" class="priv"> · {{ t('kanri.panels.mediaPanel.private') }}</span></span>
         </div>
       </a>
     </div>
