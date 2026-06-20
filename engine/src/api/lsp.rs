@@ -588,7 +588,15 @@ pub(crate) fn rewrite_initialize_root(msg: &[u8], root: &Path) -> Option<Vec<u8>
     if v.get("method")?.as_str()? != "initialize" {
         return None;
     }
-    let root_str = root.to_string_lossy().replace('\\', "/");
+    // On Windows, `canonicalize()` prepends `\\?\` (extended-length path
+    // prefix). Strip it before building the URI — it is not valid in a
+    // `file://` URL. The same stripping is done in `path_to_file_uri` in
+    // settings.rs; keep both in sync.
+    #[cfg(windows)]
+    let root_owned = root.to_string_lossy().strip_prefix(r"\\?\").map(str::to_owned).unwrap_or_else(|| root.to_string_lossy().into_owned());
+    #[cfg(not(windows))]
+    let root_owned = root.to_string_lossy().into_owned();
+    let root_str = root_owned.replace('\\', "/");
     let root_uri = format!("file:///{}", root_str.trim_start_matches('/'));
     if let Some(params) = v.get_mut("params").and_then(|p| p.as_object_mut()) {
         params.insert("rootUri".into(), serde_json::Value::String(root_uri.clone()));

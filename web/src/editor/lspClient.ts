@@ -79,7 +79,12 @@ export async function typstLspExtension(
 
   // Construct the documentUri that points to the actual .typ file on disk.
   // projectRootUri already ends without a trailing slash (e.g. file:///D:/mysite).
-  const documentUri = `${projectRootUri}/${space}/posts/${category}/${slug}.typ`
+  // Posts live under content/<space>/<category>/<slug>.typ on the server
+  // filesystem (not <space>/posts/<category>/<slug>.typ). Using the correct
+  // path is required for the per-space LSP proxy's uri_within_root check:
+  // a per-space ticket scopes the tinymist root to content/<space>, so the
+  // documentUri must start with that prefix or the proxy drops the message.
+  const documentUri = `${projectRootUri}/content/${space}/${category}/${slug}.typ`
 
   return [
     languageServer({
