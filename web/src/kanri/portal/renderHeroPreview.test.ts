@@ -38,6 +38,15 @@ describe('renderHeroPreview', () => {
     expect(noMascot).not.toContain('hero-deco-image')
   })
 
+  it('renders the top-bar only when top_bar is set', () => {
+    const on = renderHeroPreview({ hero_style: 'focus', top_bar: true }, ITEMS, 'focus', 'My Site')
+    expect(on).toContain('hero-topbar')
+    expect(on).toContain('hero-brand')
+    expect(on).toContain('My Site')
+    const off = renderHeroPreview({ hero_style: 'focus' }, ITEMS, 'focus', 'My Site')
+    expect(off).not.toContain('hero-topbar')
+  })
+
   it('escapes HTML in item + brand text', () => {
     const html = renderHeroPreview({ hero_style: 'focus' }, [{ title: '<x>', link: '#' }], 'focus', '<b>')
     expect(html).not.toContain('<x>')

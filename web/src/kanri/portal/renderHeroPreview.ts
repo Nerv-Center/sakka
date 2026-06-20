@@ -70,10 +70,11 @@ export function renderHeroPreview(
     inner = `<div class="hero hero--${e(style)}">${leadHtml}${sideHtml}</div>`
   }
 
+  const topBarHtml = sec.top_bar ? `<div class="hero-topbar"><div class="hero-brand">${e(brand)}</div></div>` : ''
   const mascotHtml = (deco && img)
     ? `<div class="hero-deco-image m-${e(sec.mascot_size ?? 'lg')} m-${e(sec.mascot_layer ?? 'behind')} m-anchor-${e(sec.mascot_anchor ?? 'bottom-right')}${sec.mascot_flip ? ' m-flip' : ''}" aria-hidden="true">
       <img class="mascot-photo" src="/media/${e(img)}" alt=""></div>`
     : ''
   const scrollCue = deco ? `<a class="hero-scroll-cue" href="#content">Scroll</a>` : ''
-  return `<div class="hero-stage"><div class="hero-deco${decoClass}">${inner}${scrollCue}</div>${mascotHtml}</div>`
+  return `<div class="hero-stage"><div class="hero-deco${decoClass}">${topBarHtml}${inner}${scrollCue}</div>${mascotHtml}</div>`
 }
