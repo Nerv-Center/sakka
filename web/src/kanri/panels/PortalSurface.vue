@@ -118,10 +118,6 @@ const previewHeader = computed(() =>
   `<header class="site-header sakka-site-header"><nav class="site-nav"><a href="#" class="site-title"><span>${escHtml(props.scope.name)}</span></a></nav></header>`,
 )
 
-// ── Preset options for SectionsEditor ────────────────────────────────
-// SectionsEditor expects PresetOption[] { value, label }; blogLayoutPresets
-// is PresetDef[] { slug, name, ... }. Map slug → value, name → label.
-const presetOptions = blogLayoutPresets.map(p => ({ value: p.slug, label: p.name }))
 
 const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
 </script>
@@ -168,7 +164,7 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
       :theme="themeSlug"
       :brand="scope.name"
       :preview-header="previewHeader"
-      :presets="presetOptions"
+      :presets="blogLayoutPresets"
       :expand-preset="expandPreset"
     />
   </div>

@@ -105,6 +105,22 @@ describe('PortalSurface — shell structure', () => {
     expect(editor.props('heroModes')).toEqual({ carousel: 'carousel', focus: 'focus' })
   })
 
+  it('passes PresetDef[] with diagram components to SectionsEditor (not stripped {value,label}[])', async () => {
+    const wrapper = await mountSurface(makeSpace())
+    const editor = wrapper.findComponent({ name: 'SectionsEditor' })
+    const presets = editor.props('presets') as Array<{ slug: string; name: string; diagram: unknown }>
+    expect(presets).toBeTruthy()
+    expect(presets.length).toBeGreaterThan(0)
+    // Every preset must carry a diagram component (not undefined / null).
+    for (const p of presets) {
+      expect(p.diagram).toBeTruthy()
+      expect(typeof p.diagram).toBe('object')
+    }
+    // Slugs must match the blogLayoutPresets (not 'value' keys).
+    expect(presets.map(p => p.slug)).toContain('cards')
+    expect(presets.map(p => p.slug)).toContain('magazine')
+  })
+
   it('passes previewHeader containing the space name to SectionsEditor', async () => {
     const wrapper = await mountSurface(makeSpace({ name: 'My Blog' }))
     const editor = wrapper.findComponent({ name: 'SectionsEditor' })

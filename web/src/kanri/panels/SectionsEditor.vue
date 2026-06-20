@@ -22,15 +22,18 @@
  * props this editor has no controls for (full_bleed, background_image,
  * background_color on the section wrapper) survive a round-trip.
  */
-import { ref, computed, watch, onMounted, defineComponent, h } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
 import { renderHeroPreview, escHtml, type HeroPreviewItem } from '@/kanri/portal/renderHeroPreview'
 import FieldRenderer from '@/components/FieldRenderer.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import PresetPicker from '@/components/ui/PresetPicker.vue'
+import PresetPicker, { type PresetDef } from '@/components/ui/PresetPicker.vue'
 
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
-interface PresetOption { value: string; label: string }
+
+// Stable across the entire session: computed once at module load so a tab-switch
+// that remounts this component does not re-fetch the theme stylesheet.
+const previewVersion = Date.now()
 
 const props = withDefaults(defineProps<{
   /** null = instance/home; a SpaceInfo = that space's portal. */
@@ -53,7 +56,7 @@ const props = withDefaults(defineProps<{
   previewHeader?: string
   previewFooter?: string
   /** Preset-picker options (omit, with `expandPreset`, = no picker). */
-  presets?: PresetOption[]
+  presets?: PresetDef[]
   /** Scope-specific preset expansion; the shell provides it (space → its
    *  expandPreset, home → omit). Keeps preset logic out of this component. */
   expandPreset?: (slug: string) => SpaceSection[]
@@ -67,11 +70,6 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: SpaceSection[]): void }>()
-
-// Cache-bust the preview's theme assets per editor session: a theme edited
-// elsewhere must reflect new styles, not a stale cached copy — but stable
-// within the session so the (large) stylesheet is fetched once.
-const previewVersion = Date.now()
 
 // ── Controlled mutation ──────────────────────────────────────────────
 /** Every edit produces a fresh array and emits it; the shell holds the truth. */
@@ -168,13 +166,7 @@ function onFieldUpdate(i: number, f: FieldDef, value: string | number | boolean)
 }
 
 // ── Preset picker (optional) ─────────────────────────────────────────
-// PresetPicker needs a `diagram` Component per option; the shells pass
-// label/value pairs (not wireframe diagrams), so render a neutral placeholder.
-const WfNoop = defineComponent({ render: () => h('div', { class: 'wf-block' }) })
 const hasPicker = computed(() => !!props.presets?.length && !!props.expandPreset)
-const presetWires = computed(() =>
-  (props.presets ?? []).map(p => ({ slug: p.value, name: p.label, diagram: WfNoop })),
-)
 const presetPick = ref('')
 watch(presetPick, slug => {
   if (!slug || !props.expandPreset) return
@@ -545,7 +537,7 @@ onMounted(() => {
       <div v-if="hasPicker" class="preset-row">
         <span class="add-label">Start from preset</span>
         <p class="muted preset-hint">Replaces the section list; customize after.</p>
-        <PresetPicker v-model="presetPick" :presets="presetWires" />
+        <PresetPicker v-model="presetPick" :presets="presets!" />
       </div>
     </div>
 
