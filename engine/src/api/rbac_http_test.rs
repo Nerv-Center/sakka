@@ -4184,3 +4184,114 @@ async fn remove_share_non_author_gets_404() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND,
         "non-author must get 404 when trying to remove a share (no existence leak)");
 }
+
+// ── Tests: GET /media private-file filter (route-level behavioral witness) ──────
+//
+// `GET /media` is an INLINE FILTER, not a hard denial: the handler returns 200
+// but omits files in private spaces that the caller holds no role in. A plain
+// 401-on-anon test would still pass even if the filter logic were deleted, so it
+// is not sufficient as a route-level gate witness.
+//
+// This test seeds both the DB row AND the filesystem file for the private-space
+// media entry (same two-layer pattern as the handler-internal unit tests in
+// `media/mod.rs`) then calls `GET /media` as a non-member and asserts:
+//   (a) the response is 200  (the request succeeds — this is a filter, not a denial)
+//   (b) the private filename is ABSENT from the JSON body
+//
+// If the handler's `private_by_name` filter were removed, all private files
+// would fall through to `visible.push(entry)` and the private filename would
+// appear — failing assertion (b). The test therefore FAILS if the filter drops.
+
+/// Write `bytes` to `<project>/media/<filename>` and insert a matching DB row
+/// with `is_private` set, so both halves of the `list` pipeline (filesystem +
+/// DB) observe the entry. Mirrors the helper of the same name in media::tests.
+async fn seed_media_file(
+    state:      &crate::serve::AppState,
+    filename:   &str,
+    bytes:      &[u8],
+    is_private: bool,
+    uploaded_by: Option<i64>,
+) {
+    use sha2::{Digest, Sha256};
+    let media_dir = state.project_dir.join("media");
+    if let Some(parent) = std::path::Path::new(filename).parent() {
+        std::fs::create_dir_all(media_dir.join(parent)).unwrap();
+    }
+    std::fs::write(media_dir.join(filename), bytes).unwrap();
+
+    let sha = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect::<String>();
+    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+        filename:     filename.to_string(),
+        content_type: "image/png".into(),
+        size:         bytes.len() as i64,
+        sha256:       sha,
+        uploaded_at:  1_700_000_000,
+        uploaded_by,
+        backend:      "local".into(),
+        is_private,
+        probe_json:   None,
+    })
+    .await
+    .unwrap();
+    // Persist the flag — upsert preserves it on conflict, but this call is the
+    // authoritative write for `is_private` on first insert.
+    sakka_db::media::set_visibility(&state.pool, filename, is_private).await.unwrap();
+}
+
+/// GET /media: a non-member of a private space sees 200 but the private space's
+/// filename is absent from the JSON body.
+///
+/// This is the route-level behavioral witness for the inline private-file filter
+/// in `media::list`. It would FAIL if the filter were removed because every
+/// filesystem entry would then fall through to the visible set and the private
+/// filename would appear in the response.
+#[tokio::test]
+async fn media_list_non_member_omits_private_space_files() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    // Seed a private space and its owner (holds a role in the space).
+    seed_space(&state.pool, tmp.path(), "ml-private", "private").await;
+    let (owner_id, _) =
+        create_test_user(&state.pool, "ml-owner", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, owner_id, "ml-private", "author").await;
+
+    // Seed a public file (should appear for everyone) and a private-space file
+    // (should be filtered out for non-members).
+    seed_media_file(&state, "public-logo.png", b"pub", false, Some(owner_id)).await;
+    seed_media_file(&state, "ml-private/secret.png", b"sec", true, Some(owner_id)).await;
+
+    // Non-member: authenticated but holds NO role on ml-private.
+    let (_, visitor_token) =
+        create_test_user(&state.pool, "ml-visitor", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/media", Some(&visitor_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK,
+        "GET /media must return 200 for authenticated non-member (filter, not denial)");
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value =
+        serde_json::from_slice(&body).expect("GET /media must return valid JSON");
+    let names: Vec<&str> = entries
+        .as_array()
+        .expect("response must be a JSON array")
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+
+    assert!(
+        names.contains(&"public-logo.png"),
+        "public file must be visible to non-member; got: {names:?}"
+    );
+    assert!(
+        !names.contains(&"ml-private/secret.png"),
+        "private-space file must be filtered out for non-member; got: {names:?}"
+    );
+}

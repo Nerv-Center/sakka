@@ -642,7 +642,7 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::POST,   "/spaces/{space}/{category}/posts/{slug}/move"),
     // GET /posts/readable: readable_excludes_private_space_not_joined
     (Method::GET,    "/posts/readable"),
-    // GET /media: media_list_anonymous_gets_401
+    // GET /media: media_list_non_member_omits_private_space_files
     (Method::GET,    "/media"),
     // POST /media: media_upload_no_write_role_denied
     (Method::POST,   "/media"),
