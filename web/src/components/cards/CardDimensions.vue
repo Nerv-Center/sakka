@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 
 // Size panel — aspect-ratio + density presets, never a fixed width/height.
@@ -22,6 +23,8 @@ export interface CardDimensions {
 const props = defineProps<{ modelValue: CardDimensions }>()
 const emit = defineEmits<{ 'update:modelValue': [CardDimensions] }>()
 
+const { t } = useI18n()
+
 interface RatioPreset {
   key: string
   name: string
@@ -31,11 +34,11 @@ interface RatioPreset {
   box: { w: number; h: number }
 }
 
-const PRESETS: RatioPreset[] = [
-  { key: 'square', name: 'Square', w: 1, h: 1, box: { w: 42, h: 42 } },
-  { key: 'landscape', name: 'Landscape', w: 16, h: 9, box: { w: 54, h: 32 } },
-  { key: 'portrait', name: 'Portrait', w: 3, h: 4, box: { w: 32, h: 46 } },
-]
+const PRESETS = computed<RatioPreset[]>(() => [
+  { key: 'square', name: t('cards.cardDimensions.presetSquare'), w: 1, h: 1, box: { w: 42, h: 42 } },
+  { key: 'landscape', name: t('cards.cardDimensions.presetLandscape'), w: 16, h: 9, box: { w: 54, h: 32 } },
+  { key: 'portrait', name: t('cards.cardDimensions.presetPortrait'), w: 3, h: 4, box: { w: 32, h: 46 } },
+])
 
 // Custom is a view-only mode (not stored in CardDimensions): when the user
 // explicitly opens Custom we show its inputs even if the current ratio happens
@@ -46,7 +49,7 @@ const forceCustom = ref(false)
 // The preset (if any) the current ratio matches.
 const matchedPresetKey = computed(() => {
   const { ratioW, ratioH } = props.modelValue
-  return PRESETS.find(p => p.w === ratioW && p.h === ratioH)?.key ?? null
+  return PRESETS.value.find(p => p.w === ratioW && p.h === ratioH)?.key ?? null
 })
 
 const isCustom = computed(() => forceCustom.value || matchedPresetKey.value === null)
@@ -79,24 +82,24 @@ function setDensity(d: string) {
   emit('update:modelValue', { ...props.modelValue, density: d as DensityKey })
 }
 
-const DENSITY_OPTIONS = [
-  { value: 'compact', label: 'Compact' },
-  { value: 'comfortable', label: 'Comfortable' },
-  { value: 'spacious', label: 'Spacious' },
-]
+const DENSITY_OPTIONS = computed(() => [
+  { value: 'compact', label: t('cards.cardDimensions.densityCompact') },
+  { value: 'comfortable', label: t('cards.cardDimensions.densityComfortable') },
+  { value: 'spacious', label: t('cards.cardDimensions.densitySpacious') },
+])
 
-const DENSITY_HINT: Record<DensityKey, string> = {
-  compact: 'a min card width of ~14rem — more cards per row',
-  comfortable: 'a min card width of ~18rem; the grid auto-fills as the viewport changes',
-  spacious: 'a min card width of ~24rem — fewer, larger cards',
-}
+const DENSITY_HINT = computed<Record<DensityKey, string>>(() => ({
+  compact: t('cards.cardDimensions.hintCompact'),
+  comfortable: t('cards.cardDimensions.hintComfortable'),
+  spacious: t('cards.cardDimensions.hintSpacious'),
+}))
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
     <!-- Shape (aspect ratio) -->
     <div>
-      <div class="sec-lab">Shape (aspect ratio)</div>
+      <div class="sec-lab">{{ t('cards.cardDimensions.shapeLabel') }}</div>
       <div class="grid grid-cols-3 gap-2">
         <button
           v-for="p in PRESETS"
@@ -118,7 +121,7 @@ const DENSITY_HINT: Record<DensityKey, string> = {
           @click="enableCustom"
         >
           <div class="ar-box ar-box-custom"><div class="i-carbon-edit text-base"></div></div>
-          <div class="ar-nm">Custom</div>
+          <div class="ar-nm">{{ t('cards.cardDimensions.presetCustom') }}</div>
           <div class="ar-rt">W : H</div>
         </button>
       </div>
@@ -131,7 +134,7 @@ const DENSITY_HINT: Record<DensityKey, string> = {
             type="number"
             min="1"
             :value="modelValue.ratioW"
-            aria-label="Aspect ratio width"
+            :aria-label="t('cards.cardDimensions.ariaRatioWidth')"
             @input="setRatioW(+($event.target as HTMLInputElement).value)"
           >
         </label>
@@ -142,7 +145,7 @@ const DENSITY_HINT: Record<DensityKey, string> = {
             type="number"
             min="1"
             :value="modelValue.ratioH"
-            aria-label="Aspect ratio height"
+            :aria-label="t('cards.cardDimensions.ariaRatioHeight')"
             @input="setRatioH(+($event.target as HTMLInputElement).value)"
           >
         </label>
@@ -151,17 +154,17 @@ const DENSITY_HINT: Record<DensityKey, string> = {
 
     <!-- Density -->
     <div>
-      <div class="sec-lab">Density (cards per row, responsively)</div>
+      <div class="sec-lab">{{ t('cards.cardDimensions.densityLabel') }}</div>
       <SegmentedControl
         :model-value="modelValue.density"
         :options="DENSITY_OPTIONS"
-        aria-label="Density"
+        :aria-label="t('cards.cardDimensions.ariaDensity')"
         @update:model-value="setDensity"
       />
       <p class="density-hint">
         <b>{{ DENSITY_OPTIONS.find(o => o.value === modelValue.density)?.label }}</b>
-        = {{ DENSITY_HINT[modelValue.density] }}. The one numeric value here is a
-        <b>responsive floor</b>, not a fixed width.
+        = {{ DENSITY_HINT[modelValue.density] }}. {{ t('cards.cardDimensions.densityFloorPrefix') }}
+        <b>{{ t('cards.cardDimensions.densityFloorTerm') }}</b>{{ t('cards.cardDimensions.densityFloorSuffix') }}
       </p>
     </div>
   </div>

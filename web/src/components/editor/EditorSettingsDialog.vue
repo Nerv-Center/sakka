@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, provide, readonly } from 'vue'
+import { useI18n } from 'vue-i18n'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -9,6 +10,8 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 
 const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
+
+const { t } = useI18n()
 
 // Outline rail position (key kept as SIDEBAR_SIDE for prefs continuity with prior versions)
 const outlineSide = ref<'left' | 'right'>('right')
@@ -128,12 +131,12 @@ function setAutosaveInterval(ms: number) { autosaveInterval.value = ms; set(STOR
 type SettingsTab = 'layout' | 'editor' | 'appearance' | 'accessibility'
 const activeTab = ref<SettingsTab>('layout')
 
-const categories: { key: SettingsTab; label: string; icon: string }[] = [
-  { key: 'layout',        label: 'Layout',        icon: 'i-carbon-template' },
-  { key: 'editor',        label: 'Editor',        icon: 'i-carbon-text-font' },
-  { key: 'appearance',    label: 'Appearance',    icon: 'i-carbon-color-palette' },
-  { key: 'accessibility', label: 'Accessibility', icon: 'i-carbon-accessibility' },
-]
+const categories = computed<{ key: SettingsTab; label: string; icon: string }[]>(() => [
+  { key: 'layout',        label: t('editor.editorSettingsDialog.catLayout'),        icon: 'i-carbon-template' },
+  { key: 'editor',        label: t('editor.editorSettingsDialog.catEditor'),        icon: 'i-carbon-text-font' },
+  { key: 'appearance',    label: t('editor.editorSettingsDialog.catAppearance'),    icon: 'i-carbon-color-palette' },
+  { key: 'accessibility', label: t('editor.editorSettingsDialog.catAccessibility'), icon: 'i-carbon-accessibility' },
+])
 
 // Search across ALL settings. Each entry's id matches a
 // data-setting-id attribute on the corresponding row in the right
@@ -146,45 +149,45 @@ interface SettingsEntry {
   /** Extra search terms — option labels, alternative names, etc. */
   keywords?: string
 }
-const settingsIndex: SettingsEntry[] = [
+const settingsIndex = computed<SettingsEntry[]>(() => [
   // Layout
-  { id: 'outline-position',  category: 'layout', label: 'Outline rail position', description: 'Which side of the editor body the Outline panel docks to.', keywords: 'left right side' },
-  { id: 'outline-placement', category: 'layout', label: 'Outline placement', description: 'Inline shares column space; Floating overlays; Pinned is permanent window chrome.', keywords: 'inline floating pinned overlay docked' },
-  { id: 'preview-layout',    category: 'layout', label: 'Preview layout', description: 'Split side by side or Tab full-width swap.', keywords: 'split tab' },
-  { id: 'split-lock',        category: 'layout', label: 'Lock editor / preview split ratio', description: 'Prevents accidental drag resizing.' },
-  { id: 'split-ratio',       category: 'layout', label: 'Editor / preview split ratio', description: 'Percentage of width given to the editor pane.' },
+  { id: 'outline-position',  category: 'layout', label: t('editor.editorSettingsDialog.si.outlinePosition.label'), description: t('editor.editorSettingsDialog.si.outlinePosition.desc'), keywords: 'left right side' },
+  { id: 'outline-placement', category: 'layout', label: t('editor.editorSettingsDialog.si.outlinePlacement.label'), description: t('editor.editorSettingsDialog.si.outlinePlacement.desc'), keywords: 'inline floating pinned overlay docked' },
+  { id: 'preview-layout',    category: 'layout', label: t('editor.editorSettingsDialog.si.previewLayout.label'), description: t('editor.editorSettingsDialog.si.previewLayout.desc'), keywords: 'split tab' },
+  { id: 'split-lock',        category: 'layout', label: t('editor.editorSettingsDialog.si.splitLock.label'), description: t('editor.editorSettingsDialog.si.splitLock.desc') },
+  { id: 'split-ratio',       category: 'layout', label: t('editor.editorSettingsDialog.si.splitRatio.label'), description: t('editor.editorSettingsDialog.si.splitRatio.desc') },
 
   // Editor
-  { id: 'word-wrap',         category: 'editor', label: 'Word wrap', description: 'Wrap long lines instead of horizontal scroll.' },
-  { id: 'line-numbers',      category: 'editor', label: 'Line numbers', description: 'Show the line-number gutter on the left of the editor.', keywords: 'gutter' },
-  { id: 'tab-size',          category: 'editor', label: 'Tab size', description: 'Number of spaces a tab character represents and inserts.', keywords: 'indent 2 4 8' },
-  { id: 'show-whitespace',   category: 'editor', label: 'Show whitespace', description: 'Render spaces and tabs as faint visible characters.', keywords: 'invisible characters dots' },
-  { id: 'vim-mode',          category: 'editor', label: 'Vim mode', description: 'Modal editing with Vim keybindings. Esc returns to Normal mode.', keywords: 'modal keymap' },
-  { id: 'spell-check',       category: 'editor', label: 'Spell check', description: 'Show browser spell-check underlines in the editor.', keywords: 'spelling typos' },
-  { id: 'autosave-interval', category: 'editor', label: 'Local draft autosave', description: 'Debounce after the last keystroke before persisting drafts to localStorage.', keywords: 'save debounce timer' },
-  { id: 'font-size',         category: 'editor', label: 'Editor font size', description: 'Font size of the code editor in pixels.' },
+  { id: 'word-wrap',         category: 'editor', label: t('editor.editorSettingsDialog.si.wordWrap.label'), description: t('editor.editorSettingsDialog.si.wordWrap.desc') },
+  { id: 'line-numbers',      category: 'editor', label: t('editor.editorSettingsDialog.si.lineNumbers.label'), description: t('editor.editorSettingsDialog.si.lineNumbers.desc'), keywords: 'gutter' },
+  { id: 'tab-size',          category: 'editor', label: t('editor.editorSettingsDialog.si.tabSize.label'), description: t('editor.editorSettingsDialog.si.tabSize.desc'), keywords: 'indent 2 4 8' },
+  { id: 'show-whitespace',   category: 'editor', label: t('editor.editorSettingsDialog.si.showWhitespace.label'), description: t('editor.editorSettingsDialog.si.showWhitespace.desc'), keywords: 'invisible characters dots' },
+  { id: 'vim-mode',          category: 'editor', label: t('editor.editorSettingsDialog.si.vimMode.label'), description: t('editor.editorSettingsDialog.si.vimMode.desc'), keywords: 'modal keymap' },
+  { id: 'spell-check',       category: 'editor', label: t('editor.editorSettingsDialog.si.spellCheck.label'), description: t('editor.editorSettingsDialog.si.spellCheck.desc'), keywords: 'spelling typos' },
+  { id: 'autosave-interval', category: 'editor', label: t('editor.editorSettingsDialog.si.autosaveInterval.label'), description: t('editor.editorSettingsDialog.si.autosaveInterval.desc'), keywords: 'save debounce timer' },
+  { id: 'font-size',         category: 'editor', label: t('editor.editorSettingsDialog.si.fontSize.label'), description: t('editor.editorSettingsDialog.si.fontSize.desc') },
 
   // Appearance
-  { id: 'theme-mode',        category: 'appearance', label: 'Theme mode', description: 'Auto, Light, or Dark.', keywords: 'dark light auto color scheme' },
-  { id: 'seed',              category: 'appearance', label: 'Seed color', description: 'All other admin colors are derived from this seed.', keywords: 'color picker accent palette' },
-  { id: 'bg-preset',         category: 'appearance', label: 'Background preset', description: 'Paper (warm cream), Slate (cool gray), Off-white, or Sepia.', keywords: 'paper slate white sepia background' },
-  { id: 'font-display',      category: 'appearance', label: 'Display font', description: 'Serif or Sans for title text.', keywords: 'serif sans typography font' },
-  { id: 'rail-style',        category: 'appearance', label: 'Rail style', description: 'Always dark, or follow the resolved theme.', keywords: 'sidebar rail' },
-  { id: 'editor-theme',      category: 'appearance', label: 'Code editor theme', description: 'Match app, Always light, or Always dark.', keywords: 'codemirror cm6' },
+  { id: 'theme-mode',        category: 'appearance', label: t('editor.editorSettingsDialog.si.themeMode.label'), description: t('editor.editorSettingsDialog.si.themeMode.desc'), keywords: 'dark light auto color scheme' },
+  { id: 'seed',              category: 'appearance', label: t('editor.editorSettingsDialog.si.seed.label'), description: t('editor.editorSettingsDialog.si.seed.desc'), keywords: 'color picker accent palette' },
+  { id: 'bg-preset',         category: 'appearance', label: t('editor.editorSettingsDialog.si.bgPreset.label'), description: t('editor.editorSettingsDialog.si.bgPreset.desc'), keywords: 'paper slate white sepia background' },
+  { id: 'font-display',      category: 'appearance', label: t('editor.editorSettingsDialog.si.fontDisplay.label'), description: t('editor.editorSettingsDialog.si.fontDisplay.desc'), keywords: 'serif sans typography font' },
+  { id: 'rail-style',        category: 'appearance', label: t('editor.editorSettingsDialog.si.railStyle.label'), description: t('editor.editorSettingsDialog.si.railStyle.desc'), keywords: 'sidebar rail' },
+  { id: 'editor-theme',      category: 'appearance', label: t('editor.editorSettingsDialog.si.editorTheme.label'), description: t('editor.editorSettingsDialog.si.editorTheme.desc'), keywords: 'codemirror cm6' },
 
   // Accessibility
-  { id: 'contrast',          category: 'accessibility', label: 'Contrast', description: 'Normal seed-derived palette or WCAG-AAA high contrast.', keywords: 'wcag aaa accessibility contrast' },
-  { id: 'focus-ring',        category: 'accessibility', label: 'Focus indicator', description: 'Default 2px or strong 3px keyboard focus outline.', keywords: 'keyboard outline focus' },
-  { id: 'reduce-motion',     category: 'accessibility', label: 'Reduce motion', description: 'Match OS, Always on, Always off.', keywords: 'animation transition motion' },
-  { id: 'tab-moves-focus',   category: 'accessibility', label: 'Tab moves focus', description: 'When on, Tab leaves the editor instead of inserting an indent.', keywords: 'keyboard tab' },
-]
+  { id: 'contrast',          category: 'accessibility', label: t('editor.editorSettingsDialog.si.contrast.label'), description: t('editor.editorSettingsDialog.si.contrast.desc'), keywords: 'wcag aaa accessibility contrast' },
+  { id: 'focus-ring',        category: 'accessibility', label: t('editor.editorSettingsDialog.si.focusRing.label'), description: t('editor.editorSettingsDialog.si.focusRing.desc'), keywords: 'keyboard outline focus' },
+  { id: 'reduce-motion',     category: 'accessibility', label: t('editor.editorSettingsDialog.si.reduceMotion.label'), description: t('editor.editorSettingsDialog.si.reduceMotion.desc'), keywords: 'animation transition motion' },
+  { id: 'tab-moves-focus',   category: 'accessibility', label: t('editor.editorSettingsDialog.si.tabMovesFocus.label'), description: t('editor.editorSettingsDialog.si.tabMovesFocus.desc'), keywords: 'keyboard tab' },
+])
 
 const searchQuery = ref('')
 const searchResults = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return []
-  return settingsIndex.filter(s => {
-    const haystack = `${s.label} ${s.description} ${s.keywords ?? ''} ${categories.find(c => c.key === s.category)?.label ?? ''}`.toLowerCase()
+  return settingsIndex.value.filter(s => {
+    const haystack = `${s.label} ${s.description} ${s.keywords ?? ''} ${categories.value.find(c => c.key === s.category)?.label ?? ''}`.toLowerCase()
     return haystack.includes(q)
   }).slice(0, 12)
 })
@@ -198,8 +201,8 @@ const matchingIds = computed<Set<string>>(() => new Set(searchResults.value.map(
 const matchingCategories = computed<Set<SettingsTab>>(() => new Set(searchResults.value.map(r => r.category)))
 
 const visibleCategories = computed(() => {
-  if (!isFiltering.value) return categories
-  return categories.filter(c => matchingCategories.value.has(c.key))
+  if (!isFiltering.value) return categories.value
+  return categories.value.filter(c => matchingCategories.value.has(c.key))
 })
 
 // True when the given setting should be visible right now. Used in
@@ -260,7 +263,7 @@ function onSearchKeydown(e: KeyboardEvent) {
 }
 
 function categoryLabelFor(cat: SettingsTab): string {
-  return categories.find(c => c.key === cat)?.label ?? cat
+  return categories.value.find(c => c.key === cat)?.label ?? cat
 }
 
 // Template ref to the AppearanceSettings instance so we can pop its
@@ -293,23 +296,23 @@ const {
   contrast, setContrast,
   focusRing, setFocusRing,
 } = useAdminTheme()
-const reduceMotionOptions = [
-  { value: 'auto' as const, label: 'Match OS',   desc: 'Follow the system "reduce motion" preference (recommended).' },
-  { value: 'on'   as const, label: 'Always on',  desc: 'Force-disable transitions and animations.' },
-  { value: 'off'  as const, label: 'Always off', desc: 'Keep full animations even if the OS asks to reduce them.' },
-]
-const contrastOptions = [
-  { value: 'normal' as const, label: 'Normal',  desc: 'Seed-derived palette (your selected colors).' },
-  { value: 'high'   as const, label: 'High',    desc: 'WCAG-AAA palette: pure black/white surfaces, deepened accents. Overrides seed and background preset.' },
-]
-const focusRingOptions = [
-  { value: 'default' as const, label: 'Default', desc: 'Standard 2px accent focus outline on keyboard navigation.' },
-  { value: 'strong'  as const, label: 'Strong',  desc: 'Thicker 3px outline plus a soft halo for low-vision keyboard users.' },
-]
+const reduceMotionOptions = computed(() => [
+  { value: 'auto' as const, label: t('editor.editorSettingsDialog.reduceMotion.matchOs'),   desc: t('editor.editorSettingsDialog.reduceMotion.matchOsDesc') },
+  { value: 'on'   as const, label: t('editor.editorSettingsDialog.reduceMotion.alwaysOn'),  desc: t('editor.editorSettingsDialog.reduceMotion.alwaysOnDesc') },
+  { value: 'off'  as const, label: t('editor.editorSettingsDialog.reduceMotion.alwaysOff'), desc: t('editor.editorSettingsDialog.reduceMotion.alwaysOffDesc') },
+])
+const contrastOptions = computed(() => [
+  { value: 'normal' as const, label: t('editor.editorSettingsDialog.contrast.normal'), desc: t('editor.editorSettingsDialog.contrast.normalDesc') },
+  { value: 'high'   as const, label: t('editor.editorSettingsDialog.contrast.high'),   desc: t('editor.editorSettingsDialog.contrast.highDesc') },
+])
+const focusRingOptions = computed(() => [
+  { value: 'default' as const, label: t('editor.editorSettingsDialog.focusRing.default'), desc: t('editor.editorSettingsDialog.focusRing.defaultDesc') },
+  { value: 'strong'  as const, label: t('editor.editorSettingsDialog.focusRing.strong'),  desc: t('editor.editorSettingsDialog.focusRing.strongDesc') },
+])
 </script>
 
 <template>
-  <EditorDialog title="Editor Settings" size="xl" flush-body @close="emit('close')">
+  <EditorDialog :title="t('editor.editorSettingsDialog.title')" size="xl" flush-body @close="emit('close')">
     <template #header>
       <div class="relative w-full max-w-md">
         <span class="i-carbon-search absolute left-2.5 top-1/2 -translate-y-1/2 text-admin-muted text-xs" aria-hidden="true"></span>
@@ -317,8 +320,8 @@ const focusRingOptions = [
           v-model="searchQuery"
           type="search"
           class="w-full pl-7 pr-7 py-1 text-xs rounded border border-admin-border bg-admin-surface text-admin-fg placeholder-admin-muted focus:outline-none focus:border-admin-accent"
-          placeholder="Search settings…"
-          aria-label="Search settings"
+          :placeholder="t('editor.editorSettingsDialog.searchPlaceholder')"
+          :aria-label="t('editor.editorSettingsDialog.searchAriaLabel')"
           aria-autocomplete="list"
           :aria-activedescendant="searchResults.length ? `settings-search-result-${highlightedResultIdx}` : undefined"
           @keydown.escape="searchQuery = ''"
@@ -328,7 +331,7 @@ const focusRingOptions = [
           v-if="searchQuery"
           type="button"
           class="absolute right-1.5 top-1/2 -translate-y-1/2 text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0.5"
-          aria-label="Clear search"
+          :aria-label="t('editor.editorSettingsDialog.clearSearch')"
           @click="searchQuery = ''"
         ><span class="i-carbon-close text-xs"></span></button>
         <div
@@ -356,7 +359,7 @@ const focusRingOptions = [
         <div
           v-else-if="searchQuery && searchResults.length === 0"
           class="absolute left-0 right-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-md shadow-lg z-10 px-3 py-2 text-xs text-admin-muted italic"
-        >No settings match "{{ searchQuery }}"</div>
+        >{{ t('editor.editorSettingsDialog.noMatch', { query: searchQuery }) }}</div>
       </div>
     </template>
     <div class="flex-1 flex min-h-0">
@@ -481,28 +484,28 @@ const focusRingOptions = [
       <div v-if="activeTab === 'layout'" class="space-y-6">
         <!-- Outline rail -->
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Outline rail</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionOutlineRail') }}</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="outline-position" v-show="isSettingVisible('outline-position')">
               <div>
-                <div class="text-sm text-admin-fg">Position</div>
-                <div class="text-xs text-admin-muted mt-0.5">Which side of the editor body the Outline panel docks to.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.outlinePosition') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.outlinePosition.desc') }}</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('left')">Left</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('right')">Right</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="outlineSide === 'left' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('left')">{{ t('editor.editorSettingsDialog.left') }}</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlineSide === 'right' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlineSide('right')">{{ t('editor.editorSettingsDialog.right') }}</button>
               </div>
             </div>
 
             <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement" v-show="isSettingVisible('outline-placement')">
               <div>
-                <div class="text-sm text-admin-fg">Placement</div>
-                <div class="text-xs text-admin-muted mt-0.5">Inline shares column space; Floating overlays on demand; Pinned is permanent window chrome beside the rail.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.outlinePlacement') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.outlinePlacementDesc') }}</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('inline')">Inline</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('floating')">Floating</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'pinned' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('pinned')">Pinned</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors" :class="outlinePlacement === 'inline' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('inline')">{{ t('editor.editorSettingsDialog.inline') }}</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'floating' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('floating')">{{ t('editor.editorSettingsDialog.floating') }}</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="outlinePlacement === 'pinned' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setOutlinePlacement('pinned')">{{ t('editor.editorSettingsDialog.pinned') }}</button>
               </div>
             </div>
           </div>
@@ -510,16 +513,16 @@ const focusRingOptions = [
 
         <!-- Preview -->
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Preview</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionPreview') }}</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="preview-layout" v-show="isSettingVisible('preview-layout')">
               <div>
-                <div class="text-sm text-admin-fg">Layout</div>
-                <div class="text-xs text-admin-muted mt-0.5">Split: side by side. Tab: full-width swap.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.previewLayoutLabel') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.previewLayoutDesc') }}</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('split')">Split</button>
-                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('tab')">Tab</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none cursor-pointer transition-colors" :class="previewLayout === 'split' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('split')">{{ t('editor.editorSettingsDialog.split') }}</button>
+                <button class="px-3.5 py-1.5 text-xs min-w-[5.5rem] text-center border-none border-l border-admin-border cursor-pointer transition-colors" :class="previewLayout === 'tab' ? 'bg-admin-accent-soft text-admin-accent font-medium' : 'bg-admin-surface text-admin-muted hover:bg-admin-accent-soft'" @click="setPreviewLayout('tab')">{{ t('editor.editorSettingsDialog.tab') }}</button>
               </div>
             </div>
           </div>
@@ -527,12 +530,12 @@ const focusRingOptions = [
 
         <!-- Split -->
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Editor / Preview Split</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionSplit') }}</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="split-lock" v-show="isSettingVisible('split-lock')">
               <div>
-                <div class="text-sm text-admin-fg">Lock ratio</div>
-                <div class="text-xs text-admin-muted mt-0.5">Prevents accidental drag resizing.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.lockRatio') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.splitLock.desc') }}</div>
               </div>
               <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
             </div>
@@ -540,7 +543,7 @@ const focusRingOptions = [
               <RangeSlider
                 :model-value="splitRatio"
                 :min="15" :max="85" :step="1"
-                label="Ratio" unit="%"
+                :label="t('editor.editorSettingsDialog.ratio')" unit="%"
                 :default-value="50"
                 :snaps="[25, 50, 75]"
                 @update:model-value="setSplitRatio($event)"
@@ -558,10 +561,10 @@ const focusRingOptions = [
       <!-- Accessibility tab -->
       <div v-if="activeTab === 'accessibility'" class="space-y-6">
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Vision</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionVision') }}</h3>
           <div class="space-y-3" data-setting-id="contrast" v-show="isSettingVisible('contrast') || isSettingVisible('focus-ring')">
-            <div class="text-sm text-admin-fg">Contrast</div>
-            <div class="space-y-2" role="radiogroup" aria-label="Contrast">
+            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.contrast.label') }}</div>
+            <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.contrast.label')">
               <label
                 v-for="opt in contrastOptions"
                 :key="opt.value"
@@ -583,8 +586,8 @@ const focusRingOptions = [
               </label>
             </div>
 
-            <div class="text-sm text-admin-fg pt-2" data-setting-id="focus-ring">Focus indicator</div>
-            <div class="space-y-2" role="radiogroup" aria-label="Focus indicator">
+            <div class="text-sm text-admin-fg pt-2" data-setting-id="focus-ring">{{ t('editor.editorSettingsDialog.si.focusRing.label') }}</div>
+            <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.focusRing.label')">
               <label
                 v-for="opt in focusRingOptions"
                 :key="opt.value"
@@ -609,12 +612,12 @@ const focusRingOptions = [
         </div>
 
         <div data-setting-id="reduce-motion" v-show="isSettingVisible('reduce-motion')">
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Motion</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionMotion') }}</h3>
           <div class="space-y-3">
             <div class="text-xs text-admin-muted">
-              Disables transitions, animations, and smooth scrolling. Helps with motion sensitivity and on lower-end hardware.
+              {{ t('editor.editorSettingsDialog.motionHint') }}
             </div>
-            <div class="space-y-2" role="radiogroup" aria-label="Reduce motion">
+            <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.reduceMotion.label')">
               <label
                 v-for="opt in reduceMotionOptions"
                 :key="opt.value"
@@ -639,12 +642,12 @@ const focusRingOptions = [
         </div>
 
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Keyboard</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionKeyboard') }}</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus" v-show="isSettingVisible('tab-moves-focus')">
               <div>
-                <div class="text-sm text-admin-fg">Tab moves focus</div>
-                <div class="text-xs text-admin-muted mt-0.5">When on, Tab leaves the editor instead of inserting an indent. Helpful for keyboard-only navigation. Use Esc + Tab as the standard alternative.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.tabMovesFocus.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.tabMovesFocusDesc') }}</div>
               </div>
               <ToggleSwitch :model-value="tabMovesFocus" @update:model-value="setTabMovesFocus" />
             </div>
@@ -655,26 +658,26 @@ const focusRingOptions = [
       <!-- Editor tab -->
       <div v-if="activeTab === 'editor'" class="space-y-6">
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Code Editor</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionCodeEditor') }}</h3>
           <div class="space-y-4">
             <div class="flex items-center justify-between" data-setting-id="word-wrap" v-show="isSettingVisible('word-wrap')">
               <div>
-                <div class="text-sm text-admin-fg">Word wrap</div>
-                <div class="text-xs text-admin-muted mt-0.5">Wrap long lines instead of horizontal scroll.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.wordWrap.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.wordWrap.desc') }}</div>
               </div>
               <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="line-numbers" v-show="isSettingVisible('line-numbers')">
               <div>
-                <div class="text-sm text-admin-fg">Line numbers</div>
-                <div class="text-xs text-admin-muted mt-0.5">Show the line-number gutter on the left of the editor.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.lineNumbers.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.lineNumbers.desc') }}</div>
               </div>
               <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
             </div>
             <div class="flex items-center justify-between gap-3" data-setting-id="tab-size" v-show="isSettingVisible('tab-size')">
               <div>
-                <div class="text-sm text-admin-fg">Tab size</div>
-                <div class="text-xs text-admin-muted mt-0.5">Number of spaces a tab character represents and inserts.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.tabSize.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.tabSize.desc') }}</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
                 <button v-for="n in [2, 4, 8]" :key="n"
@@ -689,32 +692,32 @@ const focusRingOptions = [
             </div>
             <div class="flex items-center justify-between" data-setting-id="show-whitespace" v-show="isSettingVisible('show-whitespace')">
               <div>
-                <div class="text-sm text-admin-fg">Show whitespace</div>
-                <div class="text-xs text-admin-muted mt-0.5">Render spaces and tabs as faint visible characters.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.showWhitespace.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.showWhitespace.desc') }}</div>
               </div>
               <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="vim-mode" v-show="isSettingVisible('vim-mode')">
               <div>
-                <div class="text-sm text-admin-fg">Vim mode</div>
-                <div class="text-xs text-admin-muted mt-0.5">Modal editing with Vim keybindings (motions, operators, ex commands). Esc returns to Normal mode.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.vimMode.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.vimModeDesc') }}</div>
               </div>
               <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
             </div>
             <div class="flex items-center justify-between" data-setting-id="spell-check" v-show="isSettingVisible('spell-check')">
               <div>
-                <div class="text-sm text-admin-fg">Spell check</div>
-                <div class="text-xs text-admin-muted mt-0.5">Show browser spell-check underlines in the editor. Right-click a flagged word for suggestions.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.spellCheck.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.spellCheckDesc') }}</div>
               </div>
               <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
             </div>
             <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval" v-show="isSettingVisible('autosave-interval')">
               <div>
-                <div class="text-sm text-admin-fg">Local draft autosave</div>
-                <div class="text-xs text-admin-muted mt-0.5">How long after the last keystroke we persist the in-progress draft to localStorage.</div>
+                <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.autosaveInterval.label') }}</div>
+                <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.autosaveDesc') }}</div>
               </div>
               <div class="flex shrink-0 rounded-md border border-admin-border overflow-hidden">
-                <button v-for="opt in [{ ms: 500, label: 'Fast' }, { ms: 2000, label: 'Normal' }, { ms: 5000, label: 'Relaxed' }]"
+                <button v-for="opt in [{ ms: 500, label: t('editor.editorSettingsDialog.autosaveFast') }, { ms: 2000, label: t('editor.editorSettingsDialog.autosaveNormal') }, { ms: 5000, label: t('editor.editorSettingsDialog.autosaveRelaxed') }]"
                   :key="opt.ms"
                   class="px-3.5 py-1.5 text-xs min-w-[5rem] text-center border-none cursor-pointer transition-colors"
                   :class="[
@@ -729,7 +732,7 @@ const focusRingOptions = [
               <RangeSlider
                 :model-value="fontSize"
                 :min="10" :max="24" :step="1"
-                label="Font size" unit="px"
+                :label="t('editor.editorSettingsDialog.si.fontSize.label')" unit="px"
                 :default-value="13"
                 :snaps="[10, 13, 16, 20, 24]"
                 @update:model-value="setFontSize($event)"
@@ -741,16 +744,16 @@ const focusRingOptions = [
 
         <!-- Cache -->
         <div>
-          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">Cache</h3>
+          <h3 class="text-[11px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('editor.editorSettingsDialog.sectionCache') }}</h3>
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-admin-fg">Preview cache</div>
-              <div class="text-xs text-admin-muted mt-0.5">Cached previews load instantly. Max 20 posts.</div>
+              <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.previewCache') }}</div>
+              <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.previewCacheDesc') }}</div>
             </div>
             <button
               class="px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft hover:border-red-200 hover:text-red-500 cursor-pointer transition-colors"
               @click="emit('clear-cache')"
-            >Clear all</button>
+            >{{ t('editor.editorSettingsDialog.clearAll') }}</button>
           </div>
         </div>
       </div>

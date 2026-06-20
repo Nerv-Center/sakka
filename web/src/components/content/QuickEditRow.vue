@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   post: PostEntry
@@ -97,7 +100,7 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
         <!-- Row 1: Title + Summary -->
         <div class="flex gap-3">
           <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">Title</label>
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelTitle') }}</label>
             <input
               v-model="editTitle"
               type="text"
@@ -105,11 +108,11 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
             >
           </div>
           <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">Summary</label>
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelSummary') }}</label>
             <input
               v-model="editSummary"
               type="text"
-              placeholder="Short summary..."
+              :placeholder="t('content.quickEditRow.summaryPlaceholder')"
               class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
             >
           </div>
@@ -117,14 +120,14 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
 
         <!-- Row 2: Tags -->
         <div class="flex flex-col gap-1">
-          <label class="text-xs font-medium text-admin-muted">Tags</label>
+          <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelTags') }}</label>
           <SearchSelect
             v-model="editTags"
             :options="(allTags as unknown as Record<string, string | number | boolean | null | undefined>[])"
             label-key="name"
             value-key="name"
             secondary-key="count"
-            placeholder="Add tag..."
+            :placeholder="t('content.quickEditRow.tagPlaceholder')"
             :multiple="true"
             :creatable="true"
           />
@@ -133,23 +136,23 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
         <!-- Row 3: Date + Toggles + Actions -->
         <div class="flex items-end gap-4">
           <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">Date</label>
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelDate') }}</label>
             <DateInput v-model="editDate" />
           </div>
 
           <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-admin-muted">Draft</label>
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelDraft') }}</label>
             <ToggleSwitch v-model="editDraft" color="amber" />
           </div>
 
           <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-admin-muted">Sticky</label>
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelSticky') }}</label>
             <ToggleSwitch v-model="editSticky" />
           </div>
 
           <div class="flex flex-col gap-1 w-48">
-            <label class="text-xs font-medium text-admin-muted">License</label>
-            <LicensePicker v-model="editLicense" size="small" placeholder="Site default" />
+            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelLicense') }}</label>
+            <LicensePicker v-model="editLicense" size="small" :placeholder="t('content.quickEditRow.licenseDefault')" />
           </div>
 
           <div class="flex-1"></div>
@@ -158,18 +161,18 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
             :to="`/editor/${post.space}/${post.category}/${post.slug}`"
             class="text-xs text-admin-accent hover:text-admin-accent no-underline"
           >
-            Open full editor
+            {{ t('content.quickEditRow.openFullEditor') }}
           </router-link>
 
           <button class="btn-secondary" @click="emit('cancel')">
-            Cancel
+            {{ t('content.quickEditRow.cancel') }}
           </button>
           <button
             class="btn-primary"
             :disabled="!canSave"
             @click="handleSave"
           >
-            {{ saving ? 'Saving...' : 'Save' }}
+            {{ saving ? t('content.quickEditRow.saving') : t('content.quickEditRow.save') }}
           </button>
         </div>
       </div>

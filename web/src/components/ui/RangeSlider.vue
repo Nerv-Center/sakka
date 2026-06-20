@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 export interface ReferencePoint {
   label: string
@@ -131,7 +134,7 @@ const refBars = computed(() => {
         v-if="defaultValue !== undefined"
         class="rs-reset"
         :class="isChanged ? 'rs-reset-visible' : 'rs-reset-hidden'"
-        title="Reset to default"
+        :title="t('ui.rangeSlider.resetToDefault')"
         :disabled="disabled"
         @click="reset"
       >&#8634;</button>

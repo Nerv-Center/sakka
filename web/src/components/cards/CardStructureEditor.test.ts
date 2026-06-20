@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import CardStructureEditor from './CardStructureEditor.vue'
 import { CARD_REGIONS, CARD_SOURCES, POST_SOURCES, type CardSlot, type SectionSlot } from '@/api/client'
 import { SOURCE_LABEL, sourceLabel, sourcesForRegion, SECTION_REGION_SOURCES } from './cardFriendly'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // The structure editor is now a visual zone stack: each slot is a clickable
 // zone card; selecting it reveals a row of plain-language source pills. We

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper, config } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 // provideSettingsSave registers an onBeforeRouteLeave guard; there's no router
 // in this unit mount, so stub it to a no-op.

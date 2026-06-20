@@ -31,7 +31,10 @@ export const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
 // workspace (manifest themes). Props in, `update:bgEffect` out — no API calls,
 // no layer logic. The owner decides what to do with the emitted value.
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   bgEffect: BgEffect
@@ -61,33 +64,33 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
 <template>
   <div class="bgfx">
-    <label class="bgfx-label">Background Effect</label>
+    <label class="bgfx-label">{{ t('theme.bgEffectControls.bgEffect') }}</label>
     <select
       :value="bgEffect.effect"
       :disabled="readOnly"
       class="bgfx-select mb-3"
       @change="selectEffect(($event.target as HTMLSelectElement).value)"
     >
-      <option value="none">None</option>
-      <option value="starfield">Starfield</option>
-      <option value="topographic">Topographic</option>
-      <option value="camouflage">Camouflage</option>
-      <option value="lava">Lava Lamp</option>
-      <option value="prism">Prism</option>
-      <option value="mondrian">Mondrian</option>
-      <option value="pappi">Pappi</option>
-      <option value="sky">Sky</option>
+      <option value="none">{{ t('theme.bgEffectControls.effectNone') }}</option>
+      <option value="starfield">{{ t('theme.bgEffectControls.effectStarfield') }}</option>
+      <option value="topographic">{{ t('theme.bgEffectControls.effectTopographic') }}</option>
+      <option value="camouflage">{{ t('theme.bgEffectControls.effectCamouflage') }}</option>
+      <option value="lava">{{ t('theme.bgEffectControls.effectLava') }}</option>
+      <option value="prism">{{ t('theme.bgEffectControls.effectPrism') }}</option>
+      <option value="mondrian">{{ t('theme.bgEffectControls.effectMondrian') }}</option>
+      <option value="pappi">{{ t('theme.bgEffectControls.effectPappi') }}</option>
+      <option value="sky">{{ t('theme.bgEffectControls.effectSky') }}</option>
     </select>
 
     <!-- WebGL warning -->
     <div v-if="needsWebgl && !webglAvailable" class="flex items-center gap-2 px-3 py-2 mb-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-700">
       <div class="i-carbon-warning-alt text-sm shrink-0"></div>
-      <span>WebGL unavailable. This effect requires WebGL — try closing other tabs or restarting the browser.</span>
+      <span>{{ t('theme.bgEffectControls.webglWarning') }}</span>
     </div>
 
     <!-- Starfield options -->
     <template v-if="bgEffect.effect === 'starfield'">
-      <label class="bgfx-sublabel">Drift Direction</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.driftDirection') }}</label>
       <div class="bgfx-segmented mb-3">
         <button
           v-for="dir in ['left', 'right', 'up', 'down', 'none']"
@@ -99,7 +102,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
         >{{ dir }}</button>
       </div>
 
-      <label class="bgfx-sublabel">Speed</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.speed') }}</label>
       <div class="bgfx-segmented mb-3">
         <button
           v-for="sp in ['slow', 'normal', 'fast']"
@@ -114,7 +117,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
       <RangeSlider
         :model-value="(bgEffect.stars as number) ?? 600"
         :min="100" :max="1500" :step="50"
-        label="Star Density"
+        :label="t('theme.bgEffectControls.starDensity')"
         :default-value="600"
         :disabled="readOnly"
         class="mb-3"
@@ -125,17 +128,17 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="(bgEffect.shooting as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, shooting: ($event.target as HTMLInputElement).checked })"
-          > Shooting stars
+          > {{ t('theme.bgEffectControls.shootingStars') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="(bgEffect.parallax as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
-          > Mouse parallax
+          > {{ t('theme.bgEffectControls.mouseParallax') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="(bgEffect.invertColors as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, invertColors: ($event.target as HTMLInputElement).checked })"
-          > Light mode (dark dots)
+          > {{ t('theme.bgEffectControls.lightMode') }}
         </label>
       </div>
     </template>
@@ -143,14 +146,14 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
     <!-- Topographic options -->
     <template v-if="bgEffect.effect === 'topographic'">
       <RangeSlider :model-value="(bgEffect.speed as number) ?? 3" :min="0" :max="10" :step="1"
-        label="Speed" :default-value="3" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.speed')" :default-value="3" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
       />
       <RangeSlider :model-value="(bgEffect.density as number) ?? 20" :min="8" :max="40" :step="1"
-        label="Contour Density" :default-value="20" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.contourDensity')" :default-value="20" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, density: $event })"
       />
-      <label class="bgfx-sublabel">Color Scheme</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.colorScheme') }}</label>
       <div class="bgfx-segmented mb-3">
         <button v-for="cs in ['white', 'green', 'blue', 'amber']" :key="cs" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.colorScheme ?? 'white') === cs ? 'bgfx-seg-active' : ''"
@@ -161,7 +164,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
     <!-- Camouflage options -->
     <template v-if="bgEffect.effect === 'camouflage'">
-      <label class="bgfx-sublabel">Color Scheme <span class="text-admin-muted ml-1">{{ bgEffect.scheme ?? 0 }}</span></label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.colorScheme') }} <span class="text-admin-muted ml-1">{{ bgEffect.scheme ?? 0 }}</span></label>
       <div class="bgfx-segmented mb-3">
         <button v-for="s in [0, 1, 2, 3, 4]" :key="s" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.scheme ?? 0) === s ? 'bgfx-seg-active' : ''"
@@ -173,14 +176,14 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
     <!-- Lava options -->
     <template v-if="bgEffect.effect === 'lava'">
       <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="20" :step="1"
-        label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.speed')" :default-value="5" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
       />
       <RangeSlider :model-value="(bgEffect.chroma as number) ?? 0" :min="0" :max="15" :step="1"
-        label="Chromatic Aberration" :default-value="0" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.chromaticAberration')" :default-value="0" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, chroma: $event })"
       />
-      <label class="bgfx-sublabel">Color Scheme</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.colorScheme') }}</label>
       <div class="bgfx-segmented mb-3">
         <button v-for="s in [0, 1, 2, 3]" :key="s" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.scheme ?? 0) === s ? 'bgfx-seg-active' : ''"
@@ -189,14 +192,14 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
         <button :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.scheme ?? 0) === -1 ? 'bgfx-seg-active' : ''"
           @click="emit('update:bgEffect', { ...bgEffect, scheme: -1 })"
-        >Custom</button>
+        >{{ t('theme.bgEffectControls.custom') }}</button>
       </div>
 
       <!-- Custom color pickers (when scheme === -1) -->
       <template v-if="(bgEffect.scheme as number) === -1">
         <div class="grid grid-cols-3 gap-2 mb-3">
           <div>
-            <label class="bgfx-sublabel">Blob 1</label>
+            <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.blob1') }}</label>
             <div class="flex items-center gap-1.5">
               <input type="color"
                 :value="(bgEffect.customColor1 as string) ?? '#6366f1'"
@@ -208,7 +211,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
             </div>
           </div>
           <div>
-            <label class="bgfx-sublabel">Blob 2</label>
+            <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.blob2') }}</label>
             <div class="flex items-center gap-1.5">
               <input type="color"
                 :value="(bgEffect.customColor2 as string) ?? '#ec4899'"
@@ -220,7 +223,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
             </div>
           </div>
           <div>
-            <label class="bgfx-sublabel">Background</label>
+            <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.blobBg') }}</label>
             <div class="flex items-center gap-1.5">
               <input type="color"
                 :value="(bgEffect.customBg as string) ?? '#0a0a14'"
@@ -238,11 +241,11 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
     <!-- Prism options -->
     <template v-if="bgEffect.effect === 'prism'">
       <RangeSlider :model-value="(bgEffect.glow as number) ?? 8" :min="0" :max="20" :step="1"
-        label="Glow Intensity" :default-value="8" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.glowIntensity')" :default-value="8" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, glow: $event })"
       />
       <RangeSlider :model-value="(bgEffect.beamInterval as number) ?? 4" :min="1" :max="10" :step="0.5"
-        label="Beam Interval" unit="s" :default-value="4" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.beamInterval')" unit="s" :default-value="4" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, beamInterval: $event })"
       />
     </template>
@@ -250,10 +253,10 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
     <!-- Mondrian options -->
     <template v-if="bgEffect.effect === 'mondrian'">
       <RangeSlider :model-value="(bgEffect.speed as number) ?? 5" :min="1" :max="10" :step="1"
-        label="Speed" :default-value="5" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.speed')" :default-value="5" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, speed: $event })"
       />
-      <label class="bgfx-sublabel">Card Style</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.cardStyle') }}</label>
       <div class="bgfx-segmented mb-3">
         <button v-for="cs in ['glass', 'filled']" :key="cs" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.cardStyle ?? 'glass') === cs ? 'bgfx-seg-active' : ''"
@@ -264,7 +267,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
     <!-- Pappi options -->
     <template v-if="bgEffect.effect === 'pappi'">
-      <label class="bgfx-sublabel">Mode</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.mode') }}</label>
       <div class="bgfx-segmented mb-3">
         <button v-for="m in ['dark', 'light']" :key="m" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.mode ?? 'dark') === m ? 'bgfx-seg-active' : ''"
@@ -275,7 +278,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 
     <!-- Sky options -->
     <template v-if="bgEffect.effect === 'sky'">
-      <label class="bgfx-sublabel">Time of Day</label>
+      <label class="bgfx-sublabel">{{ t('theme.bgEffectControls.timeOfDay') }}</label>
       <div class="bgfx-segmented mb-3">
         <button v-for="tod in ['auto', 'day', 'sunset', 'night']" :key="tod" :disabled="readOnly" class="bgfx-seg-btn"
           :class="(bgEffect.timeOfDay ?? 'day') === tod ? 'bgfx-seg-active' : ''"
@@ -284,17 +287,17 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
       </div>
 
       <RangeSlider :model-value="(bgEffect.clouds as number) ?? 18" :min="0" :max="40" :step="1"
-        label="Clouds" :default-value="18" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.clouds')" :default-value="18" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, clouds: $event })"
       />
 
       <RangeSlider :model-value="(bgEffect.windSpeed as number) ?? 0.4" :min="0" :max="2" :step="0.1"
-        label="Wind Speed" :default-value="0.4" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.windSpeed')" :default-value="0.4" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, windSpeed: $event })"
       />
 
       <RangeSlider :model-value="(bgEffect.ships as number) ?? 3" :min="0" :max="8" :step="1"
-        label="Ships" :default-value="3" :disabled="readOnly" class="mb-3"
+        :label="t('theme.bgEffectControls.ships')" :default-value="3" :disabled="readOnly" class="mb-3"
         @update:model-value="emit('update:bgEffect', { ...bgEffect, ships: $event })"
       />
 
@@ -302,22 +305,22 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="((bgEffect.showZeppelins ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showZeppelins: ($event.target as HTMLInputElement).checked })"
-          > Zeppelins
+          > {{ t('theme.bgEffectControls.zeppelins') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="((bgEffect.showGalleons ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, showGalleons: ($event.target as HTMLInputElement).checked })"
-          > Galleons
+          > {{ t('theme.bgEffectControls.galleons') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="((bgEffect.castle ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, castle: ($event.target as HTMLInputElement).checked })"
-          > Castle
+          > {{ t('theme.bgEffectControls.castle') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-admin-fg cursor-pointer">
           <input type="checkbox" :checked="((bgEffect.parallax ?? true) as boolean)" :disabled="readOnly" class="accent-admin-accent"
             @change="emit('update:bgEffect', { ...bgEffect, parallax: ($event.target as HTMLInputElement).checked })"
-          > Mouse parallax
+          > {{ t('theme.bgEffectControls.mouseParallax') }}
         </label>
       </div>
     </template>

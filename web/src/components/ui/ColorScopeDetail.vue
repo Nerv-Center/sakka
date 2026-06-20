@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
 defineProps<{
   groupLabel: string
   colors: { name: string; label: string; value: string }[]
@@ -18,7 +22,7 @@ defineEmits<{
       class="text-xs text-admin-accent hover:text-admin-accent mb-2 flex items-center gap-1 bg-transparent border-none cursor-pointer p-0"
       @click="$emit('back')"
     >
-      <span>&#8249;</span> Colors
+      <span>&#8249;</span> {{ t('ui.colorScopeDetail.backLabel') }}
     </button>
     <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ groupLabel }}</h3>
     <div class="flex flex-col gap-3">

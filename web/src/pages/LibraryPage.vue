@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   listLibModules, updateLibModule, deleteLibModule,
   listBundles, searchPackages, freezeBundle,
@@ -17,6 +18,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import StatCard from '@/components/ui/StatCard.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 // --- State ---
 const tab = ref<'modules' | 'browse'>('modules')
@@ -246,12 +249,12 @@ watch(tab, (v) => {
 })
 
 const categoryOptions = computed(() =>
-  [{ name: 'All categories', slug: '' }, ...packageCategories.value.map(c => ({ name: c, slug: c }))]
+  [{ name: t('pages.libraryPage.allCategories'), slug: '' }, ...packageCategories.value.map(c => ({ name: c, slug: c }))]
 )
 </script>
 
 <template>
-  <PageHeader title="Library" :count="`${modules.length} modules`">
+  <PageHeader :title="t('pages.libraryPage.title')" :count="t('pages.libraryPage.moduleCount', { n: modules.length })">
     <template #actions>
       <button
         v-if="tab === 'modules'"
@@ -259,13 +262,13 @@ const categoryOptions = computed(() =>
         @click="showNewModule = !showNewModule"
       >
         <div class="i-carbon-add text-base"></div>
-        {{ showNewModule ? 'Cancel' : 'New Module' }}
+        {{ showNewModule ? t('pages.libraryPage.cancel') : t('pages.libraryPage.newModule') }}
       </button>
     </template>
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" text="Loading library..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.libraryPage.loading')" />
 
     <template v-else>
       <!-- Tabs -->
@@ -274,12 +277,12 @@ const categoryOptions = computed(() =>
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
           :class="tab === 'modules' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-admin-muted hover:text-admin-fg'"
           @click="tab = 'modules'"
-        >My Modules</button>
+        >{{ t('pages.libraryPage.tabModules') }}</button>
         <button
           class="pb-2 text-sm font-medium border-none border-b-2 transition-colors bg-transparent cursor-pointer outline-none"
           :class="tab === 'browse' ? 'border-b-admin-accent text-admin-accent' : 'border-b-transparent text-admin-muted hover:text-admin-fg'"
           @click="tab = 'browse'"
-        >Browse &amp; Install</button>
+        >{{ t('pages.libraryPage.tabBrowse') }}</button>
       </div>
 
       <!-- ===== MY MODULES TAB ===== -->
@@ -288,19 +291,19 @@ const categoryOptions = computed(() =>
 
         <!-- Stats -->
         <div class="grid grid-cols-2 gap-4 mb-6">
-          <StatCard label="Modules" :value="modules.length" />
-          <StatCard label="Total Exports" :value="totalExports" value-class="text-admin-accent" />
+          <StatCard :label="t('pages.libraryPage.statModules')" :value="modules.length" />
+          <StatCard :label="t('pages.libraryPage.statExports')" :value="totalExports" value-class="text-admin-accent" />
         </div>
 
         <!-- New module form -->
         <div v-if="showNewModule" class="mb-4 p-3 bg-admin-surface rounded-md">
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <label class="block text-xs text-admin-muted mb-0.5">Module name</label>
+              <label class="block text-xs text-admin-muted mb-0.5">{{ t('pages.libraryPage.newModuleLabel') }}</label>
               <input
                 v-model="newModuleName"
                 type="text"
-                placeholder="e.g. callout"
+                :placeholder="t('pages.libraryPage.newModulePlaceholder')"
                 class="input-base"
                 @keydown.enter="handleCreate"
               >
@@ -310,7 +313,7 @@ const categoryOptions = computed(() =>
               :disabled="!newModuleName.trim() || creating"
               @click="handleCreate"
             >
-              Create
+              {{ t('pages.libraryPage.create') }}
             </button>
           </div>
         </div>
@@ -318,7 +321,7 @@ const categoryOptions = computed(() =>
         <!-- Module list -->
         <SectionCard>
           <EmptyState v-if="modules.length === 0" compact>
-            No library modules yet. Create one to share reusable Typst functions across posts.
+            {{ t('pages.libraryPage.empty') }}
           </EmptyState>
           <div v-else class="divide-y divide-admin-border">
             <div
@@ -347,17 +350,17 @@ const categoryOptions = computed(() =>
                     class="text-[10px] px-1.5 py-0.5 rounded bg-admin-surface text-admin-muted"
                   >+{{ m.exports.length - 5 }} more</span>
                 </div>
-                <div v-else class="text-xs text-admin-muted mt-0.5">No exports</div>
+                <div v-else class="text-xs text-admin-muted mt-0.5">{{ t('pages.libraryPage.noExports') }}</div>
               </router-link>
 
               <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-admin-accent-soft text-admin-accent font-medium shrink-0">
-                {{ m.exports.length }} {{ m.exports.length === 1 ? 'export' : 'exports' }}
+                {{ t('pages.libraryPage.exportCount', { n: m.exports.length }) }}
               </span>
 
               <button
                 class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 :disabled="deleting === m.name"
-                title="Delete module"
+                :title="t('pages.libraryPage.deleteModule')"
                 @click.stop="handleDelete(m.name)"
               >
                 <div class="i-carbon-trash-can text-sm"></div>
@@ -371,7 +374,7 @@ const categoryOptions = computed(() =>
           <div class="flex items-start gap-2.5">
             <div class="i-carbon-information text-sm text-admin-accent shrink-0 mt-0.5"></div>
             <div>
-              <div class="text-xs text-admin-muted mb-1">Import in posts:</div>
+              <div class="text-xs text-admin-muted mb-1">{{ t('pages.libraryPage.importHint') }}</div>
               <code class="text-xs bg-admin-surface px-2 py-1 rounded font-mono text-admin-fg">
                 #import "module.typ": function-name
               </code>
@@ -384,15 +387,15 @@ const categoryOptions = computed(() =>
       <div v-if="tab === 'browse'">
         <ErrorBanner v-if="browseError" :message="browseError" @dismiss="browseError = ''" />
 
-        <LoadingPlaceholder v-if="browseLoading && !browseLoaded" text="Loading packages..." spinner />
+        <LoadingPlaceholder v-if="browseLoading && !browseLoaded" :text="t('pages.libraryPage.loadingPackages')" spinner />
 
         <template v-if="browseLoaded">
           <!-- Recommended for Blogs -->
           <section class="mb-8">
             <div class="flex items-center gap-2 mb-4">
               <div class="i-carbon-star-filled text-base text-amber-500"></div>
-              <h2 class="text-sm font-semibold text-admin-fg">Recommended for Blogs</h2>
-              <span class="text-xs text-admin-muted">{{ bundles.length }} curated packages</span>
+              <h2 class="text-sm font-semibold text-admin-fg">{{ t('pages.libraryPage.recommendedTitle') }}</h2>
+              <span class="text-xs text-admin-muted">{{ t('pages.libraryPage.curatedCount', { n: bundles.length }) }}</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <BundleCard
@@ -410,14 +413,14 @@ const categoryOptions = computed(() =>
           <section>
             <div class="flex items-center gap-2 mb-4">
               <div class="i-carbon-earth text-base text-admin-accent"></div>
-              <h2 class="text-sm font-semibold text-admin-fg">Typst Universe</h2>
-              <span class="text-xs text-admin-muted">{{ packageTotal.toLocaleString() }} packages</span>
+              <h2 class="text-sm font-semibold text-admin-fg">{{ t('pages.libraryPage.universeTitle') }}</h2>
+              <span class="text-xs text-admin-muted">{{ t('pages.libraryPage.packageCount', { n: packageTotal.toLocaleString() }) }}</span>
             </div>
 
             <!-- Search + Filter -->
             <FilterBar
               v-model:search="searchQuery"
-              placeholder="Search packages..."
+              :placeholder="t('pages.libraryPage.searchPackages')"
               expandable="never"
               search-class="flex-1 max-w-xs"
               class="mb-4"
@@ -426,14 +429,14 @@ const categoryOptions = computed(() =>
                 <SearchSelect
                   :model-value="categoryFilter"
                   :options="categoryOptions"
-                  placeholder="All categories"
+                  :placeholder="t('pages.libraryPage.allCategories')"
                   @update:model-value="categoryFilter = $event as string"
                 />
               </template>
               <template #actions>
                 <span v-if="browseLoading" class="text-xs text-admin-muted flex items-center gap-1">
                   <div class="i-carbon-renew text-xs animate-spin"></div>
-                  Loading...
+                  {{ t('pages.libraryPage.loadingPackages') }}
                 </span>
               </template>
             </FilterBar>
@@ -441,8 +444,8 @@ const categoryOptions = computed(() =>
             <!-- Results -->
             <div v-if="packages.length === 0 && !browseLoading" class="py-12 text-center">
               <div class="i-carbon-search text-3xl text-admin-muted mx-auto mb-3"></div>
-              <div class="text-sm text-admin-muted">No packages match your search.</div>
-              <div class="text-xs text-admin-muted mt-1">Try a different keyword or category.</div>
+              <div class="text-sm text-admin-muted">{{ t('pages.libraryPage.noPackages') }}</div>
+              <div class="text-xs text-admin-muted mt-1">{{ t('pages.libraryPage.noPackagesHint') }}</div>
             </div>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <PackageCard
@@ -462,17 +465,17 @@ const categoryOptions = computed(() =>
                 @click="prevPage"
               >
                 <div class="i-carbon-chevron-left text-xs"></div>
-                Previous
+                {{ t('pages.libraryPage.previous') }}
               </button>
               <span class="text-xs text-admin-muted px-3">
-                Page {{ packagePage }} of {{ totalPages }}
+                {{ t('pages.libraryPage.pageOf', { page: packagePage, total: totalPages }) }}
               </span>
               <button
                 class="btn-secondary text-xs px-2.5 py-1 flex items-center gap-1"
                 :disabled="packagePage >= totalPages"
                 @click="nextPage"
               >
-                Next
+                {{ t('pages.libraryPage.next') }}
                 <div class="i-carbon-chevron-right text-xs"></div>
               </button>
             </div>

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { listLibModules } from '@/api/client'
 import type { LibModule } from '@/api/types'
 import { useEditorState } from '@/composables/useEditorState'
+
+const { t } = useI18n()
 
 defineProps<{ zone: 'header' | 'panel' }>()
 
@@ -97,12 +100,12 @@ function insertExport(mod: LibModule, exportName: string) {
 
 <template>
   <div class="p-3">
-    <label class="text-xs font-medium text-admin-muted mb-1.5 block">Library</label>
+    <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.libraryBlock.library') }}</label>
 
-    <div v-if="loading" class="text-xs text-admin-muted py-2">Loading...</div>
+    <div v-if="loading" class="text-xs text-admin-muted py-2">{{ t('editor.libraryBlock.loading') }}</div>
     <div v-else-if="modules.length === 0" class="text-xs text-admin-muted py-2">
-      No library modules.
-      <router-link to="/library" class="text-admin-accent hover:text-admin-accent">Create one</router-link>
+      {{ t('editor.libraryBlock.noModules') }}
+      <router-link to="/library" class="text-admin-accent hover:text-admin-accent">{{ t('editor.libraryBlock.createOne') }}</router-link>
     </div>
     <div v-else class="space-y-0.5">
       <div v-for="mod in modules" :key="mod.name">
@@ -122,7 +125,7 @@ function insertExport(mod: LibModule, exportName: string) {
         <!-- Exports list -->
         <div v-if="expanded.has(mod.name)" class="ml-4 space-y-0.5">
           <div v-if="mod.exports.length === 0" class="text-[10px] text-admin-muted px-2 py-1">
-            No exports
+            {{ t('editor.libraryBlock.noExports') }}
           </div>
           <div
             v-for="exp in mod.exports"
@@ -132,7 +135,7 @@ function insertExport(mod: LibModule, exportName: string) {
             <span class="text-xs text-admin-muted flex-1 truncate font-mono">{{ exp }}</span>
             <button
               class="text-[10px] text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity px-1"
-              title="Insert import + usage"
+              :title="t('editor.libraryBlock.insertImport')"
               @click="insertExport(mod, exp)"
             >
               <div class="i-carbon-add text-xs"></div>
@@ -148,7 +151,7 @@ function insertExport(mod: LibModule, exportName: string) {
           class="text-[10px] text-admin-accent hover:text-admin-accent flex items-center gap-1"
         >
           <div class="i-carbon-launch text-xs"></div>
-          Manage modules
+          {{ t('editor.libraryBlock.manageModules') }}
         </router-link>
       </div>
     </div>

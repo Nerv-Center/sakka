@@ -8,12 +8,14 @@
  * infra and lifecycle operations (space_type, git remote, deletion). Plain
  * space-admins do not have that route and must not see the link.
  */
+import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
 import PresentationSection from '@/kanri/settings/PresentationSection.vue'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
+const { t } = useI18n()
 const { isAdmin } = useAuth()
 </script>
 
@@ -32,16 +34,16 @@ const { isAdmin } = useAuth()
           data-testid="space-console-link"
         >
           <span class="i-carbon-launch link-ico"></span>
-          Instance admin: manage infrastructure &amp; lifecycle
+          {{ t('kanri.panels.settingsPanel.consoleLink') }}
         </RouterLink>
       </div>
     </template>
 
     <div v-else class="punt">
-      <div class="crumb">{{ props.space.slug }} <span class="sep">/</span> settings</div>
-      <h2 class="title">Space settings</h2>
+      <div class="crumb">{{ props.space.slug }} <span class="sep">/</span> {{ t('kanri.panels.settingsPanel.crumbSettings') }}</div>
+      <h2 class="title">{{ t('kanri.panels.settingsPanel.spaceSettings') }}</h2>
       <p class="muted" data-testid="kanri-settings-readonly">
-        Settings for this space are managed by a space admin.
+        {{ t('kanri.panels.settingsPanel.readonlyNote') }}
       </p>
     </div>
   </div>

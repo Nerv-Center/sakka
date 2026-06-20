@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
 import { CARD_REGISTRY, getCardsByBase, suggestCard } from 'sakka-cards'
 import type { CardStyleId, CardMeta } from 'sakka-cards'
 import type { BgEffect } from './BackgroundPanel.vue'
+
+const { t } = useI18n()
 
 const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   none: {},
@@ -29,16 +32,16 @@ export interface Preset {
 }
 
 /** Derived from CARD_REGISTRY pairedEffect + a "Clean" fallback */
-const PRESETS: Preset[] = [
-  { name: 'Night Sky', description: 'Starfield + glass card', effect: 'starfield', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #010308, #0c2538)' },
-  { name: 'Topographic', description: 'Contour lines + glass card', effect: 'topographic', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #0a1a0f, #2d5a3e)' },
-  { name: 'Film Grain', description: 'Analog texture + frosted card', effect: 'grain', card: 'glass-frosted', previewBg: '#1c1c1c' },
-  { name: 'Mondrian', description: 'Geometric blocks + solid card', effect: 'mondrian', card: 'solid-mondrian', previewBg: '#f5f0e8' },
-  { name: 'Pappi', description: 'Playful sketch + wobbly card', effect: 'pappi', card: 'sketch-pappi', previewBg: '#1a1625' },
-  { name: 'Prism', description: 'Light beams + rainbow CTA', effect: 'prism', card: 'rounded-prism', previewBg: 'linear-gradient(135deg, #0a0a1a, #1a1a3a)' },
-  { name: 'Lava', description: 'Flowing blobs + rounded card', effect: 'lava', card: 'rounded-lava', previewBg: 'linear-gradient(135deg, #1a0a2e, #2d1b4e)' },
-  { name: 'Clean', description: 'No effect + minimal card', effect: 'none', card: 'glass-minimal', previewBg: '#fafafa' },
-]
+const PRESETS = computed((): Preset[] => [
+  { name: t('theme.bodyPanel.presetNightSky'), description: t('theme.bodyPanel.presetNightSkyDesc'), effect: 'starfield', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #010308, #0c2538)' },
+  { name: t('theme.bodyPanel.presetTopographic'), description: t('theme.bodyPanel.presetTopographicDesc'), effect: 'topographic', card: 'glass-default', previewBg: 'linear-gradient(to bottom, #0a1a0f, #2d5a3e)' },
+  { name: t('theme.bodyPanel.presetFilmGrain'), description: t('theme.bodyPanel.presetFilmGrainDesc'), effect: 'grain', card: 'glass-frosted', previewBg: '#1c1c1c' },
+  { name: t('theme.bodyPanel.presetMondrian'), description: t('theme.bodyPanel.presetMondrianDesc'), effect: 'mondrian', card: 'solid-mondrian', previewBg: '#f5f0e8' },
+  { name: t('theme.bodyPanel.presetPappi'), description: t('theme.bodyPanel.presetPappiDesc'), effect: 'pappi', card: 'sketch-pappi', previewBg: '#1a1625' },
+  { name: t('theme.bodyPanel.presetPrism'), description: t('theme.bodyPanel.presetPrismDesc'), effect: 'prism', card: 'rounded-prism', previewBg: 'linear-gradient(135deg, #0a0a1a, #1a1a3a)' },
+  { name: t('theme.bodyPanel.presetLava'), description: t('theme.bodyPanel.presetLavaDesc'), effect: 'lava', card: 'rounded-lava', previewBg: 'linear-gradient(135deg, #1a0a2e, #2d1b4e)' },
+  { name: t('theme.bodyPanel.presetClean'), description: t('theme.bodyPanel.presetCleanDesc'), effect: 'none', card: 'glass-minimal', previewBg: '#fafafa' },
+])
 
 const props = defineProps<{
   contentBg: string
@@ -67,7 +70,7 @@ const presetMode = ref<'presets' | 'custom'>('presets')
 
 /** Detect if the current effect + card matches a preset */
 const activePreset = computed(() =>
-  PRESETS.find(p => p.effect === (props.bgEffect ?? 'none') && p.card === props.cardStyle) ?? null,
+  PRESETS.value.find(p => p.effect === (props.bgEffect ?? 'none') && p.card === props.cardStyle) ?? null,
 )
 
 /** Suggested card for the current effect */
@@ -142,7 +145,7 @@ function reset() {
   <div class="body-panel">
     <!-- Card + effect pairing (auth pages only) -->
     <div v-if="authMode" class="bp-field">
-      <label class="bp-label">Card + Effect</label>
+      <label class="bp-label">{{ t('theme.bodyPanel.cardEffect') }}</label>
 
       <!-- Presets / Custom toggle -->
       <div class="bp-mode-toggle">
@@ -150,12 +153,12 @@ function reset() {
           class="bp-mode-btn"
           :class="{ 'bp-mode-active': presetMode === 'presets' }"
           @click="presetMode = 'presets'"
-        >Presets</button>
+        >{{ t('theme.bodyPanel.presets') }}</button>
         <button
           class="bp-mode-btn"
           :class="{ 'bp-mode-active': presetMode === 'custom' }"
           @click="presetMode = 'custom'"
-        >Custom</button>
+        >{{ t('theme.bodyPanel.custom') }}</button>
       </div>
 
       <!-- Preset grid -->
@@ -181,25 +184,25 @@ function reset() {
 
       <!-- Custom mode: independent effect + card -->
       <template v-if="presetMode === 'custom'">
-        <label class="bp-sublabel">Background Effect</label>
+        <label class="bp-sublabel">{{ t('theme.bodyPanel.bgEffect') }}</label>
         <select
           :value="bgEffect ?? 'none'"
           :disabled="readOnly"
           class="bp-select"
           @change="emit('update:bgEffect', { effect: ($event.target as HTMLSelectElement).value, ...EFFECT_DEFAULTS[($event.target as HTMLSelectElement).value] ?? {} })"
         >
-          <option value="none">None</option>
-          <option value="starfield">Starfield</option>
-          <option value="topographic">Topographic</option>
-          <option value="camouflage">Camouflage</option>
-          <option value="lava">Lava Lamp</option>
-          <option value="prism">Prism</option>
-          <option value="mondrian">Mondrian</option>
-          <option value="grain">Film Grain</option>
-          <option value="pappi">Pappi</option>
+          <option value="none">{{ t('theme.bodyPanel.effectNone') }}</option>
+          <option value="starfield">{{ t('theme.bodyPanel.effectStarfield') }}</option>
+          <option value="topographic">{{ t('theme.bodyPanel.effectTopographic') }}</option>
+          <option value="camouflage">{{ t('theme.bodyPanel.effectCamouflage') }}</option>
+          <option value="lava">{{ t('theme.bodyPanel.effectLava') }}</option>
+          <option value="prism">{{ t('theme.bodyPanel.effectPrism') }}</option>
+          <option value="mondrian">{{ t('theme.bodyPanel.effectMondrian') }}</option>
+          <option value="grain">{{ t('theme.bodyPanel.effectFilmGrain') }}</option>
+          <option value="pappi">{{ t('theme.bodyPanel.effectPappi') }}</option>
         </select>
 
-        <label class="bp-sublabel">Card Style</label>
+        <label class="bp-sublabel">{{ t('theme.bodyPanel.cardStyle') }}</label>
         <div class="bp-card-grid">
           <button
             v-for="card in CARD_REGISTRY"
@@ -215,7 +218,7 @@ function reset() {
               <span
                 v-if="suggestedCard?.id === card.id"
                 class="bp-suggest-badge"
-              >Paired</span>
+              >{{ t('theme.bodyPanel.paired') }}</span>
             </div>
             <span class="bp-card-base">{{ card.base }}</span>
           </button>
@@ -226,19 +229,18 @@ function reset() {
     <!-- Transparent toggle -->
     <div class="bp-field">
       <div class="bp-label-row">
-        <label class="bp-label">Show Background Through</label>
+        <label class="bp-label">{{ t('theme.bodyPanel.showBgThrough') }}</label>
         <button
           v-if="isChanged"
           class="bp-reset"
-          title="Reset to saved"
+          :title="t('theme.bodyPanel.resetToSaved')"
           @click="reset"
         >
           <div class="i-carbon-undo text-xs"></div>
         </button>
       </div>
       <p class="bp-hint">
-        When on, the content area becomes transparent so the page
-        background (gradient, image, or effect) shows through.
+        {{ t('theme.bodyPanel.bgThroughHint') }}
       </p>
       <label class="bp-toggle">
         <input
@@ -248,7 +250,7 @@ function reset() {
           class="accent-admin-accent"
           @change="toggleTransparent"
         >
-        <span>{{ isTransparent ? 'Transparent' : 'Opaque' }}</span>
+        <span>{{ isTransparent ? t('theme.bodyPanel.transparent') : t('theme.bodyPanel.opaque') }}</span>
       </label>
     </div>
 
@@ -262,13 +264,13 @@ function reset() {
           class="accent-admin-accent"
           @change="toggleRounded"
         >
-        <span>Rounded edges</span>
+        <span>{{ t('theme.bodyPanel.roundedEdges') }}</span>
       </label>
     </div>
 
     <!-- Color picker (only when opaque) -->
     <div v-if="!isTransparent" class="bp-field">
-      <label class="bp-label">Content Background</label>
+      <label class="bp-label">{{ t('theme.bodyPanel.contentBg') }}</label>
       <div class="flex items-center gap-2">
         <button
           class="bp-swatch"

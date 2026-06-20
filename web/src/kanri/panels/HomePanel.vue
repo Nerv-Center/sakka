@@ -8,6 +8,7 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listReadablePosts, listSpaces, getStats } from '@/api/client'
 import type { PostEntry, SpaceInfo, StatsResponse } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
@@ -17,6 +18,7 @@ import NewPostModal from '@/components/ui/NewPostModal.vue'
 const emit = defineEmits<{ openSpace: [slug: string] }>()
 const router = useRouter()
 const { user } = useAuth()
+const { t } = useI18n()
 
 const posts = ref<PostEntry[]>([])
 const spaces = ref<SpaceInfo[]>([])
@@ -43,7 +45,7 @@ const postsBySpace = computed(() => {
 
 const greeting = computed(() => {
   const h = new Date().getHours()
-  const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  const part = h < 12 ? t('kanri.panels.homePanel.goodMorning') : h < 18 ? t('kanri.panels.homePanel.goodAfternoon') : t('kanri.panels.homePanel.goodEvening')
   const name = user.value?.display_name || user.value?.username || ''
   return name ? `${part}, ${name}.` : `${part}.`
 })
@@ -60,13 +62,13 @@ function handleNewPostConfirm(space: string, category: string) {
   <div class="home">
     <div class="home-head">
       <h2 class="greeting">{{ greeting }}</h2>
-      <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> New post</button>
+      <button class="np" @click="showNewPost = true"><span class="i-carbon-add"></span> {{ t('kanri.panels.homePanel.newPost') }}</button>
     </div>
 
     <!-- pointer: your spaces -->
     <section class="spaces-strip">
-      <div class="col-label">Your spaces</div>
-      <div v-if="!spaces.length" class="muted">No spaces yet.</div>
+      <div class="col-label">{{ t('kanri.panels.homePanel.yourSpaces') }}</div>
+      <div v-if="!spaces.length" class="muted">{{ t('kanri.panels.homePanel.noSpaces') }}</div>
       <div v-else class="space-cards">
         <button
           v-for="s in spaces" :key="s.slug"
@@ -76,7 +78,7 @@ function handleNewPostConfirm(space: string, category: string) {
           <span class="sc-glyph">{{ (s.name || s.slug).charAt(0).toUpperCase() }}</span>
           <span class="sc-text">
             <span class="sc-name">{{ s.name }}</span>
-            <span class="sc-sub">{{ postsBySpace[s.slug] || 0 }} posts</span>
+            <span class="sc-sub">{{ t('kanri.panels.homePanel.postCount', { n: postsBySpace[s.slug] || 0 }) }}</span>
           </span>
         </button>
       </div>

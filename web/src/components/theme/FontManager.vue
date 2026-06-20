@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   families: FontFamily[]
@@ -55,7 +58,7 @@ function onDrop(e: DragEvent) {
 }
 
 async function removeFont(filename: string) {
-  if (!confirm(`Delete font file "${filename}"?`)) return
+  if (!confirm(t('theme.fontManager.confirmDelete', { filename }))) return
   error.value = ''
   deleting.value = filename
   try {
@@ -119,10 +122,10 @@ function formatSize(bytes: number): string {
       @drop.prevent="onDrop"
     >
       <label class="cursor-pointer text-xs text-admin-muted hover:text-admin-fg">
-        <span v-if="uploading">Uploading…</span>
+        <span v-if="uploading">{{ t('theme.fontManager.uploading') }}</span>
         <span v-else>
-          Drop font files here or
-          <span class="text-admin-accent underline">browse</span>
+          {{ t('theme.fontManager.dropOrBrowse') }}
+          <span class="text-admin-accent underline">{{ t('theme.fontManager.browse') }}</span>
         </span>
         <input
           type="file"
@@ -133,7 +136,7 @@ function formatSize(bytes: number): string {
           @change="onFileInput"
         >
       </label>
-      <div class="text-[10px] text-admin-muted mt-1">.woff2 only — max 10 MB</div>
+      <div class="text-[10px] text-admin-muted mt-1">{{ t('theme.fontManager.hint') }}</div>
     </div>
 
     <!-- Error -->

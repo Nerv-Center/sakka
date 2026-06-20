@@ -1,8 +1,12 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
-import { mount, enableAutoUnmount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { mount, enableAutoUnmount, config } from '@vue/test-utils'
+import en from '@/i18n/locales/en.json'
 import SettingsPanel from './SettingsPanel.vue'
 import type { SpaceInfo } from '@/api/types'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 enableAutoUnmount(afterEach)
 

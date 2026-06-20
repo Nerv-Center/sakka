@@ -13,7 +13,8 @@
  * space-admin endpoint (updateSpaceSettings) — these fields shape only this
  * space's own look, never infrastructure.
  */
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, onMounted, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { updateSpaceSettings, listRemixesForFile } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -22,13 +23,15 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
+const { t } = useI18n()
+
 // Keep in sync with CARD_ANIMATIONS in engine/crates/sakka-content/src/content/space.rs
-const cardAnimations = [
-  { id: 'drift', label: 'Drift' },
-  { id: 'aurora', label: 'Aurora' },
-  { id: 'shimmer', label: 'Shimmer' },
-  { id: 'mesh', label: 'Mesh' },
-]
+const cardAnimations = computed(() => [
+  { id: 'drift', label: t('kanri.settings.presentationSection.animDrift') },
+  { id: 'aurora', label: t('kanri.settings.presentationSection.animAurora') },
+  { id: 'shimmer', label: t('kanri.settings.presentationSection.animShimmer') },
+  { id: 'mesh', label: t('kanri.settings.presentationSection.animMesh') },
+])
 
 const props = defineProps<{ space: SpaceInfo }>()
 
@@ -61,7 +64,7 @@ watch(cover, async (file) => {
   if (!file) { coverRemixes.value = []; coverRemixId.value = null; return }
   try {
     const r = await listRemixesForFile(file)
-    coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || 'Untitled' }))
+    coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || t('kanri.settings.presentationSection.untitled') }))
   } catch { coverRemixes.value = [] }
 }, { immediate: true })
 
@@ -83,7 +86,7 @@ async function save() {
     savedFlash.value = true
     setTimeout(() => { savedFlash.value = false }, 1800)
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to save presentation settings')
+    error.value = toErrorMessage(e, t('kanri.settings.presentationSection.saveError'))
   } finally {
     saving.value = false
   }
@@ -93,10 +96,10 @@ async function save() {
 <template>
   <div class="presentation" data-testid="kanri-presentation-section">
     <SectionCard>
-      <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Presentation</h3>
+      <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('kanri.settings.presentationSection.heading') }}</h3>
       <div class="space-y-3">
         <div>
-          <label class="text-xs text-admin-muted block mb-1">Cover Image</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.coverImage') }}</label>
           <div v-if="cover" class="space-y-2">
             <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
               <img :src="`/media/${cover}`" :alt="cover" class="w-full h-32 object-cover" />
@@ -106,28 +109,28 @@ async function save() {
               <button
                 class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
                 @click="cover = ''"
-              >Remove</button>
+              >{{ t('kanri.settings.presentationSection.remove') }}</button>
             </div>
           </div>
           <button
             class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
             @click="showCoverPicker = true"
           >
-            {{ cover ? 'Change cover' : 'Choose from media' }}
+            {{ cover ? t('kanri.settings.presentationSection.changeCover') : t('kanri.settings.presentationSection.chooseCover') }}
           </button>
         </div>
 
         <div>
-          <label class="text-xs text-admin-muted block mb-1">Source</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.source') }}</label>
           <select
             v-model="cardSource"
             class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
             data-testid="presentation-card-source"
           >
-            <option value="">Auto — cover photo, else the generated card</option>
-            <option value="og">Identity card — always the generated og:card</option>
-            <option value="video">Video — a looping cover video</option>
-            <option value="animation">Animation — a generated motion identity</option>
+            <option value="">{{ t('kanri.settings.presentationSection.sourceAuto') }}</option>
+            <option value="og">{{ t('kanri.settings.presentationSection.sourceOg') }}</option>
+            <option value="video">{{ t('kanri.settings.presentationSection.sourceVideo') }}</option>
+            <option value="animation">{{ t('kanri.settings.presentationSection.sourceAnimation') }}</option>
           </select>
         </div>
         <div v-if="cardSource === 'animation'" class="fx-gallery" data-testid="presentation-animation-gallery">
@@ -140,57 +143,57 @@ async function save() {
           ><span class="fx-tile-label">{{ fx.label }}</span></button>
         </div>
         <div v-if="cardSource === 'video'">
-          <label class="text-xs text-admin-muted block mb-1">Cover Video (loops; the cover image is its poster)</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.coverVideoLabel') }}</label>
           <div v-if="coverVideo" class="flex items-center justify-between mb-1.5">
             <span class="text-xs text-admin-muted truncate">{{ coverVideo }}</span>
-            <button class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0" @click="coverVideo = ''">Remove</button>
+            <button class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0" @click="coverVideo = ''">{{ t('kanri.settings.presentationSection.remove') }}</button>
           </div>
           <button
             class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
             @click="showVideoPicker = true"
           >
-            {{ coverVideo ? 'Change video' : 'Choose video from media' }}
+            {{ coverVideo ? t('kanri.settings.presentationSection.changeVideo') : t('kanri.settings.presentationSection.chooseVideo') }}
           </button>
         </div>
 
         <div>
-          <label class="text-xs text-admin-muted block mb-1">Kicker label (optional)</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.kickerLabel') }}</label>
           <input
             v-model="cardLabel"
             type="text"
             maxlength="40"
-            placeholder="e.g. Chapter 1 — empty hides the kicker"
+            :placeholder="t('kanri.settings.presentationSection.kickerPlaceholder')"
             class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
             data-testid="presentation-card-label"
           >
         </div>
         <div>
-          <label class="text-xs text-admin-muted block mb-1">Accent color (optional)</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.accentColor') }}</label>
           <ColorSeedInput v-model="accentColor" data-testid="presentation-accent" />
-          <p class="text-[10px] text-admin-muted mt-1">Empty inherits the theme accent.</p>
+          <p class="text-[10px] text-admin-muted mt-1">{{ t('kanri.settings.presentationSection.accentHint') }}</p>
         </div>
 
         <div v-if="cover">
-          <label class="text-xs text-admin-muted block mb-1">Focal Point Remix</label>
+          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.focalPoint') }}</label>
           <div class="flex items-center gap-2">
             <select
               v-model.number="coverRemixId"
               class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
             >
-              <option :value="null">None (center)</option>
+              <option :value="null">{{ t('kanri.settings.presentationSection.remixNone') }}</option>
               <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
             </select>
             <router-link
               :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
               class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
-            >Edit</router-link>
+            >{{ t('kanri.settings.presentationSection.edit') }}</router-link>
           </div>
           <p v-if="coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
-            No remixes yet —
+            {{ t('kanri.settings.presentationSection.noRemixes') }}
             <router-link
               :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
               class="text-admin-accent hover:text-admin-accent"
-            >create one</router-link>
+            >{{ t('kanri.settings.presentationSection.createOne') }}</router-link>
           </p>
         </div>
 
@@ -201,9 +204,9 @@ async function save() {
             data-testid="presentation-save"
             @click="save"
           >
-            {{ saving ? 'Saving…' : 'Save presentation' }}
+            {{ saving ? t('kanri.settings.presentationSection.saving') : t('kanri.settings.presentationSection.savePresentation') }}
           </button>
-          <span v-if="savedFlash" class="text-xs text-green-600">Saved.</span>
+          <span v-if="savedFlash" class="text-xs text-green-600">{{ t('kanri.settings.presentationSection.saved') }}</span>
           <span v-if="error" class="text-xs text-red-500">{{ error }}</span>
         </div>
       </div>

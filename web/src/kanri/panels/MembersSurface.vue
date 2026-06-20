@@ -18,6 +18,7 @@
  * this space's space-admin) — the same gate the nav uses to show this tab.
  */
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import UsersPage from '@/pages/UsersPage.vue'
 import {
   listSpaceMembers, inviteSpaceMember, setSpacePermission, deleteSpacePermission,
@@ -32,6 +33,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{ scope: SpaceInfo | null }>()
+const { t } = useI18n()
 
 // The four per-space roles, low → high. Same list the backend validates.
 const ROLES = ['reader', 'author', 'editor', 'space-admin'] as const
@@ -49,14 +51,14 @@ async function load() {
   try {
     members.value = await listSpaceMembers(props.scope.slug)
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to load members')
+    error.value = toErrorMessage(e, t('kanri.panels.membersSurface.loadError'))
   }
 }
 onMounted(load)
 
 const columns: ColumnDef[] = [
-  { key: 'username', label: 'Member', sortable: true },
-  { key: 'role', label: 'Role', sortable: true },
+  { key: 'username', label: t('kanri.panels.membersSurface.columnMember'), sortable: true },
+  { key: 'role', label: t('kanri.panels.membersSurface.columnRole'), sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
 
@@ -85,7 +87,7 @@ async function changeRole(m: SpaceMember, newRole: string) {
     const idx = members.value.findIndex(x => x.user_id === m.user_id)
     if (idx !== -1) members.value[idx] = { ...members.value[idx]!, role: updated.role }
   } catch (e) {
-    error.value = toErrorMessage(e, `Couldn't update ${m.username}'s role`)
+    error.value = toErrorMessage(e, t('kanri.panels.membersSurface.roleUpdateError', { username: m.username }))
   }
 }
 
@@ -96,7 +98,7 @@ async function remove(m: SpaceMember) {
     await deleteSpacePermission(props.scope.slug, m.user_id)
     members.value = members.value.filter(x => x.user_id !== m.user_id)
   } catch (e) {
-    error.value = toErrorMessage(e, `Couldn't remove ${m.username}`)
+    error.value = toErrorMessage(e, t('kanri.panels.membersSurface.removeError', { username: m.username }))
   }
 }
 
@@ -109,7 +111,7 @@ async function invite() {
     members.value = await inviteSpaceMember(props.scope.slug, name, inviteRole.value)
     inviteUsername.value = ''
   } catch (e) {
-    error.value = toErrorMessage(e, `Couldn't add "${name}"`)
+    error.value = toErrorMessage(e, t('kanri.panels.membersSurface.inviteError', { name }))
   }
 }
 </script>
@@ -121,15 +123,15 @@ async function invite() {
   <!-- Space scope: the per-space membership roster. -->
   <div v-else class="members">
     <div class="members-head">
-      <h2 class="members-title" data-testid="members-title">Members</h2>
-      <p class="members-sub">{{ scope.name }} · {{ members.length }} {{ members.length === 1 ? 'member' : 'members' }}</p>
+      <h2 class="members-title" data-testid="members-title">{{ t('kanri.panels.membersSurface.title') }}</h2>
+      <p class="members-sub">{{ scope.name }} · {{ members.length }} {{ members.length === 1 ? t('kanri.panels.membersSurface.member') : t('kanri.panels.membersSurface.members') }}</p>
     </div>
 
     <div class="invite-row">
       <input
         v-model="inviteUsername"
         type="text"
-        placeholder="Invite by username…"
+        :placeholder="t('kanri.panels.membersSurface.invitePlaceholder')"
         data-testid="invite-username"
         class="invite-input"
         @keydown.enter.prevent="invite"
@@ -142,13 +144,10 @@ async function invite() {
         data-testid="invite-add"
         :disabled="!inviteUsername.trim()"
         @click="invite"
-      ><span class="i-carbon-add"></span> Add</button>
+      ><span class="i-carbon-add"></span> {{ t('kanri.panels.membersSurface.addButton') }}</button>
     </div>
 
-    <p class="invite-note">
-      Members are added by exact username — a space-admin can't browse the full
-      user list. Your own membership isn't shown here.
-    </p>
+    <p class="invite-note">{{ t('kanri.panels.membersSurface.inviteNote') }}</p>
 
     <div v-if="error" data-testid="members-error">
       <ErrorBanner :message="error" :dismissible="false" />
@@ -188,9 +187,9 @@ async function invite() {
               <button
                 class="text-admin-muted hover:text-red-500 text-xs"
                 :data-testid="`remove-${row.user_id}`"
-                :aria-label="`Remove ${row.username}`"
+                :aria-label="t('kanri.panels.membersSurface.removeAriaLabel', { username: row.username })"
                 @click="remove(row)"
-              >Remove</button>
+              >{{ t('kanri.panels.membersSurface.removeButton') }}</button>
             </div>
           </td>
         </template>
@@ -213,12 +212,12 @@ async function invite() {
               class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer"
               :data-testid="`remove-${row.user_id}`"
               @click="remove(row)"
-            >Remove</button>
+            >{{ t('kanri.panels.membersSurface.removeButton') }}</button>
           </div>
         </template>
 
         <template #empty>
-          <EmptyState icon="i-carbon-user-multiple">No other members yet.</EmptyState>
+          <EmptyState icon="i-carbon-user-multiple">{{ t('kanri.panels.membersSurface.noMembers') }}</EmptyState>
         </template>
       </DataTable>
     </div>

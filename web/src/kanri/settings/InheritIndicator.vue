@@ -14,10 +14,13 @@
  *   - Reset / switch off      → emits '' (empty string = inherit)
  */
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { SettingDescriptor } from './settings-registry'
 import { isOverridden } from './settings-registry'
 import SettingControl from './SettingControl.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   descriptor: SettingDescriptor
@@ -62,11 +65,11 @@ function reset() {
 
       <span v-if="!overriding" data-testid="inherit-line" class="inherit-inherited">
         <span class="i-carbon-arrow-down-right inherit-ico"></span>
-        Inherited · {{ instanceDefault || '(default)' }}
+        {{ t('kanri.settings.inheritIndicator.inherited', { val: instanceDefault || t('kanri.settings.inheritIndicator.default') }) }}
       </span>
       <span v-else data-testid="inherit-default" class="inherit-default-note">
-        Default: {{ instanceDefault || '(default)' }}
-        <button data-testid="inherit-reset" class="inherit-reset" @click="reset">Reset</button>
+        {{ t('kanri.settings.inheritIndicator.defaultValue', { val: instanceDefault || t('kanri.settings.inheritIndicator.default') }) }}
+        <button data-testid="inherit-reset" class="inherit-reset" @click="reset">{{ t('kanri.settings.inheritIndicator.reset') }}</button>
       </span>
 
       <ToggleSwitch

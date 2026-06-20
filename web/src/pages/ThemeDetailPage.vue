@@ -5,6 +5,7 @@
 // editor is the tool opened from a row's Edit (deep-linked with ?scope=).
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
   setThemeAssignment, deleteTheme, exportTheme, createTheme,
@@ -19,6 +20,7 @@ import { toErrorMessage } from '@/utils/error'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const slug = computed(() => String(route.params.slug || ''))
 const isBuiltin = computed(() => slug.value === 'vanilla-base')
 
@@ -195,12 +197,12 @@ async function doDelete() {
 
 <template>
   <div class="flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" text="Loading theme..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.themeDetailPage.loading')" />
 
     <template v-else>
       <!-- Breadcrumb -->
       <nav class="crumb">
-        <router-link to="/admin/themes">Themes</router-link>
+        <router-link to="/admin/themes">{{ t('pages.themeDetailPage.breadcrumbThemes') }}</router-link>
         <span class="sep">›</span>
         <span class="here">{{ slug }}</span>
       </nav>
@@ -223,16 +225,16 @@ async function doDelete() {
         <div class="ident-main">
           <div class="ident-name">
             {{ slug }}
-            <span v-if="isTokenTheme" class="badge token">Token theme</span>
-            <span v-if="isBuiltin" class="badge builtin">Built-in</span>
-            <span v-if="isDefault" class="badge default">Default</span>
+            <span v-if="isTokenTheme" class="badge token">{{ t('pages.themeDetailPage.badgeToken') }}</span>
+            <span v-if="isBuiltin" class="badge builtin">{{ t('pages.themeDetailPage.badgeBuiltin') }}</span>
+            <span v-if="isDefault" class="badge default">{{ t('pages.themeDetailPage.badgeDefault') }}</span>
           </div>
           <div class="ident-sub">
-            <template v-if="inheritsFrom">Inherits <span class="mono">{{ inheritsFrom }}</span> · </template>
-            applied to {{ spaceCount }} {{ spaceCount === 1 ? 'space' : 'spaces' }}
+            <template v-if="inheritsFrom">{{ t('pages.themeDetailPage.inherits') }} <span class="mono">{{ inheritsFrom }}</span> · </template>
+            {{ t('pages.themeDetailPage.appliedTo', { n: spaceCount }) }}
           </div>
           <div v-if="palette.length" class="palette">
-            <span class="lab">Palette</span>
+            <span class="lab">{{ t('pages.themeDetailPage.palette') }}</span>
             <span v-for="(c, i) in palette" :key="i" class="sw" :style="{ background: c }"></span>
           </div>
           <!-- Workspace tools: the theme's sub-editors. These routes existed but
@@ -240,19 +242,19 @@ async function doDelete() {
                folded into the per-theme workspace. -->
           <div class="tools">
             <router-link :to="`/admin/themes/${slug}/components`" class="tool" data-testid="theme-tool-components">
-              <div class="i-carbon-tile"></div> Components
+              <div class="i-carbon-tile"></div> {{ t('pages.themeDetailPage.toolComponents') }}
             </router-link>
             <router-link :to="`/admin/themes/${slug}/portal`" class="tool" data-testid="theme-tool-portal">
-              <div class="i-carbon-home"></div> Portal &amp; branding
+              <div class="i-carbon-home"></div> {{ t('pages.themeDetailPage.toolPortal') }}
             </router-link>
           </div>
         </div>
 
         <div class="ident-actions">
-          <button v-if="!isDefault" class="ibtn" title="Make default" @click="makeDefault"><div class="i-carbon-star"></div></button>
-          <button class="ibtn" title="Duplicate" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
-          <button class="ibtn" title="Export" @click="doExport"><div class="i-carbon-download"></div></button>
-          <button v-if="!isBuiltin" class="ibtn danger" title="Delete" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
+          <button v-if="!isDefault" class="ibtn" :title="t('pages.themeDetailPage.actionMakeDefault')" @click="makeDefault"><div class="i-carbon-star"></div></button>
+          <button class="ibtn" :title="t('pages.themeDetailPage.actionDuplicate')" :disabled="busy === 'duplicate'" @click="duplicate"><div class="i-carbon-copy"></div></button>
+          <button class="ibtn" :title="t('pages.themeDetailPage.actionExport')" @click="doExport"><div class="i-carbon-download"></div></button>
+          <button v-if="!isBuiltin" class="ibtn danger" :title="t('pages.themeDetailPage.actionDelete')" :disabled="busy === 'delete'" @click="doDelete"><div class="i-carbon-trash-can"></div></button>
         </div>
       </div>
 
@@ -260,20 +262,20 @@ async function doDelete() {
       <div v-if="chromeOverrideCount > 0" class="panel chrome-panel" data-testid="chrome-overrides">
         <div class="chrome-head">
           <span class="chrome-count">{{ chromeOverrideCount }}</span>
-          chrome {{ chromeOverrideCount === 1 ? 'override hides' : 'overrides hide' }} this theme's defaults
+          {{ t('pages.themeDetailPage.chromeOverrides', { n: chromeOverrideCount }) }}
         </div>
         <div v-for="c in chromeOverrides" :key="c.name" class="chrome-row">
           <router-link :to="`/admin/themes/${slug}/components/${c.name}`" class="chrome-name">{{ c.label }}</router-link>
           <span class="chrome-keys">{{ c.keys.join(', ') }}</span>
-          <button class="ghost" :disabled="busy === `chrome-${c.name}`" @click="resetChrome(c.name, c.keys)">Reset</button>
+          <button class="ghost" :disabled="busy === `chrome-${c.name}`" @click="resetChrome(c.name, c.keys)">{{ t('pages.themeDetailPage.reset') }}</button>
         </div>
       </div>
 
       <!-- Applied to -->
       <div v-if="data" class="panel">
         <div class="sec-head">
-          <div class="sec-title">Applied to <span class="hint">— every surface that renders with this theme, and how each is tuned</span></div>
-          <button class="assign-btn" @click="showAssign = true"><div class="i-carbon-add text-sm"></div> Assign to a space / homepage</button>
+          <div class="sec-title">{{ t('pages.themeDetailPage.appliedToSection') }} <span class="hint">{{ t('pages.themeDetailPage.appliedToHint') }}</span></div>
+          <button class="assign-btn" @click="showAssign = true"><div class="i-carbon-add text-sm"></div> {{ t('pages.themeDetailPage.assignBtn') }}</button>
         </div>
 
         <div
@@ -287,7 +289,7 @@ async function doDelete() {
             <div>
               <div class="row-nm">{{ s.name }}</div>
               <div class="row-sub">
-                <template v-if="s.scope === 'default'">base for every use · </template>
+                <template v-if="s.scope === 'default'">{{ t('pages.themeDetailPage.baseForEvery') }} · </template>
                 <span class="pill mono">{{ s.scope }}</span>
               </div>
             </div>
@@ -304,20 +306,20 @@ async function doDelete() {
                 </template>
               </span>
             </template>
-            <span v-else class="inherits"><span class="ar2">↳</span> {{ s.scope === 'default' ? 'No global overrides' : 'Inherits the theme defaults' }}</span>
+            <span v-else class="inherits"><span class="ar2">↳</span> {{ s.scope === 'default' ? t('pages.themeDetailPage.noGlobalOverrides') : t('pages.themeDetailPage.inheritsDefaults') }}</span>
           </div>
           <div class="row-actions">
             <span class="count" :class="{ zero: !deviations(s).length }">{{ deviations(s).length }}</span>
-            <button v-if="deviations(s).length" class="ghost" :disabled="busy === s.scope" @click="resetScope(s)">Reset</button>
-            <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> Edit</button>
+            <button v-if="deviations(s).length" class="ghost" :disabled="busy === s.scope" @click="resetScope(s)">{{ t('pages.themeDetailPage.reset') }}</button>
+            <button class="edit" @click="edit(s.scope)"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.edit') }}</button>
           </div>
         </div>
       </div>
 
       <!-- Non-token (file) theme: no per-scope token customization -->
       <div v-else class="panel filenote">
-        <p>This theme is edited as files (it doesn't expose token customization). Open the editor to change its stylesheet and templates.</p>
-        <button class="edit" @click="edit('default')"><div class="i-carbon-edit text-sm"></div> Open editor</button>
+        <p>{{ t('pages.themeDetailPage.fileThemeNote') }}</p>
+        <button class="edit" @click="edit('default')"><div class="i-carbon-edit text-sm"></div> {{ t('pages.themeDetailPage.openEditor') }}</button>
       </div>
     </template>
 

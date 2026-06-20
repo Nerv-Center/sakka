@@ -6,6 +6,7 @@
  * endpoint returns `[key, mode][]` tuples; the gallery only needs the keys.
  */
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getHeroStyles } from '@/api/client'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
   theme: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
+const { t } = useI18n()
 
 const styles = ref<string[]>([])
 
@@ -53,7 +55,7 @@ function previewSrc(key: string) {
             tabindex="-1"
             scrolling="no"
             sandbox="allow-same-origin"
-            :title="key + ' hero style preview'"
+            :title="t('components.heroStyleGallery.previewTitle', { key })"
           ></iframe>
         </span>
         <span class="ssg-label">
@@ -62,7 +64,7 @@ function previewSrc(key: string) {
         </span>
       </button>
     </div>
-    <p v-if="!styles.length" class="ssg-empty">No hero styles in this theme's catalog.</p>
+    <p v-if="!styles.length" class="ssg-empty">{{ t('components.heroStyleGallery.empty') }}</p>
   </div>
 </template>
 

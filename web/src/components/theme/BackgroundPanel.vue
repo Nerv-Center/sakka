@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
@@ -9,6 +10,8 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
+
+const { t } = useI18n()
 
 // Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
 // resolving BgEffect and BgMode from BackgroundPanel after the effect controls were split out.
@@ -237,17 +240,17 @@ const bgOpacityNum = computed(() => {
   return isNaN(v) ? 1 : v
 })
 
-const ALL_MODES: { key: BgMode; label: string; icon: string }[] = [
-  { key: 'solid', label: 'Solid', icon: 'i-carbon-color-palette' },
-  { key: 'gradient', label: 'Gradient', icon: 'i-carbon-gradient' },
-  { key: 'image', label: 'Image', icon: 'i-carbon-image' },
-  { key: 'effect', label: 'Effect', icon: 'i-sakka-effects' },
-]
+const ALL_MODES = computed((): { key: BgMode; label: string; icon: string }[] => [
+  { key: 'solid', label: t('theme.backgroundPanel.modeSolid'), icon: 'i-carbon-color-palette' },
+  { key: 'gradient', label: t('theme.backgroundPanel.modeGradient'), icon: 'i-carbon-gradient' },
+  { key: 'image', label: t('theme.backgroundPanel.modeImage'), icon: 'i-carbon-image' },
+  { key: 'effect', label: t('theme.backgroundPanel.modeEffect'), icon: 'i-sakka-effects' },
+])
 
 // Token mode exposes only the effect; the colour/gradient/image modes write
 // file-level CSS vars a token theme has no stylesheet for.
 const MODES = computed(() =>
-  props.tokenMode ? ALL_MODES.filter(m => m.key === 'effect') : ALL_MODES,
+  props.tokenMode ? ALL_MODES.value.filter(m => m.key === 'effect') : ALL_MODES.value,
 )
 </script>
 
@@ -258,11 +261,11 @@ const MODES = computed(() =>
       <button
         class="bg-toolbar-btn"
         :class="{ 'bg-toolbar-active': layerMode }"
-        :title="layerMode ? 'Layer mode: backgrounds stack' : 'Single mode: one at a time'"
+        :title="layerMode ? t('theme.backgroundPanel.layerModeTitle') : t('theme.backgroundPanel.singleModeTitle')"
         @click="layerMode = !layerMode"
       >
         <div class="i-carbon-layers" style="font-size:11px;"></div>
-        <span>{{ layerMode ? 'Layer' : 'Single' }}</span>
+        <span>{{ layerMode ? t('theme.backgroundPanel.layerMode') : t('theme.backgroundPanel.singleMode') }}</span>
       </button>
     </div>
 
@@ -278,7 +281,7 @@ const MODES = computed(() =>
       >
         <div class="bg-mode-icon-wrap">
           <div :class="m.icon" class="text-sm"></div>
-          <span v-if="liveModes.has(m.key)" class="bg-mode-live" title="Active"></span>
+          <span v-if="liveModes.has(m.key)" class="bg-mode-live" :title="t('theme.backgroundPanel.active')"></span>
         </div>
         <span>{{ m.label }}</span>
       </button>
@@ -286,7 +289,7 @@ const MODES = computed(() =>
 
     <!-- Solid color -->
     <div v-if="activeMode === 'solid'" class="bg-section">
-      <label class="bg-label">Background Color</label>
+      <label class="bg-label">{{ t('theme.backgroundPanel.bgColor') }}</label>
       <div class="flex items-center gap-2">
         <button
           class="w-8 h-8 rounded-md border border-admin-border p-0 shrink-0"
@@ -304,7 +307,7 @@ const MODES = computed(() =>
         <button
           v-if="originalBgColor && bgColor !== originalBgColor"
           class="bg-reset"
-          title="Reset to saved"
+          :title="t('theme.backgroundPanel.resetToSaved')"
           @click="emit('update:bgColor', originalBgColor)"
         >
           <div class="i-carbon-undo text-xs"></div>
@@ -320,7 +323,7 @@ const MODES = computed(() =>
 
     <!-- Gradient -->
     <div v-if="activeMode === 'gradient'" class="bg-section">
-      <label class="bg-label">Presets</label>
+      <label class="bg-label">{{ t('theme.backgroundPanel.presets') }}</label>
       <div class="grid grid-cols-4 gap-1.5 mb-3">
         <button
           v-for="preset in CSS_BG_PRESETS"
@@ -333,7 +336,7 @@ const MODES = computed(() =>
         ></button>
       </div>
 
-      <label class="bg-label">Custom Gradient</label>
+      <label class="bg-label">{{ t('theme.backgroundPanel.customGradient') }}</label>
       <GradientEditor
         v-model:stops="gradientStops"
         v-model:direction="gradientDirection"
@@ -346,37 +349,37 @@ const MODES = computed(() =>
         class="bg-btn bg-btn-muted mt-2 text-xs"
         :disabled="!canClear('gradient')"
         @click="clearGradient"
-      >Clear gradient</button>
+      >{{ t('theme.backgroundPanel.clearGradient') }}</button>
     </div>
 
     <!-- Image / Wallpaper -->
     <div v-if="activeMode === 'image'" class="bg-section">
-      <label class="bg-label">Background Image</label>
+      <label class="bg-label">{{ t('theme.backgroundPanel.bgImage') }}</label>
       <div v-if="wallpaperUrl" class="bg-image-preview">
-        <img :src="wallpaperUrl" class="bg-image-thumb" alt="Background">
+        <img :src="wallpaperUrl" class="bg-image-thumb" :alt="t('theme.backgroundPanel.bgImageAlt')">
       </div>
       <div v-else class="bg-image-empty">
         <div class="i-carbon-image text-lg text-admin-muted"></div>
-        <span class="text-xs text-admin-muted">No image selected</span>
+        <span class="text-xs text-admin-muted">{{ t('theme.backgroundPanel.noImageSelected') }}</span>
       </div>
       <div class="flex gap-2 mt-2 mb-3">
         <button
           v-if="!readOnly"
           class="bg-btn"
           @click="showMediaPicker = true"
-        >Browse</button>
+        >{{ t('theme.backgroundPanel.browse') }}</button>
         <button
           v-if="!readOnly && bgImage !== 'none'"
           class="bg-btn bg-btn-muted"
           :disabled="!canClear('image')"
           @click="clearImage"
-        >Clear</button>
+        >{{ t('theme.backgroundPanel.clear') }}</button>
       </div>
 
       <!-- Controls only shown when an image is set -->
       <template v-if="hasImage">
         <!-- Size -->
-        <label class="bg-sublabel">Size</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.size') }}</label>
         <div class="bg-segmented mb-3">
           <button
             v-for="s in ['cover', 'contain', 'auto', 'custom']"
@@ -389,7 +392,7 @@ const MODES = computed(() =>
         </div>
 
         <!-- Position (9-point grid) -->
-        <label class="bg-sublabel">Position</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.position') }}</label>
         <div class="bg-pos-row mb-3">
           <div class="bg-pos-grid">
             <button
@@ -406,10 +409,10 @@ const MODES = computed(() =>
         </div>
 
         <!-- Repeat -->
-        <label class="bg-sublabel">Repeat</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.repeat') }}</label>
         <div class="bg-segmented mb-3">
           <button
-            v-for="r in [{ v: 'no-repeat', l: 'None' }, { v: 'repeat', l: 'Repeat' }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
+            v-for="r in [{ v: 'no-repeat', l: t('theme.backgroundPanel.repeatNone') }, { v: 'repeat', l: t('theme.backgroundPanel.repeatAll') }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
             :key="r.v"
             :disabled="readOnly"
             class="bg-seg-btn"
@@ -419,7 +422,7 @@ const MODES = computed(() =>
         </div>
 
         <!-- Attachment -->
-        <label class="bg-sublabel">Attachment</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.attachment') }}</label>
         <div class="bg-segmented mb-3">
           <button
             v-for="a in ['scroll', 'fixed']"
@@ -435,7 +438,7 @@ const MODES = computed(() =>
         <RangeSlider
           :model-value="bgOpacityNum"
           :min="0" :max="1" :step="0.05"
-          label="Opacity" unit=""
+          :label="t('theme.backgroundPanel.opacity')" unit=""
           :default-value="1"
           :snaps="[0, 0.25, 0.5, 0.75, 1]"
           :disabled="readOnly"
@@ -444,7 +447,7 @@ const MODES = computed(() =>
         />
 
         <!-- Blend mode -->
-        <label class="bg-sublabel">Blend Mode</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.blendMode') }}</label>
         <select
           :value="bgBlend"
           :disabled="readOnly"
@@ -455,24 +458,24 @@ const MODES = computed(() =>
         </select>
 
         <!-- Film filter -->
-        <label class="bg-sublabel">Film Filter</label>
+        <label class="bg-sublabel">{{ t('theme.backgroundPanel.filmFilter') }}</label>
         <select
           :value="activeFilmMode"
           :disabled="readOnly"
           class="bg-select mb-3"
           @change="handleFilmChange(($event.target as HTMLSelectElement).value)"
         >
-          <option value="none">None</option>
-          <option value="bw">Black & White</option>
-          <option value="desaturated">Desaturated</option>
-          <option value="warm">Warm Tone</option>
-          <option value="cool">Cool Tone</option>
-          <option value="faded">Faded</option>
+          <option value="none">{{ t('theme.backgroundPanel.filmNone') }}</option>
+          <option value="bw">{{ t('theme.backgroundPanel.filmBw') }}</option>
+          <option value="desaturated">{{ t('theme.backgroundPanel.filmDesaturated') }}</option>
+          <option value="warm">{{ t('theme.backgroundPanel.filmWarm') }}</option>
+          <option value="cool">{{ t('theme.backgroundPanel.filmCool') }}</option>
+          <option value="faded">{{ t('theme.backgroundPanel.filmFaded') }}</option>
         </select>
 
         <!-- Crush blacks -->
         <RangeSlider :model-value="bgCrush" :min="0" :max="80" :step="5"
-          label="Crush Blacks" :default-value="0" :disabled="readOnly" class="mb-3"
+          :label="t('theme.backgroundPanel.crushBlacks')" :default-value="0" :disabled="readOnly" class="mb-3"
           @update:model-value="handleCrushChange($event)"
         />
       </template>
@@ -491,7 +494,7 @@ const MODES = computed(() =>
         class="bg-btn bg-btn-muted mt-2 text-xs"
         :disabled="!canClear('effect')"
         @click="clearEffect"
-      >Clear effect</button>
+      >{{ t('theme.backgroundPanel.clearEffect') }}</button>
     </div>
 
     <!-- Media picker modal -->

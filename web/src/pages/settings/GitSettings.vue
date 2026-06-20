@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   getGitStatus, getGitConfig, updateGitConfig, syncToRemote,
   listGitRemotes, createGitRemote, updateGitRemote, deleteGitRemote,
@@ -15,6 +16,8 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const status = ref<GitStatus | null>(null)
 const config = ref<GitConfigResponse | null>(null)
@@ -107,8 +110,8 @@ async function saveEditRemote() {
 
 async function handleDeleteRemote(codename: string, assignedSpaces: number) {
   const msg = assignedSpaces > 0
-    ? `Delete "${codename}"? ${assignedSpaces} space(s) will become local-only.`
-    : `Delete "${codename}"?`
+    ? t('settings.gitSettings.remotes.deleteConfirmSpaces', { codename, count: assignedSpaces })
+    : t('settings.gitSettings.remotes.deleteConfirm', { codename })
   if (!confirm(msg)) return
 
   try {
@@ -154,10 +157,10 @@ const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
 
-const authOptions = [
-  { name: 'None', slug: 'none' },
-  { name: 'Personal Access Token', slug: 'token' },
-]
+const authOptions = computed(() => [
+  { name: t('settings.gitSettings.auth.none'), slug: 'none' },
+  { name: t('settings.gitSettings.auth.token'), slug: 'token' },
+])
 
 const { loading } = usePageLoad(loadConfig, error)
 
@@ -197,14 +200,14 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading version settings..." />
+  <LoadingPlaceholder v-if="loading" :text="t('settings.gitSettings.loadingSettings')" />
 
   <template v-else>
     <div class="max-w-xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Version History -->
-      <SectionCard title="Version History">
+      <SectionCard :title="t('settings.gitSettings.versionHistory.title')">
         <div class="space-y-3.5">
           <label class="flex items-center gap-3 cursor-pointer">
             <input
@@ -213,44 +216,44 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
               class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
             >
             <div>
-              <span class="text-sm text-admin-fg">Automatically save versions when content changes</span>
-              <p class="text-xs text-admin-muted mt-0.5">Every time you create, edit, or delete content, a version snapshot is saved</p>
+              <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
+              <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
             </div>
           </label>
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-admin-muted"></span>
-            <span v-if="status.initialized">{{ status.total_versions }} version{{ status.total_versions === 1 ? '' : 's' }} saved</span>
-            <span v-else>Not initialized</span>
+            <span v-if="status.initialized">{{ status.total_versions }} {{ status.total_versions === 1 ? t('settings.gitSettings.versionHistory.version') : t('settings.gitSettings.versionHistory.versions') }} {{ t('settings.gitSettings.versionHistory.saved') }}</span>
+            <span v-else>{{ t('settings.gitSettings.versionHistory.notInitialized') }}</span>
           </div>
         </div>
       </SectionCard>
 
       <!-- Content Remotes -->
-      <SectionCard title="Content Remotes" description="Named git repos for pushing content. Assign spaces to remotes in the space editor.">
+      <SectionCard :title="t('settings.gitSettings.remotes.title')" :description="t('settings.gitSettings.remotes.description')">
         <div v-if="remotes.length" class="space-y-3">
           <div v-for="remote in remotes" :key="remote.codename" class="border border-admin-border rounded-lg p-4">
             <template v-if="editingCodename === remote.codename">
               <div class="space-y-3">
                 <div class="font-medium text-sm">{{ remote.codename }}</div>
-                <FormField label="Remote URL">
+                <FormField :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
                   <input v-model="editUrl" type="text" class="input-base font-mono">
                 </FormField>
-                <FormField label="Authentication">
+                <FormField :label="t('settings.gitSettings.remotes.authLabel')">
                   <SearchSelect v-model="editAuthMethod" :options="authOptions" />
                 </FormField>
                 <template v-if="editAuthMethod === 'token'">
-                  <FormField label="Username">
+                  <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
                     <input v-model="editUsername" type="text" class="input-base">
                   </FormField>
-                  <FormField label="Token" :hint="remote.has_token ? 'Leave blank to keep existing token' : undefined">
+                  <FormField :label="t('settings.gitSettings.remotes.tokenLabel')" :hint="remote.has_token ? t('settings.gitSettings.remotes.tokenKeepHint') : undefined">
                     <input v-model="editToken" type="password" class="input-base font-mono">
                   </FormField>
                 </template>
                 <div class="flex gap-2">
-                  <button class="btn-primary btn-sm" @click="saveEditRemote">Save</button>
-                  <button class="btn-secondary btn-sm" @click="editingCodename = null">Cancel</button>
+                  <button class="btn-primary btn-sm" @click="saveEditRemote">{{ t('settings.gitSettings.remotes.save') }}</button>
+                  <button class="btn-secondary btn-sm" @click="editingCodename = null">{{ t('settings.gitSettings.remotes.cancel') }}</button>
                 </div>
               </div>
             </template>
@@ -260,9 +263,9 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
                   <div class="font-medium text-sm">{{ remote.codename }}</div>
                   <div class="text-xs text-admin-muted font-mono truncate">{{ remote.remote_url }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
-                    {{ remote.assigned_spaces }} space{{ remote.assigned_spaces === 1 ? '' : 's' }}
+                    {{ remote.assigned_spaces }} {{ remote.assigned_spaces === 1 ? t('settings.gitSettings.remotes.space') : t('settings.gitSettings.remotes.spaces') }}
                     <template v-if="getRemoteStatus(remote.codename)?.unpushed_count">
-                      &middot; {{ getRemoteStatus(remote.codename)!.unpushed_count }} unpushed
+                      &middot; {{ getRemoteStatus(remote.codename)!.unpushed_count }} {{ t('settings.gitSettings.remotes.unpushed') }}
                     </template>
                   </div>
                 </div>
@@ -272,10 +275,10 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
                     :disabled="syncingCodename === remote.codename"
                     @click="handleSyncRemote(remote.codename)"
                   >
-                    {{ syncingCodename === remote.codename ? 'Syncing...' : 'Sync' }}
+                    {{ syncingCodename === remote.codename ? t('settings.gitSettings.remotes.syncing') : t('settings.gitSettings.remotes.sync') }}
                   </button>
-                  <button class="btn-secondary btn-sm" @click="startEditRemote(remote)">Edit</button>
-                  <button class="btn-danger btn-sm" @click="handleDeleteRemote(remote.codename, remote.assigned_spaces)">Delete</button>
+                  <button class="btn-secondary btn-sm" @click="startEditRemote(remote)">{{ t('settings.gitSettings.remotes.edit') }}</button>
+                  <button class="btn-danger btn-sm" @click="handleDeleteRemote(remote.codename, remote.assigned_spaces)">{{ t('settings.gitSettings.remotes.delete') }}</button>
                 </div>
               </div>
             </template>
@@ -287,67 +290,67 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
         </div>
 
         <div v-if="showNewForm" class="border border-admin-border rounded-lg p-4 mt-3 space-y-3">
-          <FormField label="Codename" hint="Alphanumeric, hyphens, underscores">
-            <input v-model="newCodename" type="text" class="input-base" placeholder="public">
+          <FormField :label="t('settings.gitSettings.remotes.codenameLabel')" :hint="t('settings.gitSettings.remotes.codenameHint')">
+            <input v-model="newCodename" type="text" class="input-base" :placeholder="t('settings.gitSettings.remotes.codenamePlaceholder')">
           </FormField>
-          <FormField label="Remote URL">
-            <input v-model="newRemoteUrl" type="text" class="input-base font-mono" placeholder="https://codeberg.org/user/content.git">
+          <FormField :label="t('settings.gitSettings.remotes.remoteUrlLabel')">
+            <input v-model="newRemoteUrl" type="text" class="input-base font-mono" :placeholder="t('settings.gitSettings.remotes.remoteUrlPlaceholder')">
           </FormField>
-          <FormField label="Authentication">
+          <FormField :label="t('settings.gitSettings.remotes.authLabel')">
             <SearchSelect v-model="newAuthMethod" :options="authOptions" />
           </FormField>
           <template v-if="newAuthMethod === 'token'">
-            <FormField label="Username">
+            <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
               <input v-model="newUsername" type="text" class="input-base">
             </FormField>
-            <FormField label="Token">
+            <FormField :label="t('settings.gitSettings.remotes.tokenLabel')">
               <input v-model="newToken" type="password" class="input-base font-mono">
             </FormField>
           </template>
           <div class="flex gap-2">
             <button class="btn-primary btn-sm" :disabled="creating || !newCodename || !newRemoteUrl" @click="handleCreateRemote">
-              {{ creating ? 'Creating...' : 'Create' }}
+              {{ creating ? t('settings.gitSettings.remotes.creating') : t('settings.gitSettings.remotes.create') }}
             </button>
-            <button class="btn-secondary btn-sm" @click="showNewForm = false">Cancel</button>
+            <button class="btn-secondary btn-sm" @click="showNewForm = false">{{ t('settings.gitSettings.remotes.cancel') }}</button>
           </div>
         </div>
 
         <button v-if="!showNewForm" class="btn-secondary btn-sm mt-3" @click="showNewForm = true">
-          Add Remote
+          {{ t('settings.gitSettings.remotes.addRemote') }}
         </button>
       </SectionCard>
 
       <!-- Remote Backup -->
-      <SectionCard title="Remote Backup">
+      <SectionCard :title="t('settings.gitSettings.backup.title')">
         <div class="space-y-3.5">
-          <FormField label="Remote URL" hint="HTTPS URL of your git repository">
+          <FormField :label="t('settings.gitSettings.backup.remoteUrlLabel')" :hint="t('settings.gitSettings.backup.remoteUrlHint')">
             <input
               v-model="remoteUrl"
               type="text"
-              placeholder="https://codeberg.org/user/my-site.git"
+              :placeholder="t('settings.gitSettings.backup.remoteUrlPlaceholder')"
               class="input-base font-mono"
             >
           </FormField>
 
-          <FormField label="Authentication">
-            <SearchSelect v-model="authMethod" :options="authOptions" placeholder="Select auth..." />
+          <FormField :label="t('settings.gitSettings.remotes.authLabel')">
+            <SearchSelect v-model="authMethod" :options="authOptions" :placeholder="t('settings.gitSettings.backup.selectAuth')" />
           </FormField>
 
           <template v-if="authMethod === 'token'">
-            <FormField label="Username">
+            <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
               <input
                 v-model="username"
                 type="text"
-                placeholder="your-username"
+                :placeholder="t('settings.gitSettings.backup.usernamePlaceholder')"
                 class="input-base"
               >
             </FormField>
 
-            <FormField label="Token" :hint="config?.has_token ? 'A token is already saved. Enter a new one to replace it.' : undefined">
+            <FormField :label="t('settings.gitSettings.remotes.tokenLabel')" :hint="config?.has_token ? t('settings.gitSettings.backup.tokenReplaceHint') : undefined">
               <input
                 v-model="token"
                 type="password"
-                :placeholder="config?.has_token ? '********' : 'ghp_... or your access token'"
+                :placeholder="config?.has_token ? '********' : t('settings.gitSettings.backup.tokenPlaceholder')"
                 class="input-base font-mono"
               >
             </FormField>
@@ -357,11 +360,11 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           <div v-if="status && status.remote_configured" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.unpushed_count > 0" class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>
             <span v-else class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span v-if="status.unpushed_count > 0">{{ status.unpushed_count }} version{{ status.unpushed_count === 1 ? '' : 's' }} not yet synced</span>
-            <span v-else>All synced</span>
+            <span v-if="status.unpushed_count > 0">{{ status.unpushed_count }} {{ status.unpushed_count === 1 ? t('settings.gitSettings.backup.version') : t('settings.gitSettings.backup.versions') }} {{ t('settings.gitSettings.backup.notSynced') }}</span>
+            <span v-else>{{ t('settings.gitSettings.backup.allSynced') }}</span>
           </div>
           <div v-else-if="status && !status.remote_configured" class="text-xs text-admin-muted">
-            No remote configured
+            {{ t('settings.gitSettings.backup.noRemote') }}
           </div>
         </div>
       </SectionCard>
@@ -374,7 +377,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
           @click="handleSync"
         >
           <div v-if="syncing" class="i-carbon-renew text-base animate-spin"></div>
-          {{ syncing ? 'Syncing...' : 'Sync Now' }}
+          {{ syncing ? t('settings.gitSettings.backup.syncing') : t('settings.gitSettings.backup.syncNow') }}
         </button>
 
         <span v-if="syncMessage" class="text-sm text-emerald-600">{{ syncMessage }}</span>

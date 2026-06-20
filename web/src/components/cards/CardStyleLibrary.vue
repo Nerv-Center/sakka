@@ -5,6 +5,7 @@
  * and a New style affordance. Mounted only when componentName === 'cards'.
  */
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { getCardStyles, type CardStyleInfo } from '@/api/client'
 
@@ -12,6 +13,8 @@ const props = defineProps<{
   /** The theme whose card-style catalog to show. */
   theme: string
 }>()
+
+const { t } = useI18n()
 
 const styles = ref<CardStyleInfo[]>([])
 const loadError = ref('')
@@ -23,7 +26,7 @@ async function load() {
     styles.value = await getCardStyles(props.theme)
   } catch {
     styles.value = []
-    loadError.value = 'Could not load card styles.'
+    loadError.value = t('cards.cardStyleLibrary.loadError')
   }
 }
 watch(() => props.theme, load, { immediate: true })
@@ -61,16 +64,16 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
               tabindex="-1"
               scrolling="no"
               sandbox="allow-same-origin"
-              :title="s.key + ' card preview'"
+              :title="t('cards.cardStyleLibrary.previewTitle', { key: s.key })"
             ></iframe>
           </span>
         </RouterLink>
 
         <div class="csl-footer">
           <RouterLink :to="editRoute(s.key)" class="csl-name">{{ s.key }}</RouterLink>
-          <RouterLink :to="duplicateRoute(s.key)" class="csl-dup" title="Duplicate">
+          <RouterLink :to="duplicateRoute(s.key)" class="csl-dup" :title="t('cards.cardStyleLibrary.duplicate')">
             <span class="i-carbon-copy"></span>
-            Duplicate
+            {{ t('cards.cardStyleLibrary.duplicate') }}
           </RouterLink>
         </div>
       </div>
@@ -83,13 +86,13 @@ const newRoute = `/admin/themes/${props.theme}/cards/new`
       >
         <span class="csl-new-inner">
           <span class="i-carbon-add csl-new-icon"></span>
-          <span class="csl-new-label">New style</span>
+          <span class="csl-new-label">{{ t('cards.cardStyleLibrary.newStyle') }}</span>
         </span>
       </RouterLink>
     </div>
 
     <p v-if="!styles.length && !loadError" class="csl-empty">
-      No card styles yet.
+      {{ t('cards.cardStyleLibrary.empty') }}
     </p>
   </div>
 </template>

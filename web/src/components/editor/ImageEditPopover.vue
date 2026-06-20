@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { MediaParams } from '@/editor/mediaParams'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   params: MediaParams
@@ -67,7 +70,7 @@ watch([fit, width, height, scaling, align], emitUpdate)
     <div class="p-3 space-y-3">
       <!-- Align -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-admin-muted">Align</span>
+        <span class="text-xs text-admin-muted">{{ t('editor.imageEditPopover.align') }}</span>
         <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="a in ['left', 'center', 'right']" :key="a"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
@@ -82,7 +85,7 @@ watch([fit, width, height, scaling, align], emitUpdate)
 
       <!-- Fit -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-admin-muted">Fit</span>
+        <span class="text-xs text-admin-muted">{{ t('editor.imageEditPopover.fit') }}</span>
         <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="f in ['cover', 'contain', 'stretch']" :key="f"
             class="px-2 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"
@@ -117,7 +120,7 @@ watch([fit, width, height, scaling, align], emitUpdate)
 
       <!-- Scaling -->
       <div class="flex items-center justify-between">
-        <span class="text-xs text-admin-muted">Scaling</span>
+        <span class="text-xs text-admin-muted">{{ t('editor.imageEditPopover.scaling') }}</span>
         <div class="flex rounded-md border border-admin-border overflow-hidden">
           <button v-for="s in ['smooth', 'pixelated']" :key="s"
             class="px-2.5 py-1 text-[10px] border-none cursor-pointer transition-colors capitalize"

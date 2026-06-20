@@ -10,6 +10,9 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getThemeManifest, type ThemeManifest } from '@/api/client'
 import FileThemeEditor from '@/pages/FileThemeEditor.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const route = useRoute()
 const themeSlug = computed(() => String(route.params.slug || ''))
@@ -46,10 +49,10 @@ watch(themeSlug, detect)
 <template>
   <template v-if="loading">
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.themeEditorPage.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-admin-muted">Loading theme...</span>
+      <span class="text-sm text-admin-muted">{{ t('pages.themeEditorPage.loadingTheme') }}</span>
     </div>
   </template>
 

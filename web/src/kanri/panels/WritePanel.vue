@@ -6,6 +6,7 @@
  * while delegating the actual writing to the real editor.
  */
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { listSpacePosts } from '@/api/client'
 import type { SpaceInfo, PostEntry } from '@/api/types'
@@ -14,6 +15,7 @@ import NewPostModal from '@/components/ui/NewPostModal.vue'
 
 const props = defineProps<{ space: SpaceInfo }>()
 
+const { t } = useI18n()
 const router = useRouter()
 const { formatDate } = useLocale()
 
@@ -43,29 +45,29 @@ function handleNewPostConfirm(space: string, category: string) {
   <div class="write">
     <div class="hero">
       <div>
-        <div class="crumb">{{ space.slug }} <span class="sep">/</span> write</div>
-        <h2 class="title">Start writing in {{ space.name }}</h2>
+        <div class="crumb">{{ space.slug }} <span class="sep">/</span> {{ t('kanri.panels.writePanel.crumbWrite') }}</div>
+        <h2 class="title">{{ t('kanri.panels.writePanel.startWriting', { name: space.name }) }}</h2>
       </div>
       <button class="np" data-testid="kanri-write-new" @click="showNewPost = true">
-        <span class="i-carbon-pen"></span> New post
+        <span class="i-carbon-pen"></span> {{ t('kanri.panels.writePanel.newPost') }}
       </button>
     </div>
 
     <section v-if="drafts.length" class="block">
-      <div class="col-label">Continue a draft</div>
+      <div class="col-label">{{ t('kanri.panels.writePanel.continueADraft') }}</div>
       <button v-for="p in drafts" :key="`d-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
         <span class="row-main">
           <span class="row-title">{{ p.title || p.slug }}</span>
           <span class="row-sub">{{ p.category }} · {{ formatDate(p.date) }}</span>
         </span>
-        <span class="draft-tag">Draft</span>
+        <span class="draft-tag">{{ t('kanri.panels.writePanel.draftTag') }}</span>
       </button>
     </section>
 
     <section class="block">
-      <div class="col-label">Recently published</div>
-      <div v-if="loading" class="muted">Loading…</div>
-      <div v-else-if="!recent.length" class="muted">Nothing published yet.</div>
+      <div class="col-label">{{ t('kanri.panels.writePanel.recentlyPublished') }}</div>
+      <div v-if="loading" class="muted">{{ t('kanri.panels.writePanel.loading') }}</div>
+      <div v-else-if="!recent.length" class="muted">{{ t('kanri.panels.writePanel.nothingPublishedYet') }}</div>
       <button v-for="p in recent" :key="`r-${p.category}/${p.slug}`" class="row" @click="openPost(p)">
         <span class="row-main">
           <span class="row-title">{{ p.title || p.slug }}</span>

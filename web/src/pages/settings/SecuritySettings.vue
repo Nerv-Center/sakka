@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getSettings, updateSettings } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -9,6 +10,8 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+
+const { t } = useI18n()
 
 // ── Types ──
 
@@ -33,9 +36,9 @@ interface MacConfig {
 type ZoneName = 'local' | 'lan' | 'wan'
 
 const ZONES: { key: ZoneName; label: string; desc: string; icon: string }[] = [
-  { key: 'local', label: 'Local', desc: '127.0.0.1 / ::1', icon: 'i-carbon-laptop' },
-  { key: 'lan', label: 'LAN', desc: '10.x / 172.16-31.x / 192.168.x', icon: 'i-carbon-network-2' },
-  { key: 'wan', label: 'WAN', desc: 'Public internet', icon: 'i-carbon-earth' },
+  { key: 'local', label: t('settings.securitySettings.zones.local'), desc: '127.0.0.1 / ::1', icon: 'i-carbon-laptop' },
+  { key: 'lan', label: t('settings.securitySettings.zones.lan'), desc: '10.x / 172.16-31.x / 192.168.x', icon: 'i-carbon-network-2' },
+  { key: 'wan', label: t('settings.securitySettings.zones.wan'), desc: t('settings.securitySettings.zones.wanDesc'), icon: 'i-carbon-earth' },
 ]
 
 // System tier is binary after the 5→2-tier migration: every account is either
@@ -43,9 +46,9 @@ const ZONES: { key: ZoneName; label: string; desc: string; icon: string }[] = [
 const ROLES = ['admin', 'user'] as const
 
 const MFA_OPTIONS: { value: MfaMode; label: string }[] = [
-  { value: 'optional', label: 'Optional' },
-  { value: 'required', label: 'Required' },
-  { value: 'exempt', label: 'Exempt' },
+  { value: 'optional', label: t('settings.securitySettings.mfa.optional') },
+  { value: 'required', label: t('settings.securitySettings.mfa.required') },
+  { value: 'exempt', label: t('settings.securitySettings.mfa.exempt') },
 ]
 
 // ── Helpers ──
@@ -86,8 +89,8 @@ function zoneStatusText(policies: ZonePolicies): string {
   const allowed = ZONES.filter(z => policies[z.key].allowed).length
   const required = ZONES.filter(z => policies[z.key].allowed && policies[z.key].mfa === 'required').length
   const parts: string[] = []
-  parts.push(`${allowed}/3 zones`)
-  if (required > 0) parts.push(`${required} MFA required`)
+  parts.push(`${allowed}/3 ${t('settings.securitySettings.zoneStatus.zones')}`)
+  if (required > 0) parts.push(`${required} ${t('settings.securitySettings.zoneStatus.mfaRequired')}`)
   return parts.join(', ')
 }
 
@@ -221,7 +224,7 @@ const wanMfaWarnings = computed(() => {
     const wan = rolePolicies[role]?.wan
     if (wan?.allowed && wan.mfa !== 'required') {
       const label = role.charAt(0).toUpperCase() + role.slice(1)
-      warnings.push(`${label} can access from WAN without MFA required`)
+      warnings.push(t('settings.securitySettings.wanWarning.roleWarning', { role: label }))
     }
   }
   return warnings
@@ -239,16 +242,16 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading security settings..." />
+  <LoadingPlaceholder v-if="loading" :text="t('settings.securitySettings.loadingSettings')" />
 
   <template v-else>
     <div class="max-w-2xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Role Policies -->
-      <SectionCard title="Access Control Policies">
+      <SectionCard :title="t('settings.securitySettings.acp.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Control who can log in from which network zones and whether MFA is required.
+          {{ t('settings.securitySettings.acp.hint') }}
         </p>
 
         <!-- WAN without MFA warning -->
@@ -260,12 +263,12 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           <div class="flex items-start gap-2">
             <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0 mt-0.5" />
             <div>
-              <div class="text-xs font-semibold text-amber-800 mb-1">Insecure WAN access</div>
+              <div class="text-xs font-semibold text-amber-800 mb-1">{{ t('settings.securitySettings.wanWarning.title') }}</div>
               <ul class="text-xs text-amber-700 space-y-0.5 list-none m-0 p-0">
                 <li v-for="w in wanMfaWarnings" :key="w">{{ w }}</li>
               </ul>
               <p class="text-[11px] text-amber-600 mt-1.5">
-                Privileged roles exposed to the public internet without MFA are vulnerable to credential attacks. Set MFA to Required or disable WAN access.
+                {{ t('settings.securitySettings.wanWarning.body') }}
               </p>
             </div>
           </div>
@@ -312,7 +315,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   v-if="rolePolicies[role]![zone.key]!.allowed"
                   class="space-y-1.5"
                 >
-                  <div class="text-[10px] text-admin-muted uppercase tracking-wider">MFA</div>
+                  <div class="text-[10px] text-admin-muted uppercase tracking-wider">{{ t('settings.securitySettings.mfa.label') }}</div>
                   <div class="flex rounded-md border border-admin-border overflow-hidden">
                     <button
                       v-for="opt in MFA_OPTIONS"
@@ -329,7 +332,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </div>
                 </div>
 
-                <div v-else class="text-[10px] text-admin-muted italic">Blocked</div>
+                <div v-else class="text-[10px] text-admin-muted italic">{{ t('settings.securitySettings.zones.blocked') }}</div>
               </div>
             </div>
           </DisclosureSection>
@@ -337,9 +340,9 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
       </SectionCard>
 
       <!-- User Overrides -->
-      <SectionCard title="User Overrides" class="mt-5">
+      <SectionCard :title="t('settings.securitySettings.userOverrides.title')" class="mt-5">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Override role policies for specific users.
+          {{ t('settings.securitySettings.userOverrides.hint') }}
         </p>
 
         <div v-if="userOverrides.length > 0" class="mb-4 space-y-3">
@@ -354,7 +357,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                 class="text-[10px] text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer px-2 py-0.5 rounded hover:bg-red-50 transition-colors"
                 @click="removeUserOverride(idx)"
               >
-                Remove
+                {{ t('settings.securitySettings.userOverrides.remove') }}
               </button>
             </div>
 
@@ -382,7 +385,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   v-if="override.policies[zone.key].allowed"
                   class="mt-2"
                 >
-                  <div class="text-[10px] text-admin-muted uppercase tracking-wider mb-1">MFA</div>
+                  <div class="text-[10px] text-admin-muted uppercase tracking-wider mb-1">{{ t('settings.securitySettings.mfa.label') }}</div>
                   <div class="flex rounded-md border border-admin-border overflow-hidden">
                     <button
                       v-for="opt in MFA_OPTIONS"
@@ -399,29 +402,29 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </div>
                 </div>
 
-                <div v-else class="text-[10px] text-admin-muted italic mt-1">Blocked</div>
+                <div v-else class="text-[10px] text-admin-muted italic mt-1">{{ t('settings.securitySettings.zones.blocked') }}</div>
               </div>
             </div>
           </div>
         </div>
 
-        <div v-else class="text-xs text-admin-muted mb-4">No user overrides configured.</div>
+        <div v-else class="text-xs text-admin-muted mb-4">{{ t('settings.securitySettings.userOverrides.none') }}</div>
 
         <!-- Add override form -->
         <div v-if="addingUser" class="flex items-center gap-2">
           <input
             v-model="newUserId"
             type="text"
-            placeholder="Username or user ID"
+            :placeholder="t('settings.securitySettings.userOverrides.placeholder')"
             class="flex-1 text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
             @keydown="_handleAddUserKeydown"
           >
-          <button class="btn-primary text-xs" @click="addUserOverride">Add</button>
-          <button class="btn-secondary text-xs" @click="addingUser = false; newUserId = ''">Cancel</button>
+          <button class="btn-primary text-xs" @click="addUserOverride">{{ t('settings.securitySettings.userOverrides.add') }}</button>
+          <button class="btn-secondary text-xs" @click="addingUser = false; newUserId = ''">{{ t('settings.securitySettings.userOverrides.cancel') }}</button>
         </div>
         <button v-else class="btn-secondary text-xs" @click="addingUser = true">
           <div class="i-carbon-add inline-block mr-1 text-sm align-text-bottom" />
-          Add override
+          {{ t('settings.securitySettings.userOverrides.addOverride') }}
         </button>
       </SectionCard>
     </div>

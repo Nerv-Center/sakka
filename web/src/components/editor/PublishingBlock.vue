@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -9,18 +10,19 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
 const { draft, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
-const { t, formatDate } = useLocale()
+const { t: tLocale, formatDate } = useLocale()
+const { t } = useI18n()
 
-const visibilityOptions = [
-  { label: 'Public', value: 'public' },
-  { label: 'Unlisted', value: 'unlisted' },
-]
+const visibilityOptions = computed(() => [
+  { label: t('editor.publishingBlock.visibilityPublic'), value: 'public' },
+  { label: t('editor.publishingBlock.visibilityUnlisted'), value: 'unlisted' },
+])
 
 const statusLabel = computed(() => {
   switch (postStatus.value) {
-    case 'draft': return 'Draft'
-    case 'scheduled': return 'Scheduled'
-    case 'published': return 'Published'
+    case 'draft': return t('editor.publishingBlock.statusDraft')
+    case 'scheduled': return t('editor.publishingBlock.statusScheduled')
+    case 'published': return t('editor.publishingBlock.statusPublished')
   }
 })
 
@@ -73,11 +75,11 @@ const localPublishAt = computed({
         v-if="isEditing"
         type="text"
         v-model="versionNote"
-        placeholder="Version note (optional)"
+        :placeholder="t('editor.publishingBlock.versionNoteOptional')"
         class="text-xs px-2 py-1 rounded-md border border-admin-border bg-admin-surface text-admin-fg w-48 outline-none focus:border-admin-accent placeholder:text-admin-muted"
       />
 
-      <span v-if="date" class="text-xs text-admin-muted">{{ t('created') }} {{ formatDate(date) }}</span>
+      <span v-if="date" class="text-xs text-admin-muted">{{ tLocale('created') }} {{ formatDate(date) }}</span>
 
       <span
         v-if="postStatus === 'scheduled' && publishAt"
@@ -94,7 +96,7 @@ const localPublishAt = computed({
     <div class="p-3 space-y-3">
       <!-- Status (read-only badge) -->
       <div>
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Status</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.status') }}</label>
         <span
           class="text-sm px-3 py-1.5 rounded-md border flex items-center gap-2 w-full"
           :class="statusColor.badge"
@@ -106,49 +108,49 @@ const localPublishAt = computed({
 
       <!-- Publish date (editable) -->
       <div>
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('created') }}</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ tLocale('created') }}</label>
         <DateInput v-model="date" class="w-full" />
       </div>
 
       <!-- Schedule datetime -->
       <div>
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Schedule</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.schedule') }}</label>
         <DateInput v-model="localPublishAt" time class="w-full" />
         <button
           v-if="publishAt"
           class="mt-1 text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-0"
           @click="publishAt = null"
         >
-          Clear schedule
+          {{ t('editor.publishingBlock.clearSchedule') }}
         </button>
       </div>
 
       <!-- Visibility -->
       <div>
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Visibility</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.visibility') }}</label>
         <SearchSelect
           :model-value="visibility"
           :options="visibilityOptions"
           label-key="label"
           value-key="value"
-          placeholder="Select visibility..."
+          :placeholder="t('editor.publishingBlock.visibilityPlaceholder')"
           @update:model-value="visibility = $event as string"
         />
       </div>
 
       <!-- Sticky toggle -->
       <div class="flex items-center justify-between">
-        <label class="text-xs font-medium text-admin-muted">Sticky (pin to top)</label>
+        <label class="text-xs font-medium text-admin-muted">{{ t('editor.publishingBlock.sticky') }}</label>
         <ToggleSwitch v-model="sticky" />
       </div>
 
       <!-- Version note -->
       <div v-if="isEditing">
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">Version Note</label>
+        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.versionNote') }}</label>
         <input
           type="text"
           v-model="versionNote"
-          placeholder="Describe this change..."
+          :placeholder="t('editor.publishingBlock.versionNotePlaceholder')"
           class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
         />
       </div>

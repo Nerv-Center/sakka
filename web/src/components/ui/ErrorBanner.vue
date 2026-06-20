@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
 withDefaults(defineProps<{
   message: string
   dismissible?: boolean
@@ -9,6 +11,8 @@ withDefaults(defineProps<{
 defineEmits<{
   dismiss: []
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -19,7 +23,7 @@ defineEmits<{
       class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs"
       @click="$emit('dismiss')"
     >
-      dismiss
+      {{ t('ui.errorBanner.dismiss') }}
     </button>
   </div>
 </template>

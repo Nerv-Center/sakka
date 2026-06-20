@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { listTrash, restorePost, permanentlyDelete } from '@/api/client'
 import type { TrashedPost } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -20,6 +21,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { useConfirmAction } from '@/composables/useConfirmAction'
 import { toErrorMessage } from '@/utils/error'
 
+const { t } = useI18n()
 const { formatRelative } = useLocale()
 
 const items = ref<TrashedPost[]>([])
@@ -29,14 +31,14 @@ const { loading } = usePageLoad(async () => {
   items.value = await listTrash()
 }, error)
 
-const headerCount = computed(() => `${items.value.length} items`)
+const headerCount = computed(() => t('pages.trashPage.headerCount', { n: items.value.length }))
 
 const loc = useLocationFilter(items, p => p.space, p => p.category)
 
 const dateFilter = useDateFilter([
-  { value: '7', label: 'Last 7 days', days: 7 },
-  { value: '30', label: 'Last 30 days', days: 30 },
-  { value: 'older', label: 'Older than 30 days', days: 30, mode: 'before' },
+  { value: '7', label: t('pages.trashPage.date7Days'), days: 7 },
+  { value: '30', label: t('pages.trashPage.date30Days'), days: 30 },
+  { value: 'older', label: t('pages.trashPage.dateOlder'), days: 30, mode: 'before' },
 ])
 const ageSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
 
@@ -74,9 +76,9 @@ function itemKey(p: TrashedPost) {
 // ── DataTable ───────────────────────────────────────────────────────────────
 
 const columns: ColumnDef[] = [
-  { key: 'title', label: 'Title', sortable: true },
-  { key: 'space', label: 'Original location', sortable: true },
-  { key: 'deleted_at', label: 'Deleted', sortable: true },
+  { key: 'title', label: t('pages.trashPage.colTitle'), sortable: true },
+  { key: 'space', label: t('pages.trashPage.colLocation'), sortable: true },
+  { key: 'deleted_at', label: t('pages.trashPage.colDeleted'), sortable: true },
   { key: '_actions', label: '', sortable: false },
 ]
 
@@ -153,13 +155,13 @@ async function executeDestroy() {
 </script>
 
 <template>
-  <PageHeader title="Trash" :count="headerCount" />
+  <PageHeader :title="t('pages.trashPage.title')" :count="headerCount" />
 
   <div class="flex-1 overflow-y-auto p-8">
     <ErrorBanner v-if="error" :message="error" :dismissible="false" />
 
     <!-- Loading -->
-    <LoadingPlaceholder v-if="loading" text="Loading trash..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.trashPage.loading')" />
 
     <template v-else>
       <DataTable
@@ -186,15 +188,15 @@ async function executeDestroy() {
             v-model:search="table.search.value"
             :active-filter-count="activeFilterCount"
             :selected-count="table.selected.value.size"
-            expanded-placeholder="Search trash..."
+            :expanded-placeholder="t('pages.trashPage.searchPlaceholder')"
             @clear-selection="table.clear"
           >
             <template #filters>
-              <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" placeholder="Space" icon="i-carbon-folder" />
-              <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" placeholder="Category" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
-              <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
+              <SearchSelect v-model="loc.space.value" :options="loc.spaceOptions.value" :placeholder="t('pages.trashPage.filterSpace')" icon="i-carbon-folder" />
+              <SearchSelect v-model="loc.categories.value" :options="loc.categoryOptions.value" :placeholder="t('pages.trashPage.filterCategory')" :disabled="!loc.space.value" multiple multi-display="dropdown" icon="i-carbon-category" />
+              <OptionSelect ref="ageSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" :placeholder="t('pages.trashPage.filterAnyTime')" icon="i-carbon-calendar">
                 <template #footer>
-                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
+                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">{{ t('pages.trashPage.customRange') }}</div>
                   <div class="flex items-center gap-1.5" @mousedown.stop>
                     <input
                       v-model="dateFilter.customFrom.value"
@@ -220,14 +222,14 @@ async function executeDestroy() {
                 @click="restoreSelected"
               >
                 <div class="i-carbon-undo text-xs"></div>
-                Restore
+                {{ t('pages.trashPage.restore') }}
               </button>
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 cursor-pointer transition-colors border-none flex items-center gap-1"
                 @click="askDestroySelected"
               >
                 <div class="i-carbon-trash-can text-xs"></div>
-                Delete permanently
+                {{ t('pages.trashPage.deletePermanently') }}
               </button>
             </template>
           </DataTableToolbar>
@@ -255,14 +257,14 @@ async function executeDestroy() {
               <button
                 class="text-admin-muted hover:text-emerald-600 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-emerald-50 transition-colors"
                 :disabled="restoring"
-                title="Restore"
+                :title="t('pages.trashPage.restore')"
                 @click="restoreOne(row)"
               >
                 <div class="i-carbon-undo text-sm"></div>
               </button>
               <button
                 class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-                title="Delete permanently"
+                :title="t('pages.trashPage.deletePermanently')"
                 @click.stop="askDestroyOne(row)"
               >
                 <div class="i-carbon-close text-sm"></div>
@@ -294,7 +296,7 @@ async function executeDestroy() {
             >{{ tag }}</span>
           </div>
           <div class="data-card-field">
-            <span class="data-card-label">Location</span>
+            <span class="data-card-label">{{ t('pages.trashPage.cardLocation') }}</span>
             <span class="data-card-value font-mono">{{ row.space }}/{{ row.category }}</span>
           </div>
           <div class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
@@ -302,17 +304,17 @@ async function executeDestroy() {
               class="px-2.5 py-1 text-xs rounded-md bg-emerald-50 text-emerald-600 border-none cursor-pointer hover:bg-emerald-100"
               :disabled="restoring"
               @click.stop="restoreOne(row)"
-            >Restore</button>
+            >{{ t('pages.trashPage.restore') }}</button>
             <button
               class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
               @click.stop="askDestroyOne(row)"
-            >Delete</button>
+            >{{ t('pages.trashPage.delete') }}</button>
           </div>
         </template>
 
         <template #empty>
           <EmptyState icon="i-carbon-trash-can">
-            Trash is empty.
+            {{ t('pages.trashPage.empty') }}
           </EmptyState>
         </template>
       </DataTable>
@@ -322,11 +324,11 @@ async function executeDestroy() {
   <!-- Permanent delete confirmation -->
   <ConfirmModal
     v-if="destroyAction.pending.value"
-    :title="destroyAction.pending.value.length === 1 ? 'Delete permanently' : `Delete ${destroyAction.pending.value.length} posts permanently`"
+    :title="destroyAction.pending.value.length === 1 ? t('pages.trashPage.deleteModal.titleOne') : t('pages.trashPage.deleteModal.titleMany', { n: destroyAction.pending.value.length })"
     :message="destroyAction.pending.value.length === 1
-      ? `Permanently delete '${destroyAction.pending.value[0]!.title}'? This cannot be undone.`
-      : `Permanently delete ${destroyAction.pending.value.length} posts? This cannot be undone.`"
-    confirm-label="Delete permanently"
+      ? t('pages.trashPage.deleteModal.messageOne', { title: destroyAction.pending.value[0]!.title })
+      : t('pages.trashPage.deleteModal.messageMany', { n: destroyAction.pending.value.length })"
+    :confirm-label="t('pages.trashPage.deletePermanently')"
     :loading="destroyAction.loading.value"
     @confirm="executeDestroy"
     @close="destroyAction.cancel"

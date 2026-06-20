@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   listThemes, createTheme, deleteTheme, importTheme, exportTheme,
   getThemeAssignments, setThemeAssignment,
@@ -13,6 +14,8 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const themeList = ref<ThemeInfo[]>([])
 const assignments = ref<[string, string][]>([])
@@ -73,7 +76,7 @@ async function makeDefault(slug: string) {
 const filteredThemes = computed(() => {
   const q = search.value.toLowerCase().trim()
   if (!q) return themeList.value
-  return themeList.value.filter(t => t.slug.toLowerCase().includes(q))
+  return themeList.value.filter(x => x.slug.toLowerCase().includes(q))
 })
 
 async function handleCreateTheme() {
@@ -103,7 +106,7 @@ async function handleDeleteTheme(slug: string) {
   error.value = ''
   try {
     await deleteTheme(slug)
-    themeList.value = themeList.value.filter(t => t.slug !== slug)
+    themeList.value = themeList.value.filter(x => x.slug !== slug)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to delete theme')
   } finally {
@@ -157,7 +160,7 @@ async function handleExportTheme(slug: string) {
 
 const themeFromOptions = computed(() => [
   { name: 'vanilla-base', slug: '' },
-  ...themeList.value.filter(t => t.slug !== 'vanilla-base').map(t => ({ name: t.slug, slug: t.slug })),
+  ...themeList.value.filter(x => x.slug !== 'vanilla-base').map(x => ({ name: x.slug, slug: x.slug })),
 ])
 
 function isDarkTheme(slug: string): boolean {
@@ -166,7 +169,7 @@ function isDarkTheme(slug: string): boolean {
 </script>
 
 <template>
-  <PageHeader title="Themes" :count="`${themeList.length} themes`">
+  <PageHeader :title="t('pages.themesPage.title')" :count="t('pages.themesPage.count', { n: themeList.length })">
     <template #actions>
       <input
         ref="fileInput"
@@ -181,20 +184,20 @@ function isDarkTheme(slug: string): boolean {
         @click="fileInput?.click()"
       >
         <div class="i-carbon-upload text-base"></div>
-        {{ importing ? 'Importing...' : 'Import' }}
+        {{ importing ? t('pages.themesPage.importing') : t('pages.themesPage.import') }}
       </button>
       <button
         class="btn-primary flex items-center gap-1.5"
         @click="showNewTheme = !showNewTheme"
       >
         <div class="i-carbon-add text-base"></div>
-        {{ showNewTheme ? 'Cancel' : 'New Theme' }}
+        {{ showNewTheme ? t('pages.themesPage.cancel') : t('pages.themesPage.newTheme') }}
       </button>
     </template>
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" text="Loading themes..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.themesPage.loading')" />
 
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
@@ -204,7 +207,7 @@ function isDarkTheme(slug: string): boolean {
         <input
           v-model="search"
           type="text"
-          placeholder="Search themes..."
+          :placeholder="t('pages.themesPage.searchPlaceholder')"
           class="input-base"
         >
       </div>
@@ -212,18 +215,18 @@ function isDarkTheme(slug: string): boolean {
       <!-- Theme grid -->
       <div v-if="filteredThemes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <router-link
-          v-for="t in filteredThemes"
-          :key="t.slug"
-          :to="`/themes/${t.slug}`"
+          v-for="thm in filteredThemes"
+          :key="thm.slug"
+          :to="`/themes/${thm.slug}`"
           class="no-underline"
         >
           <div
             class="theme-card"
-            :class="themeUsage(t.slug).isDefault ? 'theme-card-default' : ''"
+            :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
           >
             <!-- Preview thumbnail -->
-            <div class="theme-preview" :class="isDarkTheme(t.slug) ? 'theme-preview-dark' : 'theme-preview-light'">
-              <div class="mini-page" :class="isDarkTheme(t.slug) ? 'mini-dark' : 'mini-light'">
+            <div class="theme-preview" :class="isDarkTheme(thm.slug) ? 'theme-preview-dark' : 'theme-preview-light'">
+              <div class="mini-page" :class="isDarkTheme(thm.slug) ? 'mini-dark' : 'mini-light'">
                 <div class="mini-nav">
                   <div class="mini-nav-brand"></div>
                   <div class="mini-nav-link"></div>
@@ -241,19 +244,19 @@ function isDarkTheme(slug: string): boolean {
 
               <!-- Badges -->
               <div class="theme-badges">
-                <span v-if="t.slug === 'vanilla-base'" class="theme-badge badge-builtin">Built-in</span>
-                <span v-for="chip in themeChips(t.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
+                <span v-if="thm.slug === 'vanilla-base'" class="theme-badge badge-builtin">{{ t('pages.themesPage.badgeBuiltin') }}</span>
+                <span v-for="chip in themeChips(thm.slug)" :key="chip" class="theme-badge" :class="chip === 'Default' ? 'badge-default' : chip === 'Homepage' ? 'badge-homepage' : 'badge-inuse'">{{ chip }}</span>
               </div>
             </div>
 
             <!-- Body -->
             <div class="theme-body">
-              <div class="theme-name">{{ t.slug }}</div>
+              <div class="theme-name">{{ thm.slug }}</div>
               <div class="theme-meta">
-                <span>{{ t.templates.length }} templates</span>
-                <template v-if="themeUsage(t.slug).usedBy.length > 0">
+                <span>{{ t('pages.themesPage.templateCount', { n: thm.templates.length }) }}</span>
+                <template v-if="themeUsage(thm.slug).usedBy.length > 0">
                   <span class="text-admin-muted">&middot;</span>
-                  <span>{{ themeUsage(t.slug).usedBy.length }} {{ themeUsage(t.slug).usedBy.length === 1 ? 'space' : 'spaces' }}</span>
+                  <span>{{ t('pages.themesPage.spaceCount', { n: themeUsage(thm.slug).usedBy.length }) }}</span>
                 </template>
               </div>
             </div>
@@ -261,44 +264,44 @@ function isDarkTheme(slug: string): boolean {
             <!-- Footer -->
             <div class="theme-footer">
               <span class="theme-spaces">
-                {{ themeUsage(t.slug).isHomepage ? 'Homepage theme' : themeUsage(t.slug).usedBy.length > 0 ? themeUsage(t.slug).usedBy.join(', ') : 'No spaces' }}
+                {{ themeUsage(thm.slug).isHomepage ? t('pages.themesPage.homepageTheme') : themeUsage(thm.slug).usedBy.length > 0 ? themeUsage(thm.slug).usedBy.join(', ') : t('pages.themesPage.noSpaces') }}
               </span>
               <div class="theme-actions" @click.prevent.stop>
                 <button
-                  v-if="!themeUsage(t.slug).isDefault"
+                  v-if="!themeUsage(thm.slug).isDefault"
                   class="action-btn"
-                  title="Make Default"
-                  @click="makeDefault(t.slug)"
+                  :title="t('pages.themesPage.makeDefault')"
+                  @click="makeDefault(thm.slug)"
                 >
                   <div class="i-carbon-star text-xs"></div>
                 </button>
                 <button
                   class="action-btn"
-                  title="Assign to scopes"
-                  @click="assigningTheme = t.slug"
+                  :title="t('pages.themesPage.assignToScopes')"
+                  @click="assigningTheme = thm.slug"
                 >
                   <div class="i-carbon-tag text-xs"></div>
                 </button>
                 <button
                   class="action-btn"
-                  title="Duplicate"
-                  @click="handleDuplicateTheme(t.slug)"
+                  :title="t('pages.themesPage.duplicate')"
+                  @click="handleDuplicateTheme(thm.slug)"
                 >
                   <div class="i-carbon-copy text-xs"></div>
                 </button>
                 <button
                   class="action-btn"
-                  title="Export"
-                  @click.prevent.stop="handleExportTheme(t.slug)"
+                  :title="t('pages.themesPage.export')"
+                  @click.prevent.stop="handleExportTheme(thm.slug)"
                 >
                   <div class="i-carbon-download text-xs"></div>
                 </button>
                 <button
-                  v-if="t.slug !== 'vanilla-base' && !themeUsage(t.slug).inUse"
+                  v-if="thm.slug !== 'vanilla-base' && !themeUsage(thm.slug).inUse"
                   class="action-btn action-danger"
-                  :title="deletingTheme === t.slug ? 'Deleting...' : 'Delete'"
-                  :disabled="deletingTheme === t.slug"
-                  @click="handleDeleteTheme(t.slug)"
+                  :title="deletingTheme === thm.slug ? t('pages.themesPage.deleting') : t('pages.themesPage.delete')"
+                  :disabled="deletingTheme === thm.slug"
+                  @click="handleDeleteTheme(thm.slug)"
                 >
                   <div class="i-carbon-trash-can text-xs"></div>
                 </button>
@@ -309,12 +312,12 @@ function isDarkTheme(slug: string): boolean {
       </div>
 
       <div v-else-if="search" class="text-center py-8 text-admin-muted text-sm">
-        No themes matching "{{ search }}"
+        {{ t('pages.themesPage.noMatch', { search }) }}
       </div>
 
       <div v-else class="text-center py-12 text-admin-muted">
-        <div class="text-3xl mb-2">No themes yet</div>
-        <p class="text-sm">Create your first theme to get started.</p>
+        <div class="text-3xl mb-2">{{ t('pages.themesPage.noThemesYet') }}</div>
+        <p class="text-sm">{{ t('pages.themesPage.noThemesHint') }}</p>
       </div>
     </template>
   </div>
@@ -322,36 +325,36 @@ function isDarkTheme(slug: string): boolean {
   <!-- Create theme modal -->
   <BaseModal
     v-if="showNewTheme"
-    title="Create new theme"
+    :title="t('pages.themesPage.createModal.title')"
     width="400"
     @close="showNewTheme = false"
   >
     <div class="px-5 py-4 space-y-3.5">
       <div class="create-row">
         <div class="create-field grow">
-          <label>Name</label>
+          <label>{{ t('pages.themesPage.createModal.labelName') }}</label>
           <input
             v-model="newThemeName"
             type="text"
-            placeholder="e.g. cyberpunk-home"
+            :placeholder="t('pages.themesPage.createModal.namePlaceholder')"
             class="input-base"
             @keydown.enter="handleCreateTheme"
           >
         </div>
         <div class="create-field" style="width:140px;">
-          <label>Based on</label>
+          <label>{{ t('pages.themesPage.createModal.labelBasedOn') }}</label>
           <SearchSelect v-model="newThemeFrom" :options="themeFromOptions" placeholder="vanilla-base" />
         </div>
       </div>
     </div>
     <template #footer>
-      <button class="btn-secondary" @click="showNewTheme = false">Cancel</button>
+      <button class="btn-secondary" @click="showNewTheme = false">{{ t('pages.themesPage.createModal.cancel') }}</button>
       <button
         class="btn-primary"
         :disabled="!newThemeName.trim() || creatingTheme"
         @click="handleCreateTheme"
       >
-        {{ creatingTheme ? 'Creating...' : 'Create' }}
+        {{ creatingTheme ? t('pages.themesPage.createModal.creating') : t('pages.themesPage.createModal.create') }}
       </button>
     </template>
   </BaseModal>

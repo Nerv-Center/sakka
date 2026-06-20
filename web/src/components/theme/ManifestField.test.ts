@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import ManifestField from './ManifestField.vue'
 import type { EditableToken } from '@/api/client'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 function mountField(varName: string, spec: EditableToken, value: string) {
   return mount(ManifestField, {

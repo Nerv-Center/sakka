@@ -14,6 +14,9 @@ import { useDateFilter } from '@/composables/useDateFilter'
 import { listAudit } from '@/api/client'
 import type { AuditEntry } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const entries = ref<AuditEntry[]>([])
 const error = ref('')
@@ -31,10 +34,10 @@ const categoryOptions = computed(() => {
 })
 
 const dateFilter = useDateFilter([
-  { value: '1', label: 'Last 24 hours', days: 1 },
-  { value: '7', label: 'Last 7 days', days: 7 },
-  { value: '30', label: 'Last 30 days', days: 30 },
-  { value: '90', label: 'Last 90 days', days: 90 },
+  { value: '1', label: t('pages.auditPage.last24h'), days: 1 },
+  { value: '7', label: t('pages.auditPage.last7d'), days: 7 },
+  { value: '30', label: t('pages.auditPage.last30d'), days: 30 },
+  { value: '90', label: t('pages.auditPage.last90d'), days: 90 },
 ])
 const dateSelectRef = ref<InstanceType<typeof OptionSelect> | null>(null)
 
@@ -62,10 +65,10 @@ const { filtered: filteredEntries, activeCount: activeFilterCount } = useTableFi
 // ── DataTable ──────────────────────────────────────────────────────────────
 
 const columns: ColumnDef[] = [
-  { key: 'action', label: 'Action', sortable: true },
-  { key: 'resource_type', label: 'Resource', sortable: true },
-  { key: 'ip_addr', label: 'IP', sortable: true },
-  { key: 'created_at', label: 'Time', sortable: true },
+  { key: 'action', label: t('pages.auditPage.colAction'), sortable: true },
+  { key: 'resource_type', label: t('pages.auditPage.colResource'), sortable: true },
+  { key: 'ip_addr', label: t('pages.auditPage.colIp'), sortable: true },
+  { key: 'created_at', label: t('pages.auditPage.colTime'), sortable: true },
 ]
 
 const table = useDataTable<AuditEntry>({
@@ -93,10 +96,10 @@ function actionVariant(action: string): string {
 </script>
 
 <template>
-  <PageHeader title="Audit Log" subtitle="Activity trail for security-relevant events." />
+  <PageHeader :title="t('pages.auditPage.title')" :subtitle="t('pages.auditPage.subtitle')" />
 
   <div class="flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" text="Loading audit log..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.auditPage.loading')" />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
@@ -117,13 +120,13 @@ function actionVariant(action: string): string {
           <DataTableToolbar
             v-model:search="table.search.value"
             :active-filter-count="activeFilterCount"
-            expanded-placeholder="Search events..."
+            :expanded-placeholder="t('pages.auditPage.searchPlaceholder')"
           >
             <template #filters>
-              <OptionSelect v-model="filterCategory" :options="categoryOptions" placeholder="All actions" icon="i-carbon-activity" />
-              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" placeholder="Any time" icon="i-carbon-calendar">
+              <OptionSelect v-model="filterCategory" :options="categoryOptions" :placeholder="t('pages.auditPage.allActions')" icon="i-carbon-activity" />
+              <OptionSelect ref="dateSelectRef" v-model="dateFilter.preset.value" :options="dateFilter.presets" :label="dateFilter.label.value" :placeholder="t('pages.auditPage.anyTime')" icon="i-carbon-calendar">
                 <template #footer>
-                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">Custom range</div>
+                  <div class="text-[11px] text-admin-muted font-medium mb-1.5">{{ t('pages.auditPage.customRange') }}</div>
                   <div class="flex items-center gap-1.5" @mousedown.stop>
                     <input
                       v-model="dateFilter.customFrom.value"
@@ -168,15 +171,15 @@ function actionVariant(action: string): string {
           </div>
           <div class="data-card-field">
             <template v-if="row.resource_type">
-              <span class="data-card-label">Resource</span>
+              <span class="data-card-label">{{ t('pages.auditPage.cardResource') }}</span>
               <span class="data-card-value">{{ row.resource_type }}{{ row.resource_id ? ': ' + row.resource_id : '' }}</span>
             </template>
             <template v-if="row.detail">
-              <span class="data-card-label">Detail</span>
+              <span class="data-card-label">{{ t('pages.auditPage.cardDetail') }}</span>
               <span class="data-card-value">{{ row.detail }}</span>
             </template>
             <template v-if="row.ip_addr">
-              <span class="data-card-label">IP</span>
+              <span class="data-card-label">{{ t('pages.auditPage.cardIp') }}</span>
               <span class="data-card-value font-mono">{{ row.ip_addr }}</span>
             </template>
           </div>
@@ -184,7 +187,7 @@ function actionVariant(action: string): string {
 
         <template #empty>
           <EmptyState icon="i-carbon-activity">
-            No audit events recorded yet.
+            {{ t('pages.auditPage.empty') }}
           </EmptyState>
         </template>
       </DataTable>

@@ -7,6 +7,7 @@
  * picking another style overrides it, with a one-click reset back to inheriting.
  */
 import { ref, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getCardStyles, getComponentConfig, type CardStyleInfo } from '@/api/client'
 
 const props = defineProps<{
@@ -16,6 +17,7 @@ const props = defineProps<{
   theme: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
+const { t } = useI18n()
 
 const styles = ref<CardStyleInfo[]>([])
 const themeDefault = ref('')
@@ -59,9 +61,9 @@ function previewSrc(key: string) {
 <template>
   <div class="csg" data-testid="card-style-gallery">
     <div v-if="styles.length" class="csg-cascade">
-      <span>Theme default: <b>{{ themeDefault }}</b></span>
+      <span>{{ t('components.cardStyleGallery.themeDefault') }}: <b>{{ themeDefault }}</b></span>
       <button v-if="overridden" type="button" class="csg-reset" data-testid="card-style-reset" @click="reset">
-        Reset to theme default
+        {{ t('components.cardStyleGallery.resetToThemeDefault') }}
       </button>
     </div>
     <div class="csg-grid">
@@ -83,17 +85,17 @@ function previewSrc(key: string) {
             tabindex="-1"
             scrolling="no"
             sandbox="allow-same-origin"
-            :title="s.key + ' card preview'"
+            :title="t('components.cardStyleGallery.previewTitle', { key: s.key })"
           ></iframe>
         </span>
         <span class="csg-label">
           <span class="csg-name">{{ s.key }}</span>
-          <span v-if="s.key === themeDefault" class="csg-badge">default</span>
+          <span v-if="s.key === themeDefault" class="csg-badge">{{ t('components.cardStyleGallery.defaultBadge') }}</span>
           <span v-if="s.key === selected" class="csg-check i-carbon-checkmark"></span>
         </span>
       </button>
     </div>
-    <p v-if="!styles.length" class="csg-empty">No card styles in this theme's catalog.</p>
+    <p v-if="!styles.length" class="csg-empty">{{ t('components.cardStyleGallery.empty') }}</p>
   </div>
 </template>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { getLayout, updateLayout, triggerBuild } from '@/api/client'
 import type { LayoutValues, LayoutState, LayoutPatch, LayoutSource } from '@/api/client'
@@ -12,10 +13,12 @@ import CssUnitInput from '@/components/ui/CssUnitInput.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
-const groups: UiEditorGroup[] = [
-  { key: 'site', label: 'Site-wide', icon: 'i-carbon-fit-to-width' },
-  { key: 'posts', label: 'Posts', icon: 'i-carbon-document' },
-]
+const { t } = useI18n()
+
+const groups = computed<UiEditorGroup[]>(() => [
+  { key: 'site', label: t('pages.layoutPage.groupSiteWide'), icon: 'i-carbon-fit-to-width' },
+  { key: 'posts', label: t('pages.layoutPage.groupPosts'), icon: 'i-carbon-document' },
+])
 const activeGroup = ref('site')
 
 const building = ref(false)
@@ -88,15 +91,15 @@ const { loading } = usePageLoad(async () => {
 
 // ── Cascade chips ────────────────────────────────────────────────────────────
 function fmtVal(v: number | boolean | string): string {
-  if (typeof v === 'boolean') return v ? 'on' : 'off'
+  if (typeof v === 'boolean') return v ? t('pages.layoutPage.valOn') : t('pages.layoutPage.valOff')
   return String(v)
 }
 function chipLabel(f: Field): string {
-  if (pendingResets.value.has(f)) return `will inherit (${fmtVal(inherited.value?.[f] ?? '')})`
+  if (pendingResets.value.has(f)) return t('pages.layoutPage.chipWillInherit', { val: fmtVal(inherited.value?.[f] ?? '') })
   const s = sources.value[f]
-  if (s === 'instance') return 'Overridden'
-  if (s === 'theme') return `Theme (${fmtVal(inherited.value?.[f] ?? '')})`
-  return 'Default'
+  if (s === 'instance') return t('pages.layoutPage.chipOverridden')
+  if (s === 'theme') return t('pages.layoutPage.chipTheme', { val: fmtVal(inherited.value?.[f] ?? '') })
+  return t('pages.layoutPage.chipDefault')
 }
 function isOverridden(f: Field): boolean {
   return !pendingResets.value.has(f) && sources.value[f] === 'instance'
@@ -235,10 +238,10 @@ function setHighlight(setting: string | null) {
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.layoutPage.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-admin-muted">Loading layout settings...</span>
+      <span class="text-sm text-admin-muted">{{ t('pages.layoutPage.loadingSettings') }}</span>
     </div>
   </template>
 
@@ -249,7 +252,7 @@ function setHighlight(setting: string | null) {
     </div>
     <div v-if="saveError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ saveError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">{{ t('pages.layoutPage.dismiss') }}</button>
     </div>
 
     <UiEditor
@@ -265,7 +268,7 @@ function setHighlight(setting: string | null) {
       @refresh-preview="fixtureRef?.renderPreview()"
     >
       <template #toolbar-start>
-        <EditorToolbarNav back-label="Appearance" back-to="/themes" title="Layout" />
+        <EditorToolbarNav :back-label="t('pages.layoutPage.backLabel')" back-to="/themes" :title="t('pages.layoutPage.title')" />
       </template>
 
       <template #preview>
@@ -278,9 +281,9 @@ function setHighlight(setting: string | null) {
           <div class="config-field" @mouseenter="setHighlight('sticky-nav')" @mouseleave="setHighlight(null)">
             <div class="toggle-field">
               <ToggleSwitch v-model="stickyNav" />
-              <span class="toggle-label">Sticky Navigation</span>
+              <span class="toggle-label">{{ t('pages.layoutPage.stickyNav') }}</span>
               <span class="src-chip" :class="isOverridden('sticky_nav') ? 'src-over' : 'src-inherit'">{{ chipLabel('sticky_nav') }}</span>
-              <button v-if="isOverridden('sticky_nav')" class="src-reset" @click="resetField('sticky_nav')">Reset</button>
+              <button v-if="isOverridden('sticky_nav')" class="src-reset" @click="resetField('sticky_nav')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
           </div>
         </div>
@@ -290,43 +293,43 @@ function setHighlight(setting: string | null) {
           <div class="config-field" @mouseenter="setHighlight('post-width')" @mouseleave="setHighlight(null)">
             <div class="field-head">
               <span class="src-chip" :class="isOverridden('post_width') ? 'src-over' : 'src-inherit'">{{ chipLabel('post_width') }}</span>
-              <button v-if="isOverridden('post_width')" class="src-reset" @click="resetField('post_width')">Reset</button>
+              <button v-if="isOverridden('post_width')" class="src-reset" @click="resetField('post_width')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <RangeSlider
               v-model="postWidth"
               :min="20" :max="postWidthMax"
-              label="Reading Width"
+              :label="t('pages.layoutPage.readingWidth')"
               unit="rem"
               :default-value="42"
             />
             <p v-if="maxWidth < 80" class="field-hint">
-              Capped by Content Max Width ({{ maxWidth }}rem)
+              {{ t('pages.layoutPage.cappedByMaxWidth', { n: maxWidth }) }}
             </p>
           </div>
           <div class="config-field" @mouseenter="setHighlight('toc')" @mouseleave="setHighlight(null)">
             <div class="field-head">
-              <label class="field-label">Table of Contents</label>
+              <label class="field-label">{{ t('pages.layoutPage.tableOfContents') }}</label>
               <span class="src-chip" :class="isOverridden('toc') ? 'src-over' : 'src-inherit'">{{ chipLabel('toc') }}</span>
-              <button v-if="isOverridden('toc')" class="src-reset" @click="resetField('toc')">Reset</button>
+              <button v-if="isOverridden('toc')" class="src-reset" @click="resetField('toc')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <select v-model="toc" class="field-select">
-              <option value="floating">Floating sidebar</option>
-              <option value="none">Hidden</option>
+              <option value="floating">{{ t('pages.layoutPage.tocFloating') }}</option>
+              <option value="none">{{ t('pages.layoutPage.tocHidden') }}</option>
             </select>
           </div>
           <div class="config-field">
-            <label class="field-label">Post metadata</label>
+            <label class="field-label">{{ t('pages.layoutPage.postMetadata') }}</label>
             <div class="toggle-field">
               <ToggleSwitch v-model="showTags" />
-              <span class="toggle-label">Show tags</span>
+              <span class="toggle-label">{{ t('pages.layoutPage.showTags') }}</span>
               <span class="src-chip" :class="isOverridden('show_tags') ? 'src-over' : 'src-inherit'">{{ chipLabel('show_tags') }}</span>
-              <button v-if="isOverridden('show_tags')" class="src-reset" @click="resetField('show_tags')">Reset</button>
+              <button v-if="isOverridden('show_tags')" class="src-reset" @click="resetField('show_tags')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <div class="toggle-field">
               <ToggleSwitch v-model="showDate" />
-              <span class="toggle-label">Show date</span>
+              <span class="toggle-label">{{ t('pages.layoutPage.showDate') }}</span>
               <span class="src-chip" :class="isOverridden('show_date') ? 'src-over' : 'src-inherit'">{{ chipLabel('show_date') }}</span>
-              <button v-if="isOverridden('show_date')" class="src-reset" @click="resetField('show_date')">Reset</button>
+              <button v-if="isOverridden('show_date')" class="src-reset" @click="resetField('show_date')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <!-- No author toggle: the public theme renders no author anywhere
                  (authorship never reaches the static build), so the control was
@@ -341,11 +344,11 @@ function setHighlight(setting: string | null) {
           <div @mouseenter="setHighlight('max-width')" @mouseleave="setHighlight(null)">
             <div class="field-head">
               <span class="src-chip" :class="isOverridden('max_width') ? 'src-over' : 'src-inherit'">{{ chipLabel('max_width') }}</span>
-              <button v-if="isOverridden('max_width')" class="src-reset" @click="resetField('max_width')">Reset</button>
+              <button v-if="isOverridden('max_width')" class="src-reset" @click="resetField('max_width')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <CssUnitInput
               v-model="maxWidth"
-              label="Content Max Width"
+              :label="t('pages.layoutPage.contentMaxWidth')"
               unit="rem"
               :min="30"
               :max="120"
@@ -354,11 +357,11 @@ function setHighlight(setting: string | null) {
           <div @mouseenter="setHighlight('grid-min-width')" @mouseleave="setHighlight(null)">
             <div class="field-head">
               <span class="src-chip" :class="isOverridden('grid_min_width') ? 'src-over' : 'src-inherit'">{{ chipLabel('grid_min_width') }}</span>
-              <button v-if="isOverridden('grid_min_width')" class="src-reset" @click="resetField('grid_min_width')">Reset</button>
+              <button v-if="isOverridden('grid_min_width')" class="src-reset" @click="resetField('grid_min_width')">{{ t('pages.layoutPage.reset') }}</button>
             </div>
             <CssUnitInput
               v-model="gridMinWidth"
-              label="Card Grid Density"
+              :label="t('pages.layoutPage.cardGridDensity')"
               unit="rem"
               :min="10"
               :max="28"

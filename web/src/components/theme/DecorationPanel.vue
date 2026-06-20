@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type {
   DecorationLayer, WallpaperLayer, FloatingLayer, GrainLayer, FilmPreset,
   BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode, LayerVisibility,
 } from '@/types/decoration'
+
+const { t } = useI18n()
 import {
   createWallpaperLayer, createFloatingLayer, createGrainLayer,
   BG_POSITIONS, BLEND_MODES, FILM_PRESETS,
@@ -161,14 +164,14 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
           @dragend="onDragEnd"
           @click="selectLayer(layer.id)"
         >
-          <span class="deco-drag" title="Drag to reorder">&#9776;</span>
+          <span class="deco-drag" :title="t('theme.decorationPanel.dragToReorder')">&#9776;</span>
           <img
             v-if="layer.placement !== 'grain'"
             class="deco-thumb"
             :src="layer.url"
             alt=""
           >
-          <div v-else class="deco-thumb deco-thumb-grain" title="Film Grain">
+          <div v-else class="deco-thumb deco-thumb-grain" :title="t('theme.decorationPanel.filmGrain')">
             <span style="font-size:16px;opacity:0.6;">&#9619;</span>
           </div>
           <div class="deco-layer-info">
@@ -191,14 +194,14 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
                     'deco-vis-both': layer.visibility === 'both',
                   }"
                 ></span>
-                {{ layer.visibility === 'both' ? 'Both' : layer.visibility === 'light' ? 'Light' : 'Dark' }}
+                {{ layer.visibility === 'both' ? t('theme.decorationPanel.visBoth') : layer.visibility === 'light' ? t('theme.decorationPanel.visLight') : t('theme.decorationPanel.visDark') }}
               </span>
             </div>
           </div>
           <div class="deco-layer-actions">
             <button
               class="deco-action-btn"
-              :title="layer.visible ? 'Hide' : 'Show'"
+              :title="layer.visible ? t('theme.decorationPanel.hide') : t('theme.decorationPanel.show')"
               @click.stop="toggleVisibility(layer.id)"
             >
               <div :class="layer.visible ? 'i-carbon-view' : 'i-carbon-view-off'" class="text-xs"></div>
@@ -206,7 +209,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
             <button
               v-if="!readOnly"
               class="deco-action-btn"
-              title="Remove"
+              :title="t('theme.decorationPanel.remove')"
               @click.stop="removeLayer(layer.id)"
             >
               <div class="i-carbon-close text-xs"></div>
@@ -217,25 +220,25 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
         <!-- Expanded controls -->
         <div v-if="selectedId === layer.id" class="deco-controls">
           <!-- Placement toggle (not for grain) -->
-          <label v-if="layer.placement !== 'grain'" class="deco-sublabel">Placement</label>
+          <label v-if="layer.placement !== 'grain'" class="deco-sublabel">{{ t('theme.decorationPanel.placement') }}</label>
           <div v-if="layer.placement !== 'grain'" class="deco-segmented mb-2">
             <button
               class="deco-seg-btn"
               :class="{ 'deco-seg-active': layer.placement === 'wallpaper' }"
               :disabled="readOnly"
               @click="switchPlacement(layer.id, 'wallpaper')"
-            >Wallpaper</button>
+            >{{ t('theme.decorationPanel.wallpaper') }}</button>
             <button
               class="deco-seg-btn"
               :class="{ 'deco-seg-active': layer.placement === 'floating' }"
               :disabled="readOnly"
               @click="switchPlacement(layer.id, 'floating')"
-            >Floating</button>
+            >{{ t('theme.decorationPanel.floating') }}</button>
           </div>
 
           <!-- ═══ Wallpaper controls ═══ -->
           <template v-if="isWallpaper(layer)">
-            <label class="deco-sublabel">Size</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.size') }}</label>
             <div class="deco-segmented mb-2">
               <button
                 v-for="s in (['cover', 'contain', 'auto', 'custom'] as const)"
@@ -250,7 +253,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               >{{ s }}</button>
             </div>
 
-            <label class="deco-sublabel">Position</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.position') }}</label>
             <div class="deco-pos-row mb-2">
               <div class="deco-pos-grid">
                 <button
@@ -266,10 +269,10 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               <span class="text-xs text-admin-muted">{{ layer.position }}</span>
             </div>
 
-            <label class="deco-sublabel">Repeat</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.repeat') }}</label>
             <div class="deco-segmented mb-2">
               <button
-                v-for="r in [{ v: 'no-repeat', l: 'None' }, { v: 'repeat', l: 'Repeat' }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
+                v-for="r in [{ v: 'no-repeat', l: t('theme.decorationPanel.repeatNone') }, { v: 'repeat', l: t('theme.decorationPanel.repeatAll') }, { v: 'repeat-x', l: 'X' }, { v: 'repeat-y', l: 'Y' }]"
                 :key="r.v"
                 :disabled="readOnly"
                 class="deco-seg-btn"
@@ -278,7 +281,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               >{{ r.l }}</button>
             </div>
 
-            <label class="deco-sublabel">Attachment</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.attachment') }}</label>
             <div class="deco-segmented mb-2">
               <button
                 v-for="a in (['scroll', 'fixed'] as const)"
@@ -351,16 +354,16 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 
           <!-- ═══ Grain controls ═══ -->
           <template v-if="isGrain(layer)">
-            <label class="deco-sublabel">Film Filter</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.filmFilter') }}</label>
             <select :value="layer.filmPreset || 'none'" :disabled="readOnly" class="deco-select mb-2"
               @change="updateLayer(layer.id, { filmPreset: ($event.target as HTMLSelectElement).value as FilmPreset } as Partial<GrainLayer>)"
             >
-              <option value="none">None</option>
-              <option value="bw">Black & White</option>
-              <option value="desaturated">Desaturated</option>
-              <option value="warm">Warm Tone</option>
-              <option value="cool">Cool Tone</option>
-              <option value="faded">Faded</option>
+              <option value="none">{{ t('theme.decorationPanel.filmNone') }}</option>
+              <option value="bw">{{ t('theme.decorationPanel.filmBw') }}</option>
+              <option value="desaturated">{{ t('theme.decorationPanel.filmDesaturated') }}</option>
+              <option value="warm">{{ t('theme.decorationPanel.filmWarm') }}</option>
+              <option value="cool">{{ t('theme.decorationPanel.filmCool') }}</option>
+              <option value="faded">{{ t('theme.decorationPanel.filmFaded') }}</option>
             </select>
             <RangeSlider :model-value="layer.grain" :min="0" :max="100" :step="5"
               label="Intensity" unit="%" :default-value="40" :disabled="readOnly" class="mb-2"
@@ -370,14 +373,14 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               label="Grain Size" unit="px" :default-value="1" :disabled="readOnly" class="mb-2"
               @update:model-value="updateLayer(layer.id, { grainSize: $event } as Partial<GrainLayer>)"
             />
-            <label class="deco-sublabel">Speed</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.speed') }}</label>
             <div class="deco-segmented mb-2">
               <button v-for="s in ['still', 'slow', 'normal', 'fast']" :key="s" :disabled="readOnly"
                 class="deco-seg-btn" :class="{ 'deco-seg-active': layer.speed === s }"
                 @click="updateLayer(layer.id, { speed: s } as Partial<GrainLayer>)"
               >{{ s }}</button>
             </div>
-            <label class="deco-sublabel">Color</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.color') }}</label>
             <div class="deco-segmented mb-2">
               <button v-for="c in ['mono', 'chromatic', 'sepia']" :key="c" :disabled="readOnly"
                 class="deco-seg-btn" :class="{ 'deco-seg-active': layer.colorMode === c }"
@@ -392,13 +395,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               label="Flicker" unit="%" :default-value="0" :disabled="readOnly" class="mb-2"
               @update:model-value="updateLayer(layer.id, { flicker: $event } as Partial<GrainLayer>)"
             />
-            <label class="deco-sublabel">Brightness Grain</label>
+            <label class="deco-sublabel">{{ t('theme.decorationPanel.brightnessGrain') }}</label>
             <select :value="layer.brightnessGrain" :disabled="readOnly" class="deco-select mb-2"
               @change="updateLayer(layer.id, { brightnessGrain: ($event.target as HTMLSelectElement).value } as Partial<GrainLayer>)"
             >
-              <option value="off">Off</option>
-              <option value="shadows">More in shadows</option>
-              <option value="highlights">More in highlights</option>
+              <option value="off">{{ t('theme.decorationPanel.brightnessGrainOff') }}</option>
+              <option value="shadows">{{ t('theme.decorationPanel.brightnessGrainShadows') }}</option>
+              <option value="highlights">{{ t('theme.decorationPanel.brightnessGrainHighlights') }}</option>
             </select>
           </template>
 
@@ -414,7 +417,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
             @update:model-value="updateLayer(layer.id, { opacity: $event })"
           />
 
-          <label class="deco-sublabel">Blend Mode</label>
+          <label class="deco-sublabel">{{ t('theme.decorationPanel.blendMode') }}</label>
           <select
             :value="layer.blend"
             :disabled="readOnly"
@@ -424,7 +427,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
             <option v-for="bm in BLEND_MODES" :key="bm.value" :value="bm.value">{{ bm.label }}</option>
           </select>
 
-          <label class="deco-sublabel">Visibility</label>
+          <label class="deco-sublabel">{{ t('theme.decorationPanel.visibility') }}</label>
           <div class="deco-segmented mb-2">
             <button
               v-for="vis in (['both', 'light', 'dark'] as const)"
@@ -433,7 +436,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
               class="deco-seg-btn"
               :class="{ 'deco-seg-active': layer.visibility === vis }"
               @click="updateLayer(layer.id, { visibility: vis })"
-            >{{ vis === 'both' ? 'Both' : vis === 'light' ? 'Light only' : 'Dark only' }}</button>
+            >{{ vis === 'both' ? t('theme.decorationPanel.visBoth') : vis === 'light' ? t('theme.decorationPanel.visLightOnly') : t('theme.decorationPanel.visDarkOnly') }}</button>
           </div>
         </div>
       </div>
@@ -442,9 +445,9 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
     <!-- Empty state -->
     <div v-else class="deco-empty">
       <div class="i-carbon-image text-2xl text-admin-muted mb-1"></div>
-      <div class="text-xs text-admin-muted mb-1">No decoration layers</div>
+      <div class="text-xs text-admin-muted mb-1">{{ t('theme.decorationPanel.noLayers') }}</div>
       <div class="text-xs text-admin-muted mb-3 leading-relaxed px-2 text-center">
-        Add images to overlay on your background &mdash; characters, patterns, ornaments.
+        {{ t('theme.decorationPanel.noLayersHint') }}
       </div>
     </div>
 
@@ -453,13 +456,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
       v-if="!readOnly"
       class="deco-add-btn"
       @click="showMediaPicker = true"
-    >+ Image layer</button>
+    >{{ t('theme.decorationPanel.addImageLayer') }}</button>
     <button
       v-if="!readOnly"
       class="deco-add-btn"
       :disabled="hasGrainLayer"
       @click="addGrainLayer"
-    >+ Grain layer</button>
+    >{{ t('theme.decorationPanel.addGrainLayer') }}</button>
 
     <!-- Media picker -->
     <MediaPickerModal

@@ -9,6 +9,9 @@ import UiEditor from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import { EDITORS } from '@/components/component-editors'
 import CardStyleLibrary from '@/components/cards/CardStyleLibrary.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const route = useRoute()
 const componentName = route.params.name as string
@@ -92,11 +95,11 @@ function resetAll() {
 
 // --- Cascade panel ---
 function chipLabel(key: string): string {
-  if (pendingResets.value.has(key)) return `will inherit (${inherited.value[key] ?? ''})`
+  if (pendingResets.value.has(key)) return t('pages.componentEditorPage.chipWillInherit', { val: inherited.value[key] ?? '' })
   const s = sources.value[key]
-  if (s === 'instance') return 'Overridden'
-  if (s === 'theme') return `Theme (${inherited.value[key] ?? ''})`
-  return 'Default'
+  if (s === 'instance') return t('pages.componentEditorPage.chipOverridden')
+  if (s === 'theme') return t('pages.componentEditorPage.chipTheme', { val: inherited.value[key] ?? '' })
+  return t('pages.componentEditorPage.chipDefault')
 }
 function isOverridden(key: string): boolean {
   return !pendingResets.value.has(key) && sources.value[key] === 'instance'
@@ -159,10 +162,10 @@ function onCustomVideo(e: Event) {
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.componentEditorPage.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-admin-muted">Loading component...</span>
+      <span class="text-sm text-admin-muted">{{ t('pages.componentEditorPage.loadingComponent') }}</span>
     </div>
   </template>
 
@@ -175,7 +178,7 @@ function onCustomVideo(e: Event) {
     <!-- Save error banner -->
     <div v-if="saveError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ saveError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">{{ t('pages.componentEditorPage.dismiss') }}</button>
     </div>
 
     <UiEditor
@@ -189,20 +192,20 @@ function onCustomVideo(e: Event) {
       @refresh-preview="refreshPreview"
     >
       <template #toolbar-start>
-        <EditorToolbarNav back-label="Components" :back-to="backTo" :title="componentLabel" />
+        <EditorToolbarNav :back-label="t('pages.componentEditorPage.backLabelComponents')" :back-to="backTo" :title="componentLabel" />
       </template>
 
       <template #preview>
         <div v-if="componentName === 'spoiler'" class="shrink-0 flex items-center gap-3 px-3 py-1.5 bg-admin-surface border-b border-admin-border text-xs text-admin-muted">
-          <span>Preview media</span>
+          <span>{{ t('pages.componentEditorPage.previewMedia') }}</span>
           <label class="flex items-center gap-1 text-admin-muted hover:text-admin-fg cursor-pointer">
             <div class="i-carbon-image text-sm"></div>
-            Image
+            {{ t('pages.componentEditorPage.image') }}
             <input type="file" accept="image/*" class="hidden" @change="onCustomImage">
           </label>
           <label class="flex items-center gap-1 text-admin-muted hover:text-admin-fg cursor-pointer">
             <div class="i-carbon-video text-sm"></div>
-            Video
+            {{ t('pages.componentEditorPage.video') }}
             <input type="file" accept="video/*" class="hidden" @change="onCustomVideo">
           </label>
         </div>
@@ -223,7 +226,7 @@ function onCustomVideo(e: Event) {
              with Edit / Duplicate / New affordances. Cards component only. -->
         <template v-if="componentName === 'cards'">
           <div class="cascade-panel">
-            <div class="cascade-title">Style library</div>
+            <div class="cascade-title">{{ t('pages.componentEditorPage.styleLibrary') }}</div>
             <CardStyleLibrary :theme="themeSlug" />
           </div>
         </template>
@@ -233,12 +236,12 @@ function onCustomVideo(e: Event) {
              Renders for ALL components, including ones without a dedicated
              editor module (shape, buttons). -->
         <div class="cascade-panel" data-testid="component-cascade-panel">
-          <div class="cascade-title">Inheritance</div>
+          <div class="cascade-title">{{ t('pages.componentEditorPage.inheritance') }}</div>
           <div v-for="(src, key) in sources" :key="key" class="cascade-row">
             <span class="cascade-key">{{ key }}</span>
             <span class="cascade-val">{{ config[key] }}</span>
             <span class="src-chip" :class="isOverridden(key) ? 'src-over' : 'src-inherit'">{{ chipLabel(key) }}</span>
-            <button v-if="isOverridden(key)" class="src-reset" @click="resetKey(key)">Reset</button>
+            <button v-if="isOverridden(key)" class="src-reset" @click="resetKey(key)">{{ t('pages.componentEditorPage.reset') }}</button>
           </div>
         </div>
       </template>

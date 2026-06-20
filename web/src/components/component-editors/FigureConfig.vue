@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
 defineProps<{
   config: Record<string, string>
   activeGroup: string
@@ -8,25 +13,25 @@ const emit = defineEmits<{
   (e: 'update', key: string, value: string): void
 }>()
 
-const STYLES = [
-  { value: 'none', label: 'None', desc: 'Plain figure, no decoration' },
-  { value: 'shadow', label: 'Shadow', desc: 'Soft drop shadow with rounded corners' },
-  { value: 'polaroid', label: 'Polaroid', desc: 'White border, slight tilt, serif caption' },
-  { value: 'editorial', label: 'Editorial', desc: 'Thin border with separated caption' },
-  { value: 'vintage', label: 'Vintage', desc: 'Aged paper, sepia tint, serif caption' },
-]
+const STYLES = computed(() => [
+  { value: 'none',       label: t('componentEditors.figureConfig.styleNoneLabel'),      desc: t('componentEditors.figureConfig.styleNoneDesc') },
+  { value: 'shadow',     label: t('componentEditors.figureConfig.styleShadowLabel'),    desc: t('componentEditors.figureConfig.styleShadowDesc') },
+  { value: 'polaroid',   label: t('componentEditors.figureConfig.stylePolaroidLabel'),  desc: t('componentEditors.figureConfig.stylePolaroidDesc') },
+  { value: 'editorial',  label: t('componentEditors.figureConfig.styleEditorialLabel'), desc: t('componentEditors.figureConfig.styleEditorialDesc') },
+  { value: 'vintage',    label: t('componentEditors.figureConfig.styleVintageLabel'),   desc: t('componentEditors.figureConfig.styleVintageDesc') },
+])
 
-const ALIGNS = [
-  { value: 'left', label: 'Left' },
-  { value: 'center', label: 'Center' },
-  { value: 'right', label: 'Right' },
-]
+const ALIGNS = computed(() => [
+  { value: 'left',   label: t('componentEditors.figureConfig.alignLeft') },
+  { value: 'center', label: t('componentEditors.figureConfig.alignCenter') },
+  { value: 'right',  label: t('componentEditors.figureConfig.alignRight') },
+])
 </script>
 
 <template>
   <template v-if="activeGroup === 'style'">
     <!-- Style picker -->
-    <label class="text-xs font-medium text-admin-fg block mb-2">Figure Style</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.figureConfig.figureStyleLabel') }}</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="s in STYLES"
@@ -43,7 +48,7 @@ const ALIGNS = [
     </div>
 
     <!-- Caption alignment -->
-    <label class="text-xs font-medium text-admin-fg block mb-1.5">Caption Alignment</label>
+    <label class="text-xs font-medium text-admin-fg block mb-1.5">{{ t('componentEditors.figureConfig.captionAlignmentLabel') }}</label>
     <div class="flex rounded-md border border-admin-border overflow-hidden">
       <button
         v-for="a in ALIGNS"

@@ -3,6 +3,7 @@
 // space list + current assignments, toggles them, and emits `changed` so the
 // opener can refetch. Unchecked scopes inherit the site default theme.
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   listSpaces, getThemeAssignments, setThemeAssignment, deleteThemeAssignment,
 } from '@/api/client'
@@ -10,6 +11,8 @@ import type { SpaceInfo } from '@/api/types'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const props = defineProps<{ theme: string }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
@@ -28,7 +31,7 @@ async function load() {
 load()
 
 function isAssigned(scope: string): boolean {
-  return assignments.value.some(([s, t]) => s === scope && t === props.theme)
+  return assignments.value.some(([s, x]) => s === scope && x === props.theme)
 }
 function currentThemeFor(scope: string): string {
   const match = assignments.value.find(([s]) => s === scope)
@@ -51,11 +54,11 @@ async function toggle(scope: string) {
 </script>
 
 <template>
-  <BaseModal :title="`Assign: ${theme}`" width="440px" @close="emit('close')">
+  <BaseModal :title="t('theme.assignThemeModal.title', { theme })" width="440px" @close="emit('close')">
     <div class="px-5 py-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
       <p class="text-xs text-admin-muted mb-3">
-        Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.
+        {{ t('theme.assignThemeModal.hint') }}
       </p>
 
       <!-- Homepage -->
@@ -66,7 +69,7 @@ async function toggle(scope: string) {
       >
         <input type="checkbox" :checked="isAssigned('homepage')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">Homepage</div>
+          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.homepage') }}</div>
         </div>
         <span class="assign-current">{{ currentThemeFor('homepage') }}</span>
       </div>
@@ -79,7 +82,7 @@ async function toggle(scope: string) {
       >
         <input type="checkbox" :checked="isAssigned('login')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">Login</div>
+          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.login') }}</div>
         </div>
         <span class="assign-current">{{ currentThemeFor('login') }}</span>
       </div>
@@ -92,12 +95,12 @@ async function toggle(scope: string) {
       >
         <input type="checkbox" :checked="isAssigned('invitation')" class="pointer-events-none accent-admin-accent">
         <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium">Invitation</div>
+          <div class="text-sm font-medium">{{ t('theme.assignThemeModal.invitation') }}</div>
         </div>
         <span class="assign-current">{{ currentThemeFor('invitation') }}</span>
       </div>
 
-      <div class="text-[10px] text-admin-muted uppercase tracking-wider mt-3 mb-1.5 px-1">Spaces</div>
+      <div class="text-[10px] text-admin-muted uppercase tracking-wider mt-3 mb-1.5 px-1">{{ t('theme.assignThemeModal.spacesHeading') }}</div>
 
       <template v-for="sp in spaces" :key="sp.slug">
         <div
@@ -114,10 +117,10 @@ async function toggle(scope: string) {
         </div>
       </template>
 
-      <p v-if="spaces.length === 0" class="text-xs text-admin-muted py-3 text-center">No spaces yet.</p>
+      <p v-if="spaces.length === 0" class="text-xs text-admin-muted py-3 text-center">{{ t('theme.assignThemeModal.noSpaces') }}</p>
     </div>
     <template #footer>
-      <button class="btn-secondary" @click="emit('close')">Done</button>
+      <button class="btn-secondary" @click="emit('close')">{{ t('theme.assignThemeModal.done') }}</button>
     </template>
   </BaseModal>
 </template>

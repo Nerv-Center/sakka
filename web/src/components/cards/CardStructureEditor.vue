@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName }">
 import { ref, computed, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { CARD_REGIONS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'
 import {
   regionBadge, regionDesc, sourceLabel, sourcesForRegion,
@@ -39,6 +40,8 @@ const emit = defineEmits<{
   'update:slots': [S[]]
   'update:selected': [number | null]
 }>()
+
+const { t } = useI18n()
 
 // Which per-region default palette to read: the section map when the offered
 // allowlist is the post-field set, else the card map. Detected by membership
@@ -173,8 +176,8 @@ function addZone(region: CardRegion) {
             type="button"
             class="icon-btn"
             :disabled="i === 0"
-            title="Move up"
-            aria-label="Move up"
+            :title="t('cards.cardStructureEditor.moveUp')"
+            :aria-label="t('cards.cardStructureEditor.moveUp')"
             @click="moveSlot(i, -1)"
           >
             <div class="i-carbon-arrow-up text-sm"></div>
@@ -183,8 +186,8 @@ function addZone(region: CardRegion) {
             type="button"
             class="icon-btn"
             :disabled="i === slots.length - 1"
-            title="Move down"
-            aria-label="Move down"
+            :title="t('cards.cardStructureEditor.moveDown')"
+            :aria-label="t('cards.cardStructureEditor.moveDown')"
             @click="moveSlot(i, 1)"
           >
             <div class="i-carbon-arrow-down text-sm"></div>
@@ -192,8 +195,8 @@ function addZone(region: CardRegion) {
           <button
             type="button"
             class="icon-btn icon-btn-danger"
-            title="Remove zone"
-            aria-label="Remove zone"
+            :title="t('cards.cardStructureEditor.removeZone')"
+            :aria-label="t('cards.cardStructureEditor.removeZone')"
             @click="removeSlot(i)"
           >
             <div class="i-carbon-trash-can text-sm"></div>
@@ -204,7 +207,7 @@ function addZone(region: CardRegion) {
 
       <!-- Inline config: pick what the zone shows (plain-language pills) -->
       <div v-if="selected === i" class="zconfig" @click.stop>
-        <div class="zconfig-lab">This zone shows</div>
+        <div class="zconfig-lab">{{ t('cards.cardStructureEditor.zoneShows') }}</div>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="src in offeredSources(slot.region, slot.source)"
@@ -229,7 +232,7 @@ function addZone(region: CardRegion) {
         @click="toggleAddPalette"
       >
         <div class="i-carbon-add text-sm"></div>
-        Add a zone
+        {{ t('cards.cardStructureEditor.addZone') }}
       </button>
       <div v-if="addOpen" class="add-palette" @click.stop>
         <button

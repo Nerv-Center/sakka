@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
 defineProps<{
   versionLabel: string
   canGoNewer: boolean
@@ -13,6 +15,8 @@ const emit = defineEmits<{
   'swap': []
   'close': []
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -23,7 +27,7 @@ const emit = defineEmits<{
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         :disabled="!canGoNewer"
         @click="emit('navigate', -1)"
-        title="Newer version"
+        :title="t('editor.diffBanner.newerVersion')"
       >
         <div class="i-carbon-chevron-up text-sm"></div>
       </button>
@@ -31,7 +35,7 @@ const emit = defineEmits<{
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
         :disabled="!canGoOlder"
         @click="emit('navigate', 1)"
-        title="Older version"
+        :title="t('editor.diffBanner.olderVersion')"
       >
         <div class="i-carbon-chevron-down text-sm"></div>
       </button>
@@ -46,13 +50,13 @@ const emit = defineEmits<{
         @click="emit('restore')"
       >
         <div v-if="restoring" class="i-carbon-renew text-sm animate-spin"></div>
-        {{ restoring ? 'Loading...' : 'Load this version' }}
+        {{ restoring ? t('editor.diffBanner.loading') : t('editor.diffBanner.loadThisVersion') }}
       </button>
 
       <button
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors"
         @click="emit('swap')"
-        title="Swap sides"
+        :title="t('editor.diffBanner.swapSides')"
       >
         <div class="i-carbon-arrows-horizontal text-sm"></div>
       </button>
@@ -60,7 +64,7 @@ const emit = defineEmits<{
       <button
         class="text-admin-muted hover:text-white bg-transparent border-none cursor-pointer p-1 rounded hover:bg-white/10 transition-colors"
         @click="emit('close')"
-        title="Close diff (Esc)"
+        :title="t('editor.diffBanner.closeDiff')"
       >
         <div class="i-carbon-close text-sm"></div>
       </button>
@@ -68,8 +72,8 @@ const emit = defineEmits<{
 
     <!-- Side labels -->
     <div class="flex shrink-0 border-b border-white/10">
-      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-admin-rail-bg border-r border-white/10">{{ swapped ? 'Current content' : 'Old version' }}</div>
-      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-admin-rail-bg">{{ swapped ? 'Old version' : 'Current content' }}</div>
+      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-admin-rail-bg border-r border-white/10">{{ swapped ? t('editor.diffBanner.currentContent') : t('editor.diffBanner.oldVersion') }}</div>
+      <div class="flex-1 px-3 py-1 text-[11px] text-admin-muted bg-admin-rail-bg">{{ swapped ? t('editor.diffBanner.oldVersion') : t('editor.diffBanner.currentContent') }}</div>
     </div>
 
     <!-- MergeView container (slot) -->

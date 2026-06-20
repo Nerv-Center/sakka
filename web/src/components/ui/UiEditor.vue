@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, computed, provide, useSlots } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 export interface UiEditorGroup {
   key: string
@@ -25,6 +26,8 @@ const emit = defineEmits<{
   reset: []
   'refresh-preview': []
 }>()
+
+const { t } = useI18n()
 
 const slots = useSlots()
 
@@ -123,16 +126,16 @@ defineExpose({ filterText, previewWidth })
 
       <!-- Save status -->
       <span class="text-xs text-admin-muted" v-if="saveStatus === 'saved' && !isDirty">
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>Saved
+        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1"></span>{{ t('ui.uiEditor.saved') }}
       </span>
       <span class="text-xs text-amber-500" v-else-if="!readOnly && isDirty">
-        Unsaved changes
+        {{ t('ui.uiEditor.unsavedChanges') }}
       </span>
 
       <!-- Building indicator -->
       <span v-if="building" class="text-xs text-admin-accent flex items-center gap-1">
         <div class="i-carbon-renew text-sm animate-spin"></div>
-        Building...
+        {{ t('ui.uiEditor.building') }}
       </span>
 
       <!-- Refresh preview -->
@@ -141,7 +144,7 @@ defineExpose({ filterText, previewWidth })
         @click="emit('refresh-preview')"
       >
         <div class="i-carbon-renew text-sm"></div>
-        Refresh
+        {{ t('ui.uiEditor.refresh') }}
       </button>
 
       <!-- Reset -->
@@ -150,7 +153,7 @@ defineExpose({ filterText, previewWidth })
         class="text-xs px-2.5 py-1 rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
         @click="emit('reset')"
       >
-        Reset
+        {{ t('ui.uiEditor.reset') }}
       </button>
 
       <!-- Save -->
@@ -161,7 +164,7 @@ defineExpose({ filterText, previewWidth })
         @click="emit('save')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
-        {{ saving ? 'Saving...' : 'Save' }}
+        {{ saving ? t('ui.uiEditor.saving') : t('ui.uiEditor.save') }}
       </button>
     </div>
 
@@ -197,10 +200,10 @@ defineExpose({ filterText, previewWidth })
               v-if="!hideFilter"
               v-model="filterText"
               class="panel-filter"
-              placeholder="Filter..."
+              :placeholder="t('ui.uiEditor.filterPlaceholder')"
               @keydown.escape="filterText = ''"
             >
-            <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" title="Close panel">
+            <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" :title="t('ui.uiEditor.closePanel')">
               <div class="i-carbon-close text-sm"></div>
             </button>
           </div>
@@ -216,7 +219,7 @@ defineExpose({ filterText, previewWidth })
       <button
         v-if="singleGroup && !panelOpen"
         class="panel-reopen"
-        :title="`Show ${groups[0]?.label ?? 'panel'}`"
+        :title="t('ui.uiEditor.showPanel', { label: groups[0]?.label ?? t('ui.uiEditor.panel') })"
         @click="emit('update:activeGroup', groups[0]?.key ?? '')"
       >
         <div :class="groups[0]?.icon" class="text-sm"></div>
@@ -228,7 +231,7 @@ defineExpose({ filterText, previewWidth })
           <slot name="preview" />
         </div>
         <div v-if="hasBottomPanel" class="bottom-panel" :class="{ 'bottom-panel-collapsed': bottomPanelCollapsed }">
-          <button class="bottom-panel-toggle" @click="bottomPanelCollapsed = !bottomPanelCollapsed" :title="bottomPanelCollapsed ? 'Expand panel' : 'Collapse panel'">
+          <button class="bottom-panel-toggle" @click="bottomPanelCollapsed = !bottomPanelCollapsed" :title="bottomPanelCollapsed ? t('ui.uiEditor.expandPanel') : t('ui.uiEditor.collapsePanel')">
             <div class="text-xs" :class="bottomPanelCollapsed ? 'i-carbon-chevron-up' : 'i-carbon-chevron-down'"></div>
           </button>
           <div v-show="!bottomPanelCollapsed" class="bottom-panel-body">

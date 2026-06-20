@@ -10,6 +10,7 @@
  * the CONSUMER side — out of scope here.)
  */
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { getSectionStyles } from '@/api/client'
 
@@ -17,6 +18,8 @@ const props = defineProps<{
   /** The theme whose section-style catalog to show. */
   theme: string
 }>()
+
+const { t } = useI18n()
 
 const styles = ref<string[]>([])
 const loadError = ref('')
@@ -28,7 +31,7 @@ async function load() {
     styles.value = await getSectionStyles(props.theme)
   } catch {
     styles.value = []
-    loadError.value = 'Could not load section styles.'
+    loadError.value = t('cards.sectionStyleLibrary.loadError')
   }
 }
 watch(() => props.theme, load, { immediate: true })
@@ -66,16 +69,16 @@ const newRoute = `/admin/themes/${props.theme}/sections/new`
               tabindex="-1"
               scrolling="no"
               sandbox="allow-same-origin"
-              :title="key + ' section preview'"
+              :title="t('cards.sectionStyleLibrary.previewTitle', { key })"
             ></iframe>
           </span>
         </RouterLink>
 
         <div class="csl-footer">
           <RouterLink :to="editRoute(key)" class="csl-name">{{ key }}</RouterLink>
-          <RouterLink :to="duplicateRoute(key)" class="csl-dup" title="Duplicate">
+          <RouterLink :to="duplicateRoute(key)" class="csl-dup" :title="t('cards.sectionStyleLibrary.duplicate')">
             <span class="i-carbon-copy"></span>
-            Duplicate
+            {{ t('cards.sectionStyleLibrary.duplicate') }}
           </RouterLink>
         </div>
       </div>
@@ -88,13 +91,13 @@ const newRoute = `/admin/themes/${props.theme}/sections/new`
       >
         <span class="csl-new-inner">
           <span class="i-carbon-add csl-new-icon"></span>
-          <span class="csl-new-label">New style</span>
+          <span class="csl-new-label">{{ t('cards.sectionStyleLibrary.newStyle') }}</span>
         </span>
       </RouterLink>
     </div>
 
     <p v-if="!styles.length && !loadError" class="csl-empty">
-      No section styles yet.
+      {{ t('cards.sectionStyleLibrary.empty') }}
     </p>
   </div>
 </template>

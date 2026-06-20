@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listPages, listPageTemplates, createPage, deletePage, triggerBuild } from '@/api/client'
 import type { PageSummary, PageTemplate } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -15,6 +16,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 
 const router = useRouter()
+const { t } = useI18n()
 const error = ref('')
 const pages = ref<PageSummary[]>([])
 const templates = ref<PageTemplate[]>([])
@@ -74,10 +76,10 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
 </script>
 
 <template>
-  <PageHeader title="Pages">
+  <PageHeader :title="t('pages.pagesPage.title')">
     <template #actions>
       <button class="btn-primary text-xs" @click="openNewModal">
-        <span class="i-carbon-add mr-1" />New Page
+        <span class="i-carbon-add mr-1" />{{ t('pages.pagesPage.newPage') }}
       </button>
     </template>
   </PageHeader>
@@ -89,7 +91,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
       <ErrorBanner v-if="error" :message="error" dismissible @dismiss="error = ''" />
 
       <EmptyState v-if="pages.length === 0" icon="i-carbon-document-blank">
-        <p class="text-sm text-white/50">No pages yet. Create one to get started.</p>
+        <p class="text-sm text-white/50">{{ t('pages.pagesPage.empty') }}</p>
       </EmptyState>
 
       <div v-else class="max-w-2xl space-y-1">
@@ -112,7 +114,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
             </Badge>
             <button
               class="opacity-0 group-hover:opacity-60 hover:!opacity-100 text-red-400 p-1 transition-opacity"
-              title="Delete page"
+              :title="t('pages.pagesPage.deletePage')"
               @click.prevent="askDelete(page)"
             >
               <span class="i-carbon-trash-can text-sm" />
@@ -124,30 +126,30 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   </div>
 
   <!-- New Page Modal -->
-  <BaseModal v-if="showNewModal" title="New Page" @close="showNewModal = false">
+  <BaseModal v-if="showNewModal" :title="t('pages.pagesPage.newPageModal.title')" @close="showNewModal = false">
     <div class="space-y-4">
       <div>
-        <label class="block text-xs text-white/50 mb-1">Title</label>
-        <input v-model="newTitle" type="text" class="input-base w-full" placeholder="About Us" autofocus>
+        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelTitle') }}</label>
+        <input v-model="newTitle" type="text" class="input-base w-full" :placeholder="t('pages.pagesPage.newPageModal.placeholderTitle')" autofocus>
       </div>
       <div>
-        <label class="block text-xs text-white/50 mb-1">URL Path</label>
+        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelUrlPath') }}</label>
         <div class="flex items-center gap-1">
           <span class="text-white/30 text-sm">/</span>
-          <input v-model="newSlug" type="text" class="input-base flex-1" placeholder="about">
+          <input v-model="newSlug" type="text" class="input-base flex-1" :placeholder="t('pages.pagesPage.newPageModal.placeholderSlug')">
         </div>
       </div>
       <div>
-        <label class="block text-xs text-white/50 mb-1">Template</label>
+        <label class="block text-xs text-white/50 mb-1">{{ t('pages.pagesPage.newPageModal.labelTemplate') }}</label>
         <select v-model="newTemplate" class="input-base w-full">
-          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+          <option v-for="tmpl in templates" :key="tmpl.id" :value="tmpl.id">{{ tmpl.name }}</option>
         </select>
       </div>
     </div>
     <template #footer>
-      <button class="btn-secondary text-xs" @click="showNewModal = false">Cancel</button>
+      <button class="btn-secondary text-xs" @click="showNewModal = false">{{ t('pages.pagesPage.newPageModal.cancel') }}</button>
       <button class="btn-primary text-xs" :disabled="!canCreate || creating" @click="doCreate">
-        {{ creating ? 'Creating...' : 'Create' }}
+        {{ creating ? t('pages.pagesPage.newPageModal.creating') : t('pages.pagesPage.newPageModal.create') }}
       </button>
     </template>
   </BaseModal>
@@ -155,9 +157,9 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
   <!-- Delete Confirmation -->
   <ConfirmModal
     v-if="deleteAction.pending.value"
-    title="Delete Page"
-    :message="`Permanently delete /${deleteAction.pending.value?.slug}? This cannot be undone.`"
-    confirm-label="Delete"
+    :title="t('pages.pagesPage.deleteModal.title')"
+    :message="t('pages.pagesPage.deleteModal.message', { slug: deleteAction.pending.value?.slug })"
+    :confirm-label="t('pages.pagesPage.deleteModal.confirm')"
     variant="danger"
     @confirm="executeDelete"
     @cancel="deleteAction.cancel"

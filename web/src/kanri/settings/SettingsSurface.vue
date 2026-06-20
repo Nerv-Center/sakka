@@ -15,6 +15,7 @@
  * updateSpaceSettings() (space-admin endpoint; excludes infra + space_type).
  */
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getSettings, updateSettings, getSpace, updateSpaceSettings } from '@/api/client'
 import type { SpaceInfo, SettingsResponse, UpdateSettings, SpaceSettingsUpdate } from '@/api/types'
 import {
@@ -28,6 +29,8 @@ import FormField from '@/components/ui/FormField.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const props = withDefaults(defineProps<{ scope?: SpaceInfo | null }>(), { scope: null })
 
@@ -101,7 +104,7 @@ async function load() {
       spaceOverrides.value = ov
     }
   } catch (e) {
-    error.value = toErrorMessage(e, 'Failed to load settings')
+    error.value = toErrorMessage(e, t('kanri.settings.settingsSurface.loadError'))
   } finally {
     loading.value = false
   }
@@ -170,7 +173,7 @@ async function save() {
     savedFlash.value = true
     setTimeout(() => { savedFlash.value = false }, 2000)
   } catch (e) {
-    error.value = toErrorMessage(e, 'Save failed')
+    error.value = toErrorMessage(e, t('kanri.settings.settingsSurface.saveError'))
   } finally {
     saving.value = false
   }
@@ -181,18 +184,18 @@ async function save() {
   <div class="settings-surface">
     <div class="ss-head">
       <div>
-        <h2 class="ss-title">Settings</h2>
+        <h2 class="ss-title">{{ t('kanri.settings.settingsSurface.title') }}</h2>
         <span class="ss-badge" data-testid="settings-scope-badge">{{ scopeBadge }}</span>
       </div>
       <div class="ss-actions">
-        <span v-if="savedFlash" class="ss-saved">Saved</span>
+        <span v-if="savedFlash" class="ss-saved">{{ t('kanri.settings.settingsSurface.saved') }}</span>
         <button class="btn-primary" :disabled="saving || loading" @click="save">
-          {{ saving ? 'Saving…' : 'Save' }}
+          {{ saving ? t('kanri.settings.settingsSurface.saving') : t('kanri.settings.settingsSurface.save') }}
         </button>
       </div>
     </div>
 
-    <LoadingPlaceholder v-if="loading" text="Loading settings…" />
+    <LoadingPlaceholder v-if="loading" :text="t('kanri.settings.settingsSurface.loading')" />
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 

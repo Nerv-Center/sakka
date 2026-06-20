@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { optionLabel } from '@/utils/optionLabels'
 import SectionStyleGallery from './SectionStyleGallery.vue'
 import HeroStyleGallery from './HeroStyleGallery.vue'
@@ -18,6 +19,8 @@ interface FieldDef {
 
 const props = defineProps<{ field: FieldDef; value: unknown; theme: string }>()
 const emit = defineEmits<{ (e: 'update', v: string | number | boolean): void }>()
+
+const { t } = useI18n()
 
 const str = (fallback = '') =>
   typeof props.value === 'string' ? props.value : ((props.field.default as string) ?? fallback)
@@ -71,7 +74,7 @@ const str = (fallback = '') =>
   <textarea
     v-else-if="field.field_type === 'slugs'"
     rows="3"
-    placeholder="space/category/post (one per line)"
+    :placeholder="t('components.fieldRenderer.slugsPlaceholder')"
     :value="typeof value === 'string' ? value : (Array.isArray(value) ? (value as string[]).join('\n') : '')"
     @input="emit('update', ($event.target as HTMLTextAreaElement).value)"
   ></textarea>

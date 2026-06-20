@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { MediaEntry } from '@/api/types'
 import { uploadMedia } from '@/api/client'
 import { isImageFile } from '@/utils/mediaTypes'
@@ -32,6 +33,8 @@ const emit = defineEmits<{
   /** Media list changed (after upload) */
   'media-changed': []
 }>()
+
+const { t } = useI18n()
 
 const search = ref('')
 const selectedUrls = ref<string[]>([])
@@ -126,10 +129,10 @@ function isSelected(url: string) {
   <div class="flex flex-col overflow-hidden h-full">
     <!-- Header -->
     <div class="px-3 py-1.5 border-b border-admin-border text-xs text-admin-muted flex items-center gap-2 shrink-0">
-      {{ title || (multiSelect ? 'Select Images' : 'Media') }}
-      <span v-if="loading" class="text-amber-500">Loading...</span>
+      {{ title || (multiSelect ? t('editor.mediaBrowser.selectImages') : t('editor.mediaBrowser.media')) }}
+      <span v-if="loading" class="text-amber-500">{{ t('editor.mediaBrowser.loading') }}</span>
       <span v-if="multiSelect && selectedUrls.length > 0" class="text-admin-accent font-medium">
-        {{ selectedUrls.length }} selected
+        {{ t('editor.mediaBrowser.selected', { n: selectedUrls.length }) }}
       </span>
     </div>
 
@@ -144,7 +147,7 @@ function isSelected(url: string) {
         class="px-3 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="mediaTab === 'all' ? 'border-b-admin-accent text-admin-accent font-medium' : 'border-b-transparent text-admin-muted hover:text-admin-fg'"
         @click="mediaTab = 'all'"
-      >All Media</button>
+      >{{ t('editor.mediaBrowser.allMedia') }}</button>
     </div>
 
     <!-- Search -->
@@ -152,14 +155,14 @@ function isSelected(url: string) {
       <input
         v-model="search"
         type="text"
-        placeholder="Search media..."
+        :placeholder="t('editor.mediaBrowser.searchPlaceholder')"
         class="w-full px-2 py-1 text-xs rounded border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
       >
     </div>
 
     <!-- Body -->
     <div v-if="loading" class="flex-1 flex items-center justify-center">
-      <span class="text-xs text-admin-muted">Loading media...</span>
+      <span class="text-xs text-admin-muted">{{ t('editor.mediaBrowser.loadingMedia') }}</span>
     </div>
 
     <div v-else class="flex-1 overflow-y-auto">
@@ -170,7 +173,7 @@ function isSelected(url: string) {
           @click="inPostCollapsed = !inPostCollapsed"
         >
           <div :class="inPostCollapsed ? 'i-carbon-chevron-right' : 'i-carbon-chevron-down'" class="text-[9px]"></div>
-          In this post ({{ mediaInPost.length }})
+          {{ t('editor.mediaBrowser.inThisPost', { n: mediaInPost.length }) }}
         </button>
         <div v-if="!inPostCollapsed" class="px-3 pb-3">
           <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(80px, 1fr))">
@@ -207,7 +210,7 @@ function isSelected(url: string) {
           @click="availableCollapsed = !availableCollapsed"
         >
           <div :class="availableCollapsed ? 'i-carbon-chevron-right' : 'i-carbon-chevron-down'" class="text-[9px]"></div>
-          Available ({{ mediaAvailable.length }})
+          {{ t('editor.mediaBrowser.available', { n: mediaAvailable.length }) }}
         </button>
         <div v-if="!availableCollapsed" class="px-3 pb-3">
           <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(80px, 1fr))">
@@ -238,7 +241,7 @@ function isSelected(url: string) {
       </div>
 
       <div v-if="!loading && mediaItems.length === 0" class="text-xs text-admin-muted text-center py-8">
-        No media uploaded yet.
+        {{ t('editor.mediaBrowser.noMedia') }}
       </div>
     </div>
 
@@ -246,12 +249,12 @@ function isSelected(url: string) {
     <div class="px-3 py-2 border-t border-admin-border flex items-center gap-2 shrink-0">
       <label class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors">
         <div class="i-carbon-upload text-sm"></div>
-        Upload
+        {{ t('editor.mediaBrowser.upload') }}
         <input type="file" class="hidden" multiple accept="image/*,video/*" @change="handleUpload">
       </label>
       <!-- Carousel fit selector -->
       <div v-if="snippetType === 'carousel'" class="flex items-center gap-1.5">
-        <span class="text-[10px] text-admin-muted">Fit</span>
+        <span class="text-[10px] text-admin-muted">{{ t('editor.mediaBrowser.fit') }}</span>
         <div class="flex rounded border border-admin-border overflow-hidden">
           <button v-for="f in ['cover', 'contain', 'stretch', 'original']" :key="f"
             class="px-2 py-0.5 text-[10px] border-none cursor-pointer transition-colors capitalize"
@@ -271,7 +274,7 @@ function isSelected(url: string) {
         :disabled="selectedUrls.length < (minSelect || 2)"
         @click="confirmMultiSelect"
       >
-        Insert {{ selectedUrls.length }} images
+        {{ t('editor.mediaBrowser.insertImages', { n: selectedUrls.length }) }}
       </button>
     </div>
   </div>

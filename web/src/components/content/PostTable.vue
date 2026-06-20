@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { useSelection } from '@/composables/useSelection'
@@ -9,6 +10,7 @@ import Badge from '@/components/ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 
+const { t } = useI18n()
 const { formatDate } = useLocale()
 
 const props = withDefaults(defineProps<{
@@ -41,14 +43,14 @@ const emit = defineEmits<{
 
 type ColumnKey = 'title' | 'location' | 'date' | 'modified' | 'status' | 'tags'
 
-const COLUMNS: { key: ColumnKey; label: string }[] = [
-  { key: 'title', label: 'Title' },
-  { key: 'location', label: 'Location' },
-  { key: 'modified', label: 'Modified' },
-  { key: 'date', label: 'Published' },
-  { key: 'status', label: 'Status' },
-  { key: 'tags', label: 'Tags' },
-]
+const COLUMNS = computed<{ key: ColumnKey; label: string }[]>(() => [
+  { key: 'title', label: t('content.postTable.columnTitle') },
+  { key: 'location', label: t('content.postTable.columnLocation') },
+  { key: 'modified', label: t('content.postTable.columnModified') },
+  { key: 'date', label: t('content.postTable.columnPublished') },
+  { key: 'status', label: t('content.postTable.columnStatus') },
+  { key: 'tags', label: t('content.postTable.columnTags') },
+])
 
 const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'modified', 'date', 'status', 'tags']
 
@@ -289,14 +291,14 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
       @click="emitMoveSelected"
     >
       <div class="i-carbon-move text-xs" />
-      Move
+      {{ t('content.postTable.move') }}
     </button>
     <button
       class="px-2.5 py-1 text-xs rounded-md bg-red-500/80 hover:bg-red-500 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
       @click="emitDeleteSelected"
     >
       <div class="i-carbon-trash-can text-xs" />
-      Trash
+      {{ t('content.postTable.trash') }}
     </button>
   </BulkActionBar>
 
@@ -308,12 +310,12 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
       <button
         class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="expandAll"
-      >Expand all</button>
+      >{{ t('content.postTable.expandAll') }}</button>
       <button
         class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
         @click="collapseAll"
-      >Collapse all</button>
-      <span class="text-admin-muted">{{ posts.length }} pages · {{ rootCount }} root · {{ childCount }} children</span>
+      >{{ t('content.postTable.collapseAll') }}</button>
+      <span class="text-admin-muted">{{ t('content.postTable.treeSummary', { total: posts.length, root: rootCount, children: childCount }) }}</span>
     </div>
 
     <table class="w-full text-sm">
@@ -332,7 +334,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             :class="showTree ? 'min-w-70' : 'w-[30%]'"
             @click="toggleSort('title')"
           >
-            {{ showTree ? 'Page' : 'Title' }}
+            {{ showTree ? t('content.postTable.columnPage') : t('content.postTable.columnTitle') }}
             <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
@@ -341,7 +343,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('location')"
           >
-            Location
+            {{ t('content.postTable.columnLocation') }}
             <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
@@ -350,7 +352,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('modified')"
           >
-            Modified
+            {{ t('content.postTable.columnModified') }}
             <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
@@ -359,18 +361,18 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
             class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
             @click="toggleSort('date')"
           >
-            Published
+            {{ t('content.postTable.columnPublished') }}
             <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
             <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
           </th>
-          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-admin-muted">Status</th>
-          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-admin-muted">Tags</th>
+          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-admin-muted">{{ t('content.postTable.columnStatus') }}</th>
+          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-admin-muted">{{ t('content.postTable.columnTags') }}</th>
           <th class="w-12">
             <!-- Column visibility dropdown -->
             <div class="relative">
               <button
                 class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-                title="Toggle columns"
+                :title="t('content.postTable.toggleColumnsTitle')"
                 @click.stop="columnMenuOpen = !columnMenuOpen"
               >
                 <div class="i-carbon-column text-sm"></div>
@@ -504,9 +506,9 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
               <Badge
                 dot
                 :variant="post.draft ? 'draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'scheduled' : 'published'"
-              >{{ post.draft ? 'Draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'Scheduled' : 'Published' }}</Badge>
-              <Badge v-if="post.sticky" variant="pinned" size="xs" title="Pinned">Pinned</Badge>
-              <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" title="Unlisted">Unlisted</Badge>
+              >{{ post.draft ? t('content.postTable.statusDraft') : post.publish_at && new Date(post.publish_at) > new Date() ? t('content.postTable.statusScheduled') : t('content.postTable.statusPublished') }}</Badge>
+              <Badge v-if="post.sticky" variant="pinned" size="xs" :title="t('content.postTable.pinnedTitle')">{{ t('content.postTable.pinned') }}</Badge>
+              <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" :title="t('content.postTable.unlistedTitle')">{{ t('content.postTable.unlisted') }}</Badge>
               <span v-if="post.license" class="inline-flex items-center gap-0.5 text-[10px] text-admin-muted" :title="post.license">
                 <div class="i-carbon-license text-[10px]"></div>
                 {{ licenseName(post.license) }}
@@ -530,21 +532,21 @@ onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
                 class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
                 :class="editingKey === postKey(post) ? 'text-admin-accent bg-admin-accent-soft opacity-100!' : ''"
                 @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
-                title="Quick edit"
+                :title="t('content.postTable.quickEditTitle')"
               >
                 <div class="i-carbon-edit text-sm"></div>
               </button>
               <button
                 class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
                 @click.stop="emit('move', [post])"
-                title="Move"
+                :title="t('content.postTable.moveTitle')"
               >
                 <div class="i-carbon-move text-sm"></div>
               </button>
               <button
                 class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
                 @click.stop="emit('delete', [post])"
-                title="Move to Trash"
+                :title="t('content.postTable.trashTitle')"
               >
                 <div class="i-carbon-trash-can text-sm"></div>
               </button>

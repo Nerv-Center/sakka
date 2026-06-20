@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { BundleInfo } from '@/api/types'
+
+const { t } = useI18n()
 
 defineProps<{
   bundle: BundleInfo
@@ -35,7 +38,7 @@ defineEmits<{
               v-if="bundle.update_available && !bundle.frozen"
               class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent font-medium"
             >
-              v{{ bundle.version }} available
+              {{ t('library.bundleCard.versionAvailable', { version: bundle.version }) }}
             </span>
           </div>
         </div>
@@ -48,7 +51,7 @@ defineEmits<{
           :class="bundle.frozen
             ? 'text-amber-500 hover:text-amber-600 bg-amber-50'
             : 'text-admin-muted hover:text-admin-muted'"
-          :title="bundle.frozen ? 'Unfreeze — allow updates' : 'Freeze — lock current version'"
+          :title="bundle.frozen ? t('library.bundleCard.unfreezeTitle') : t('library.bundleCard.freezeTitle')"
           @click="$emit('freeze', bundle, !bundle.frozen)"
         >
           <div :class="bundle.frozen ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-sm"></div>
@@ -60,7 +63,7 @@ defineEmits<{
           :disabled="installing"
           @click="$emit('install', bundle)"
         >
-          {{ installing ? 'Installing...' : 'Install' }}
+          {{ installing ? t('library.bundleCard.installing') : t('library.bundleCard.install') }}
         </button>
         <button
           v-else-if="bundle.update_available && !bundle.frozen"
@@ -68,11 +71,11 @@ defineEmits<{
           :disabled="installing"
           @click="$emit('install', bundle)"
         >
-          {{ installing ? 'Updating...' : 'Update' }}
+          {{ installing ? t('library.bundleCard.updating') : t('library.bundleCard.update') }}
         </button>
         <span v-else class="text-xs text-emerald-600 font-medium flex items-center gap-1">
           <div class="i-carbon-checkmark text-[10px]"></div>
-          {{ bundle.frozen ? 'Frozen' : 'Installed' }}
+          {{ bundle.frozen ? t('library.bundleCard.frozen') : t('library.bundleCard.installed') }}
         </span>
       </div>
     </div>

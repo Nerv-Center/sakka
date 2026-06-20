@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { listMedia } from '@/api/client'
 import type { MediaEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -10,6 +11,7 @@ const emit = defineEmits<{
   select: [url: string]
   close: []
 }>()
+const { t } = useI18n()
 
 const files = ref<MediaEntry[]>([])
 const loading = ref(true)
@@ -31,7 +33,7 @@ function onMediaChanged() {
 </script>
 
 <template>
-  <BaseModal title="Select Image" width="640px" max-height="80vh" @close="emit('close')">
+  <BaseModal :title="t('components.mediaPickerModal.title')" width="640px" max-height="80vh" @close="emit('close')">
     <div v-if="error" class="px-5 py-2 bg-red-50 text-red-700 text-xs border-b border-red-200">
       {{ error }}
     </div>

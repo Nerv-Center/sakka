@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { settingsSections } from './settings/sections'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SaveFooter from '@/components/ui/SaveFooter.vue'
 import { provideSettingsSave } from '@/composables/useSettingsSave'
 
+const { t } = useI18n()
 const route = useRoute()
 const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
 
@@ -14,7 +16,7 @@ function isActive(sectionId: string): boolean {
 </script>
 
 <template>
-  <PageHeader title="Settings" />
+  <PageHeader :title="t('pages.settingsPage.title')" />
 
   <div class="flex-1 overflow-y-auto">
     <!-- Tabs -->

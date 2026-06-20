@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { BLUR_COMMIT_DELAY } from '@/utils/timing'
+
+const { t } = useI18n()
 
 type OptionRecord = Record<string, string | number | boolean | null | undefined>
 
@@ -340,7 +343,7 @@ const sz = computed(() => {
           tabindex="-1"
           class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
           :class="sz.clear"
-          title="Clear"
+          :title="t('ui.searchSelect.clear')"
           @click="clearSelection"
           @mousedown.prevent
         >&times;</span>
@@ -366,7 +369,7 @@ const sz = computed(() => {
                 ref="searchEl"
                 v-model="query"
                 type="text"
-                placeholder="Search..."
+                :placeholder="t('ui.searchSelect.searchPlaceholder')"
                 class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft outline-none placeholder-admin-muted transition-colors focus:ring-admin-accent focus:bg-admin-surface"
                 :class="sz.searchPad"
                 @input="handleInput"
@@ -402,7 +405,7 @@ const sz = computed(() => {
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
             <div v-if="!filtered.length" class="px-3 py-2 text-admin-muted text-center">
-              No results
+              {{ t('ui.searchSelect.noResults') }}
             </div>
           </div>
         </div>

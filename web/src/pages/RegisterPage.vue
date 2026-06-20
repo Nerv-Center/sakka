@@ -6,6 +6,9 @@ import type { AuthTheme } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
 import { toErrorMessage } from '@/utils/error'
 import AuthShell from '@/components/auth/AuthShell.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const router = useRouter()
 const route  = useRoute()
@@ -34,7 +37,7 @@ async function onRegister() {
     await loadUser()
     await router.push('/')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Registration failed')
+    error.value = toErrorMessage(e, t('pages.registerPage.registrationFailed'))
   } finally {
     loading.value = false
   }
@@ -49,15 +52,15 @@ async function onRegister() {
   >
     <div class="logo">S</div>
     <div class="brand">Sakka</div>
-    <div class="subtitle">Create your account</div>
+    <div class="subtitle">{{ t('pages.registerPage.subtitle') }}</div>
 
     <!-- No invitation token -->
     <template v-if="!token">
       <div class="role-section" style="text-align: center">
         <div class="i-carbon-warning text-3xl mx-auto" style="color: var(--accent)" />
-        <p class="note" style="margin-top: 0.5rem; color: var(--fg); font-weight: 500">Invitation required</p>
+        <p class="note" style="margin-top: 0.5rem; color: var(--fg); font-weight: 500">{{ t('pages.registerPage.invitationRequired') }}</p>
         <p class="note" style="margin-top: 0.25rem">
-          You need an invitation link to register on this instance.
+          {{ t('pages.registerPage.invitationNote') }}
         </p>
       </div>
     </template>
@@ -68,7 +71,7 @@ async function onRegister() {
 
       <form @submit.prevent="onRegister">
         <div class="field">
-          <label for="reg-username">Username</label>
+          <label for="reg-username">{{ t('pages.registerPage.username') }}</label>
           <input
             id="reg-username"
             v-model="username"
@@ -79,7 +82,7 @@ async function onRegister() {
           />
         </div>
         <div class="field">
-          <label for="reg-password">Password</label>
+          <label for="reg-password">{{ t('pages.registerPage.password') }}</label>
           <input
             id="reg-password"
             v-model="password"
@@ -90,13 +93,13 @@ async function onRegister() {
           />
         </div>
         <button type="submit" class="btn btn-primary" :disabled="loading">
-          {{ loading ? 'Creating account…' : 'Create account' }}
+          {{ loading ? t('pages.registerPage.creatingAccount') : t('pages.registerPage.createAccount') }}
         </button>
       </form>
 
       <p class="note" style="margin-top: 0.85rem">
-        Already have an account?
-        <RouterLink to="/login" class="link">Sign in</RouterLink>
+        {{ t('pages.registerPage.alreadyHaveAccount') }}
+        <RouterLink to="/login" class="link">{{ t('pages.registerPage.signIn') }}</RouterLink>
       </p>
     </template>
   </AuthShell>

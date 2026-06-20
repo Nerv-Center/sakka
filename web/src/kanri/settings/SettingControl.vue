@@ -6,6 +6,7 @@
  * adapts each control kind. The toggle maps 'true'/'false' strings.
  */
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { SettingDescriptor } from './settings-registry'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
@@ -20,10 +21,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
+const { t } = useI18n()
+
 const boolValue = computed(() => props.modelValue === 'true')
 
 const themeOptions = computed(() => [
-  { name: 'Default', slug: '' },
+  { name: t('kanri.settings.settingControl.default'), slug: '' },
   ...(props.themes ?? []).filter(t => t.toLowerCase() !== 'vanilla-base').map(t => ({ name: t, slug: t })),
 ])
 </script>
@@ -60,7 +63,7 @@ const themeOptions = computed(() => [
     v-else-if="descriptor.control === 'theme-picker'"
     :model-value="modelValue"
     :options="themeOptions"
-    placeholder="Default"
+    :placeholder="t('kanri.settings.settingControl.default')"
     @update:model-value="emit('update:modelValue', $event as string)"
   />
 
@@ -69,7 +72,7 @@ const themeOptions = computed(() => [
     v-else-if="descriptor.control === 'license'"
     :model-value="modelValue"
     size="small"
-    placeholder="Default"
+    :placeholder="t('kanri.settings.settingControl.default')"
     @update:model-value="emit('update:modelValue', $event)"
   />
 </template>

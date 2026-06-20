@@ -8,12 +8,15 @@
  */
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { listSpaces } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
 import { HOUSE_DOMAINS, spaceViewPath } from './shell-nav-map'
+
+const { t } = useI18n()
 
 const { user, logout } = useAuth()
 const router = useRouter()
@@ -59,7 +62,9 @@ const themeIcon = computed(() =>
   : themeMode.value === 'light' ? 'i-carbon-sun'
   : 'i-carbon-asleep')
 const themeTitle = computed(() =>
-  themeMode.value === 'auto' ? `Theme: Auto (currently ${resolvedMode.value})` : `Theme: ${themeMode.value}`)
+  themeMode.value === 'auto'
+    ? t('kanri.shell.hybridShell.themeAutoTitle', { mode: resolvedMode.value })
+    : t('kanri.shell.hybridShell.themeTitle', { mode: themeMode.value }))
 function cycleMode() {
   const order = ['auto', 'light', 'dark'] as const
   setMode(order[(order.indexOf(themeMode.value) + 1) % order.length]!)
@@ -73,7 +78,7 @@ const jumpItems = computed<JumpItem[]>(() => {
   for (const d of shell.value.tabs)
     for (const g of d.groups)
       for (const v of g.views)
-        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'instance', go: () => { closeLauncher(); router.push(v.path) } })
+        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push(v.path) } })
   // Account pages (profile, MFA) carry no domain tabs; still let the launcher
   // reach the house. Admins get the full house views; non-admins — whose house
   // views are all admin-only — get a single Home entry to their /home landing.
@@ -82,9 +87,9 @@ const jumpItems = computed<JumpItem[]>(() => {
       for (const d of HOUSE_DOMAINS)
         for (const g of d.groups)
           for (const v of g.views)
-            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: 'instance', go: () => { closeLauncher(); router.push(v.path) } })
+            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push(v.path) } })
     } else {
-      items.push({ kind: 'house', id: 'home', label: 'Home', hint: 'instance', go: () => { closeLauncher(); router.push('/home') } })
+      items.push({ kind: 'house', id: 'home', label: t('kanri.shell.hybridShell.launcherHome'), hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push('/home') } })
     }
   }
   for (const s of spaces.value)
@@ -110,10 +115,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="kanri-shell">
     <!-- permanent scope rail -->
-    <nav class="kanri-rail" aria-label="Spaces">
+    <nav class="kanri-rail" :aria-label="t('kanri.shell.hybridShell.railAriaLabel')">
       <button
         class="kanri-rail-mark" :class="{ on: shell.level === 'global' }"
-        title="Instance overview" data-testid="kanri-rail-house"
+        :title="t('kanri.shell.hybridShell.railHouseTitle')" data-testid="kanri-rail-house"
         @click="goHouse"
       >さ</button>
 
@@ -129,7 +134,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         {{ spaceInitial(s) }}
       </button>
 
-      <button class="kanri-rail-add" title="New space" data-testid="kanri-rail-new"><span class="i-carbon-add"></span></button>
+      <button class="kanri-rail-add" :title="t('kanri.shell.hybridShell.railNewSpaceTitle')" data-testid="kanri-rail-new"><span class="i-carbon-add"></span></button>
 
       <div class="kanri-rail-foot">
         <button
@@ -138,22 +143,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         ><span :class="themeIcon"></span></button>
         <button
           class="kanri-rail-gear" :class="{ on: $route.path.startsWith('/admin/settings') }"
-          title="Site settings" data-testid="kanri-rail-settings"
+          :title="t('kanri.shell.hybridShell.railSettingsTitle')" data-testid="kanri-rail-settings"
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
         <div class="kanri-rail-acct-wrap">
           <button
             class="kanri-rail-acct" :class="{ on: shell.level === 'account' || acctMenuOpen }"
-            :title="user?.username || 'Account'"
+            :title="user?.username || t('kanri.shell.hybridShell.accountFallback')"
             data-testid="kanri-rail-account" @click="acctMenuOpen = !acctMenuOpen"
           >{{ accountInitial }}</button>
           <div v-if="acctMenuOpen" class="kanri-acct-menu" data-testid="kanri-account-menu">
-            <div class="kanri-acct-name">{{ user?.username || 'Account' }}</div>
+            <div class="kanri-acct-name">{{ user?.username || t('kanri.shell.hybridShell.accountFallback') }}</div>
             <button class="kanri-acct-item" data-testid="kanri-account-profile" @click="goProfile">
-              <span class="i-carbon-user-avatar"></span> Profile
+              <span class="i-carbon-user-avatar"></span> {{ t('kanri.shell.hybridShell.accountProfile') }}
             </button>
             <button class="kanri-acct-item" data-testid="kanri-account-signout" @click="signOut">
-              <span class="i-carbon-logout"></span> Sign out
+              <span class="i-carbon-logout"></span> {{ t('kanri.shell.hybridShell.accountSignOut') }}
             </button>
           </div>
         </div>
@@ -180,40 +185,40 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <template v-else-if="shell.level === 'account'">
               <span class="kanri-ctx-glyph">{{ accountInitial }}</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">Your account</h1>
-                <div class="kanri-ctx-sub">Profile, security, and preferences.</div>
+                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxAccountTitle') }}</h1>
+                <div class="kanri-ctx-sub">{{ t('kanri.shell.hybridShell.ctxAccountSub') }}</div>
               </div>
             </template>
             <template v-else>
               <span class="kanri-ctx-glyph kanri-ctx-mark">さ</span>
               <div class="kanri-ctx-text">
-                <h1 class="kanri-ctx-title">Instance</h1>
-                <div class="kanri-ctx-sub">All spaces and site administration.</div>
+                <h1 class="kanri-ctx-title">{{ t('kanri.shell.hybridShell.ctxInstanceTitle') }}</h1>
+                <div class="kanri-ctx-sub">{{ t('kanri.shell.hybridShell.ctxInstanceSub') }}</div>
               </div>
             </template>
           </div>
 
           <button class="kanri-jump" data-testid="kanri-jump" @click="openLauncher">
             <span class="i-carbon-search"></span>
-            <span class="kanri-jump-label">Jump to anything</span>
+            <span class="kanri-jump-label">{{ t('kanri.shell.hybridShell.jumpLabel') }}</span>
             <kbd class="kanri-kbd">Ctrl K</kbd>
           </button>
         </div>
 
         <!-- domain tabs -->
-        <nav class="kanri-tabs" aria-label="Domains">
+        <nav class="kanri-tabs" :aria-label="t('kanri.shell.hybridShell.tabsAriaLabel')">
           <button
-            v-for="t in shell.tabs" :key="t.id"
-            class="kanri-tab" :class="{ on: shell.domain === t.id }"
-            :data-testid="`kanri-tab-${t.id}`"
-            @click="goDomain(t)"
-          ><span :class="t.icon"></span>{{ t.label }}</button>
+            v-for="tab in shell.tabs" :key="tab.id"
+            class="kanri-tab" :class="{ on: shell.domain === tab.id }"
+            :data-testid="`kanri-tab-${tab.id}`"
+            @click="goDomain(tab)"
+          ><span :class="tab.icon"></span>{{ tab.label }}</button>
         </nav>
       </header>
 
       <!-- body: grouped sub-nav + the routed page -->
       <div class="kanri-body">
-        <nav v-if="shell.subnav.length" class="kanri-subnav" aria-label="Views">
+        <nav v-if="shell.subnav.length" class="kanri-subnav" :aria-label="t('kanri.shell.hybridShell.subnavAriaLabel')">
           <template v-for="g in shell.subnav" :key="g.title">
             <div class="kanri-subnav-sec">{{ g.title }}</div>
             <button
@@ -238,7 +243,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <span class="i-carbon-search"></span>
           <input
             v-model="query" autofocus
-            placeholder="Jump to a space or view…" data-testid="kanri-launcher-input"
+            :placeholder="t('kanri.shell.hybridShell.launcherPlaceholder')" data-testid="kanri-launcher-input"
           />
           <kbd class="kanri-kbd">esc</kbd>
         </div>
@@ -251,7 +256,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <span class="kanri-launcher-label">{{ it.label }}</span>
             <span class="kanri-launcher-hint">{{ it.hint }}</span>
           </button>
-          <div v-if="!filteredJump.length" class="kanri-launcher-empty">Nothing matches "{{ query }}".</div>
+          <div v-if="!filteredJump.length" class="kanri-launcher-empty">{{ t('kanri.shell.hybridShell.launcherEmpty', { query }) }}</div>
         </div>
       </div>
     </div>
