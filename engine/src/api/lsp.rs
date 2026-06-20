@@ -246,21 +246,34 @@ fn which_tinymist() -> Option<PathBuf> {
     })
 }
 
-async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBuf) {
+/// Spawn `tinymist lsp` confined to `root`. This function is the isolation
+/// SEAM: a future OS sandbox (separate UID + landlock on Linux / restricted
+/// token on Windows) can wrap this body without touching the proxy logic.
+///
+/// `tinymist lsp` has NO `--root` flag (confirmed by the Task-1 spike).
+/// `TYPST_ROOT` + `current_dir` are DEFENSE-IN-DEPTH: spike finding S2
+/// proved they do NOT override a client-supplied `initialize` rootUri.
+/// The load-bearing control is `rewrite_initialize_root` (called in the
+/// inbound loop). We still set both env + cwd so a future tinymist version
+/// that starts honoring them stays pinned rather than widened.
+fn spawn_tinymist(tinymist: &Path, root: &Path) -> std::io::Result<tokio::process::Child> {
     use tokio::process::Command;
-    use tokio::sync::mpsc;
-
-    let mut cmd = Command::new(&tinymist);
+    let mut cmd = Command::new(tinymist);
     cmd.arg("lsp")
+        .env("TYPST_ROOT", root)
+        .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .current_dir(&project_dir);
+        .stderr(Stdio::inherit());
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let child = cmd.spawn();
+    cmd.spawn()
+}
 
-    let mut child = match child {
+async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
+    use tokio::sync::mpsc;
+
+    let mut child = match spawn_tinymist(&tinymist, &root) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("lsp: failed to spawn tinymist: {}", e);
@@ -309,15 +322,36 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, project_dir: PathBu
                 match msg {
                     Some(Ok(Message::Text(t))) => {
                         if t.len() > MAX_LSP_MSG_BYTES { break; }
-                        // Before the first textDocument/didOpen, inject sakka.typ
-                        // so that `#import "sakka.typ": …` resolves correctly.
-                        if !sakka_injected
-                            && let Some(inject) = maybe_inject_sakka(t.as_bytes()) {
-                                if stdin.write_all(&inject).await.is_err() { break; }
-                                sakka_injected = true;
+                        let bytes = t.as_bytes();
+                        match classify_inbound(bytes, &root) {
+                            InboundAction::Rewritten(framed) => {
+                                // `initialize` request: rootUri + workspaceFolders forced
+                                // to `root`, initializationOptions stripped. This is the
+                                // load-bearing scoping control (spike finding S2/S5).
+                                if stdin.write_all(&framed).await.is_err() { break; }
                             }
-                        let framed = lsp_frame(t.as_bytes());
-                        if stdin.write_all(&framed).await.is_err() { break; }
+                            InboundAction::Drop => {
+                                // `textDocument/*` URI outside the space root — backstop
+                                // for direct file opens. Log so probes are visible.
+                                if let Some(uri) = inbound_doc_uri(bytes) {
+                                    eprintln!(
+                                        "lsp: dropped out-of-space document URI (possible probe): {}",
+                                        uri
+                                    );
+                                }
+                            }
+                            InboundAction::Forward => {
+                                // Before the first textDocument/didOpen, inject sakka.typ
+                                // so that `#import "sakka.typ": …` resolves correctly.
+                                if !sakka_injected
+                                    && let Some(inject) = maybe_inject_sakka(bytes) {
+                                        if stdin.write_all(&inject).await.is_err() { break; }
+                                        sakka_injected = true;
+                                    }
+                                let framed = lsp_frame(bytes);
+                                if stdin.write_all(&framed).await.is_err() { break; }
+                            }
+                        }
                     }
                     Some(Ok(Message::Binary(b))) => {
                         if b.len() > MAX_LSP_MSG_BYTES { break; }
@@ -371,6 +405,17 @@ fn maybe_inject_sakka(json: &[u8]) -> Option<Vec<u8>> {
     });
     let body = notification.to_string();
     Some(lsp_frame(body.as_bytes()))
+}
+
+/// Extract `params.textDocument.uri` from any `textDocument/*` notification
+/// or request. Returns `None` for non-textDocument methods or malformed JSON.
+fn inbound_doc_uri(msg: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(msg).ok()?;
+    let method = v.get("method")?.as_str()?;
+    if !method.starts_with("textDocument/") {
+        return None;
+    }
+    Some(v["params"]["textDocument"]["uri"].as_str()?.to_string())
 }
 
 /// Replace the filename component of a `file://` URI with `sakka.typ`.
@@ -537,6 +582,47 @@ pub(crate) fn rewrite_initialize_root(msg: &[u8], root: &Path) -> Option<Vec<u8>
         params.remove("initializationOptions");
     }
     Some(lsp_frame(v.to_string().as_bytes()))
+}
+
+// ---------------------------------------------------------------------------
+// Testable enforcement decision — security regression surface (Task 5)
+// ---------------------------------------------------------------------------
+
+/// The decision the inbound message loop makes for each incoming WebSocket
+/// frame. Extracted as a pure function so the enforcement logic can be
+/// unit-tested independently of the async WebSocket + subprocess machinery.
+#[derive(Debug, PartialEq)]
+pub(crate) enum InboundAction {
+    /// The message was an `initialize` request; use this rewritten, framed
+    /// payload instead of the original (rootUri + workspaceFolders forced to
+    /// `root`, `initializationOptions` stripped).
+    Rewritten(Vec<u8>),
+    /// The message was a `textDocument/*` request/notification referencing a
+    /// file outside `root`. Drop it and log a warning — do NOT forward.
+    Drop,
+    /// Forward the raw message bytes as-is (after normal sakka.typ injection
+    /// which is handled separately in the loop).
+    Forward,
+}
+
+/// Classify an inbound WebSocket frame for the enforcement logic.
+///
+/// Priority order matches the proxy loop:
+/// 1. `initialize` → `Rewritten` (rootUri/workspaceFolders forced to `root`).
+/// 2. `textDocument/*` with an out-of-root URI → `Drop`.
+/// 3. Everything else → `Forward`.
+pub(crate) fn classify_inbound(msg: &[u8], root: &Path) -> InboundAction {
+    // (1) initialize rewrite takes highest priority.
+    if let Some(framed) = rewrite_initialize_root(msg, root) {
+        return InboundAction::Rewritten(framed);
+    }
+    // (2) textDocument/* URI clamp.
+    if let Some(uri) = inbound_doc_uri(msg) {
+        if !uri_within_root(&uri, root) {
+            return InboundAction::Drop;
+        }
+    }
+    InboundAction::Forward
 }
 
 #[cfg(test)]
@@ -821,5 +907,178 @@ mod tests {
         // a non-initialize message is left alone
         let other = br#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{}}"#;
         assert!(rewrite_initialize_root(other, &root).is_none());
+    }
+
+    // -----------------------------------------------------------------------
+    // SECURITY REGRESSION: classify_inbound enforcement (Task 5)
+    //
+    // These are always-on unit tests — they do not require tinymist to be
+    // installed. They prove that the enforcement decision function correctly
+    // rewrites initialize, drops out-of-space opens, and forwards everything
+    // else. This is the mandated security regression for per-space LSP scoping.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn classify_inbound_initialize_is_rewritten() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        // An initialize request with a client-supplied rootUri must be Rewritten.
+        let init = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": "file:///evil/project",
+                "capabilities": {}
+            }
+        })
+        .to_string();
+        let action = classify_inbound(init.as_bytes(), &root);
+        // The action must be Rewritten, not Forward or Drop.
+        match action {
+            InboundAction::Rewritten(framed) => {
+                let header_end = find_header_end(&framed).unwrap();
+                let body: serde_json::Value =
+                    serde_json::from_slice(&framed[header_end..]).unwrap();
+                let root_uri = body["params"]["rootUri"].as_str().unwrap();
+                assert!(
+                    root_uri.contains("alpha"),
+                    "rootUri must be forced to the scoped dir, got: {}",
+                    root_uri
+                );
+                assert!(
+                    !root_uri.contains("evil"),
+                    "client rootUri must not survive, got: {}",
+                    root_uri
+                );
+            }
+            other => panic!("expected Rewritten, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn classify_inbound_out_of_root_textdocument_is_dropped() {
+        let tmp = TempDir::new().unwrap();
+        // Two sibling spaces: alpha (the scoped root) and beta (off-limits).
+        let alpha = tmp.path().join("content").join("alpha");
+        let beta = tmp.path().join("content").join("beta");
+        std::fs::create_dir_all(&alpha).unwrap();
+        std::fs::create_dir_all(&beta).unwrap();
+        let root = alpha.canonicalize().unwrap();
+
+        let beta_canon = beta.canonicalize().unwrap();
+        let beta_slash = beta_canon.to_string_lossy().replace('\\', "/");
+        let beta_uri = format!(
+            "file:///{}",
+            beta_slash.trim_start_matches('/')
+        );
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": beta_uri,
+                    "languageId": "typst",
+                    "version": 1,
+                    "text": "SECRET_BETA"
+                }
+            }
+        })
+        .to_string();
+
+        assert_eq!(
+            classify_inbound(msg.as_bytes(), &root),
+            InboundAction::Drop,
+            "a textDocument/didOpen pointing at a sibling space must be dropped"
+        );
+    }
+
+    #[test]
+    fn classify_inbound_in_root_textdocument_is_forwarded() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("content").join("alpha");
+        let posts = root_dir.join("posts");
+        std::fs::create_dir_all(&posts).unwrap();
+        // Create the file so canonicalize can resolve it.
+        std::fs::write(posts.join("my-post.typ"), b"").unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        let root_slash = root.to_string_lossy().replace('\\', "/");
+        let in_root_uri = format!(
+            "file:///{}/posts/my-post.typ",
+            root_slash.trim_start_matches('/')
+        );
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": in_root_uri,
+                    "languageId": "typst",
+                    "version": 1,
+                    "text": "Hello"
+                }
+            }
+        })
+        .to_string();
+
+        assert_eq!(
+            classify_inbound(msg.as_bytes(), &root),
+            InboundAction::Forward,
+            "a textDocument/didOpen inside the scoped root must be forwarded"
+        );
+    }
+
+    #[test]
+    fn classify_inbound_non_textdocument_is_forwarded() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        // workspace/didChangeConfiguration has no textDocument URI — must pass through.
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "workspace/didChangeConfiguration",
+            "params": { "settings": {} }
+        })
+        .to_string();
+
+        assert_eq!(
+            classify_inbound(msg.as_bytes(), &root),
+            InboundAction::Forward,
+            "non-textDocument messages must always be forwarded"
+        );
+    }
+
+    #[test]
+    fn inbound_doc_uri_extracts_textdocument_uri() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": "file:///some/path/foo.typ" },
+                "position": { "line": 0, "character": 0 }
+            }
+        })
+        .to_string();
+        assert_eq!(
+            inbound_doc_uri(msg.as_bytes()),
+            Some("file:///some/path/foo.typ".to_string())
+        );
+    }
+
+    #[test]
+    fn inbound_doc_uri_returns_none_for_non_textdocument() {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "initialized",
+            "params": {}
+        })
+        .to_string();
+        assert_eq!(inbound_doc_uri(msg.as_bytes()), None);
     }
 }
