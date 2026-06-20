@@ -2543,5 +2543,123 @@
       "noPostsYet": "No posts yet.",
       "draft": "Draft"
     }
+  },
+  "ui": {
+    "colorScopeDetail": {
+      "backLabel": "Colors"
+    },
+    "dataTable": {
+      "noData": "No data.",
+      "sortBy": "Sort by",
+      "selectAll": "Select all",
+      "deselectAll": "Deselect all",
+      "total": "{n} total"
+    },
+    "filterSheet": {
+      "filterButton": "Filter",
+      "title": "Filters",
+      "done": "Done"
+    },
+    "licensePicker": {
+      "noLicenseDesc": "No license displayed on posts",
+      "inheritDesc": "Uses the license set in {scope}",
+      "siteSettings": "site settings",
+      "parentScope": "a parent scope",
+      "customLicense": "Custom license",
+      "customLicenseLabel": "Custom License",
+      "customLicensePlaceholder": "e.g. MIT, Apache-2.0",
+      "useCustom": "Use a custom license instead"
+    },
+    "moveModal": {
+      "titleSingle": "Move \"{title}\"",
+      "titleMultiple": "Move {count} posts",
+      "chooseDestination": "Choose a destination:",
+      "space": "Space",
+      "category": "Category",
+      "selectSpace": "Select space...",
+      "selectCategory": "Select category...",
+      "cancel": "Cancel",
+      "moving": "Moving...",
+      "move": "Move"
+    },
+    "newPostModal": {
+      "title": "New Post",
+      "noSpaces": "No spaces yet.",
+      "createSpace": "Create a space",
+      "first": "first.",
+      "chooseLocation": "Choose where to create your post:",
+      "space": "Space",
+      "category": "Category",
+      "newCategory": "New category",
+      "selectSpace": "Select space...",
+      "selectCategory": "Select category...",
+      "categoryNamePlaceholder": "Category name...",
+      "add": "Add",
+      "cancel": "Cancel",
+      "create": "Create"
+    },
+    "optionSelect": {
+      "clear": "Clear"
+    },
+    "rangeSlider": {
+      "resetToDefault": "Reset to default"
+    },
+    "saveFooter": {
+      "saved": "Saved",
+      "unsavedChanges": "Unsaved changes",
+      "saveFailed": "Save failed",
+      "discard": "Discard",
+      "saving": "Saving...",
+      "save": "Save"
+    },
+    "searchSelect": {
+      "clear": "Clear",
+      "searchPlaceholder": "Search...",
+      "noResults": "No results"
+    },
+    "storageWidget": {
+      "files": "Files",
+      "active": "Active",
+      "total": "Total",
+      "free": "Free",
+      "storage": "Storage",
+      "clear": "Clear",
+      "ofTotal": "of {size} total",
+      "diskFree": "{size} free",
+      "pctUsed": "{pct}% used",
+      "showing": "Showing",
+      "current": "Current",
+      "byLocation": "By location",
+      "byType": "By type",
+      "warningMessage": "Storage is getting full. Consider cleaning up unused media.",
+      "criticalMessage": "Almost out of space! Uploads may fail.",
+      "segments": {
+        "media": "Media",
+        "content": "Content",
+        "build": "Build",
+        "database": "Database",
+        "images": "Images",
+        "video": "Video",
+        "audio": "Audio",
+        "other": "Other",
+        "posts": "Posts",
+        "system": "System"
+      }
+    },
+    "uiEditor": {
+      "saved": "Saved",
+      "unsavedChanges": "Unsaved changes",
+      "building": "Building...",
+      "refresh": "Refresh",
+      "reset": "Reset",
+      "saving": "Saving...",
+      "save": "Save",
+      "filterPlaceholder": "Filter...",
+      "closePanel": "Close panel",
+      "showPanel": "Show {label}",
+      "panel": "panel",
+      "expandPanel": "Expand panel",
+      "collapsePanel": "Collapse panel"
+    }
   }
 }

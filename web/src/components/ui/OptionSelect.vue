@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 export interface SelectOption {
   value: string
@@ -29,6 +30,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
+
+const { t } = useI18n()
 
 const inSheet = inject<boolean>('filter-sheet', false)
 
@@ -200,7 +203,7 @@ const sz = computed(() => {
         tabindex="-1"
         class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
         :class="sz.clear"
-        title="Clear"
+        :title="t('ui.optionSelect.clear')"
         @click="clear"
         @mousedown.prevent
       >&times;</span>

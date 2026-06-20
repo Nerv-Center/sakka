@@ -1,7 +1,10 @@
 <script setup lang="ts" generic="T">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { SortState, ColumnDef } from '@/composables/useDataTable'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   rows: T[]
@@ -105,7 +108,7 @@ function isRowSelected(row: T): boolean {
             <tr v-if="rows.length === 0">
               <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
                 <slot name="empty">
-                  <span class="text-sm text-admin-muted">No data.</span>
+                  <span class="text-sm text-admin-muted">{{ t('ui.dataTable.noData') }}</span>
                 </slot>
               </td>
             </tr>
@@ -118,7 +121,7 @@ function isRowSelected(row: T): boolean {
     <template v-else>
       <!-- Sort bar -->
       <div class="px-3 py-2.5 flex items-center gap-2 text-xs text-admin-muted border-b border-admin-border">
-        <span>Sort by</span>
+        <span>{{ t('ui.dataTable.sortBy') }}</span>
         <select
           class="text-xs py-1 px-2 rounded-md ring-1 ring-admin-border border-none bg-admin-surface text-admin-fg cursor-pointer"
           :value="sort?.column ?? ''"
@@ -133,7 +136,7 @@ function isRowSelected(row: T): boolean {
           class="ml-auto text-admin-accent font-medium cursor-pointer select-none"
           @click="$emit('selectAll')"
         >
-          {{ allSelected || someSelected ? 'Deselect all' : 'Select all' }}
+          {{ allSelected || someSelected ? t('ui.dataTable.deselectAll') : t('ui.dataTable.selectAll') }}
         </span>
       </div>
 
@@ -162,7 +165,7 @@ function isRowSelected(row: T): boolean {
         <!-- Empty state -->
         <div v-if="rows.length === 0" class="py-8 text-center">
           <slot name="empty">
-            <span class="text-sm text-admin-muted">No data.</span>
+            <span class="text-sm text-admin-muted">{{ t('ui.dataTable.noData') }}</span>
           </slot>
         </div>
       </div>
@@ -173,7 +176,7 @@ function isRowSelected(row: T): boolean {
       v-if="totalPages != null && totalPages > 1"
       class="px-4 py-2 border-t border-admin-border flex items-center justify-between text-xs text-admin-muted"
     >
-      <span v-if="totalCount != null">{{ totalCount }} total</span>
+      <span v-if="totalCount != null">{{ t('ui.dataTable.total', { n: totalCount }) }}</span>
       <span v-else />
       <div class="flex items-center gap-2">
         <button

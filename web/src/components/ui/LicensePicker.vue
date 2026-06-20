@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { LICENSE_OPTIONS, licenseName } from '@/data/licenses'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+
+const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -19,14 +22,24 @@ const emit = defineEmits<{
 }>()
 
 const options = computed(() => [
-  { name: props.placeholder, slug: '', desc: props.placeholder === 'None' ? 'No license displayed on posts' : `Uses the license set in ${props.placeholder === 'Site default' ? 'site settings' : 'a parent scope'}` },
+  {
+    name: props.placeholder,
+    slug: '',
+    desc: props.placeholder === 'None'
+      ? t('ui.licensePicker.noLicenseDesc')
+      : t('ui.licensePicker.inheritDesc', {
+          scope: props.placeholder === 'Site default'
+            ? t('ui.licensePicker.siteSettings')
+            : t('ui.licensePicker.parentScope'),
+        }),
+  },
   ...LICENSE_OPTIONS.filter(o => o.slug !== ''),
 ])
 
 const description = computed(() => {
   if (!props.modelValue) return options.value[0]!.desc
   const opt = options.value.find(o => o.slug === props.modelValue)
-  return opt?.desc ?? 'Custom license'
+  return opt?.desc ?? t('ui.licensePicker.customLicense')
 })
 
 const isCustom = computed(() => {
@@ -55,11 +68,11 @@ function handleSelect(val: string) {
       </p>
 
       <div v-if="isCustom" class="mt-2">
-        <label class="text-xs font-medium text-admin-muted mb-1 block">Custom License</label>
+        <label class="text-xs font-medium text-admin-muted mb-1 block">{{ t('ui.licensePicker.customLicenseLabel') }}</label>
         <input
           type="text"
           :value="modelValue"
-          placeholder="e.g. MIT, Apache-2.0"
+          :placeholder="t('ui.licensePicker.customLicensePlaceholder')"
           class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
           @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
         />
@@ -70,7 +83,7 @@ function handleSelect(val: string) {
         class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 mt-1.5"
         @click="emit('update:modelValue', 'custom')"
       >
-        Use a custom license instead
+        {{ t('ui.licensePicker.useCustom') }}
       </button>
     </template>
   </div>

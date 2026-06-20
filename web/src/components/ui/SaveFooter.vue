@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
 defineProps<{
   dirty: boolean
   saving: boolean
@@ -24,19 +28,19 @@ defineEmits<{
           :class="saveStatus === 'saved' ? 'bg-emerald-500' : 'bg-orange-400'"
         />
         <span class="text-xs" :class="saveStatus === 'saved' ? 'text-emerald-600' : 'text-admin-muted'">
-          {{ saveStatus === 'saved' ? 'Saved' : 'Unsaved changes' }}
+          {{ saveStatus === 'saved' ? t('ui.saveFooter.saved') : t('ui.saveFooter.unsavedChanges') }}
         </span>
-        <span v-if="saveStatus === 'error'" class="text-xs text-red-500 ml-1">Save failed</span>
+        <span v-if="saveStatus === 'error'" class="text-xs text-red-500 ml-1">{{ t('ui.saveFooter.saveFailed') }}</span>
         <div class="ml-auto flex items-center gap-3">
           <button
             class="text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer"
             @click="$emit('discard')"
-          >Discard</button>
+          >{{ t('ui.saveFooter.discard') }}</button>
           <button
             class="btn-primary"
             :disabled="saving || !dirty"
             @click="$emit('save')"
-          >{{ saving ? 'Saving...' : 'Save' }}</button>
+          >{{ saving ? t('ui.saveFooter.saving') : t('ui.saveFooter.save') }}</button>
         </div>
       </div>
     </Transition>

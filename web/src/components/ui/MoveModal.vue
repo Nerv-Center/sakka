@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, SpaceInfo, CategoryInfo } from '@/api/types'
 import { listSpaces, listCategories } from '@/api/client'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { spaceOptions } from '@/utils/space-options'
 import BaseModal from './BaseModal.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   posts: PostEntry[]
@@ -23,8 +26,8 @@ const selectedCategory = ref('')
 
 const title = computed(() =>
   props.posts.length === 1
-    ? `Move "${props.posts[0]!.title}"`
-    : `Move ${props.posts.length} posts`
+    ? t('ui.moveModal.titleSingle', { title: props.posts[0]!.title })
+    : t('ui.moveModal.titleMultiple', { count: props.posts.length })
 )
 
 const canConfirm = computed(() =>
@@ -57,16 +60,16 @@ watch(selectedSpace, async (space) => {
 <template>
   <BaseModal :title="title" @close="emit('close')">
     <div class="px-5 py-4 flex flex-col gap-3">
-      <p class="text-sm text-admin-muted">Choose a destination:</p>
+      <p class="text-sm text-admin-muted">{{ t('ui.moveModal.chooseDestination') }}</p>
 
       <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-admin-muted">Space</label>
-        <SearchSelect v-model="selectedSpace" :options="spaceOptions(spaces)" placeholder="Select space..." />
+        <label class="text-xs font-medium text-admin-muted">{{ t('ui.moveModal.space') }}</label>
+        <SearchSelect v-model="selectedSpace" :options="spaceOptions(spaces)" :placeholder="t('ui.moveModal.selectSpace')" />
       </div>
 
       <div class="flex flex-col gap-2">
-        <label class="text-xs font-medium text-admin-muted">Category</label>
-        <SearchSelect v-model="selectedCategory" :options="categories" placeholder="Select category..." :disabled="!selectedSpace" />
+        <label class="text-xs font-medium text-admin-muted">{{ t('ui.moveModal.category') }}</label>
+        <SearchSelect v-model="selectedCategory" :options="categories" :placeholder="t('ui.moveModal.selectCategory')" :disabled="!selectedSpace" />
       </div>
     </div>
 
@@ -76,14 +79,14 @@ watch(selectedSpace, async (space) => {
         :disabled="loading"
         @click="emit('close')"
       >
-        Cancel
+        {{ t('ui.moveModal.cancel') }}
       </button>
       <button
         class="btn-primary"
         :disabled="!canConfirm"
         @click="emit('confirm', selectedSpace, selectedCategory)"
       >
-        {{ loading ? 'Moving...' : 'Move' }}
+        {{ loading ? t('ui.moveModal.moving') : t('ui.moveModal.move') }}
       </button>
     </template>
   </BaseModal>

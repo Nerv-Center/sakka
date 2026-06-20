@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ref, provide } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 defineProps<{
   activeCount?: number
@@ -21,7 +24,7 @@ defineExpose({ close })
     @click="toggle"
   >
     <div class="i-carbon-filter text-xs" :class="activeCount ? 'text-admin-accent' : 'text-admin-muted'" />
-    <span>Filter</span>
+    <span>{{ t('ui.filterSheet.filterButton') }}</span>
     <span
       v-if="activeCount"
       class="w-1.5 h-1.5 rounded-full bg-admin-accent"
@@ -39,11 +42,11 @@ defineExpose({ close })
           </div>
 
           <div class="px-4 pb-3 flex items-center justify-between">
-            <span class="text-sm font-semibold text-admin-fg">Filters</span>
+            <span class="text-sm font-semibold text-admin-fg">{{ t('ui.filterSheet.title') }}</span>
             <button
               class="text-xs font-medium text-admin-accent bg-transparent border-none cursor-pointer"
               @click="close"
-            >Done</button>
+            >{{ t('ui.filterSheet.done') }}</button>
           </div>
 
           <div class="px-4 pb-6 flex flex-col gap-4">
