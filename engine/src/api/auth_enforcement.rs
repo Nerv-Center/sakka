@@ -190,9 +190,13 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: git ───────────────────────────────────────────────
     // GET /git/status: Auth (inline admin-conditional redaction of remote_url, no hard gate).
     RoutePolicy { method: Method::GET,  path: "/git/status",                                        auth: Auth },
-    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: SpaceRead },
-    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: SpaceRead },
-    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: SpaceRead },
+    // git content reads run TWO gates: require_space_read + require_post_read
+    // (draft/private post history is author/share-only — system admin does not
+    // bypass). Multi-gate -> Auth here, HandlerGated in Task 3 (covered by the
+    // rbac_http_test git-history private-space deny tests).
+    RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: Auth },
+    RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: Auth },
     // POST /git/restore: Auth (multi-gate: require_owner_or_editor + require_space_write).
     RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: Auth },
     RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Admin },
