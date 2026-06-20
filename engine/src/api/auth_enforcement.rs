@@ -241,7 +241,7 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/auth/tokens",                      auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/tokens",                      auth: Auth },
     RoutePolicy { method: Method::DELETE, path: "/auth/tokens/{id}",                 auth: Auth },
-    RoutePolicy { method: Method::POST,   path: "/auth/lsp-ticket",                  auth: Auth },
+    RoutePolicy { method: Method::POST,   path: "/auth/lsp-ticket",                  auth: HandlerGated("admin or per-space write role; space from request body") },
     RoutePolicy { method: Method::GET,    path: "/lsp/status",                       auth: Auth },
 
     // ── Protected: preview & TOTP ────────────────────────────────────
@@ -670,6 +670,8 @@ const HANDLER_GATED_TESTED: &[(Method, &str)] = &[
     (Method::POST,   "/spaces/{space}/{category}/posts/{slug}/shares"),
     // DELETE /spaces/.../shares/{username}: remove_share_non_author_gets_404
     (Method::DELETE, "/spaces/{space}/{category}/posts/{slug}/shares/{username}"),
+    // POST /auth/lsp-ticket: lsp_ticket_no_write_role_gets_403
+    (Method::POST,   "/auth/lsp-ticket"),
 ];
 
 /// Every `HandlerGated` route in ROUTE_POLICIES must be registered in

@@ -4295,3 +4295,39 @@ async fn media_list_non_member_omits_private_space_files() {
         "private-space file must be filtered out for non-member; got: {names:?}"
     );
 }
+
+// ── Tests: POST /auth/lsp-ticket ──────────────────────────────────────────────
+
+/// Authenticated user with no write role in the requested space → 403.
+///
+/// The handler gate reads the space from the request body and checks whether
+/// the caller has a write role (author / editor / admin) in that space. A
+/// reader-role user must be denied. This test would fail-open (return 2xx) if
+/// the per-space write gate were dropped from the handler.
+#[tokio::test]
+async fn lsp_ticket_no_write_role_gets_403() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "lsp-space", "public").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "lsp-reader", sakka_db::users::Role::User).await;
+    // Grant reader role — below the write threshold; no ticket should be issued.
+    grant_space_role(&state.pool, uid, "lsp-space", "reader").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(post_request(
+            "/auth/lsp-ticket",
+            Some(&token),
+            serde_json::json!({ "space": "lsp-space" }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "reader must be refused an LSP ticket for the space (per-space write gate)"
+    );
+}
