@@ -24,55 +24,10 @@ use crate::serve::AppState;
 /// (covers slow poll intervals with slack); not an exact liveness signal.
 const ENCODER_ONLINE_WINDOW_SECS: i64 = 120;
 
-/// A live job-state change pushed to admins over SSE (`GET /api/admin/baitai/events`).
-/// Carries just enough for the queue UI to patch a row's `progress` in place, or
-/// to refetch the enriched list on a status transition / newly-seen job.
-#[derive(Debug, Clone, Serialize)]
-pub struct BaitaiEvent {
-    pub job_id: i64,
-    pub status: String,
-    pub progress: i64,
-}
-
-#[derive(Serialize)]
-pub struct BaitaiJobView {
-    pub id: i64,
-    pub media_filename: String,
-    pub space: Option<String>,
-    pub backend: String,
-    pub kind: String,
-    pub status: String,
-    pub progress: i64,
-    pub attempts: i64,
-    pub last_error: Option<String>,
-    pub created_at: i64,
-    pub completed_at: Option<i64>,
-    /// Unix timestamp when the job was last claimed by a worker (`None` = never
-    /// claimed / claim cleared after failure/retry).
-    pub claimed_at: Option<i64>,
-    /// Parsed params for any job kind; `None` when `params_json` is absent or
-    /// unparseable.  The shape is kind-specific (e.g. video has `crf`/`av1`;
-    /// blender has `frame`/`format`/`engine`) — the frontend renders it
-    /// generically.
-    pub params: Option<serde_json::Value>,
-    /// Server-derived variant path for this job's kind and params.  `None` if
-    /// the kind is unrecognised.
-    pub output_path: Option<String>,
-    /// Per-attempt failure array, parsed from the stored JSON string so the
-    /// frontend receives structured data.  `None` if no failures have been
-    /// recorded or the stored value cannot be parsed.
-    pub error_log: Option<serde_json::Value>,
-    /// Parsed `probe_json` from the media record for video jobs -- codec, resolution,
-    /// fps, duration.  `None` for non-video jobs or when no probe has been stored.
-    pub source_specs: Option<serde_json::Value>,
-}
-// NOTE: deliberately omit claimed_by/quality/raw params_json — internal.
-
-#[derive(Serialize)]
-pub struct BaitaiJobsResponse {
-    pub jobs: Vec<BaitaiJobView>,
-    pub encoder_online: bool,
-}
+// The admin read + push contract now lives in the shared `baitai-types` crate so
+// any client (Sakka's Vue admin, a future standalone baitai-ui) uses one source
+// of truth. Construction stays here; the types are the wire shape.
+use baitai_types::{BaitaiEvent, BaitaiJobsResponse, BaitaiJobView};
 
 #[derive(Deserialize)]
 pub struct ListQuery {

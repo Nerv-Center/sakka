@@ -132,6 +132,57 @@ pub struct FailRequest {
     pub log: Option<String>,
 }
 
+// ── Admin / UI contract (admin plane) ──────────────────────────────────────
+// Read + push DTOs for `/api/admin/baitai/*`, shared so any client — Sakka's Vue
+// admin today, a standalone baitai-ui (e.g. Leptos) tomorrow — consumes one
+// source of truth. serde-only for now; JsonSchema / TS-codegen integration is a
+// deliberate follow-up (these aren't in the schemars→TypeBox pipeline yet).
+
+/// A live job-state change pushed to admins over SSE (`GET /api/admin/baitai/events`).
+/// Just enough for the queue UI to patch a row's `progress` in place, or to
+/// refetch the enriched list on a status transition / newly-seen job.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiEvent {
+    pub job_id: i64,
+    pub status: String,
+    pub progress: i64,
+}
+
+/// One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched
+/// row; deliberately omits internal columns (claimed_by, quality, raw params_json).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiJobView {
+    pub id: i64,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+    /// Unix ts when last claimed (`None` = never claimed / cleared on retry).
+    pub claimed_at: Option<i64>,
+    /// Parsed params for any kind (video: crf/av1…; blender: frame/format/engine);
+    /// the UI renders generically. `None` when absent/unparseable.
+    pub params: Option<serde_json::Value>,
+    /// Server-derived variant path for this job's kind + params; `None` if unknown.
+    pub output_path: Option<String>,
+    /// Per-attempt failure array (parsed from the stored JSON); `None` if none.
+    pub error_log: Option<serde_json::Value>,
+    /// Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.
+    pub source_specs: Option<serde_json::Value>,
+}
+
+/// `GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiJobsResponse {
+    pub jobs: Vec<BaitaiJobView>,
+    pub encoder_online: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

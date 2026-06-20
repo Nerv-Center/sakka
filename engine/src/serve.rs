@@ -275,7 +275,7 @@ pub struct AppState {
     /// (`GET /api/admin/baitai/events`). Handlers fire after a successful DB
     /// mutation; with no admin watching, sends are dropped (the queue reconciles
     /// on connect via the initial list fetch).
-    pub baitai_events: tokio::sync::broadcast::Sender<crate::api::baitai_admin_handler::BaitaiEvent>,
+    pub baitai_events: tokio::sync::broadcast::Sender<baitai_types::BaitaiEvent>,
 }
 
 impl AppState {
