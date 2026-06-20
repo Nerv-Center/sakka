@@ -1,5 +1,20 @@
-import { describe, it, expect } from 'vitest'
-import { cleanSnippet, hasSnippetSyntax } from './lspClient'
+import { describe, it, expect, vi } from 'vitest'
+import { cleanSnippet, hasSnippetSyntax, typstLspExtension } from './lspClient'
+
+describe('typstLspExtension', () => {
+  it('requests the LSP ticket with the post space in the body', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ticket: 't' }), { status: 200 }),
+    )
+    await typstLspExtension('file:///D:/site', 'alpha', 'blog', 'my-post')
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/lsp-ticket', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ space: 'alpha' }),
+    }))
+    fetchMock.mockRestore()
+  })
+})
 
 describe('hasSnippetSyntax', () => {
   it('detects ${1:} placeholders', () => {
