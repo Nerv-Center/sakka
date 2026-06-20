@@ -106,6 +106,14 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/sections/{key}",         auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}/sections/{key}",         auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/{name}/section-preview",        auth: Admin },
+    // Auth (NOT Admin, and intentionally NOT escalated in the handler like its
+    // section-/card-/home-preview siblings): theme-scoped, sample-data-only render
+    // — no real or cross-space content is reachable, so there is no per-resource
+    // authz to enforce. Consumed by BOTH the system-admin home editor AND per-space
+    // portal editors (space-admins, gated by require_space_admin on PUT
+    // /spaces/{space}/settings); an Admin gate here would lock space-admins out of
+    // previewing their own space hero.
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/hero-preview",           auth: Auth  },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },

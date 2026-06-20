@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 
 import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
+import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 
 export interface BgEffectConfig {
   effect: string
@@ -62,16 +63,10 @@ const emit = defineEmits<{
 // CSS-only changes inject directly into the front iframe (no rebuild).
 const iframeA = ref<HTMLIFrameElement | null>(null)
 const iframeB = ref<HTMLIFrameElement | null>(null)
-const frontIs = ref<'A' | 'B'>('A')
 
-/** The currently visible iframe element */
-const previewRef = computed(() =>
-  frontIs.value === 'A' ? iframeA.value : iframeB.value,
-)
-/** The hidden iframe used for building the next state */
-const backRef = computed(() =>
-  frontIs.value === 'A' ? iframeB.value : iframeA.value,
-)
+const frame = usePreviewFrame({ a: iframeA, b: iframeB })
+// Destructure so the template can auto-unwrap these as top-level refs
+const { frontIs: frameFrontIs } = frame
 
 const activeTab = ref(props.tab || 'blog')
 
@@ -138,41 +133,14 @@ onMounted(async () => {
   renderPreview()
 })
 
-defineExpose({ previewRef, renderPreview, activeTab, contentContained })
+defineExpose({ previewRef: frame.frontIframe, renderPreview, activeTab, contentContained })
 
 const API_BASE = '/api'
 
-/** Structural rebuild: POST HTML to backend, load same-origin GET URL in back iframe. */
+/** Structural rebuild: delegate to the shared double-buffer composable. */
 async function renderPreview() {
-  const back = backRef.value
-  if (!back) return
-  const html = buildPage(activeTab.value)
-
-  try {
-    const res = await fetch(`${API_BASE}/preview/html`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html }),
-    })
-    if (!res.ok) {
-      // Fallback to blob URL if backend is unavailable
-      back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-      return
-    }
-    const { token: previewToken } = await res.json()
-
-    back.onload = () => {
-      frontIs.value = frontIs.value === 'A' ? 'B' : 'A'
-      back.onload = null
-      emit('loaded')
-    }
-    // Same-origin URL — relative URLs in the HTML resolve naturally
-    back.src = `${API_BASE}/preview/html/${previewToken}`
-  } catch {
-    // Fallback to blob URL if fetch fails
-    back.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-  }
+  await frame.render(buildPage(activeTab.value))
+  emit('loaded')
 }
 
 /**
@@ -199,7 +167,7 @@ async function loadHomeSpaces() {
 /** Inject bg image properties into the live front iframe without rebuilding. */
 function injectBgStyle() {
   try {
-    const doc = previewRef.value?.contentDocument
+    const doc = frame.frontIframe.value?.contentDocument
     if (!doc) return
     const pageBg = doc.querySelector('.page-bg') as HTMLElement | null
     if (!pageBg) return
@@ -224,7 +192,7 @@ function injectBgStyle() {
 /** Inject decoration layer styles into the live front iframe without rebuilding. */
 function injectDecoStyles() {
   try {
-    const doc = previewRef.value?.contentDocument
+    const doc = frame.frontIframe.value?.contentDocument
     if (!doc) return
     const container = doc.querySelector('.sakka-deco-container')
     if (!container) return
@@ -258,20 +226,16 @@ function injectDecoStyles() {
   } catch { /* iframe not ready */ }
 }
 
-function buildPage(tab: string): string {
+function buildPage(tab: string): PreviewDoc {
   const content = getFixtureContent(tab)
   const isAuth = AUTH_TABS.has(tab)
 
-  const head = `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Theme Preview</title>
-    <link rel="stylesheet" href="/static/themes/${props.theme}/style.css?v=${Date.now()}">
-    <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
-    ${props.customCss ? '<style>' + props.customCss + '</style>' : ''}
-    <style>
+  // headExtra: the inline styles injected into <head> by this surface.
+  // The theme stylesheet <link> and theme-init <script> are supplied by
+  // buildPreviewDoc inside the composable — do NOT repeat them here.
+  const headExtra = [
+    props.customCss ? `<style>${props.customCss}</style>` : '',
+    `<style>
     .page-bg { position:fixed; inset:0; z-index:0; pointer-events:none; }
     .sakka-deco-container { position:fixed; inset:0; z-index:0; pointer-events:none; }
     .sakka-deco-wallpaper { position:absolute; inset:0; pointer-events:none; }
@@ -280,28 +244,23 @@ function buildPage(tab: string): string {
     :root:not([data-theme]) [data-deco-vis="dark"], [data-theme="light"] [data-deco-vis="dark"] { display:none; }
     ${visibilityCSS()}
     ${isAuth ? AUTH_STYLES : ''}
-    </style>
-</head>`
+    </style>`,
+  ].filter(Boolean).join('\n')
 
   const decoHTML = buildDecoLayersHTML()
   const pageBgStyle = buildPageBgStyle()
 
   if (isAuth) {
-    // Auth pages: no header/nav/footer, just centered card on dark bg
-    return `${head}
-<body class="auth-page">
-${decoHTML}
+    // Auth pages: no header/nav/footer, just centered card on dark bg; no theme.js
+    const body = `${decoHTML}
 ${content}
 ${buildBgEffectScripts()}
-${buildCardScript()}
-</body>
-</html>`
+${buildCardScript()}`
+    return { theme: props.theme, body, bodyClass: 'auth-page', headExtra, themeJs: false, title: 'Theme Preview' }
   }
 
   // Normal pages: full site chrome
-  return `${head}
-<body${tab === 'home' ? ' class="page-home"' : ''}>
-    <div class="page-bg sakka-page" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
+  const body = `    <div class="page-bg sakka-page" aria-hidden="true"${pageBgStyle ? ` style="${pageBgStyle}"` : ''}></div>
     ${decoHTML}
     <header class="site-header sakka-site-header">
     <nav class="site-nav">
@@ -327,10 +286,15 @@ ${content}
         <p class="footer-title">Sample Site</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>
     </div></footer>
-    <script src="/static/themes/${props.theme}/theme.js" defer></` + `script>
-${buildBgEffectScripts()}
-</body>
-</html>`
+${buildBgEffectScripts()}`
+  return {
+    theme: props.theme,
+    body,
+    bodyClass: tab === 'home' ? 'page-home' : '',
+    headExtra,
+    themeJs: true,
+    title: 'Theme Preview',
+  }
 }
 
 function visibilityCSS(): string {
@@ -349,7 +313,7 @@ function visibilityCSS(): string {
 /** Inject visibility CSS into existing iframe without rebuilding */
 function syncVisibilityCSS() {
   try {
-    const doc = previewRef.value?.contentDocument
+    const doc = frame.frontIframe.value?.contentDocument
     if (!doc) return
     let style = doc.getElementById('sakka-visibility')
     if (!style) {
@@ -922,12 +886,12 @@ const FIXTURE_INVITE = `
     <iframe
       ref="iframeA"
       class="preview-frame"
-      :class="{ 'preview-frame-hidden': frontIs !== 'A' }"
+      :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
     ></iframe>
     <iframe
       ref="iframeB"
       class="preview-frame"
-      :class="{ 'preview-frame-hidden': frontIs !== 'B' }"
+      :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
     ></iframe>
   </div>
 </template>

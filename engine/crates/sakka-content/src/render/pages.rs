@@ -1535,24 +1535,36 @@ pub fn render_section_preview_adhoc(
     Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
 }
 
-/// Render one hero style against sample posts, self-contained, for picker tiles.
-pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
-    let spec = build_hero_catalog(themes_dir, theme)
-        .remove(style)
-        .ok_or_else(|| anyhow::anyhow!("unknown hero style '{style}' for theme '{theme}'"))?;
+/// Render the real `partials/hero.html` with a section's props + sample items,
+/// returning the BARE hero fragment (no page wrapper) — the editor splices it
+/// into its own preview doc. Generalizes the gallery preview to the full section
+/// config (decorator / mascot / sidebar_bg / top_bar). `theme` must be a
+/// validated slug; an unknown/empty `hero_style` falls back to any catalog hero.
+pub fn render_hero_fragment(themes_dir: &Path, theme: &str, props: &serde_json::Value) -> Result<String> {
+    let requested = props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
+    let (style, mode, slots) = resolve_hero(requested, &build_hero_catalog(themes_dir, theme))
+        .ok_or_else(|| anyhow::anyhow!("no hero styles for theme '{theme}'"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
-    let slots = serde_json::to_value(&spec.slots)?;
-    let mode = spec.mode.as_str().to_string();
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
     ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
     ctx.insert("section", &serde_json::json!({
-        "section_type": "hero", "style": spec.style, "mode": mode,
-        "slots": slots, "items": hero_preview_sample(),
-        "props": { "decorator": "", "top_bar": false },
+        "section_type": "hero", "style": style, "mode": mode,
+        "slots": serde_json::to_value(&slots)?, "items": hero_preview_sample(),
+        "props": props,
     }));
-    let html = engine.render(theme, "partials/hero.html", &ctx)?;
+    engine.render(theme, "partials/hero.html", &ctx)
+}
+
+/// Render one hero style against sample posts, self-contained, for picker tiles.
+pub fn render_hero_style_preview(themes_dir: &Path, theme: &str, style: &str) -> Result<String> {
+    // Guard: the gallery preview is for a KNOWN style; keep the strict error.
+    if !build_hero_catalog(themes_dir, theme).contains_key(style) {
+        anyhow::bail!("unknown hero style '{style}' for theme '{theme}'");
+    }
+    let props = serde_json::json!({ "hero_style": style, "decorator": "", "top_bar": false });
+    let html = render_hero_fragment(themes_dir, theme, &props)?;
     let (style_css, anim_css) = read_theme_preview_css(themes_dir, theme);
     Ok(wrap_preview_page(&html, &style_css, &anim_css, ""))
 }
@@ -4149,5 +4161,24 @@ mod scope_threading_tests {
         }
         let html = render_hero_decorator_preview(&themes, "vanilla-base", "rune").unwrap();
         assert!(html.contains("hero-deco--rune"));
+    }
+
+    #[test]
+    fn render_hero_fragment_uses_real_partial_with_section_props() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        // Skip if scaffold path differs in CI; the assertion is structural.
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let props = serde_json::json!({
+            "hero_style": "focus", "decorator": "rune", "top_bar": true,
+            "sidebar_bg": "solid", "mascot_size": "lg",
+        });
+        let html = render_hero_fragment(&themes, "vanilla-base", &props).unwrap();
+        assert!(html.contains("hero-stage"), "renders the real hero partial");
+        assert!(html.contains("hero--focus"));
+        assert!(html.contains("hero-deco--rune"), "carries the section's decorator");
+        assert!(!html.contains("<!DOCTYPE"), "fragment only — no page wrapper");
     }
 }

@@ -389,6 +389,24 @@ pub async fn hero_decorator_preview(
     Ok(hero_preview_response(html))
 }
 
+#[derive(serde::Deserialize)]
+pub struct HeroPreviewBody { #[serde(flatten)] pub props: serde_json::Value }
+
+/// `POST /api/themes/{name}/hero-preview` — the real hero partial rendered with
+/// the section's props + sample items, as a fragment the editor splices into its
+/// live preview. Auth-gated (an editor feature); sample items only (no real content).
+pub async fn hero_preview(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(body): Json<HeroPreviewBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    validate_slug(&name)?;
+    let themes_dir = state.project_dir.join("themes");
+    let html = sakka_content::render::pages::render_hero_fragment(&themes_dir, &name, &body.props)
+        .map_err(|e| ApiError::not_found(format!("hero preview unavailable: {e}")))?;
+    Ok(Json(serde_json::json!({ "html": html })))
+}
+
 /// Shared response builder for hero preview tiles. Identical CSP to the
 /// section/card tile: inert (no `script-src`), so the carousel's first slide
 /// renders via CSS without needing JS.

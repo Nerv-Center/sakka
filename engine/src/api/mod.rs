@@ -684,6 +684,10 @@ pub fn router(state: ApiState) -> Router {
         // Live preview of an in-progress section (the editor POSTs {key, spec, css}).
         // Admin-gated in-handler; the same restrictive CSP as the card-preview.
         .route("/themes/{name}/section-preview", post(themes::section_preview))
+        // Live preview of a hero section's props: renders the real partial with
+        // sample items and returns the bare fragment for the portal editor.
+        // Auth-gated (editor feature, sample data only — not Admin).
+        .route("/themes/{name}/hero-preview", post(themes::hero_preview))
         .route("/themes/{name}/tokens", axum::routing::put(themes::put_tokens))
         .route("/themes/{name}/structure", axum::routing::put(themes::put_structure))
         .route("/themes/{name}/background", axum::routing::put(themes::put_background))

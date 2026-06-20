@@ -6,9 +6,9 @@
  * pipeline; it does NOT fetch or persist — the shells own those and pass the
  * sections via v-model (controlled).
  *
- * The RENDER is shared: hero sections go through `renderHeroPreview`, the rest
- * reuse the per-type markup lifted from the two source editors. Only the item
- * SOURCING is scope-branched:
+ * The RENDER is shared: hero sections fetch a server-rendered fragment via the
+ * hero-preview endpoint (faithful to the real partial); the rest reuse per-type
+ * markup lifted from the two source editors. Only the item SOURCING is scope-branched:
  *   - space (`scope != null`): one shared post pool drained section-by-section
  *     by `demand(sec)` (mirrors the engine's section_post_demand);
  *   - home (`scope == null`): per-section sourcing from `posts`/`spaces` by the
@@ -25,16 +25,14 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
-import { renderHeroPreview, escHtml, type HeroPreviewItem } from '@/kanri/portal/renderHeroPreview'
+import { heroPreview } from '@/api/client'
+import { escHtml } from '@/kanri/portal/esc'
+import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import FieldRenderer from '@/components/FieldRenderer.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker, { type PresetDef } from '@/components/ui/PresetPicker.vue'
 
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
-
-// Stable across the entire session: computed once at module load so a tab-switch
-// that remounts this component does not re-fetch the theme stylesheet.
-const previewVersion = Date.now()
 
 const props = withDefaults(defineProps<{
   /** null = instance/home; a SpaceInfo = that space's portal. */
@@ -178,7 +176,11 @@ watch(presetPick, slug => {
 })
 
 // ── Preview ──────────────────────────────────────────────────────────
-const previewRef = ref<HTMLIFrameElement | null>(null)
+const iframeA = ref<HTMLIFrameElement | null>(null)
+const iframeB = ref<HTMLIFrameElement | null>(null)
+const frame = usePreviewFrame({ a: iframeA, b: iframeB })
+// Destructure so the template can auto-unwrap as a top-level ref.
+const { frontIs: frameFrontIs } = frame
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 watch(() => props.modelValue, () => {
@@ -197,37 +199,40 @@ function demand(sec: SpaceSection): number | null {
   }
 }
 
-/** A space post → a hero preview item. */
-function postItem(p: PostEntry): HeroPreviewItem {
+// ── Hero fragment cache ───────────────────────────────────────────────
+/** Cache of server-rendered hero fragments, keyed by stable JSON of heroProps. */
+const heroFragments = ref<Record<string, string>>({})
+
+/** Pick the hero knobs that the engine uses for rendering so the cache key
+ *  is consistent between ensureHeroFragments and renderSection. */
+function heroProps(sec: SpaceSection): Record<string, unknown> {
   return {
-    title: p.title,
-    summary: p.summary || undefined,
-    cover: p.cover ? '/media/' + p.cover : undefined,
-    date: p.date || undefined,
+    hero_style: sec.hero_style,
+    decorator: sec.decorator,
+    source: sec.source,
+    top_bar: sec.top_bar,
+    sidebar_bg: sec.sidebar_bg,
+    hero_image: sec.hero_image,
+    mascot_size: sec.mascot_size,
+    mascot_layer: sec.mascot_layer,
+    mascot_anchor: sec.mascot_anchor,
+    mascot_flip: sec.mascot_flip,
   }
 }
 
-// ── Home per-section sourcing (mirrors HomeSectionsPage) ──────────────
-function homeHeroItems(sec: SpaceSection): HeroPreviewItem[] {
-  const source = (sec.source as string) || 'spaces'
-  const limit = Number(sec.limit) || 5
-  if (source === 'spaces') {
-    return (props.spaces ?? []).slice(0, limit).map(s => ({
-      title: s.name,
-      summary: s.description || undefined,
-      cover: s.cover ? '/media/' + s.cover : undefined,
-      kicker: s.space_type,
-      link: '#',
-      date: '',
-    }))
-  }
-  return (props.posts ?? []).slice(0, limit).map(p => ({
-    title: p.title,
-    summary: p.summary || undefined,
-    cover: p.cover ? '/media/' + p.cover : undefined,
-    kicker: p.tags?.[0] || '',
-    link: '#',
-    date: p.date || '',
+/** Fetch any missing hero fragments (one per unique props-hash). Awaited at
+ *  the start of renderPreview so the cache is populated before building the body. */
+async function ensureHeroFragments() {
+  const heros = props.modelValue.filter(s => s.type === 'hero')
+  await Promise.all(heros.map(async sec => {
+    const key = JSON.stringify(heroProps(sec))
+    // (Re)fetch when uncached OR a prior fetch failed (empty). Only a non-empty
+    // result is cached, so a transient backend hiccup self-heals on the next
+    // render instead of sticking as a blank hero.
+    if (!heroFragments.value[key]) {
+      const html = await heroPreview(props.theme, heroProps(sec))
+      if (html) heroFragments.value[key] = html
+    }
   }))
 }
 
@@ -380,20 +385,21 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   if (props.scope) {
     // Space: drain the shared pool by this section's demand, then render.
     const d = demand(sec)
-    const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
     if (sec.type === 'masthead') return renderMasthead()
     if (sec.type === 'hero') {
-      const mode = props.heroModes?.[sec.hero_style as string] === 'carousel' ? 'carousel' : 'focus'
-      return renderHeroPreview(sec, take.map(postItem), mode, props.brand)
+      // Drain the pool so subsequent sections see the correct offset,
+      // but use the server-rendered fragment rather than the drained items.
+      pool.splice(0, d === null ? pool.length : d)
+      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
     }
+    const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
     return renderPostsSection(sec, take)
   }
   // Home: source per section type from props.
   switch (sec.type) {
-    case 'hero': {
-      const mode = props.heroModes?.[sec.hero_style as string] === 'carousel' ? 'carousel' : 'focus'
-      return renderHeroPreview(sec, homeHeroItems(sec), mode, props.brand)
-    }
+    case 'hero':
+      // Server-rendered fragment; placeholder shown until ensureHeroFragments resolves.
+      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
     case 'recent_posts': return renderRecentPosts(sec)
     case 'spaces': return renderSpaces(sec)
     case 'featured_posts': return renderFeaturedPosts(sec)
@@ -402,11 +408,11 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   }
 }
 
-function buildPreviewHtml(): string {
+function buildPreviewHtml(): PreviewDoc {
   const pool = [...(props.posts ?? [])]
   const hasMasthead = props.modelValue.some(s => s.type === 'masthead')
   // Each section in a section-wrap honoring the wrapper props.
-  const body = props.modelValue.map(sec => {
+  const sectionsBody = props.modelValue.map(sec => {
     const styles: string[] = []
     if (typeof sec.background_image === 'string' && sec.background_image)
       styles.push(`background-image:url('/media/${escHtml(sec.background_image)}');background-size:cover;background-position:center;`)
@@ -417,7 +423,6 @@ function buildPreviewHtml(): string {
   }).join('\n')
 
   const title = props.scope?.name ?? props.brand
-  const scopeAttr = props.scope ? `space.${escHtml(props.scope.slug)}` : 'home'
   // Space auto-renders its space-header when no masthead and no instance chrome;
   // the home passes its chrome via previewHeader instead.
   const autoHeader = (props.scope && !hasMasthead && !props.previewHeader)
@@ -428,45 +433,33 @@ function buildPreviewHtml(): string {
 
   // Relative asset URLs on purpose: the document is served same-origin by
   // /api/preview/html/{token}; absolute backend origins violate its CSP.
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escHtml(title)} preview</title>
-  <link rel="stylesheet" href="/static/themes/${props.theme}/style.css?v=${previewVersion}">
-  <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
-</head>
-<body data-scope="${scopeAttr}" data-density="comfy">
-  <div class="page-bg sakka-page" aria-hidden="true"></div>
+  // The doc-shell (DOCTYPE/head/theme link/theme-init/theme.js) is supplied by
+  // buildPreviewDoc inside the composable — do NOT duplicate it here.
+  const body = `  <div class="page-bg sakka-page" aria-hidden="true"></div>
   ${props.previewHeader ?? ''}
   <main><div class="content-wrap sakka-content"><div class="${wrapClass}">
     ${autoHeader}
-    ${body}
+    ${sectionsBody}
   </div></div></main>
-  ${props.previewFooter ?? ''}
-  <script src="/static/themes/${props.theme}/theme.js?v=${previewVersion}" defer></` + `script>
-</body>
-</html>`
+  ${props.previewFooter ?? ''}`
+
+  return {
+    theme: props.theme,
+    // Pass raw title — buildPreviewDoc HTML-escapes it; do NOT pre-escape.
+    title: `${title} preview`,
+    body,
+    bodyClass: '',
+    // Pass raw slug — buildPreviewDoc escapes attribute values via bodyAttrs.
+    bodyAttrs: {
+      'data-scope': props.scope ? `space.${props.scope.slug}` : 'home',
+      'data-density': 'comfy',
+    },
+  }
 }
 
 async function renderPreview() {
-  if (!previewRef.value) return
-  const html = buildPreviewHtml()
-  try {
-    const res = await fetch('/api/preview/html', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html }),
-    })
-    if (res.ok) {
-      const { token } = await res.json()
-      previewRef.value.src = `/api/preview/html/${token}`
-      return
-    }
-  } catch { /* backend unavailable — fall through to blob */ }
-  previewRef.value.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+  await ensureHeroFragments()
+  await frame.render(buildPreviewHtml())
 }
 
 onMounted(() => {
@@ -549,7 +542,18 @@ onMounted(() => {
         <span>{{ t('kanri.panels.sectionsEditor.preview') }}</span>
         <span class="preview-theme">{{ theme }}</span>
       </div>
-      <iframe ref="previewRef" class="preview-frame" :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"></iframe>
+      <iframe
+        ref="iframeA"
+        class="preview-frame"
+        :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
+        :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"
+      ></iframe>
+      <iframe
+        ref="iframeB"
+        class="preview-frame"
+        :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
+        :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"
+      ></iframe>
     </div>
   </div>
 </template>
@@ -616,7 +620,7 @@ onMounted(() => {
 .preset-row { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--admin-border); }
 .preset-hint { margin: 2px 0 8px; font-size: 12px; }
 
-.preview-col { display: flex; flex-direction: column; min-height: 0; background: var(--admin-bg); }
+.preview-col { display: flex; flex-direction: column; min-height: 0; background: var(--admin-bg); position: relative; }
 .preview-bar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 8px 14px; font-size: 11px; font-weight: 600; letter-spacing: .05em;
@@ -625,4 +629,5 @@ onMounted(() => {
 }
 .preview-theme { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .preview-frame { flex: 1; width: 100%; border: none; background: #fff; }
+.preview-frame-hidden { position: absolute; visibility: hidden; pointer-events: none; }
 </style>

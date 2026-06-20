@@ -1540,6 +1540,20 @@ export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
   return request(`/themes/${e(theme)}/hero-decorators`)
 }
 
+/** Fetch a server-rendered hero-partial fragment for the given props.
+ *  Returns the fragment HTML string, or '' on any error (the caller
+ *  falls back to a placeholder until the fetch resolves). */
+export async function heroPreview(theme: string, props: Record<string, unknown>): Promise<string> {
+  const res = await fetch(`/api/themes/${encodeURIComponent(theme)}/hero-preview`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(props),
+  })
+  if (!res.ok) return ''
+  const data = await res.json()
+  return typeof data?.html === 'string' ? data.html : ''
+}
+
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
 export const getCard = (theme: string, key: string) =>

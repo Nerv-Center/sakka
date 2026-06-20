@@ -25,7 +25,7 @@ import {
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, SpaceWithSections, PostEntry } from '@/api/types'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { escHtml } from '@/kanri/portal/renderHeroPreview'
+import { escHtml } from '@/kanri/portal/esc'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 import SectionsEditor from './SectionsEditor.vue'
