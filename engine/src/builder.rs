@@ -238,7 +238,8 @@ pub fn build(
     let base_url = graph.config().base_url.as_str();
     let canary = canary_secret.map(|s| s.to_string());
     let bar = |html: &str, edit: Option<&str>, admin: Option<&str>, page_path: &str| -> String {
-        let mut out = crate::page_controls::inject_page_scripts(html, base_url, edit, admin);
+        let html = finalize_card_videos(html, video_variants);
+        let mut out = crate::page_controls::inject_page_scripts(&html, base_url, edit, admin);
         #[cfg(feature = "serve")]
         if let Some(ref secret) = canary {
             out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
@@ -247,7 +248,8 @@ pub fn build(
     };
     // Extended variant: also injects a sakka-new meta for "Add…" actions.
     let bar_new = |html: &str, edit: Option<&str>, admin: Option<&str>, new: Option<&str>, page_path: &str| -> String {
-        let mut out = crate::page_controls::inject_page_scripts_ext(html, base_url, edit, admin, new);
+        let html = finalize_card_videos(html, video_variants);
+        let mut out = crate::page_controls::inject_page_scripts_ext(&html, base_url, edit, admin, new);
         #[cfg(feature = "serve")]
         if let Some(ref secret) = canary {
             out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
@@ -1583,6 +1585,23 @@ fn rewrite_video_variants(
     out
 }
 
+/// Rewrite space-card cover videos (`card.html` emits `<video src="/media/…">`)
+/// to prefer the AV1 / normalized-MP4 variants baitai produced — the page-level
+/// counterpart of the content-body pass. Cards always use `/media/` (not a
+/// per-space CDN), and already-rewritten content videos (no `src` on `<video>`)
+/// are skipped, so this is safe to run over the whole finalized page. A no-op
+/// (borrow, no alloc) when the manifest is empty (CLI/watcher builds).
+fn finalize_card_videos<'a>(
+    html: &'a str,
+    manifest: &std::collections::HashMap<String, bool>,
+) -> std::borrow::Cow<'a, str> {
+    if manifest.is_empty() {
+        std::borrow::Cow::Borrowed(html)
+    } else {
+        std::borrow::Cow::Owned(rewrite_video_variants(html, "/media", manifest))
+    }
+}
+
 /// Async version: loads DB overrides, runs the full build on the blocking
 /// thread pool, then appends component CSS vars to the output style.css.
 pub async fn build_async(
@@ -2443,6 +2462,23 @@ mod tests {
         );
         assert!(img.contains("<img"), "image stays an <img>: {img}");
         assert!(!img.contains("<source"), "no <source> for an image: {img}");
+    }
+
+    #[test]
+    fn video_variant_rewrite_handles_card_cover_video() {
+        // The space-card cover video from card.html — class/poster/loop/muted must
+        // survive; only the single src becomes <source> children.
+        let html = r#"<span class="card-body" data-face="video"><video class="card-media" src="/media/cover.mp4" poster="/media/c.jpg" loop muted playsinline preload="metadata"></video></span>"#;
+        let mut manifest = std::collections::HashMap::new();
+        manifest.insert("cover.mp4".to_string(), true);
+        let out = rewrite_video_variants(html, "/media", &manifest);
+        assert!(out.contains(r#"<source src="/media/.variants/cover.mp4.av1.mp4" type='video/mp4; codecs="av01.0.08M.08"'>"#), "av1 source: {out}");
+        assert!(out.contains(r#"<source src="/media/.variants/cover.mp4.mp4" type="video/mp4">"#), "mp4 source: {out}");
+        assert!(!out.contains(r#"src="/media/cover.mp4""#), "original src replaced: {out}");
+        assert!(out.contains(r#"class="card-media""#), "class preserved: {out}");
+        assert!(out.contains(r#"poster="/media/c.jpg""#), "poster preserved: {out}");
+        assert!(out.contains(r#"loop muted playsinline preload="metadata""#), "playback attrs preserved: {out}");
+        assert!(out.contains(r#"<span class="card-body" data-face="video">"#), "surrounding markup intact: {out}");
     }
 
     #[test]
