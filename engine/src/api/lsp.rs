@@ -49,8 +49,6 @@ pub async fn lsp_ws_handler(
     // the editor/admin gate enforced by `lsp-ticket` and lets any logged-in
     // viewer drive tinymist over `project_dir` (read+write).
     //
-    // Dev mode (no api_token_hash) skips auth — consistent with auth_middleware.
-
     // Resolve the credential's scope. Dev mode (no api_token_hash) keeps the
     // project-wide root, matching auth_middleware.
     let scope = if state.api_token_hash.is_some() {
@@ -131,9 +129,13 @@ pub async fn lsp_ws_handler(
     let root = match root.canonicalize() {
         Ok(p) => p,
         Err(_) => {
+            let err_msg = match &scope {
+                LspAuth::Space(_) => "space has no content directory yet",
+                LspAuth::Operator => "project directory does not exist",
+            };
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
-                serde_json::json!({ "error": "space has no content directory yet" }).to_string(),
+                serde_json::json!({ "error": err_msg }).to_string(),
             )
                 .into_response();
         }

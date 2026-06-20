@@ -1620,11 +1620,11 @@ mod tests {
         let ticket = serde_json::from_slice::<serde_json::Value>(&body).unwrap()
             ["ticket"].as_str().unwrap().to_string();
 
-        // First use accepts.
-        assert!(
-            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await.is_some(),
-            "valid unexpired ticket must be accepted",
-        );
+        // First use accepts and must return the correct Space variant.
+        match crate::api::lsp::authenticate_lsp_token(&state, &ticket).await {
+            Some(crate::api::lsp::LspAuth::Space(s)) => assert_eq!(s, "alpha"),
+            other => panic!("expected Space(alpha), got {:?}", other),
+        }
         // Second use rejects (single-use).
         assert!(
             crate::api::lsp::authenticate_lsp_token(&state, &ticket).await.is_none(),
