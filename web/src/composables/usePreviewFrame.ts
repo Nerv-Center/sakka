@@ -13,6 +13,15 @@ export interface PreviewDoc {
 // session, not re-downloaded on every render or component remount.
 const previewVersion = Date.now()
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 export function buildPreviewDoc(doc: PreviewDoc): string {
   const { theme, body, bodyClass = '', headExtra = '', themeJs = true, title = 'Preview' } = doc
   return `<!DOCTYPE html>
@@ -20,12 +29,12 @@ export function buildPreviewDoc(doc: PreviewDoc): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <link rel="stylesheet" href="/static/themes/${theme}/style.css?v=${previewVersion}">
   <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
   ${headExtra}
 </head>
-<body${bodyClass ? ` class="${bodyClass}"` : ''}>
+<body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}>
 ${body}
 ${themeJs ? `<script src="/static/themes/${theme}/theme.js?v=${previewVersion}" defer></` + `script>` : ''}
 </body>

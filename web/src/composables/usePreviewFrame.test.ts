@@ -16,6 +16,30 @@ describe('buildPreviewDoc', () => {
     expect(html).toContain('<style>.x{}</style>')
     expect(html).not.toContain('theme.js')
   })
+
+  // title escaping
+  it('uses "Preview" as the default title', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '' })
+    expect(html).toContain('<title>Preview</title>')
+  })
+  it('renders a custom title correctly', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '', title: 'My Space' })
+    expect(html).toContain('<title>My Space</title>')
+  })
+  it('escapes a title that contains a </title> injection attempt', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '', title: '</title><base href="http://evil/">' })
+    // the raw breakout string must NOT appear in the output
+    expect(html).not.toContain('</title><base')
+    // the < must be escaped
+    expect(html).toContain('&lt;/title&gt;')
+  })
+
+  // bodyClass escaping
+  it('escapes a bodyClass containing a " that would break out of the attribute', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '', bodyClass: 'a" onload="x' })
+    expect(html).not.toContain('onload="x"')
+    expect(html).toContain('&quot;')
+  })
 })
 
 describe('usePreviewFrame', () => {
