@@ -926,6 +926,34 @@ mod tests {
         let body = String::from_utf8(out).unwrap();
         assert!(body.contains("alpha2"), "rootUri forced to the scoped dir");
         assert!(!body.contains("/evil/project"), "client rootUri dropped");
+
+        // Well-formedness: parse the rewritten JSON (strip LSP framing first)
+        // and assert the rootUri is a valid file:// URI (no \\?\ leak, no
+        // backslashes, no stray '?').
+        let out_bytes = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
+        let header_end = find_header_end(&out_bytes).expect("framed output must have header");
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&out_bytes[header_end..])
+                .expect("rewritten body must be valid JSON");
+        let root_uri = parsed["params"]["rootUri"]
+            .as_str()
+            .expect("params.rootUri must be a string");
+        assert!(
+            root_uri.starts_with("file:///"),
+            "rootUri must start with exactly 'file:///' (got: {})",
+            root_uri
+        );
+        assert!(
+            !root_uri.contains('?'),
+            "rootUri must not contain '?' (got: {})",
+            root_uri
+        );
+        assert!(
+            !root_uri.contains('\\'),
+            "rootUri must not contain backslashes (got: {})",
+            root_uri
+        );
+
         // S5 regression: initializationOptions carrying a root must be stripped.
         let evil = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///x","initializationOptions":{"typstExtraArgs":["--root","/evil/project"]},"capabilities":{"x":1}}}"#;
         let body2 = String::from_utf8(rewrite_initialize_root(evil, &root).unwrap()).unwrap();
@@ -935,6 +963,58 @@ mod tests {
         // a non-initialize message is left alone
         let other = br#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{}}"#;
         assert!(rewrite_initialize_root(other, &root).is_none());
+    }
+
+    /// Regression: on Windows, `canonicalize()` prepends the extended-length
+    /// path prefix `\\?\`. If `rewrite_initialize_root` does not strip it before
+    /// building the `file://` URI, the emitted `rootUri` is malformed —
+    /// `file:///?/R:/…` — which causes tinymist to enter single-file mode.
+    ///
+    /// This test simulates the exact failure: it canonicalizes a real path on
+    /// disk (which on Windows yields a `\\?\`-prefixed verbatim path), passes
+    /// that canonical path to `rewrite_initialize_root`, then asserts the
+    /// emitted `params.rootUri` is a valid `file:///` URI with no `?` and no
+    /// backslashes.
+    #[cfg(windows)]
+    #[test]
+    fn rewrite_initialize_strips_verbatim_prefix_on_windows() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("winspace");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        // On Windows, canonicalize() returns \\?\ verbatim extended-length paths.
+        let root = root_dir.canonicalize().unwrap();
+        assert!(
+            root.to_string_lossy().starts_with(r"\\?\"),
+            "canonicalize() on Windows must yield a \\?\\ prefix (got: {:?}); \
+             if this assertion fails the OS behaviour has changed",
+            root
+        );
+
+        let init = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///client/supplied","capabilities":{}}}"#;
+        let out = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
+        let header_end = find_header_end(&out).expect("framed output must have header");
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&out[header_end..])
+                .expect("rewritten body must be valid JSON");
+        let root_uri = parsed["params"]["rootUri"]
+            .as_str()
+            .expect("params.rootUri must be a string");
+
+        assert!(
+            root_uri.starts_with("file:///"),
+            "rootUri must start with exactly 'file:///' — \\\\?\\\\ prefix must be stripped (got: {})",
+            root_uri
+        );
+        assert!(
+            !root_uri.contains('?'),
+            "rootUri must not contain '?' — \\\\?\\\\ prefix leaked into URI (got: {})",
+            root_uri
+        );
+        assert!(
+            !root_uri.contains('\\'),
+            "rootUri must not contain backslashes (got: {})",
+            root_uri
+        );
     }
 
     // -----------------------------------------------------------------------
