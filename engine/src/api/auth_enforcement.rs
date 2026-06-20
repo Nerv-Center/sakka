@@ -106,6 +106,9 @@ const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/sections/{key}",         auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}/sections/{key}",         auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/themes/{name}/section-preview",        auth: Admin },
+    // Auth (not Admin): renders sample data only — no real content disclosure.
+    // Mirrors POST /home-sections/preview which is the same class of editor feature.
+    RoutePolicy { method: Method::POST,   path: "/themes/{name}/hero-preview",           auth: Auth  },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/decoration",           auth: Public },
     RoutePolicy { method: Method::GET,  path: "/theme-tokens.css",                   auth: Public },
