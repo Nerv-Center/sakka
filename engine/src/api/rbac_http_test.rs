@@ -3728,3 +3728,606 @@ async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
         "no script allowance in hero-decorator preview CSP; got: {csp}"
     );
 }
+
+// ── Tests: POST/PUT/DELETE /spaces/{space}/{category}/posts write-path denial ─
+
+/// Non-owner, non-editor cannot UPDATE another author's post (owner-or-editor gate).
+/// Regression: before the write-RBAC fix any space writer could mutate any post.
+#[tokio::test]
+async fn update_post_non_owner_non_editor_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "po-up", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "po-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "po-up", "author").await;
+    let (reader_id, reader_token) =
+        create_test_user(&state.pool, "po-reader", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, reader_id, "po-up", "reader").await;
+    seed_post(&state.pool, "po-up", "general", "the-post", author_id, false, "public").await;
+
+    let resp = router(state)
+        .oneshot(put_request(
+            "/spaces/po-up/general/posts/the-post",
+            Some(&reader_token),
+            serde_json::json!({ "title": "hijack" }),
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-owner reader must not update another author's post; got {}",
+        resp.status()
+    );
+}
+
+/// Non-owner, non-editor cannot DELETE another author's post (owner-or-editor gate).
+#[tokio::test]
+async fn delete_post_non_owner_non_editor_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "po-del", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "po-del-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "po-del", "author").await;
+    let (reader_id, reader_token) =
+        create_test_user(&state.pool, "po-del-reader", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, reader_id, "po-del", "reader").await;
+    seed_post(&state.pool, "po-del", "general", "victim", author_id, false, "public").await;
+
+    let del_req = axum::http::Request::builder()
+        .method("DELETE")
+        .uri("/spaces/po-del/general/posts/victim")
+        .header("cookie", format!("sakka_session={reader_token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("{}"))
+        .unwrap();
+    let resp = router(state).oneshot(del_req).await.unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-owner reader must not delete another author's post; got {}",
+        resp.status()
+    );
+}
+
+/// Non-owner, non-editor cannot MOVE another author's post (owner-or-editor gate).
+#[tokio::test]
+async fn move_post_non_owner_non_editor_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "po-mv", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "po-mv-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "po-mv", "author").await;
+    let (reader_id, reader_token) =
+        create_test_user(&state.pool, "po-mv-reader", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, reader_id, "po-mv", "reader").await;
+    seed_post(&state.pool, "po-mv", "general", "moveable", author_id, false, "public").await;
+
+    let resp = router(state)
+        .oneshot(post_request(
+            "/spaces/po-mv/general/posts/moveable/move",
+            Some(&reader_token),
+            serde_json::json!({ "target_space": "po-mv", "target_category": "general" }),
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-owner reader must not move another author's post; got {}",
+        resp.status()
+    );
+}
+
+// ── Tests: GET /media, POST /media, DELETE /media, PUT /media/visibility ──────
+
+/// GET /media: unauthenticated caller → 401.
+#[tokio::test]
+async fn media_list_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/media", None))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// POST /media (upload): unauthenticated caller → 401 (before multipart parses).
+#[tokio::test]
+async fn media_upload_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    // Minimal multipart body — the middleware rejects before multipart is read.
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/media")
+        .header("content-type", "multipart/form-data; boundary=----boundary")
+        .body(axum::body::Body::from(b"------boundary--\r\n".to_vec()))
+        .unwrap();
+    let resp = router(state).oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// POST /media: authenticated user with no per-space write role cannot upload to a
+/// space-scoped path. The require_space_write gate fires when the multipart body
+/// contains a `space` field — a user without a write role in that space is denied.
+#[tokio::test]
+async fn media_upload_no_write_role_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "media-gate-space", "public").await;
+
+    let (_, token) =
+        create_test_user(&state.pool, "media-norole", sakka_db::users::Role::User).await;
+    // No space role granted → require_space_write rejects when a space-scoped
+    // upload is attempted.
+
+    // Build a multipart body with a `space` text field and a minimal file.
+    // The `space` field triggers the per-space write gate before any data is stored.
+    let boundary = "----sakkatest";
+    let body = format!(
+        "--{boundary}\r\n\
+         Content-Disposition: form-data; name=\"space\"\r\n\r\n\
+         media-gate-space\r\n\
+         --{boundary}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"x.txt\"\r\n\
+         Content-Type: text/plain\r\n\r\n\
+         hello\r\n\
+         --{boundary}--\r\n"
+    );
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/media")
+        .header("cookie", format!("sakka_session={token}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let resp = router(state).oneshot(req).await.unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "user with no per-space write role must be denied space-scoped media upload; got {}",
+        resp.status()
+    );
+}
+
+/// DELETE /media/{*filename}: unauthenticated → 401.
+#[tokio::test]
+async fn media_delete_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let req = axum::http::Request::builder()
+        .method("DELETE")
+        .uri("/media/some-file.jpg")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("{}"))
+        .unwrap();
+    let resp = router(state).oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// DELETE /media/{*filename}: authenticated user who did NOT upload the file
+/// is denied by the owner-or-editor gate.
+#[tokio::test]
+async fn media_delete_non_owner_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (uploader_id, _) =
+        create_test_user(&state.pool, "media-owner", sakka_db::users::Role::User).await;
+    let (_, other_token) =
+        create_test_user(&state.pool, "media-thief", sakka_db::users::Role::User).await;
+
+    // Seed a media row owned by uploader_id (not in the default backend, so
+    // the handler will hit require_owner_or_editor before doing any fs work).
+    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+        filename:     "owned-file.jpg".to_string(),
+        content_type: "image/jpeg".to_string(),
+        size:         100,
+        sha256:       "abc".to_string(),
+        uploaded_at:  1000,
+        uploaded_by:  Some(uploader_id),
+        backend:      "local".to_string(),
+        is_private:   false,
+        probe_json:   None,
+    })
+    .await
+    .expect("seed media row");
+
+    let req = axum::http::Request::builder()
+        .method("DELETE")
+        .uri("/media/owned-file.jpg")
+        .header("cookie", format!("sakka_session={other_token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("{}"))
+        .unwrap();
+    let resp = router(state).oneshot(req).await.unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-owner must not delete another user's media file; got {}",
+        resp.status()
+    );
+}
+
+/// PUT /media/visibility/{*path}: unauthenticated → 401.
+#[tokio::test]
+async fn media_visibility_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let resp = router(state)
+        .oneshot(put_request(
+            "/media/visibility/some-file.jpg",
+            None,
+            serde_json::json!({ "is_private": true }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// PUT /media/visibility/{*path}: a user who neither owns the file nor has
+/// space-write access cannot change its visibility.
+#[tokio::test]
+async fn media_visibility_non_owner_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (owner_id, _) =
+        create_test_user(&state.pool, "vis-owner", sakka_db::users::Role::User).await;
+    let (_, other_token) =
+        create_test_user(&state.pool, "vis-other", sakka_db::users::Role::User).await;
+
+    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+        filename:     "vis-file.jpg".to_string(),
+        content_type: "image/jpeg".to_string(),
+        size:         50,
+        sha256:       "def".to_string(),
+        uploaded_at:  2000,
+        uploaded_by:  Some(owner_id),
+        backend:      "local".to_string(),
+        is_private:   false,
+        probe_json:   None,
+    })
+    .await
+    .expect("seed media for visibility test");
+
+    let resp = router(state)
+        .oneshot(put_request(
+            "/media/visibility/vis-file.jpg",
+            Some(&other_token),
+            serde_json::json!({ "is_private": true }),
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "non-owner must not change another user's file visibility; got {}",
+        resp.status()
+    );
+}
+
+// ── Tests: GET /git/version and GET /git/diff (space-read + post-read) ────────
+
+/// Authenticated user with NO per-space role on a private space → 404 on git version.
+/// Mirrors git_history_no_role_private_space_gets_404.
+#[tokio::test]
+async fn git_version_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-gitv1", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "gitv-user1", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request(
+            "/git/version/abc123/priv-gitv1/general/some-post",
+            Some(&token),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "git version on private space must return 404 for user without space role");
+}
+
+/// System admin with NO per-space role on a private space → 404 on git version.
+#[tokio::test]
+async fn git_version_system_admin_no_space_role_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-gitv2", "private").await;
+    let (_, admin_token) =
+        create_test_user(&state.pool, "gitv-admin1", sakka_db::users::Role::Admin).await;
+
+    let resp = router(state)
+        .oneshot(get_request(
+            "/git/version/abc123/priv-gitv2/general/some-post",
+            Some(&admin_token),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "system admin without per-space role must get 404 on private space git version");
+}
+
+/// Authenticated user with NO per-space role on a private space → 404 on git diff.
+/// Mirrors git_history_no_role_private_space_gets_404.
+#[tokio::test]
+async fn git_diff_no_role_private_space_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "priv-gitd1", "private").await;
+    let (_, token) =
+        create_test_user(&state.pool, "gitd-user1", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request(
+            "/git/diff/abc123/priv-gitd1/general/some-post",
+            Some(&token),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "git diff on private space must return 404 for user without space role");
+}
+
+// ── Tests: POST /git/restore (owner-or-editor + space-write) ──────────────────
+
+/// Authenticated user with NO per-space role cannot restore a post version.
+#[tokio::test]
+async fn git_restore_no_space_role_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "restore-space", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "restore-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "restore-space", "author").await;
+    let (_, outsider_token) =
+        create_test_user(&state.pool, "restore-outsider", sakka_db::users::Role::User).await;
+    // outsider has no space role at all
+
+    seed_post(&state.pool, "restore-space", "general", "target-post",
+        author_id, false, "public").await;
+
+    let resp = router(state)
+        .oneshot(post_request(
+            "/git/restore",
+            Some(&outsider_token),
+            serde_json::json!({
+                "space": "restore-space",
+                "category": "general",
+                "slug": "target-post",
+                "version_id": "abc123def456"
+            }),
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "user with no space role must not restore a post version; got {}",
+        resp.status()
+    );
+}
+
+// ── Tests: GET /spaces/{space}/members (space-write gate) ────────────────────
+
+/// GET /spaces/{space}/members: reader (non-writer) in the space is denied.
+/// The gate is require_space_write (with admin bypass inline), so readers get
+/// forbidden — only authors/editors/space-admins and system-admins may list members.
+#[tokio::test]
+async fn space_members_reader_denied() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (rid, rtoken) =
+        create_test_user(&state.pool, "sm-reader", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, rid, "sm-space", "reader").await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/sm-space/members", Some(&rtoken)))
+        .await
+        .unwrap();
+
+    assert!(
+        !resp.status().is_success(),
+        "reader (non-writer) must be denied from listing space members; got {}",
+        resp.status()
+    );
+}
+
+// ── Tests: DELETE /spaces/{space}/{category}/posts/{slug}/shares/{username} ────
+
+/// Non-author cannot remove a share (require_post_author returns 404).
+/// Complements draft_author_can_share_non_author_cannot which covers GET and POST.
+#[tokio::test]
+async fn remove_share_non_author_gets_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, tmp.path(), "rs-space", "public").await;
+    let (author_id, _) =
+        create_test_user(&state.pool, "rs-author", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, author_id, "rs-space", "author").await;
+    let (_, non_author_token) =
+        create_test_user(&state.pool, "rs-nonauthor", sakka_db::users::Role::User).await;
+    seed_post(&state.pool, "rs-space", "general", "my-draft", author_id, true, "private").await;
+
+    let req = axum::http::Request::builder()
+        .method("DELETE")
+        .uri("/spaces/rs-space/general/posts/my-draft/shares/someone")
+        .header("cookie", format!("sakka_session={non_author_token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("{}"))
+        .unwrap();
+    let resp = router(state).oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND,
+        "non-author must get 404 when trying to remove a share (no existence leak)");
+}
+
+// ── Tests: GET /media private-file filter (route-level behavioral witness) ──────
+//
+// `GET /media` is an INLINE FILTER, not a hard denial: the handler returns 200
+// but omits files in private spaces that the caller holds no role in. A plain
+// 401-on-anon test would still pass even if the filter logic were deleted, so it
+// is not sufficient as a route-level gate witness.
+//
+// This test seeds both the DB row AND the filesystem file for the private-space
+// media entry (same two-layer pattern as the handler-internal unit tests in
+// `media/mod.rs`) then calls `GET /media` as a non-member and asserts:
+//   (a) the response is 200  (the request succeeds — this is a filter, not a denial)
+//   (b) the private filename is ABSENT from the JSON body
+//
+// If the handler's `private_by_name` filter were removed, all private files
+// would fall through to `visible.push(entry)` and the private filename would
+// appear — failing assertion (b). The test therefore FAILS if the filter drops.
+
+/// Write `bytes` to `<project>/media/<filename>` and insert a matching DB row
+/// with `is_private` set, so both halves of the `list` pipeline (filesystem +
+/// DB) observe the entry. Mirrors the helper of the same name in media::tests.
+async fn seed_media_file(
+    state:      &crate::serve::AppState,
+    filename:   &str,
+    bytes:      &[u8],
+    is_private: bool,
+    uploaded_by: Option<i64>,
+) {
+    use sha2::{Digest, Sha256};
+    let media_dir = state.project_dir.join("media");
+    if let Some(parent) = std::path::Path::new(filename).parent() {
+        std::fs::create_dir_all(media_dir.join(parent)).unwrap();
+    }
+    std::fs::write(media_dir.join(filename), bytes).unwrap();
+
+    let sha = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect::<String>();
+    sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+        filename:     filename.to_string(),
+        content_type: "image/png".into(),
+        size:         bytes.len() as i64,
+        sha256:       sha,
+        uploaded_at:  1_700_000_000,
+        uploaded_by,
+        backend:      "local".into(),
+        is_private,
+        probe_json:   None,
+    })
+    .await
+    .unwrap();
+    // Persist the flag — upsert preserves it on conflict, but this call is the
+    // authoritative write for `is_private` on first insert.
+    sakka_db::media::set_visibility(&state.pool, filename, is_private).await.unwrap();
+}
+
+/// GET /media: a non-member of a private space sees 200 but the private space's
+/// filename is absent from the JSON body.
+///
+/// This is the route-level behavioral witness for the inline private-file filter
+/// in `media::list`. It would FAIL if the filter were removed because every
+/// filesystem entry would then fall through to the visible set and the private
+/// filename would appear in the response.
+#[tokio::test]
+async fn media_list_non_member_omits_private_space_files() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    // Seed a private space and its owner (holds a role in the space).
+    seed_space(&state.pool, tmp.path(), "ml-private", "private").await;
+    let (owner_id, _) =
+        create_test_user(&state.pool, "ml-owner", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, owner_id, "ml-private", "author").await;
+
+    // Seed a public file (should appear for everyone) and a private-space file
+    // (should be filtered out for non-members).
+    seed_media_file(&state, "public-logo.png", b"pub", false, Some(owner_id)).await;
+    seed_media_file(&state, "ml-private/secret.png", b"sec", true, Some(owner_id)).await;
+
+    // Non-member: authenticated but holds NO role on ml-private.
+    let (_, visitor_token) =
+        create_test_user(&state.pool, "ml-visitor", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/media", Some(&visitor_token)))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK,
+        "GET /media must return 200 for authenticated non-member (filter, not denial)");
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value =
+        serde_json::from_slice(&body).expect("GET /media must return valid JSON");
+    let names: Vec<&str> = entries
+        .as_array()
+        .expect("response must be a JSON array")
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+
+    assert!(
+        names.contains(&"public-logo.png"),
+        "public file must be visible to non-member; got: {names:?}"
+    );
+    assert!(
+        !names.contains(&"ml-private/secret.png"),
+        "private-space file must be filtered out for non-member; got: {names:?}"
+    );
+}
+
+// ── Tests: POST /auth/lsp-ticket ──────────────────────────────────────────────
+
+/// Authenticated user with no write role in the requested space → 403.
+///
+/// The handler gate reads the space from the request body and checks whether
+/// the caller has a write role (author / editor / admin) in that space. A
+/// reader-role user must be denied. This test would fail-open (return 2xx) if
+/// the per-space write gate were dropped from the handler.
+#[tokio::test]
+async fn lsp_ticket_no_write_role_gets_403() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    seed_space(&state.pool, tmp.path(), "lsp-space", "public").await;
+    let (uid, token) =
+        create_test_user(&state.pool, "lsp-reader", sakka_db::users::Role::User).await;
+    // Grant reader role — below the write threshold; no ticket should be issued.
+    grant_space_role(&state.pool, uid, "lsp-space", "reader").await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(post_request(
+            "/auth/lsp-ticket",
+            Some(&token),
+            serde_json::json!({ "space": "lsp-space" }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "reader must be refused an LSP ticket for the space (per-space write gate)"
+    );
+}
