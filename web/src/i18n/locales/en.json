@@ -317,6 +317,53 @@
       "pillSearch": "search: {value}",
       "pillSpace": "space: {value}",
       "clearAll": "Clear all"
+    },
+    "notesList": {
+      "empty": "No notes yet.",
+      "draft": "Draft",
+      "moveTitle": "Move",
+      "trashTitle": "Move to Trash"
+    },
+    "postTable": {
+      "move": "Move",
+      "trash": "Trash",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "treeSummary": "{total} pages · {root} root · {children} children",
+      "toggleColumnsTitle": "Toggle columns",
+      "columnPage": "Page",
+      "columnTitle": "Title",
+      "columnLocation": "Location",
+      "columnModified": "Modified",
+      "columnPublished": "Published",
+      "columnStatus": "Status",
+      "columnTags": "Tags",
+      "statusDraft": "Draft",
+      "statusScheduled": "Scheduled",
+      "statusPublished": "Published",
+      "pinned": "Pinned",
+      "pinnedTitle": "Pinned",
+      "unlisted": "Unlisted",
+      "unlistedTitle": "Unlisted",
+      "quickEditTitle": "Quick edit",
+      "moveTitle": "Move",
+      "trashTitle": "Move to Trash"
+    },
+    "quickEditRow": {
+      "labelTitle": "Title",
+      "labelSummary": "Summary",
+      "summaryPlaceholder": "Short summary...",
+      "labelTags": "Tags",
+      "tagPlaceholder": "Add tag...",
+      "labelDate": "Date",
+      "labelDraft": "Draft",
+      "labelSticky": "Sticky",
+      "labelLicense": "License",
+      "licenseDefault": "Site default",
+      "openFullEditor": "Open full editor",
+      "cancel": "Cancel",
+      "saving": "Saving...",
+      "save": "Save"
     }
   },
   "navigator": {
@@ -437,5 +484,79 @@
     "author": "Author",
     "editor": "Editor",
     "space-admin": "Space admin"
+  },
+  "cards": {
+    "cardDimensions": {
+      "shapeLabel": "Shape (aspect ratio)",
+      "presetSquare": "Square",
+      "presetLandscape": "Landscape",
+      "presetPortrait": "Portrait",
+      "presetCustom": "Custom",
+      "ariaRatioWidth": "Aspect ratio width",
+      "ariaRatioHeight": "Aspect ratio height",
+      "densityLabel": "Density (cards per row, responsively)",
+      "densityCompact": "Compact",
+      "densityComfortable": "Comfortable",
+      "densitySpacious": "Spacious",
+      "ariaDensity": "Density",
+      "hintCompact": "a min card width of ~14rem — more cards per row",
+      "hintComfortable": "a min card width of ~18rem; the grid auto-fills as the viewport changes",
+      "hintSpacious": "a min card width of ~24rem — fewer, larger cards",
+      "densityFloorPrefix": "The one numeric value here is a",
+      "densityFloorTerm": "responsive floor",
+      "densityFloorSuffix": ", not a fixed width."
+    },
+    "cardEffects": {
+      "none": "None",
+      "effectForZone": "Effect for the {zone} zone",
+      "chipOn": "on",
+      "applyTo": "Apply to:",
+      "ariaApplyEffect": "Apply effect to zone",
+      "previewNote": "Selecting an effect updates the preview immediately — the zone takes on the curated SVG filter.",
+      "emptyPrefix": "Add a zone in ",
+      "emptyStructureLink": "Structure",
+      "emptySuffix": " first, then apply an effect to it here."
+    },
+    "cardStructureEditor": {
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "removeZone": "Remove zone",
+      "zoneShows": "This zone shows",
+      "addZone": "Add a zone"
+    },
+    "cardStyleLibrary": {
+      "loadError": "Could not load card styles.",
+      "previewTitle": "{key} card preview",
+      "duplicate": "Duplicate",
+      "newStyle": "New style",
+      "empty": "No card styles yet."
+    },
+    "sectionStyleLibrary": {
+      "loadError": "Could not load section styles.",
+      "previewTitle": "{key} section preview",
+      "duplicate": "Duplicate",
+      "newStyle": "New style",
+      "empty": "No section styles yet."
+    }
+  },
+  "library": {
+    "bundleCard": {
+      "versionAvailable": "v{version} available",
+      "unfreezeTitle": "Unfreeze — allow updates",
+      "freezeTitle": "Freeze — lock current version",
+      "installing": "Installing...",
+      "install": "Install",
+      "updating": "Updating...",
+      "update": "Update",
+      "frozen": "Frozen",
+      "installed": "Installed"
+    },
+    "packageCard": {
+      "installing": "Installing...",
+      "install": "Install",
+      "installed": "Installed",
+      "by": "by {authors}",
+      "repo": "Repo"
+    }
   }
 }

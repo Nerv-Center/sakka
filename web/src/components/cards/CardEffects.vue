@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName }">
 import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { CARD_EFFECTS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'
 import { regionBadge, type EditorSource } from './cardFriendly'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
@@ -25,6 +26,8 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{ 'update:slots': [S[]] }>()
 
+const { t } = useI18n()
+
 // Which zone the gallery applies to.
 const applyIndex = ref(0)
 // Reset the target whenever zones are added or removed: their indices shift, so
@@ -46,7 +49,7 @@ const applyOptions = computed<SegmentOption[]>(() =>
 // Friendly per-effect presentation (swatch class + display name).
 interface FxTile { value: CardEffectName | ''; name: string; swatch: string }
 const TILES = computed<FxTile[]>(() => [
-  { value: '', name: 'None', swatch: 'fx-none' },
+  { value: '', name: t('cards.cardEffects.none'), swatch: 'fx-none' },
   ...CARD_EFFECTS.map(e => ({
     value: e,
     name: e.charAt(0).toUpperCase() + e.slice(1),
@@ -70,7 +73,7 @@ function applyEffect(value: CardEffectName | '') {
 <template>
   <div class="flex flex-col gap-3">
     <template v-if="slots.length">
-      <div class="sec-lab">Effect for the {{ targetSlot ? regionBadge(targetSlot.region) : '' }} zone</div>
+      <div class="sec-lab">{{ t('cards.cardEffects.effectForZone', { zone: targetSlot ? regionBadge(targetSlot.region) : '' }) }}</div>
 
       <!-- Gallery -->
       <div class="grid grid-cols-3 gap-2.5">
@@ -85,34 +88,30 @@ function applyEffect(value: CardEffectName | '') {
           <div class="fx-sw" :class="tile.swatch">{{ tile.value ? tile.name : 'Aa' }}</div>
           <div class="fx-nm">
             {{ tile.name }}
-            <span v-if="currentEffect === tile.value && tile.value" class="fx-chip">on</span>
+            <span v-if="currentEffect === tile.value && tile.value" class="fx-chip">{{ t('cards.cardEffects.chipOn') }}</span>
           </div>
         </button>
       </div>
 
       <!-- Apply-to zone selector -->
       <div class="applyrow">
-        <span class="apply-lab">Apply to:</span>
+        <span class="apply-lab">{{ t('cards.cardEffects.applyTo') }}</span>
         <SegmentedControl
           :model-value="String(applyIndex)"
           :options="applyOptions"
-          aria-label="Apply effect to zone"
+          :aria-label="t('cards.cardEffects.ariaApplyEffect')"
           @update:model-value="v => applyIndex = Number(v)"
         />
       </div>
 
       <div class="fx-note">
         <div class="i-carbon-view text-base text-admin-accent shrink-0 mt-px"></div>
-        <span>
-          Selecting an effect updates the preview immediately — the zone takes on
-          the curated SVG filter.
-        </span>
+        <span>{{ t('cards.cardEffects.previewNote') }}</span>
       </div>
     </template>
 
     <div v-else class="text-xs text-admin-muted leading-relaxed">
-      Add a zone in <span class="font-medium text-admin-fg">Structure</span> first,
-      then apply an effect to it here.
+      {{ t('cards.cardEffects.emptyPrefix') }}<span class="font-medium text-admin-fg">{{ t('cards.cardEffects.emptyStructureLink') }}</span>{{ t('cards.cardEffects.emptySuffix') }}
     </div>
   </div>
 </template>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
 
+const { t } = useI18n()
 const { formatDate } = useLocale()
 
 const props = defineProps<{
@@ -27,7 +29,7 @@ const sorted = computed(() =>
 
 <template>
   <div class="bg-admin-surface rounded-lg border border-admin-border overflow-hidden">
-    <EmptyState v-if="sorted.length === 0" compact>No notes yet.</EmptyState>
+    <EmptyState v-if="sorted.length === 0" compact>{{ t('content.notesList.empty') }}</EmptyState>
     <div v-else class="divide-y divide-admin-border">
       <div
         v-for="post in sorted"
@@ -46,18 +48,18 @@ const sorted = computed(() =>
             {{ post.summary }}
           </div>
         </button>
-        <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">Draft</Badge>
+        <Badge v-if="post.draft" variant="draft" size="xs" class="shrink-0">{{ t('content.notesList.draft') }}</Badge>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           <button
             class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-            title="Move"
+            :title="t('content.notesList.moveTitle')"
             @click.stop="emit('move', [post])"
           >
             <div class="i-carbon-move text-sm"></div>
           </button>
           <button
             class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-            title="Move to Trash"
+            :title="t('content.notesList.trashTitle')"
             @click.stop="emit('delete', [post])"
           >
             <div class="i-carbon-trash-can text-sm"></div>

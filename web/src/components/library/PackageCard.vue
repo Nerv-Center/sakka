@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PackageInfo } from '@/api/types'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   pkg: PackageInfo
@@ -58,18 +61,18 @@ function formatAge(ts: number): string {
         :disabled="installing"
         @click="$emit('install', pkg)"
       >
-        {{ installing ? 'Installing...' : 'Install' }}
+        {{ installing ? t('library.packageCard.installing') : t('library.packageCard.install') }}
       </button>
       <span v-else class="text-xs text-emerald-600 font-medium shrink-0 flex items-center gap-1">
         <div class="i-carbon-checkmark text-[10px]"></div>
-        Installed
+        {{ t('library.packageCard.installed') }}
       </span>
     </div>
 
     <p class="text-xs text-admin-muted leading-relaxed line-clamp-2">{{ pkg.description }}</p>
 
     <div v-if="displayAuthors" class="text-[10px] text-admin-muted truncate">
-      by {{ displayAuthors }}
+      {{ t('library.packageCard.by', { authors: displayAuthors }) }}
     </div>
 
     <div class="flex items-end justify-between gap-2 mt-auto">
@@ -93,7 +96,7 @@ function formatAge(ts: number): string {
           rel="noopener"
           class="flex items-center gap-0.5 text-[10px] text-admin-muted hover:text-admin-accent transition-colors"
         >
-          Repo
+          {{ t('library.packageCard.repo') }}
           <div class="i-carbon-logo-github text-xs"></div>
         </a>
       </div>

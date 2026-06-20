@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import CardEffects from './CardEffects.vue'
 import { POST_SOURCES, type CardSlot, type SectionSlot } from '@/api/client'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 const slots3: CardSlot[] = [
   { region: 'eyebrow', source: 'card_label' },
