@@ -5,6 +5,7 @@ import HeroStyleGallery from './HeroStyleGallery.vue'
 import HeroDecoratorGallery from './HeroDecoratorGallery.vue'
 import CardStyleGallery from './CardStyleGallery.vue'
 import PresetPicker from './ui/PresetPicker.vue'
+import ToggleSwitch from './ui/ToggleSwitch.vue'
 import { blogLayoutPresets } from './ui/wireframes'
 
 interface FieldDef {
@@ -71,15 +72,14 @@ const str = (fallback = '') =>
     v-else-if="field.field_type === 'slugs'"
     rows="3"
     placeholder="space/category/post (one per line)"
-    :value="Array.isArray(value) ? (value as string[]).join('\n') : ''"
+    :value="typeof value === 'string' ? value : (Array.isArray(value) ? (value as string[]).join('\n') : '')"
     @input="emit('update', ($event.target as HTMLTextAreaElement).value)"
   ></textarea>
-  <input
+  <ToggleSwitch
     v-else-if="field.field_type === 'boolean'"
-    type="checkbox"
-    :checked="!!value"
-    @change="emit('update', ($event.target as HTMLInputElement).checked)"
-  >
+    :model-value="!!value"
+    @update:model-value="emit('update', $event)"
+  />
   <input
     v-else-if="field.field_type === 'image' || field.field_type === 'text'"
     type="text"

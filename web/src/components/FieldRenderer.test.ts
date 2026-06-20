@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import FieldRenderer from './FieldRenderer.vue'
 import HeroStyleGallery from './HeroStyleGallery.vue'
+import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 
@@ -19,10 +20,11 @@ describe('FieldRenderer', () => {
     const w = mountField({ name: 'hero_style', label: 'Hero style', field_type: 'hero_style' }, 'focus')
     expect(w.findComponent(HeroStyleGallery).exists()).toBe(true)
   })
-  it('boolean renders a toggle and emits on change', async () => {
+  it('boolean renders a ToggleSwitch and emits on change', () => {
     const w = mountField({ name: 'top_bar', label: 'Top bar', field_type: 'boolean' }, false)
-    // Raw checkbox (matches PortalSurface.vue; ToggleSwitch renders a <button> not input[type=checkbox])
-    await w.find('input[type="checkbox"]').setValue(true)
+    const toggle = w.findComponent(ToggleSwitch)
+    expect(toggle.exists()).toBe(true)
+    toggle.vm.$emit('update:modelValue', true)
     expect(w.emitted('update')?.[0]).toEqual([true])
   })
   it('select emits the chosen value', async () => {
