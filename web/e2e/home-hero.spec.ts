@@ -37,11 +37,10 @@ const DRAFT_SLUG = 'home-hero-e2e-draft'
 const DRAFT_TITLE = 'Home Hero E2E DRAFT ONLY 13579'
 
 /** Wait for HomeSectionsPage.vue to finish loading.
- *  The .add-section-types div (containing the "+ Hero" add button) is
- *  injected only after the async usePageLoad call completes. */
+ *  The portal-add-hero chip (rendered by SectionsEditor) is injected only
+ *  after the async usePageLoad call completes and SectionsEditor mounts. */
 async function waitForPortalLoaded(page: Page) {
-  await expect(page.locator('.add-section-types')).toBeVisible({ timeout: 10_000 })
-  await expect(page.locator('.add-section-btn', { hasText: '+ Hero' })).toBeVisible()
+  await expect(page.getByTestId('portal-add-hero')).toBeVisible({ timeout: 10_000 })
 }
 
 /** Click Save and wait for the PUT /api/portal/config response to complete.
@@ -80,11 +79,12 @@ test.describe('Home Hero', { tag: '@heavy' }, () => {
     const contentTab = page.locator('.editor-tab', { hasText: 'Content' })
     if (await contentTab.isVisible()) await contentTab.click()
 
-    // Add the catalog hero section type — label "Hero", button text "+ Hero".
-    await page.locator('.add-section-btn', { hasText: '+ Hero' }).click()
-    // A new section card for the hero type must now be present.
-    await expect(page.locator('.section-card').last()).toBeVisible()
-    await expect(page.locator('.section-type-badge', { hasText: 'Hero' }).last()).toBeVisible()
+    // Add the catalog hero section type — SectionsEditor renders the add chip
+    // with testid portal-add-hero.
+    await page.getByTestId('portal-add-hero').click()
+    // A new section row for the hero type must now be present.
+    await expect(page.getByTestId('portal-section-row').last()).toBeVisible()
+    await expect(page.locator('[data-testid="portal-section-row"] .row-label', { hasText: 'Hero' }).last()).toBeVisible()
 
     // Save → PUT /api/portal/config. The save function also internally calls
     // POST /api/build, but we trigger a second explicit build below for safety.

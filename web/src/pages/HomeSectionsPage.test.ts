@@ -16,12 +16,10 @@ vi.mock('@/api/client', () => ({
 
 import {
   getHomeSections, getPortalConfig, listSpaces, listAllPosts, getSettings, getHeroStyles,
+  updatePortalConfig, triggerBuild,
 } from '@/api/client'
 import HomeSectionsPage from './HomeSectionsPage.vue'
-import HeroStyleGallery from '@/components/HeroStyleGallery.vue'
-import HeroDecoratorGallery from '@/components/HeroDecoratorGallery.vue'
 
-// Hero section type — mirrors what the home hero section delivers in Task 5+6.
 const HERO_SECTION_TYPES = [
   {
     name: 'hero',
@@ -36,7 +34,11 @@ const HERO_SECTION_TYPES = [
 ]
 
 function makePortalConfig() {
-  return { nav_links: [], header: {}, footer: {} }
+  return {
+    nav_links: [{ label: 'About', url: '/about', icon: '' }],
+    header: { logo_url: '', logo_position: 'left', logo_size: 'medium', show_title: 'true' },
+    footer: { text: 'Custom footer' },
+  }
 }
 
 async function mountPage() {
@@ -59,14 +61,22 @@ async function mountPage() {
     { title: 'Post One', summary: 'Summary', date: '2026-01-01', slug: 'post-one', space: 'blog', category: 'news', tags: ['tech'], draft: false, publish_at: null, visibility: 'public', sticky: false, cover: null },
   ] as never)
   vi.mocked(getHeroStyles).mockResolvedValue([['focus', 'focus'], ['carousel', 'carousel']])
+  vi.mocked(updatePortalConfig).mockResolvedValue(undefined as never)
+  vi.mocked(triggerBuild).mockResolvedValue(undefined as never)
 
   const wrapper = mount(HomeSectionsPage, {
     global: {
       plugins: [router],
       stubs: {
-        // Stub components that try to fetch on mount so we control what renders
-        CardStyleGallery: { template: '<div/>' },
-        PresetPicker: { template: '<div/>' },
+        // Stub heavy child components so we test shell behaviour only.
+        SectionsEditor: {
+          name: 'SectionsEditor',
+          template: '<div data-testid="sections-editor-stub" />',
+          props: ['scope', 'modelValue', 'sectionTypes', 'layoutFields', 'posts', 'spaces',
+            'heroModes', 'theme', 'brand', 'previewHeader', 'previewFooter'],
+          emits: ['update:modelValue'],
+        },
+        ToggleSwitch: { template: '<input type="checkbox" />', props: ['modelValue'], emits: ['update:modelValue'] },
       },
     },
   })
@@ -83,52 +93,144 @@ beforeEach(() => {
   }))
 })
 
-describe('HomeSectionsPage — hero field branches (TDD RED→GREEN)', () => {
-  it('renders a <select> for a "select" field type with friendly labels', async () => {
+describe('HomeSectionsPage — shell (tabs, branding, save)', () => {
+  it('renders all three tabs', async () => {
     const wrapper = await mountPage()
-
-    // Must be on the Content tab (default)
-    const selects = wrapper.findAll('select')
-    expect(selects.length).toBeGreaterThan(0)
-
-    const html = wrapper.html()
-    expect(html).toContain('Feature blogs')
-    expect(html).toContain('Recent posts')
+    const tabs = wrapper.findAll('.editor-tab')
+    expect(tabs.map(t => t.text())).toEqual(['Header', 'Content', 'Footer'])
   })
 
-  it('renders HeroStyleGallery for a hero_style field', async () => {
+  it('defaults to Content tab and mounts SectionsEditor', async () => {
     const wrapper = await mountPage()
-    expect(wrapper.findComponent(HeroStyleGallery).exists()).toBe(true)
+    // Active tab should be Content by default.
+    const active = wrapper.find('.editor-tab--active')
+    expect(active.text()).toBe('Content')
+    // SectionsEditor stub should be present.
+    expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(true)
   })
 
-  it('renders HeroDecoratorGallery for a hero_decorator field', async () => {
+  it('passes :scope="null" to SectionsEditor', async () => {
     const wrapper = await mountPage()
-    expect(wrapper.findComponent(HeroDecoratorGallery).exists()).toBe(true)
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    expect(se.exists()).toBe(true)
+    expect(se.props('scope')).toBeNull()
   })
-})
 
-describe('HomeSectionsPage — renderHero catalog preview', () => {
-  it('produces hero-stage + hero--focus markup for a catalog hero (not old home-hero-inner)', async () => {
+  it('passes sections v-model, sectionTypes, posts, spaces, heroModes, theme, brand to SectionsEditor', async () => {
+    const wrapper = await mountPage()
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    expect(se.props('modelValue')).toEqual([{ type: 'hero', source: 'spaces' }])
+    expect(se.props('sectionTypes')).toHaveLength(1)
+    expect(se.props('posts')).toHaveLength(1)
+    expect(se.props('spaces')).toHaveLength(1)
+    expect(se.props('heroModes')).toEqual({ focus: 'focus', carousel: 'carousel' })
+    expect(se.props('theme')).toBe('vanilla-base')
+    expect(se.props('brand')).toBe('Homepage')
+  })
+
+  it('passes previewHeader and previewFooter (non-empty when showHeader/Footer are true)', async () => {
+    const wrapper = await mountPage()
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    // Both defaults are true so both chrome strings should be non-empty.
+    expect(typeof se.props('previewHeader')).toBe('string')
+    expect((se.props('previewHeader') as string).length).toBeGreaterThan(0)
+    expect(typeof se.props('previewFooter')).toBe('string')
+    expect((se.props('previewFooter') as string).length).toBeGreaterThan(0)
+  })
+
+  it('previewHeader contains site-header markup', async () => {
+    const wrapper = await mountPage()
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    expect(se.props('previewHeader')).toContain('site-header')
+    expect(se.props('previewHeader')).toContain('Homepage Preview')
+  })
+
+  it('previewFooter contains site-footer markup with custom text', async () => {
+    const wrapper = await mountPage()
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    // makePortalConfig sets footer.text = 'Custom footer'
+    expect(se.props('previewFooter')).toContain('site-footer')
+    expect(se.props('previewFooter')).toContain('Custom footer')
+  })
+
+  it('shows Header tab content (branding) when Header tab is clicked', async () => {
+    const wrapper = await mountPage()
+    const headerTab = wrapper.findAll('.editor-tab')[0]!
+    await headerTab.trigger('click')
+    expect(wrapper.find('.editor-tab--active').text()).toBe('Header')
+    // Branding section is visible
+    expect(wrapper.html()).toContain('Logo image')
+    expect(wrapper.html()).toContain('Navigation')
+    // SectionsEditor is hidden
+    expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(false)
+  })
+
+  it('shows Footer tab content when Footer tab is clicked', async () => {
+    const wrapper = await mountPage()
+    const footerTab = wrapper.findAll('.editor-tab')[2]!
+    await footerTab.trigger('click')
+    expect(wrapper.find('.editor-tab--active').text()).toBe('Footer')
+    expect(wrapper.html()).toContain('Footer text')
+    // SectionsEditor is hidden
+    expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(false)
+  })
+
+  it('nav links from portal config appear in the Header tab', async () => {
+    const wrapper = await mountPage()
+    const headerTab = wrapper.findAll('.editor-tab')[0]!
+    await headerTab.trigger('click')
+    // makePortalConfig has one nav link (label='About'). There should be one nav-link-row.
+    const navRows = wrapper.findAll('.nav-link-row')
+    expect(navRows).toHaveLength(1)
+    // The label input has the link's label as its value.
+    const labelInput = navRows[0]!.find('input[placeholder="Label"]')
+    expect((labelInput.element as HTMLInputElement).value).toBe('About')
+  })
+
+  it('save is disabled when not dirty', async () => {
+    const wrapper = await mountPage()
+    const saveBtn = wrapper.find('.btn-primary')
+    expect(saveBtn.attributes('disabled')).toBeDefined()
+  })
+
+  it('save round-trip: calls updatePortalConfig + triggerBuild', async () => {
     const wrapper = await mountPage()
 
-    // Access the internal renderHero via the built preview HTML, which is
-    // built server-side by buildPreviewPage() and POSTed to the preview
-    // endpoint. We read the fetch mock to extract the generated HTML.
-    await new Promise((r) => setTimeout(r, 300))
+    // Make it dirty by simulating a section update from SectionsEditor (v-model emit).
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    await se.vm.$emit('update:modelValue', [
+      { type: 'hero', source: 'spaces' },
+      { type: 'text', title: 'New section' },
+    ])
     await flushPromises()
 
-    const fetchMock = vi.mocked(fetch as typeof fetch)
-    const previewCall = fetchMock.mock.calls.find((c) =>
-      typeof c[0] === 'string' && c[0].includes('/api/preview/html')
+    const saveBtn = wrapper.find('.btn-primary')
+    expect(saveBtn.attributes('disabled')).toBeUndefined()
+
+    await saveBtn.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(updatePortalConfig)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(updatePortalConfig)).toHaveBeenCalledWith(
+      expect.objectContaining({ sections: expect.arrayContaining([expect.objectContaining({ type: 'hero' })]) }),
     )
-    // The preview fetch MUST have fired — renderHero was supposed to run.
-    expect(previewCall).toBeTruthy()
+    expect(vi.mocked(triggerBuild)).toHaveBeenCalledTimes(1)
+  })
 
-    const body = JSON.parse((previewCall![1] as RequestInit).body as string)
-    const html: string = body.html
+  it('save includes nav_links, header, and footer in the call', async () => {
+    const wrapper = await mountPage()
 
-    expect(html).toContain('hero-stage')
-    expect(html).toContain('hero--focus')
-    expect(html).not.toContain('home-hero-inner')
+    // Make dirty by mutating section list.
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    await se.vm.$emit('update:modelValue', [{ type: 'text' }])
+    await flushPromises()
+
+    await wrapper.find('.btn-primary').trigger('click')
+    await flushPromises()
+
+    const call = vi.mocked(updatePortalConfig).mock.calls[0]![0] as Record<string, unknown>
+    expect(call).toHaveProperty('nav_links')
+    expect(call).toHaveProperty('header')
+    expect(call).toHaveProperty('footer')
   })
 })
