@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
 export interface ColorGroup {
   name: string
   label: string
@@ -10,6 +12,8 @@ defineProps<{
 }>()
 
 defineEmits<{ select: [groupName: string] }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -22,7 +26,7 @@ defineEmits<{ select: [groupName: string] }>()
     >
       <div class="flex items-center justify-between mb-1.5">
         <span class="text-xs font-semibold">{{ group.label }}</span>
-        <span class="text-[10px] text-admin-muted">{{ group.colors.length }} color{{ group.colors.length !== 1 ? 's' : '' }} &#8250;</span>
+        <span class="text-[10px] text-admin-muted">{{ group.colors.length !== 1 ? t('ui.colorScopeOverview.colorCountPlural', { n: group.colors.length }) : t('ui.colorScopeOverview.colorCountSingular') }} &#8250;</span>
       </div>
       <div class="flex gap-1 flex-wrap">
         <div

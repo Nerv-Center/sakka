@@ -2660,6 +2660,34 @@
       "panel": "panel",
       "expandPanel": "Expand panel",
       "collapsePanel": "Collapse panel"
+    },
+    "bulkActionBar": {
+      "selected": "{count} selected",
+      "clear": "Clear"
+    },
+    "colorScopeOverview": {
+      "colorCountSingular": "1 color",
+      "colorCountPlural": "{n} colors"
+    },
+    "confirmModal": {
+      "cancel": "Cancel",
+      "deleting": "Deleting...",
+      "confirm": "Confirm"
+    },
+    "errorBanner": {
+      "dismiss": "dismiss"
+    },
+    "filterBar": {
+      "searchPlaceholder": "Search...",
+      "unlockSearch": "Unlock search",
+      "lockSearch": "Lock search open"
+    },
+    "loadingPlaceholder": {
+      "loading": "Loading…"
+    },
+    "cssUnitInput": {
+      "mobile": "Mobile",
+      "tablet": "Tablet"
     }
   }
 }

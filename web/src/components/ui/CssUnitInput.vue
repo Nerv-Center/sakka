@@ -4,15 +4,18 @@
  * This wrapper exists for backward compatibility with LayoutPage.
  */
 import { computed, inject, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import RangeSlider from './RangeSlider.vue'
 import type { ReferencePoint } from './RangeSlider.vue'
 
-const COMMON_SCREENS: ReferencePoint[] = [
-  { label: 'Mobile', value: 375 },
-  { label: 'Tablet', value: 768 },
+const { t } = useI18n()
+
+const COMMON_SCREENS = computed<ReferencePoint[]>(() => [
+  { label: t('ui.cssUnitInput.mobile'), value: 375 },
+  { label: t('ui.cssUnitInput.tablet'), value: 768 },
   { label: '1080p', value: 1920 },
   { label: '1440p', value: 2560 },
-]
+])
 
 const props = withDefaults(defineProps<{
   modelValue: number

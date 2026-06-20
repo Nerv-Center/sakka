@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, useSlots } from 'vue'
+import { useI18n } from 'vue-i18n'
 import FilterSheet from '@/components/ui/FilterSheet.vue'
 import { useBreakpoint } from '@/composables/useBreakpoint'
+
+const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
@@ -13,7 +16,6 @@ const props = withDefaults(defineProps<{
 }>(), {
   size: 'md',
   expandable: 'auto',
-  placeholder: 'Search...',
 })
 
 const slots = useSlots()
@@ -26,7 +28,7 @@ const isExpandable = computed(() =>
 )
 
 const resolvedExpandedPlaceholder = computed(() =>
-  props.expandedPlaceholder || props.placeholder
+  props.expandedPlaceholder || props.placeholder || t('ui.filterBar.searchPlaceholder')
 )
 
 // Search expand/lock state
@@ -41,7 +43,7 @@ function onSearchBlur() { searchFocused.value = false }
 function toggleLock() { searchLocked.value = !searchLocked.value }
 
 const currentPlaceholder = computed(() =>
-  searchExpanded.value ? resolvedExpandedPlaceholder.value : props.placeholder
+  searchExpanded.value ? resolvedExpandedPlaceholder.value : (props.placeholder ?? t('ui.filterBar.searchPlaceholder'))
 )
 
 // Size configuration
@@ -123,7 +125,7 @@ const searchWrapClasses = computed(() => {
             ? 'text-admin-accent bg-admin-accent-soft'
             : 'text-admin-muted bg-transparent hover:text-admin-fg hover:bg-admin-accent-soft'
         ]"
-        :title="searchLocked ? 'Unlock search' : 'Lock search open'"
+        :title="searchLocked ? t('ui.filterBar.unlockSearch') : t('ui.filterBar.lockSearch')"
         @mousedown.prevent="toggleLock"
       >
         <div :class="[searchLocked ? 'i-carbon-locked' : 'i-carbon-unlocked', sz.lockIcon]" />

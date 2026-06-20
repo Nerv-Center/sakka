@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import BaseModal from './BaseModal.vue'
 
 defineProps<{
@@ -13,6 +14,8 @@ const emit = defineEmits<{
   confirm: []
   close: []
 }>()
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -27,7 +30,7 @@ const emit = defineEmits<{
         :disabled="loading"
         @click="emit('close')"
       >
-        Cancel
+        {{ t('ui.confirmModal.cancel') }}
       </button>
       <button
         class="btn-danger"
@@ -35,7 +38,7 @@ const emit = defineEmits<{
         :disabled="loading"
         @click="emit('confirm')"
       >
-        {{ loading ? 'Deleting...' : (confirmLabel || 'Confirm') }}
+        {{ loading ? t('ui.confirmModal.deleting') : (confirmLabel || t('ui.confirmModal.confirm')) }}
       </button>
     </template>
   </BaseModal>
