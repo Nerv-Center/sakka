@@ -11,6 +11,9 @@ import { rekeySectionCss } from '@/components/cards/dimensionsCss'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 // The post-section style editor — the section analogue of the card editor,
 // sharing the same engine (useStyleEditor) and editing pieces (UiEditor shell,
@@ -77,10 +80,10 @@ const {
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.sectionEditorPage.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-admin-muted">Loading section...</span>
+      <span class="text-sm text-admin-muted">{{ t('pages.sectionEditorPage.loadingSection') }}</span>
     </div>
   </template>
 
@@ -88,19 +91,19 @@ const {
     <!-- Built-in (read-only) banner -->
     <div v-if="isBuiltin" class="px-6 py-2 bg-amber-50 text-amber-700 text-sm border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-information text-base"></div>
-      Built-in theme is read-only — duplicate it to a custom theme to edit.
+      {{ t('pages.sectionEditorPage.builtInReadOnly') }}
     </div>
 
     <!-- Load error -->
     <div v-if="loadError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ loadError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="loadError = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="loadError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
     </div>
 
     <!-- Save error -->
     <div v-if="saveError" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ saveError }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="saveError = ''">{{ t('pages.sectionEditorPage.dismiss') }}</button>
     </div>
 
     <UiEditor
@@ -122,23 +125,23 @@ const {
           :back-label="slug"
           :back-to="`/admin/themes/${slug}`"
           title=""
-          :badge="isBuiltin ? 'Built-in' : undefined"
+          :badge="isBuiltin ? t('pages.sectionEditorPage.builtInBadge') : undefined"
           :badge-icon="isBuiltin ? 'i-carbon-locked' : undefined"
         >
           <div class="w-px h-5 bg-admin-border mx-1.5"></div>
         </EditorToolbarNav>
 
         <nav class="flex items-center gap-1.5 text-xs text-admin-muted">
-          <span>Sections</span>
+          <span>{{ t('pages.sectionEditorPage.breadcrumbSections') }}</span>
           <span class="text-admin-border">/</span>
           <template v-if="isNew">
             <input
               v-model="newKey"
               data-testid="section-key"
               type="text"
-              aria-label="Section key"
+              :aria-label="t('pages.sectionEditorPage.ariaLabelSectionKey')"
               class="w-44 px-2 py-1 text-xs font-mono rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent"
-              placeholder="my-section"
+              :placeholder="t('pages.sectionEditorPage.placeholderSectionKey')"
               autocomplete="off"
               spellcheck="false"
             >
@@ -163,9 +166,7 @@ const {
           <div class="anno">
             <div class="i-carbon-information text-base text-admin-accent shrink-0 mt-px"></div>
             <span>
-              Each zone surfaces one <b>post field</b> — the source stays the
-              safety gate (a section can only show fields Sakka ships), but you
-              pick from plain-language options, not raw field names.
+              {{ t('pages.sectionEditorPage.structureAnno') }}
             </span>
           </div>
         </template>
@@ -198,10 +199,10 @@ const {
               <!-- theme-token-allow: section renders on a literal white canvas -->
               <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
                    (default-src 'none', no script-src) blocks scripts regardless. -->
-              <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" title="Section preview" class="section-iframe" @load="onPreviewLoad"></iframe>
-              <div v-if="!previewHtml" class="section-placeholder">{{ previewError || 'Rendering preview…' }}</div>
+              <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" :title="t('pages.sectionEditorPage.iframeTitle')" class="section-iframe" @load="onPreviewLoad"></iframe>
+              <div v-if="!previewHtml" class="section-placeholder">{{ previewError || t('pages.sectionEditorPage.renderingPreview') }}</div>
             </div>
-            <div class="prev-note prev-note--live"><span class="live-dot"></span>live preview</div>
+            <div class="prev-note prev-note--live"><span class="live-dot"></span>{{ t('pages.sectionEditorPage.prevNoteLive') }}</div>
           </div>
         </div>
 
@@ -211,8 +212,8 @@ const {
             <!-- theme-token-allow: section renders on a literal white canvas -->
             <!-- allow-same-origin so the page's CSP `'self'` font URLs resolve; the CSP
                  (default-src 'none', no script-src) blocks scripts regardless. -->
-            <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" title="Section preview" class="section-iframe" @load="onPreviewLoad"></iframe>
-            <div v-if="!previewHtml" class="section-placeholder">{{ previewError || 'Rendering preview…' }}</div>
+            <iframe :srcdoc="previewHtml" sandbox="allow-same-origin" scrolling="no" :title="t('pages.sectionEditorPage.iframeTitle')" class="section-iframe" @load="onPreviewLoad"></iframe>
+            <div v-if="!previewHtml" class="section-placeholder">{{ previewError || t('pages.sectionEditorPage.renderingPreview') }}</div>
             <!-- Region overlay: labels the selected zone's region on the preview -->
             <div
               v-if="previewHtml && activeGroup === 'structure' && selectedZone !== null && spec.slots[selectedZone]"
@@ -221,7 +222,7 @@ const {
               <span class="region-label">{{ regionBadge(spec.slots[selectedZone]!.region) }}</span>
             </div>
           </div>
-          <div class="prev-note"><span class="live-dot"></span>live — the section as a visitor sees it</div>
+          <div class="prev-note"><span class="live-dot"></span>{{ t('pages.sectionEditorPage.prevNoteVisitor') }}</div>
         </div>
       </template>
     </UiEditor>

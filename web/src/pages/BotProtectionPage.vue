@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -10,6 +11,7 @@ import { provideSettingsSave } from '@/composables/useSettingsSave'
 import { listHoneypot, unblockHoneypot } from '@/api/client'
 import type { HoneypotEntry } from '@/api/types'
 
+const { t } = useI18n()
 const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
 
 // --- Honeypot trapped IPs ---
@@ -35,27 +37,27 @@ onMounted(loadHoneypot)
 </script>
 
 <template>
-  <PageHeader title="Bot Protection" subtitle="Control how search engines and AI scrapers interact with your site." />
+  <PageHeader :title="t('pages.botProtectionPage.title')" :subtitle="t('pages.botProtectionPage.subtitle')" />
 
   <div class="flex-1 overflow-y-auto">
     <div class="p-8" :class="isDirty ? 'pb-24' : ''">
       <BotProtectionSettings />
 
       <!-- Honeypot: Trapped IPs -->
-      <SectionCard title="Trapped IPs" subtitle="Bots that hit the honeypot link. Unblock false positives." class="mt-6">
+      <SectionCard :title="t('pages.botProtectionPage.trappedIpsTitle')" :subtitle="t('pages.botProtectionPage.trappedIpsSubtitle')" class="mt-6">
         <EmptyState v-if="honeypotEntries.length === 0" icon="i-carbon-bee" compact>
-          No bots trapped yet.
+          {{ t('pages.botProtectionPage.noBotsTrapped') }}
         </EmptyState>
 
         <table v-else class="w-full text-sm">
           <thead>
             <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
-              <th class="pb-2 font-medium">IP Address</th>
-              <th class="pb-2 font-medium">User Agent</th>
-              <th class="pb-2 font-medium text-right">Hits</th>
-              <th class="pb-2 font-medium">First Seen</th>
-              <th class="pb-2 font-medium">Last Seen</th>
-              <th class="pb-2 font-medium text-right">Actions</th>
+              <th class="pb-2 font-medium">{{ t('pages.botProtectionPage.colIpAddress') }}</th>
+              <th class="pb-2 font-medium">{{ t('pages.botProtectionPage.colUserAgent') }}</th>
+              <th class="pb-2 font-medium text-right">{{ t('pages.botProtectionPage.colHits') }}</th>
+              <th class="pb-2 font-medium">{{ t('pages.botProtectionPage.colFirstSeen') }}</th>
+              <th class="pb-2 font-medium">{{ t('pages.botProtectionPage.colLastSeen') }}</th>
+              <th class="pb-2 font-medium text-right">{{ t('pages.botProtectionPage.colActions') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -73,7 +75,7 @@ onMounted(loadHoneypot)
                 <button
                   class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
                   @click="handleUnblock(entry.ip)"
-                >Unblock</button>
+                >{{ t('pages.botProtectionPage.unblock') }}</button>
               </td>
             </tr>
           </tbody>

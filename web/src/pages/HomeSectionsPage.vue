@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings, getHeroStyles } from '@/api/client'
 import type { SpaceInfo, PostEntry, SpaceSection, SpaceSectionTypeDef } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -8,6 +9,7 @@ import { useSaveState } from '@/composables/useSaveState'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SectionsEditor from '@/kanri/panels/SectionsEditor.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 // Mounted two ways: inside a theme workspace (/admin/themes/:slug/portal) or
 // as the top-level nav entry (/admin/portal) — the latter edits the default
@@ -216,11 +218,11 @@ function save() {
     <!-- ── Shared header bar ─────────────────────────────────── -->
     <div class="portal-head">
       <div>
-        <h1 class="portal-title">Portal</h1>
-        <p class="portal-subtitle">Editing the portal page for the default theme.</p>
+        <h1 class="portal-title">{{ t('pages.homeSectionsPage.title') }}</h1>
+        <p class="portal-subtitle">{{ t('pages.homeSectionsPage.subtitle') }}</p>
       </div>
       <div class="head-actions">
-        <span v-if="saveStatus === 'saved'" class="save-status">Saved</span>
+        <span v-if="saveStatus === 'saved'" class="save-status">{{ t('pages.homeSectionsPage.saved') }}</span>
         <!-- Header/Footer preview toggles: control what SectionsEditor includes in
              its live preview chrome. -->
         <button
@@ -228,24 +230,24 @@ function save() {
           class="preview-toggle"
           :class="{ active: showHeader }"
           @click="showHeader = !showHeader"
-          title="Toggle header in preview"
-        >Header</button>
+          :title="t('pages.homeSectionsPage.toggleHeaderTitle')"
+        >{{ t('pages.homeSectionsPage.tabHeader') }}</button>
         <button
           v-if="activeTab === 'content'"
           class="preview-toggle"
           :class="{ active: showFooter }"
           @click="showFooter = !showFooter"
-          title="Toggle footer in preview"
-        >Footer</button>
+          :title="t('pages.homeSectionsPage.toggleFooterTitle')"
+        >{{ t('pages.homeSectionsPage.tabFooter') }}</button>
         <button
           class="preview-action"
           :disabled="previewLoading"
           @click="renderServerPreview"
-          title="Full server-side render — shows exactly what visitors see"
+          :title="t('pages.homeSectionsPage.serverPreviewTitle')"
         >
           <div class="i-carbon-cloud text-sm"></div>
         </button>
-        <button class="preview-action" @click="openPreviewTab" title="Open in new tab">
+        <button class="preview-action" @click="openPreviewTab" :title="t('pages.homeSectionsPage.openInNewTabTitle')">
           <div class="i-carbon-launch text-sm"></div>
         </button>
         <button
@@ -253,23 +255,23 @@ function save() {
           :disabled="!isDirty || saving"
           @click="save"
         >
-          {{ saving ? 'Saving...' : 'Save' }}
+          {{ saving ? t('pages.homeSectionsPage.saving') : t('pages.homeSectionsPage.save') }}
         </button>
       </div>
     </div>
 
     <div v-if="error" class="portal-error">{{ error }}</div>
 
-    <div v-if="loading" class="portal-loading">Loading...</div>
+    <div v-if="loading" class="portal-loading">{{ t('pages.homeSectionsPage.loading') }}</div>
 
     <template v-else>
       <!-- Tabs -->
       <div class="editor-tabs">
         <button
           v-for="tab in [
-            { id: 'header', label: 'Header' },
-            { id: 'content', label: 'Content' },
-            { id: 'footer', label: 'Footer' },
+            { id: 'header', label: t('pages.homeSectionsPage.tabHeader') },
+            { id: 'content', label: t('pages.homeSectionsPage.tabContent') },
+            { id: 'footer', label: t('pages.homeSectionsPage.tabFooter') },
           ]"
           :key="tab.id"
           class="editor-tab"
@@ -299,27 +301,27 @@ function save() {
       <div v-else-if="activeTab === 'header'" class="tab-scroll">
         <!-- Branding -->
         <div class="tab-section">
-          <h3 class="tab-section-title">Branding</h3>
+          <h3 class="tab-section-title">{{ t('pages.homeSectionsPage.branding') }}</h3>
           <div class="branding-field">
-            <label class="field-label">Logo image</label>
+            <label class="field-label">{{ t('pages.homeSectionsPage.logoImage') }}</label>
             <div class="logo-input-row">
               <input
                 v-model="logoUrl"
                 type="text"
                 class="nav-link-input"
-                placeholder="filename.png (from media library)"
+                :placeholder="t('pages.homeSectionsPage.logoPlaceholder')"
               >
               <img
                 v-if="logoUrl"
                 :src="'/media/' + logoUrl"
                 class="logo-thumb"
-                alt="Logo preview"
+                :alt="t('pages.homeSectionsPage.logoAlt')"
               >
             </div>
           </div>
           <div class="branding-row">
             <div class="branding-field">
-              <label class="field-label">Position</label>
+              <label class="field-label">{{ t('pages.homeSectionsPage.position') }}</label>
               <div class="segmented">
                 <button
                   v-for="opt in ['left', 'right']"
@@ -331,7 +333,7 @@ function save() {
               </div>
             </div>
             <div class="branding-field">
-              <label class="field-label">Size</label>
+              <label class="field-label">{{ t('pages.homeSectionsPage.size') }}</label>
               <div class="segmented">
                 <button
                   v-for="opt in ['small', 'medium', 'large']"
@@ -346,15 +348,15 @@ function save() {
           <div class="branding-field">
             <div class="toggle-row">
               <ToggleSwitch v-model="showTitle" />
-              <span>Show site title text</span>
+              <span>{{ t('pages.homeSectionsPage.showSiteTitle') }}</span>
             </div>
           </div>
         </div>
 
         <!-- Navigation links -->
         <div class="tab-section">
-          <h3 class="tab-section-title">Navigation</h3>
-          <p class="tab-hint">Custom links added to the site navigation bar, alongside auto-generated space links.</p>
+          <h3 class="tab-section-title">{{ t('pages.homeSectionsPage.navigation') }}</h3>
+          <p class="tab-hint">{{ t('pages.homeSectionsPage.navigationHint') }}</p>
           <div class="nav-link-list">
             <div
               v-for="(link, i) in navLinks"
@@ -365,43 +367,43 @@ function save() {
                 v-model="link.icon"
                 type="text"
                 class="nav-link-icon"
-                placeholder="🔗"
-                title="Emoji icon (optional)"
+                :placeholder="t('pages.homeSectionsPage.iconPlaceholder')"
+                :title="t('pages.homeSectionsPage.iconTitle')"
               >
               <div class="nav-link-fields">
-                <input v-model="link.label" type="text" placeholder="Label" class="nav-link-input">
-                <input v-model="link.url" type="text" placeholder="https://..." class="nav-link-input nav-link-url">
+                <input v-model="link.label" type="text" :placeholder="t('pages.homeSectionsPage.labelPlaceholder')" class="nav-link-input">
+                <input v-model="link.url" type="text" :placeholder="t('pages.homeSectionsPage.urlPlaceholder')" class="nav-link-input nav-link-url">
               </div>
               <div class="nav-link-controls">
-                <button class="ctrl-btn" :disabled="i === 0" @click="moveNavLink(i, -1)" title="Move up">
+                <button class="ctrl-btn" :disabled="i === 0" @click="moveNavLink(i, -1)" :title="t('pages.homeSectionsPage.moveUpTitle')">
                   <div class="i-carbon-chevron-up"></div>
                 </button>
-                <button class="ctrl-btn" :disabled="i === navLinks.length - 1" @click="moveNavLink(i, 1)" title="Move down">
+                <button class="ctrl-btn" :disabled="i === navLinks.length - 1" @click="moveNavLink(i, 1)" :title="t('pages.homeSectionsPage.moveDownTitle')">
                   <div class="i-carbon-chevron-down"></div>
                 </button>
-                <button class="ctrl-btn ctrl-btn--danger" @click="removeNavLink(i)" title="Remove">
+                <button class="ctrl-btn ctrl-btn--danger" @click="removeNavLink(i)" :title="t('pages.homeSectionsPage.removeTitle')">
                   <div class="i-carbon-close"></div>
                 </button>
               </div>
             </div>
           </div>
-          <button class="add-nav-link" @click="addNavLink">+ Add link</button>
+          <button class="add-nav-link" @click="addNavLink">{{ t('pages.homeSectionsPage.addLink') }}</button>
         </div>
       </div>
 
       <!-- ─── Footer tab ──────────────────────────────────────── -->
       <div v-else-if="activeTab === 'footer'" class="tab-scroll">
         <div class="tab-section">
-          <p class="tab-hint">Custom footer text replaces the default "Powered by Sakka" footer.</p>
+          <p class="tab-hint">{{ t('pages.homeSectionsPage.footerHint') }}</p>
           <div class="footer-editor">
-            <label class="footer-label">Footer text</label>
+            <label class="footer-label">{{ t('pages.homeSectionsPage.footerTextLabel') }}</label>
             <textarea
               v-model="footerText"
               rows="3"
-              placeholder="© 2026 My Site. All rights reserved."
+              :placeholder="t('pages.homeSectionsPage.footerPlaceholder')"
               class="footer-textarea"
             ></textarea>
-            <p class="footer-note">Leave empty to show the default footer with your site title.</p>
+            <p class="footer-note">{{ t('pages.homeSectionsPage.footerNote') }}</p>
           </div>
         </div>
       </div>

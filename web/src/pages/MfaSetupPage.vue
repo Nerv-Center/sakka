@@ -10,6 +10,9 @@ import {
 } from '@/api/client'
 import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const router = useRouter()
 
@@ -39,9 +42,9 @@ async function onAddPasskey() {
     // Done — redirect to dashboard
     await router.push('/')
   } catch (e: unknown) {
-    const msg = toErrorMessage(e, 'Registration failed')
+    const msg = toErrorMessage(e, t('pages.mfaSetupPage.passkeyRegistrationFailed'))
     if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-      passkeyError.value = msg || 'Registration failed'
+      passkeyError.value = msg || t('pages.mfaSetupPage.passkeyRegistrationFailed')
     }
   } finally {
     passkeyBusy.value = false
@@ -57,7 +60,7 @@ async function onStartTotp() {
     totpUri.value       = otpauth_uri
     totpSetupStep.value = 'confirm'
   } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, 'Failed to start setup')
+    totpError.value = toErrorMessage(e, t('pages.mfaSetupPage.totpStartFailed'))
   } finally {
     totpBusy.value = false
   }
@@ -71,7 +74,7 @@ async function onConfirmTotp() {
     // Done — redirect to dashboard
     await router.push('/')
   } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, 'Invalid code')
+    totpError.value = toErrorMessage(e, t('pages.mfaSetupPage.totpInvalidCode'))
   } finally {
     totpBusy.value = false
   }
@@ -89,10 +92,10 @@ function copySecret() {
       <div class="text-center mb-2">
         <div class="inline-flex items-center gap-2 text-2xl font-bold text-[#1a1a2e]">
           <span class="w-3 h-3 rounded-full bg-admin-accent inline-block"></span>
-          Secure your account
+          {{ t('pages.mfaSetupPage.heading') }}
         </div>
         <p class="text-sm text-admin-muted mt-1">
-          Add a second factor before you start.
+          {{ t('pages.mfaSetupPage.subheading') }}
         </p>
       </div>
 
@@ -101,8 +104,8 @@ function copySecret() {
         <div class="flex items-center gap-3">
           <div class="i-carbon-fingerprint text-2xl text-admin-accent shrink-0"></div>
           <div>
-            <div class="text-sm font-semibold text-admin-fg">Set up a passkey</div>
-            <div class="text-xs text-admin-muted">Use biometrics or a hardware key — no password needed</div>
+            <div class="text-sm font-semibold text-admin-fg">{{ t('pages.mfaSetupPage.passkeyTitle') }}</div>
+            <div class="text-xs text-admin-muted">{{ t('pages.mfaSetupPage.passkeyDesc') }}</div>
           </div>
         </div>
 
@@ -117,7 +120,7 @@ function copySecret() {
           <input
             v-model="newKeyName"
             type="text"
-            placeholder="Passkey name (e.g. MacBook Touch ID)"
+            :placeholder="t('pages.mfaSetupPage.passkeyNamePlaceholder')"
             maxlength="64"
             required
             class="input-base flex-1"
@@ -128,14 +131,14 @@ function copySecret() {
             class="btn-primary"
             :disabled="passkeyBusy || !newKeyName.trim()"
           >
-            Register
+            {{ t('pages.mfaSetupPage.register') }}
           </button>
           <button
             type="button"
             class="btn-secondary"
             @click="showPasskeyForm = false; newKeyName = ''"
           >
-            Cancel
+            {{ t('pages.mfaSetupPage.cancel') }}
           </button>
         </form>
 
@@ -145,7 +148,7 @@ function copySecret() {
           :disabled="passkeyBusy"
           @click="showPasskeyForm = true"
         >
-          Add passkey
+          {{ t('pages.mfaSetupPage.addPasskey') }}
         </button>
       </div>
 
@@ -154,8 +157,8 @@ function copySecret() {
         <div class="flex items-center gap-3">
           <div class="i-carbon-two-factor-authentication text-2xl text-admin-accent shrink-0"></div>
           <div>
-            <div class="text-sm font-semibold text-admin-fg">Set up an authenticator app</div>
-            <div class="text-xs text-admin-muted">Use Google Authenticator, Aegis, or any TOTP app</div>
+            <div class="text-sm font-semibold text-admin-fg">{{ t('pages.mfaSetupPage.totpTitle') }}</div>
+            <div class="text-xs text-admin-muted">{{ t('pages.mfaSetupPage.totpDesc') }}</div>
           </div>
         </div>
 
@@ -173,7 +176,7 @@ function copySecret() {
             :disabled="totpBusy"
             @click="onStartTotp"
           >
-            {{ totpBusy ? 'Generating…' : 'Set up authenticator' }}
+            {{ totpBusy ? t('pages.mfaSetupPage.generating') : t('pages.mfaSetupPage.setUpAuthenticator') }}
           </button>
         </template>
 
@@ -181,8 +184,7 @@ function copySecret() {
         <template v-else>
           <div class="space-y-2">
             <p class="text-xs text-admin-muted">
-              Add this account to your authenticator app using the key below,
-              then enter the 6-digit code to confirm.
+              {{ t('pages.mfaSetupPage.totpConfirmNote') }}
             </p>
             <div class="flex items-center gap-2">
               <code class="flex-1 text-xs font-mono bg-admin-surface rounded px-3 py-2 tracking-widest select-all break-all">
@@ -192,11 +194,11 @@ function copySecret() {
                 class="text-xs text-admin-accent hover:text-admin-accent shrink-0"
                 @click="copySecret"
               >
-                Copy
+                {{ t('pages.mfaSetupPage.copy') }}
               </button>
             </div>
             <p class="text-xs text-admin-muted">
-              Or open this link in your authenticator app:
+              {{ t('pages.mfaSetupPage.totpOrLink') }}
               <a :href="totpUri" class="underline break-all">{{ totpUri }}</a>
             </p>
           </div>
@@ -219,7 +221,7 @@ function copySecret() {
               class="btn-primary"
               :disabled="totpBusy || totpCode.length !== 6"
             >
-              Confirm
+              {{ t('pages.mfaSetupPage.confirm') }}
             </button>
           </form>
 
@@ -227,7 +229,7 @@ function copySecret() {
             class="text-xs text-admin-muted hover:text-admin-muted"
             @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
           >
-            Start over
+            {{ t('pages.mfaSetupPage.startOver') }}
           </button>
         </template>
       </div>

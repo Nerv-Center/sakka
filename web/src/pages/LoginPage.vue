@@ -19,6 +19,9 @@ import { landingForUser } from '@/bundles'
 import { toErrorMessage } from '@/utils/error'
 import type { OidcProvider } from '@/api/types'
 import AuthShell from '@/components/auth/AuthShell.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const router = useRouter()
 const route  = useRoute()
@@ -72,7 +75,7 @@ onMounted(async () => {
       await router.replace('/')
       return
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'OIDC sign-in failed')
+      error.value = toErrorMessage(e, t('pages.loginPage.oidcSignInFailed'))
     } finally {
       loading.value = false
     }
@@ -82,14 +85,14 @@ onMounted(async () => {
   const oidcError = route.query['oidc_error'] as string | undefined
   if (oidcError) {
     const messages: Record<string, string> = {
-      registration_closed: 'Registration is not currently open.',
-      token_exchange_failed: 'Could not verify your identity with the provider.',
-      userinfo_failed: 'Could not retrieve your profile from the provider.',
-      state_expired: 'Sign-in session expired — please try again.',
-      invalid_state: 'Invalid sign-in session — please try again.',
-      user_error: 'Could not create or find your account.',
+      registration_closed: t('pages.loginPage.oidcError.registrationClosed'),
+      token_exchange_failed: t('pages.loginPage.oidcError.tokenExchangeFailed'),
+      userinfo_failed: t('pages.loginPage.oidcError.userInfoFailed'),
+      state_expired: t('pages.loginPage.oidcError.stateExpired'),
+      invalid_state: t('pages.loginPage.oidcError.invalidState'),
+      user_error: t('pages.loginPage.oidcError.userError'),
     }
-    error.value = messages[oidcError] ?? `Sign-in error: ${oidcError}`
+    error.value = messages[oidcError] ?? t('pages.loginPage.oidcError.generic', { code: oidcError })
   }
 
   // 3. Bootstrap status + OIDC providers in parallel
@@ -100,7 +103,7 @@ onMounted(async () => {
   if (bootstrapResult.status === 'fulfilled') {
     setupMode.value = bootstrapResult.value.needs_setup
     if (!setupMode.value && setupToken.value) {
-      error.value = 'Setup token is invalid, expired, or setup is already complete.'
+      error.value = t('pages.loginPage.setupTokenInvalid')
     }
   }
   if (providersResult.status === 'fulfilled') {
@@ -122,7 +125,7 @@ async function onPasskeyLogin() {
     await router.push(landingForUser(user.value))
   } catch (e: unknown) {
     // WebAuthn cancellation is not an error worth reporting.
-    const msg = toErrorMessage(e, 'Passkey authentication failed')
+    const msg = toErrorMessage(e, t('pages.loginPage.passkeyFailed'))
     if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
       error.value = msg
     }
@@ -144,7 +147,7 @@ async function onPasswordLogin() {
     await loadUser()
     await router.push(landingForUser(user.value))
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Login failed')
+    error.value = toErrorMessage(e, t('pages.loginPage.loginFailed'))
   } finally {
     loading.value = false
   }
@@ -158,7 +161,7 @@ async function onTotpVerify() {
     await loadUser()
     await router.push(landingForUser(user.value))
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Authentication failed')
+    error.value = toErrorMessage(e, t('pages.loginPage.authFailed'))
   } finally {
     loading.value = false
   }
@@ -174,16 +177,16 @@ async function onSetup() {
     // accessing the panel.
     await router.push('/setup-mfa')
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Setup failed')
+    error.value = toErrorMessage(e, t('pages.loginPage.setupFailed'))
   } finally {
     loading.value = false
   }
 }
 
 const subtitle = computed(() => {
-  if (setupMode.value) return 'First-time setup'
-  if (mfaToken.value) return 'Two-factor authentication'
-  return 'Sign in to continue'
+  if (setupMode.value) return t('pages.loginPage.subtitleSetup')
+  if (mfaToken.value) return t('pages.loginPage.subtitleMfa')
+  return t('pages.loginPage.subtitleSignIn')
 })
 </script>
 
@@ -201,10 +204,10 @@ const subtitle = computed(() => {
 
     <!-- ── First-time setup ── -->
     <template v-if="setupMode">
-      <p class="note" style="margin-bottom: 1rem">Create your admin account to get started.</p>
+      <p class="note" style="margin-bottom: 1rem">{{ t('pages.loginPage.setupNote') }}</p>
       <form @submit.prevent="onSetup">
         <div class="field">
-          <label for="setup-username">Username</label>
+          <label for="setup-username">{{ t('pages.loginPage.username') }}</label>
           <input
             id="setup-username"
             v-model="username"
@@ -215,7 +218,7 @@ const subtitle = computed(() => {
           />
         </div>
         <div class="field">
-          <label for="setup-password">Password</label>
+          <label for="setup-password">{{ t('pages.loginPage.password') }}</label>
           <input
             id="setup-password"
             v-model="password"
@@ -226,17 +229,17 @@ const subtitle = computed(() => {
           />
         </div>
         <button type="submit" class="btn btn-primary" :disabled="loading">
-          {{ loading ? 'Creating account…' : 'Create admin account' }}
+          {{ loading ? t('pages.loginPage.creatingAccount') : t('pages.loginPage.createAdminAccount') }}
         </button>
       </form>
     </template>
 
     <!-- ── TOTP step (after password login when 2FA is enrolled) ── -->
     <template v-else-if="mfaToken">
-      <p class="note" style="margin-bottom: 1rem">Enter the 6-digit code from your authenticator app.</p>
+      <p class="note" style="margin-bottom: 1rem">{{ t('pages.loginPage.totpNote') }}</p>
       <form @submit.prevent="onTotpVerify">
         <div class="field">
-          <label for="totp-code">Authenticator code</label>
+          <label for="totp-code">{{ t('pages.loginPage.authenticatorCode') }}</label>
           <input
             id="totp-code"
             v-model="totpCode"
@@ -251,10 +254,10 @@ const subtitle = computed(() => {
           />
         </div>
         <button type="submit" class="btn btn-primary" :disabled="loading">
-          {{ loading ? 'Verifying…' : 'Verify' }}
+          {{ loading ? t('pages.loginPage.verifying') : t('pages.loginPage.verify') }}
         </button>
         <button type="button" class="btn btn-outline" :disabled="loading" @click="mfaToken = ''; error = ''">
-          Back to sign in
+          {{ t('pages.loginPage.backToSignIn') }}
         </button>
       </form>
     </template>
@@ -271,23 +274,23 @@ const subtitle = computed(() => {
           style="text-decoration: none"
         >
           <div class="i-carbon-login text-lg" />
-          Sign in with {{ p.display_name }}
+          {{ t('pages.loginPage.signInWith', { provider: p.display_name }) }}
         </a>
-        <div class="divider">or</div>
+        <div class="divider">{{ t('pages.loginPage.or') }}</div>
       </template>
 
       <!-- Passkey -->
       <button class="btn btn-outline" :disabled="loading" @click="onPasskeyLogin">
         <div class="i-carbon-fingerprint text-xl" />
-        Sign in with passkey
+        {{ t('pages.loginPage.signInWithPasskey') }}
       </button>
 
-      <div class="divider">or</div>
+      <div class="divider">{{ t('pages.loginPage.or') }}</div>
 
       <!-- Password form -->
       <form @submit.prevent="onPasswordLogin">
         <div class="field">
-          <label for="username">Username</label>
+          <label for="username">{{ t('pages.loginPage.username') }}</label>
           <input
             id="username"
             v-model="username"
@@ -298,7 +301,7 @@ const subtitle = computed(() => {
           />
         </div>
         <div class="field">
-          <label for="password">Password</label>
+          <label for="password">{{ t('pages.loginPage.password') }}</label>
           <input
             id="password"
             v-model="password"
@@ -309,7 +312,7 @@ const subtitle = computed(() => {
           />
         </div>
         <button type="submit" class="btn btn-primary" :disabled="loading">
-          {{ loading ? 'Signing in…' : 'Sign in' }}
+          {{ loading ? t('pages.loginPage.signingIn') : t('pages.loginPage.signIn') }}
         </button>
       </form>
     </template>

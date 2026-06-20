@@ -11,7 +11,9 @@ import { getLibModule, updateLibModule } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const moduleName = route.params.name as string
@@ -105,21 +107,21 @@ onBeforeUnmount(() => {
         @click="router.push('/library')"
       >
         <div class="i-carbon-arrow-left text-sm"></div>
-        Library
+        {{ t('pages.libraryEditorPage.backToLibrary') }}
       </button>
 
       <div class="w-px h-5 bg-admin-border"></div>
 
       <span class="text-sm font-medium text-admin-fg">{{ moduleName }}.typ</span>
 
-      <span v-if="isDirty" class="text-[10px] text-amber-500 font-medium">unsaved</span>
-      <span v-else-if="saveStatus === 'saved'" class="text-[10px] text-green-500">saved</span>
+      <span v-if="isDirty" class="text-[10px] text-amber-500 font-medium">{{ t('pages.libraryEditorPage.unsaved') }}</span>
+      <span v-else-if="saveStatus === 'saved'" class="text-[10px] text-green-500">{{ t('pages.libraryEditorPage.saved') }}</span>
 
       <div class="flex-1"></div>
 
       <!-- Detected exports -->
       <div v-if="exports.length > 0" class="hidden sm:flex items-center gap-1.5 mr-2">
-        <span class="text-[10px] text-admin-muted">Exports:</span>
+        <span class="text-[10px] text-admin-muted">{{ t('pages.libraryEditorPage.exportsLabel') }}</span>
         <span
           v-for="exp in exports"
           :key="exp"
@@ -132,7 +134,7 @@ onBeforeUnmount(() => {
         :disabled="saving || !isDirty"
         @click="handleSave"
       >
-        {{ saving ? 'Saving...' : 'Save' }}
+        {{ saving ? t('pages.libraryEditorPage.saving') : t('pages.libraryEditorPage.save') }}
       </button>
     </div>
 
@@ -140,7 +142,7 @@ onBeforeUnmount(() => {
 
     <!-- Editor -->
     <div v-if="loading" class="flex-1 flex items-center justify-center text-sm text-admin-muted">
-      Loading...
+      {{ t('pages.libraryEditorPage.loading') }}
     </div>
     <div v-else ref="editorRef" class="flex-1 overflow-hidden"></div>
   </div>

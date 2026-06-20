@@ -35,6 +35,9 @@ import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 type OptionRecord = Record<string, string | number | boolean | null | undefined>
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   // Token mode: edit a manifest-driven theme via token overrides instead of a
@@ -496,10 +499,10 @@ function resetAll() {
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Loading...</h1>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.fileThemeEditor.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-admin-muted">Loading theme...</span>
+      <span class="text-sm text-admin-muted">{{ t('pages.fileThemeEditor.loadingTheme') }}</span>
     </div>
   </template>
 
@@ -507,13 +510,13 @@ function resetAll() {
     <!-- Read-only banner -->
     <div v-if="isReadOnly" class="px-6 py-2 bg-amber-50 text-amber-700 text-sm border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-information text-base"></div>
-      Default theme is read-only. Create a new theme to customize.
+      {{ t('pages.fileThemeEditor.readOnlyBanner') }}
     </div>
 
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.fileThemeEditor.dismiss') }}</button>
     </div>
 
     <UiEditor
@@ -535,7 +538,7 @@ function resetAll() {
           :back-label="themeSlug"
           :back-to="`/admin/themes/${themeSlug}`"
           title=""
-          :badge="isReadOnly ? 'Built-in' : undefined"
+          :badge="isReadOnly ? t('pages.fileThemeEditor.builtInBadge') : undefined"
           :badge-icon="isReadOnly ? 'i-carbon-locked' : undefined"
         >
           <div class="w-px h-5 bg-admin-border mx-1.5"></div>
@@ -552,7 +555,7 @@ function resetAll() {
             @click="editMode = 'light'"
           >
             <div class="i-carbon-sun inline-block text-sm align-middle mr-0.5"></div>
-            Light
+            {{ t('pages.fileThemeEditor.light') }}
           </button>
           <button
             class="px-2.5 py-1 text-xs border-none cursor-pointer transition-colors"
@@ -562,7 +565,7 @@ function resetAll() {
             @click="editMode = 'dark'"
           >
             <div class="i-carbon-moon inline-block text-sm align-middle mr-0.5"></div>
-            Dark
+            {{ t('pages.fileThemeEditor.dark') }}
           </button>
         </div>
 
@@ -576,7 +579,7 @@ function resetAll() {
           value-key="value"
           icon-key="icon"
           :icon="toolbarScopeIcon"
-          placeholder="Site-wide"
+          :placeholder="t('pages.fileThemeEditor.placeholderSiteWide')"
           :clearable="false"
         />
       </template>
@@ -604,7 +607,7 @@ function resetAll() {
                 ? 'bg-admin-accent-soft text-admin-accent font-medium'
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'select'"
-            >Select</button>
+            >{{ t('pages.fileThemeEditor.tabSelect') }}</button>
             <button
               class="px-2 py-1 text-xs rounded-md border-none cursor-pointer transition-colors"
               :class="fonts.fontPanelTab.value === 'manage'
@@ -612,33 +615,33 @@ function resetAll() {
                 : 'bg-transparent text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft'"
               @click="fonts.fontPanelTab.value = 'manage'"
             >
-              Upload
+              {{ t('pages.fileThemeEditor.tabUpload') }}
               <span v-if="fonts.fontFamilies.value.length" class="text-[10px] text-admin-muted ml-0.5">{{ fonts.fontFamilies.value.length }}</span>
             </button>
           </div>
 
           <!-- Select tab -->
           <template v-if="fonts.fontPanelTab.value === 'select'">
-            <label class="text-xs text-admin-muted block mb-1.5">Font family</label>
+            <label class="text-xs text-admin-muted block mb-1.5">{{ t('pages.fileThemeEditor.labelFontFamily') }}</label>
             <SearchSelect
               :model-value="fonts.currentFontValue.value"
               :options="(fonts.fontOptions.value as unknown as OptionRecord[])"
               :disabled="isReadOnly"
-              placeholder="Select font..."
+              :placeholder="t('pages.fileThemeEditor.placeholderSelectFont')"
               @update:model-value="fonts.selectFont($event as string)"
             />
             <div class="mt-4">
-              <label class="text-xs text-admin-muted block mb-1.5">Preview</label>
+              <label class="text-xs text-admin-muted block mb-1.5">{{ t('pages.fileThemeEditor.labelFontPreview') }}</label>
               <div
                 class="px-3 py-3 rounded-md border border-admin-border bg-admin-surface leading-relaxed"
                 :style="{ fontFamily: fonts.previewFontCss.value }"
               >
-                <div class="text-base mb-1 text-admin-fg">The quick brown fox jumps over the lazy dog.</div>
-                <div class="text-sm text-admin-muted mb-2">ABCDEFGHIJKLM abcdefghijklm 0123456789</div>
+                <div class="text-base mb-1 text-admin-fg">{{ t('pages.fileThemeEditor.fontPreviewSentence') }}</div>
+                <div class="text-sm text-admin-muted mb-2">{{ t('pages.fileThemeEditor.fontPreviewAlpha') }}</div>
                 <div class="text-xs text-admin-muted">
-                  <span class="font-bold">Bold</span> &middot;
-                  <span class="italic">Italic</span> &middot;
-                  <span class="font-bold italic">Bold Italic</span>
+                  <span class="font-bold">{{ t('pages.fileThemeEditor.bold') }}</span> &middot;
+                  <span class="italic">{{ t('pages.fileThemeEditor.italic') }}</span> &middot;
+                  <span class="font-bold italic">{{ t('pages.fileThemeEditor.boldItalic') }}</span>
                 </div>
               </div>
             </div>
@@ -676,16 +679,16 @@ function resetAll() {
           <div v-if="ps.bgEffect.value.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
             <span class="flex items-center gap-1.5">
               <div class="w-1.5 h-1.5 rounded-full bg-admin-accent" />
-              {{ tscope.options.value.find(o => o.value === currentScope)?.label }} override
+              {{ t('pages.fileThemeEditor.scopeOverride', { scope: tscope.options.value.find(o => o.value === currentScope)?.label }) }}
             </span>
             <button
               class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
               @click="ps.bgEffect.value = { ...ps.DEFAULT_BG_EFFECT }"
-            >Clear</button>
+            >{{ t('pages.fileThemeEditor.clear') }}</button>
           </div>
           <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-emerald-50 ring-1 ring-emerald-200 text-xs text-emerald-700">
             <div class="i-carbon-arrow-left text-xs" />
-            Inheriting from site-wide
+            {{ t('pages.fileThemeEditor.inheritingFromSiteWide') }}
           </div>
         </div>
 
@@ -735,8 +738,8 @@ function resetAll() {
           <template v-if="!colorDrillGroup">
             <!-- Seed section -->
             <template v-if="!isReadOnly">
-              <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">Seed</h3>
-              <p class="text-[10px] text-admin-muted mb-2">Pick a base color to auto-generate a matching palette.</p>
+              <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.seedHeading') }}</h3>
+              <p class="text-[10px] text-admin-muted mb-2">{{ t('pages.fileThemeEditor.seedHint') }}</p>
               <div class="flex items-center gap-2 mb-3">
                 <button
                   class="w-7 h-7 rounded-md border border-admin-border cursor-pointer shrink-0 p-0"
@@ -752,7 +755,7 @@ function resetAll() {
                   class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 border-none cursor-pointer transition-opacity whitespace-nowrap"
                   @click="tv.applySeed"
                 >
-                  Generate
+                  {{ t('pages.fileThemeEditor.generate') }}
                 </button>
               </div>
               <div v-if="tv.showSeedPicker.value" class="mb-3">
@@ -763,7 +766,7 @@ function resetAll() {
               </div>
             </template>
 
-            <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">Colors</h3>
+            <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.colorsHeading') }}</h3>
             <ColorScopeOverview
               :groups="colorGroups"
               @select="colorDrillGroup = $event"
@@ -805,13 +808,12 @@ function resetAll() {
              owns; toggled live via `data-<key>` on the preview body. -->
         <template v-if="activeGroup === 'structure'">
           <p class="text-[10px] text-admin-muted mb-3">
-            Structural gestures this theme defines. Toggle them on or off — the
-            theme owns the underlying markup and CSS.
+            {{ t('pages.fileThemeEditor.structureDesc') }}
           </p>
           <div v-for="[key, variant] in structureEntries" :key="key" class="mb-3">
             <div class="flex items-center gap-2 mb-1.5">
               <span class="text-xs text-admin-fg font-medium">{{ variant.label || key }}</span>
-              <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-admin-accent" title="Customized here"></span>
+              <span v-if="key in structureOverrides" class="w-1.5 h-1.5 rounded-full bg-admin-accent" :title="t('pages.fileThemeEditor.customizedHere')"></span>
               <span class="ml-auto text-[10px] text-admin-muted font-mono">{{ key }}</span>
             </div>
 
@@ -832,7 +834,7 @@ function resetAll() {
                 :checked="structureChecked(key)"
                 @change="onEditStructure(key, ($event.target as HTMLInputElement).checked ? 'on' : 'off')"
               >
-              <span>{{ structureChecked(key) ? 'On' : 'Off' }}</span>
+              <span>{{ structureChecked(key) ? t('pages.fileThemeEditor.on') : t('pages.fileThemeEditor.off') }}</span>
             </label>
           </div>
         </template>
@@ -864,7 +866,7 @@ function resetAll() {
           />
         </div>
         <div v-else-if="!['colors', 'typography', 'background', 'body', 'decoration', 'structure', 'layout'].includes(activeGroup) && activeGroupVars.length === 0" class="text-sm text-admin-muted">
-          No {{ editMode }} mode overrides for this group.
+          {{ t('pages.fileThemeEditor.noOverrides', { mode: editMode }) }}
         </div>
       </template>
     </UiEditor>

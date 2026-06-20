@@ -26,7 +26,9 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const slug = route.params.slug as string
@@ -204,12 +206,12 @@ const themeEditorUrl = computed(() => {
 })
 
 const themeOptions = computed(() => [
-  { name: `Site default (${defaultTheme.value})`, slug: '' },
-  ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
+  { name: t('pages.spaceEditorPage.themeOptionSiteDefault', { theme: defaultTheme.value }), slug: '' },
+  ...themes.value.filter(th => th !== defaultTheme.value).map(th => ({ name: th, slug: th })),
 ])
 
 const backendOptions = computed(() => [
-  { name: 'Site default', slug: '' },
+  { name: t('pages.spaceEditorPage.backendOptionSiteDefault'), slug: '' },
   ...availableBackends.value.map(b => ({ name: b, slug: b })),
 ])
 
@@ -354,34 +356,34 @@ async function handleDeleteCategory(
 </script>
 
 <template>
-  <PageHeader :title="loading ? 'Loading...' : spaceName || slug">
+  <PageHeader :title="loading ? t('pages.spaceEditorPage.loading') : spaceName || slug">
     <template #actions>
       <button
         class="text-sm text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer flex items-center gap-1 px-2 py-1 rounded hover:bg-admin-accent-soft transition-colors"
         @click="router.push('/spaces')"
       >
         <div class="i-carbon-arrow-left text-base"></div>
-        Spaces
+        {{ t('pages.spaceEditorPage.backToSpaces') }}
       </button>
       <button class="btn-primary" :disabled="loading || !isDirty || saving" @click="saveSpace">
-        {{ saving ? 'Saving...' : 'Save' }}
+        {{ saving ? t('pages.spaceEditorPage.saving') : t('pages.spaceEditorPage.save') }}
       </button>
-      <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">Saved</span>
+      <span v-if="saveStatus === 'saved'" class="text-sm text-emerald-600">{{ t('pages.spaceEditorPage.saved') }}</span>
     </template>
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">Loading space...</div>
+    <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">{{ t('pages.spaceEditorPage.loadingSpace') }}</div>
 
     <template v-else>
       <div class="max-w-xl space-y-4">
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Info</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionInfo') }}</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Name</label>
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelName') }}</label>
               <input
                 v-model="spaceName"
                 type="text"
@@ -389,113 +391,113 @@ async function handleDeleteCategory(
               >
             </div>
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Description</label>
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelDescription') }}</label>
               <input
                 v-model="spaceDescription"
                 type="text"
-                placeholder="Optional description"
+                :placeholder="t('pages.spaceEditorPage.placeholderDescription')"
                 class="input-base"
               >
             </div>
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Type</label>
-              <SearchSelect v-model="spaceType" :options="spaceTypeOptions" placeholder="Select type..." :clearable="false" :searchable="false" />
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelType') }}</label>
+              <SearchSelect v-model="spaceType" :options="spaceTypeOptions" :placeholder="t('pages.spaceEditorPage.placeholderSelectType')" :clearable="false" :searchable="false" />
             </div>
           </div>
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Visibility</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionVisibility') }}</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Space visibility</label>
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelSpaceVisibility') }}</label>
               <select
                 v-model="spaceVisibility"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
-                <option value="public">Public — listed everywhere, visible to all</option>
-                <option value="unlisted">Unlisted — accessible by URL, hidden from listings</option>
-                <option value="private">Private — completely hidden from visitors</option>
+                <option value="public">{{ t('pages.spaceEditorPage.visibilityPublic') }}</option>
+                <option value="unlisted">{{ t('pages.spaceEditorPage.visibilityUnlisted') }}</option>
+                <option value="private">{{ t('pages.spaceEditorPage.visibilityPrivate') }}</option>
               </select>
               <p v-if="spaceVisibility === 'private'" class="text-xs text-amber-600 mt-1">
-                All posts in this space will be invisible to visitors.
+                {{ t('pages.spaceEditorPage.privateWarning') }}
               </p>
             </div>
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Default post visibility</label>
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelDefaultPostVisibility') }}</label>
               <select
                 v-model="spaceDefaultVisibility"
                 class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
               >
-                <option value="">Public (default)</option>
-                <option value="unlisted">Unlisted</option>
+                <option value="">{{ t('pages.spaceEditorPage.defaultVisibilityPublic') }}</option>
+                <option value="unlisted">{{ t('pages.spaceEditorPage.defaultVisibilityUnlisted') }}</option>
               </select>
               <p class="text-xs text-admin-muted mt-1">
-                New posts inherit this visibility unless overridden.
+                {{ t('pages.spaceEditorPage.defaultVisibilityHint') }}
               </p>
             </div>
           </div>
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">License</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionLicense') }}</h3>
           <div>
-            <label class="text-xs text-admin-muted block mb-1">Default license for posts</label>
-            <LicensePicker v-model="spaceDefaultLicense" size="small" placeholder="Site default" />
+            <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelDefaultLicense') }}</label>
+            <LicensePicker v-model="spaceDefaultLicense" size="small" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault')" />
             <p class="text-xs text-admin-muted mt-1">
-              Posts in this space use this license unless overridden per-post.
+              {{ t('pages.spaceEditorPage.licenseHint') }}
             </p>
           </div>
         </SectionCard>
 
         <SectionCard v-if="availableBackends.length > 1">
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Media</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionMedia') }}</h3>
           <div>
-            <label class="text-xs text-admin-muted block mb-1">Storage backend</label>
-            <SearchSelect v-model="spaceBackendName" :options="backendOptions" placeholder="Site default" :clearable="false" pinned="" />
+            <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelStorageBackend') }}</label>
+            <SearchSelect v-model="spaceBackendName" :options="backendOptions" :placeholder="t('pages.spaceEditorPage.placeholderSiteDefault')" :clearable="false" pinned="" />
             <p class="text-xs text-admin-muted mt-1">
-              Media URLs in this space use the selected backend's public URL. Requires a site rebuild to take effect.
+              {{ t('pages.spaceEditorPage.mediaBackendHint') }}
             </p>
           </div>
         </SectionCard>
 
         <SectionCard v-if="gitRemotes.length">
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Git Remote</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionGitRemote') }}</h3>
           <div>
-            <label class="text-xs text-admin-muted block mb-1">Push content to</label>
+            <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelPushContentTo') }}</label>
             <select v-model="spaceGitRemote" class="input-base">
-              <option value="">None (local only)</option>
+              <option value="">{{ t('pages.spaceEditorPage.gitRemoteNone') }}</option>
               <option v-for="r in gitRemotes" :key="r.codename" :value="r.codename">
                 {{ r.codename }}
               </option>
             </select>
             <p class="text-xs text-admin-muted mt-1">
-              Assign this space to a named remote. Content changes are tracked in its repo.
+              {{ t('pages.spaceEditorPage.gitRemoteHint') }}
             </p>
           </div>
         </SectionCard>
 
         <SectionCard>
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Appearance</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionAppearance') }}</h3>
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-admin-muted block mb-1">Theme</label>
+              <label class="text-xs text-admin-muted block mb-1">{{ t('pages.spaceEditorPage.labelTheme') }}</label>
               <div class="flex items-center gap-2">
                 <span class="text-sm">{{ spaceTheme || defaultTheme }}</span>
-                <router-link :to="themeEditorUrl" class="text-xs text-admin-accent hover:text-admin-accent">Edit</router-link>
-                <router-link to="/themes" class="text-xs text-admin-muted hover:text-admin-fg">Assign</router-link>
+                <router-link :to="themeEditorUrl" class="text-xs text-admin-accent hover:text-admin-accent">{{ t('pages.spaceEditorPage.edit') }}</router-link>
+                <router-link to="/themes" class="text-xs text-admin-muted hover:text-admin-fg">{{ t('pages.spaceEditorPage.assign') }}</router-link>
               </div>
             </div>
             <p class="text-xs text-admin-muted">
-              Layout, cover, and card display are edited in the space's own
-              <router-link :to="`/s/${slug}/settings`" class="text-admin-accent hover:text-admin-accent">Settings tab</router-link>.
+              {{ t('pages.spaceEditorPage.appearanceHint') }}
+              <router-link :to="`/s/${slug}/settings`" class="text-admin-accent hover:text-admin-accent">{{ t('pages.spaceEditorPage.settingsTab') }}</router-link>.
             </p>
             <div class="flex items-center gap-2 pt-1">
               <button
                 class="text-sm text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer px-0 flex items-center gap-1"
                 @click="router.push(themeEditorUrl)"
               >
-                Edit theme
+                {{ t('pages.spaceEditorPage.editTheme') }}
                 <div class="i-carbon-arrow-right text-sm"></div>
               </button>
             </div>
@@ -505,14 +507,14 @@ async function handleDeleteCategory(
         <!-- Categories -->
         <SectionCard>
           <div class="flex items-center gap-2 mb-3">
-            <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider">Categories</h3>
+            <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider">{{ t('pages.spaceEditorPage.sectionCategories') }}</h3>
             <div class="flex-1"></div>
             <button
               class="text-xs text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer flex items-center gap-0.5"
               @click="showNewCategory = !showNewCategory"
             >
               <div class="i-carbon-add text-sm"></div>
-              {{ showNewCategory ? 'Cancel' : 'New' }}
+              {{ showNewCategory ? t('pages.spaceEditorPage.cancel') : t('pages.spaceEditorPage.new') }}
             </button>
           </div>
 
@@ -521,7 +523,7 @@ async function handleDeleteCategory(
             <input
               v-model="newCategoryName"
               type="text"
-              placeholder="Category name"
+              :placeholder="t('pages.spaceEditorPage.placeholderCategoryName')"
               class="flex-1 px-2 py-1 text-sm rounded border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
               @keydown.enter="handleCreateCategory"
               @keydown.escape="showNewCategory = false"
@@ -531,13 +533,13 @@ async function handleDeleteCategory(
               :disabled="!newCategoryName.trim() || creatingCategory"
               @click="handleCreateCategory"
             >
-              {{ creatingCategory ? 'Creating...' : 'Create' }}
+              {{ creatingCategory ? t('pages.spaceEditorPage.creating') : t('pages.spaceEditorPage.create') }}
             </button>
           </div>
 
           <!-- Category list -->
           <div v-if="categories.length === 0 && !showNewCategory" class="text-sm text-admin-muted py-3 text-center">
-            No categories yet.
+            {{ t('pages.spaceEditorPage.noCategoriesYet') }}
           </div>
           <div v-else class="divide-y divide-admin-border">
             <div
@@ -549,7 +551,7 @@ async function handleDeleteCategory(
               <button
                 class="cat-color-swatch"
                 :style="{ background: cat.color || '#d1d5db' }"
-                title="Category color"
+                :title="t('pages.spaceEditorPage.titleCategoryColor')"
                 @click="openColorPickerAt(cat, $event)"
               ></button>
 
@@ -557,7 +559,7 @@ async function handleDeleteCategory(
               <div class="relative">
                 <button
                   class="cat-icon-btn"
-                  title="Set icon"
+                  :title="t('pages.spaceEditorPage.titleSetIcon')"
                   @click="openIconPicker(cat)"
                 >
                   <img v-if="cat.icon" :src="'/media/' + cat.icon" alt="" class="cat-icon-preview">
@@ -566,7 +568,7 @@ async function handleDeleteCategory(
                 <button
                   v-if="cat.icon"
                   class="cat-icon-remove"
-                  title="Remove icon"
+                  :title="t('pages.spaceEditorPage.titleRemoveIcon')"
                   @click="clearIcon(cat)"
                 >&times;</button>
               </div>
@@ -586,7 +588,7 @@ async function handleDeleteCategory(
                 <template v-else>
                   <button
                     class="text-sm text-admin-fg hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 transition-colors text-left"
-                    title="Click to rename"
+                    :title="t('pages.spaceEditorPage.titleClickToRename')"
                     @click="startRename(cat)"
                   >
                     {{ cat.name }}
@@ -597,14 +599,14 @@ async function handleDeleteCategory(
 
               <!-- Post count -->
               <span class="text-xs text-admin-muted whitespace-nowrap">
-                {{ cat.post_count }} post{{ cat.post_count === 1 ? '' : 's' }}
+                {{ t('pages.spaceEditorPage.postCount', { n: cat.post_count }, cat.post_count) }}
               </span>
 
               <!-- Delete (hidden for "general") -->
               <button
                 v-if="cat.slug !== 'general'"
                 class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-                title="Delete category"
+                :title="t('pages.spaceEditorPage.titleDeleteCategory')"
                 @click="startDelete(cat)"
               >
                 <div class="i-carbon-trash-can text-sm"></div>
@@ -615,31 +617,31 @@ async function handleDeleteCategory(
 
         <!-- Permissions -->
         <SectionCard>
-          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">Permissions</h3>
+          <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('pages.spaceEditorPage.sectionPermissions') }}</h3>
           <p class="text-xs text-admin-muted mb-3">
-            Grant specific users access to this space. Admins always have full access.
+            {{ t('pages.spaceEditorPage.permissionsHint') }}
           </p>
 
           <!-- Grant form -->
           <div class="flex gap-2 mb-3">
             <select v-model.number="newPermUserId" class="flex-1 text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface">
-              <option :value="null" disabled>Select user...</option>
+              <option :value="null" disabled>{{ t('pages.spaceEditorPage.selectUser') }}</option>
               <option v-for="u in availableUsers" :key="u.id" :value="u.id">{{ u.username }}</option>
             </select>
             <select v-model="newPermRole" class="text-sm border border-admin-border rounded-md px-2 py-1 bg-admin-surface">
-              <option value="editor">Editor</option>
-              <option value="author">Author</option>
+              <option value="editor">{{ t('pages.spaceEditorPage.roleEditor') }}</option>
+              <option value="author">{{ t('pages.spaceEditorPage.roleAuthor') }}</option>
             </select>
             <button
               class="px-2 py-1 text-xs bg-admin-accent-soft text-admin-accent rounded-md hover:bg-admin-accent-soft border border-admin-accent"
               :disabled="!newPermUserId"
               @click="handleGrantPermission"
-            >Grant</button>
+            >{{ t('pages.spaceEditorPage.grant') }}</button>
           </div>
 
           <!-- Permission list -->
           <div v-if="permissions.length === 0" class="text-xs text-admin-muted">
-            No explicit permissions. Only admins and users with matching site-level roles can access this space.
+            {{ t('pages.spaceEditorPage.noPermissions') }}
           </div>
           <div v-else class="space-y-1">
             <div
@@ -652,7 +654,7 @@ async function handleDeleteCategory(
               <button
                 class="ml-auto text-admin-muted hover:text-red-500 opacity-0 group-hover:opacity-100 text-xs"
                 @click="handleRevokePermission(perm.user_id)"
-              >Revoke</button>
+              >{{ t('pages.spaceEditorPage.revoke') }}</button>
             </div>
           </div>
         </SectionCard>
@@ -664,8 +666,8 @@ async function handleDeleteCategory(
   <ConfirmModal
     v-if="confirmDeleteEmpty"
     :title="`Delete &quot;${confirmDeleteEmpty.name}&quot;`"
-    message="This category is empty. It will be permanently deleted."
-    confirm-label="Delete"
+    :message="t('pages.spaceEditorPage.deleteCategoryEmptyMsg')"
+    :confirm-label="t('pages.spaceEditorPage.delete')"
     :loading="deleteLoading"
     @confirm="handleDeleteEmpty"
     @close="confirmDeleteEmpty = null"

@@ -7,6 +7,9 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import NewPostModal from '@/components/ui/NewPostModal.vue'
 import DashboardBody from '@/components/dashboard/DashboardBody.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const router = useRouter()
 
@@ -34,14 +37,14 @@ function handleNewPostConfirm(space: string, category: string) {
 </script>
 
 <template>
-  <PageHeader title="Dashboard">
+  <PageHeader :title="t('pages.dashboardPage.title')">
     <template #actions>
       <button
         class="btn-primary flex items-center gap-1.5"
         @click="showNewPost = true"
       >
         <div class="i-carbon-add text-base"></div>
-        New Post
+        {{ t('pages.dashboardPage.newPost') }}
       </button>
     </template>
   </PageHeader>

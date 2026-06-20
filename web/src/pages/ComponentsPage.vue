@@ -6,6 +6,9 @@ import type { ComponentInfo } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
@@ -39,8 +42,8 @@ const filtered = computed(() => {
   <div class="flex flex-col h-full">
     <!-- Header -->
     <div class="px-8 py-5 bg-admin-surface border-b border-admin-border shrink-0">
-      <h1 class="text-xl font-semibold text-admin-fg">Components</h1>
-      <p class="text-sm text-admin-muted mt-1">Configure interactive components used in your content.</p>
+      <h1 class="text-xl font-semibold text-admin-fg">{{ t('pages.componentsPage.heading') }}</h1>
+      <p class="text-sm text-admin-muted mt-1">{{ t('pages.componentsPage.subheading') }}</p>
     </div>
 
     <div class="flex-1 overflow-y-auto p-8">
@@ -53,7 +56,7 @@ const filtered = computed(() => {
           <input
             v-model="search"
             type="search"
-            placeholder="Search components..."
+            :placeholder="t('pages.componentsPage.searchPlaceholder')"
             class="input-base"
           />
         </div>
@@ -80,7 +83,7 @@ const filtered = computed(() => {
         </div>
 
         <p v-else class="text-sm text-admin-muted text-center py-12">
-          No components match your search.
+          {{ t('pages.componentsPage.noMatch') }}
         </p>
       </template>
     </div>

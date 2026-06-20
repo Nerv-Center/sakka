@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getSettings, updateSettings, triggerBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
@@ -9,6 +10,8 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import type { CustomSnippet } from '@/api/types'
+
+const { t } = useI18n()
 
 const snippets = ref<CustomSnippet[]>([])
 const originalJson = ref('[]')
@@ -142,22 +145,22 @@ function save() {
 <template>
   <!-- Loading -->
   <template v-if="loading">
-    <PageHeader title="Snippets" />
+    <PageHeader :title="t('pages.snippetsPage.title')" />
     <div class="flex-1 flex items-center justify-center">
-      <LoadingPlaceholder text="Loading snippets..." />
+      <LoadingPlaceholder :text="t('pages.snippetsPage.loading')" />
     </div>
   </template>
 
   <template v-else>
-    <PageHeader title="Snippets">
+    <PageHeader :title="t('pages.snippetsPage.title')">
       <template #actions>
-        <span v-if="saveStatus === 'saved'" class="text-xs text-green-600 mr-2">Saved</span>
+        <span v-if="saveStatus === 'saved'" class="text-xs text-green-600 mr-2">{{ t('pages.snippetsPage.saved') }}</span>
         <button
           class="btn-primary text-xs"
           :disabled="!isDirty || saving"
           @click="save"
         >
-          {{ saving ? 'Saving...' : 'Save & Build' }}
+          {{ saving ? t('pages.snippetsPage.saving') : t('pages.snippetsPage.saveAndBuild') }}
         </button>
       </template>
     </PageHeader>
@@ -169,8 +172,8 @@ function save() {
 
         <!-- JS warning -->
         <div v-if="allowCustomJs" class="px-3 py-2 mb-3 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200 leading-relaxed">
-          <strong>JavaScript enabled.</strong>
-          Custom JS runs on every page. Only add code you trust.
+          <strong>{{ t('pages.snippetsPage.jsWarningTitle') }}</strong>
+          {{ t('pages.snippetsPage.jsWarningBody') }}
         </div>
 
         <!-- Filter tabs -->
@@ -184,7 +187,7 @@ function save() {
               : 'text-admin-muted border-b-transparent hover:text-admin-muted'"
             @click="filterType = tab"
           >
-            {{ tab === 'all' ? 'All' : tab.toUpperCase() }}
+            {{ tab === 'all' ? t('pages.snippetsPage.tabAll') : tab.toUpperCase() }}
             <span
               class="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full"
               :class="filterType === tab ? 'bg-admin-accent-soft text-admin-accent' : 'bg-admin-surface text-admin-muted'"
@@ -213,7 +216,7 @@ function save() {
 
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold text-admin-fg truncate">{{ s.name || 'Untitled' }}</span>
+                <span class="text-sm font-semibold text-admin-fg truncate">{{ s.name || t('pages.snippetsPage.untitled') }}</span>
                 <span
                   class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
                   :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600' /* theme-token-allow: snippet-type palette */"
@@ -225,10 +228,10 @@ function save() {
             </div>
 
             <div class="flex gap-0.5 shrink-0" @click.stop>
-              <button class="icon-btn" title="Duplicate" @click="duplicateSnippet(s)">
+              <button class="icon-btn" :title="t('pages.snippetsPage.duplicate')" @click="duplicateSnippet(s)">
                 <div class="i-carbon-copy text-sm"></div>
               </button>
-              <button class="icon-btn text-admin-muted hover:text-red-500!" title="Delete" @click="deleteSnippet(s.id)">
+              <button class="icon-btn text-admin-muted hover:text-red-500!" :title="t('pages.snippetsPage.delete')" @click="deleteSnippet(s.id)">
                 <div class="i-carbon-trash-can text-sm"></div>
               </button>
             </div>
@@ -238,8 +241,8 @@ function save() {
         <!-- Empty state -->
         <div v-else class="text-center py-10 text-admin-muted">
           <div class="i-carbon-code text-3xl mx-auto mb-2 opacity-40"></div>
-          <p class="text-sm">No {{ filterType === 'all' ? '' : filterType.toUpperCase() + ' ' }}snippets yet</p>
-          <p class="text-xs mt-1">Add custom CSS or JavaScript that gets injected into your site.</p>
+          <p class="text-sm">{{ filterType === 'all' ? t('pages.snippetsPage.emptyAll') : t('pages.snippetsPage.emptyType', { type: filterType.toUpperCase() }) }}</p>
+          <p class="text-xs mt-1">{{ t('pages.snippetsPage.emptyHint') }}</p>
         </div>
 
         <!-- Add button -->
@@ -247,7 +250,7 @@ function save() {
           class="w-full mt-2 py-2 border border-dashed border-admin-border rounded-lg bg-transparent text-admin-muted text-sm font-medium cursor-pointer transition-colors hover:border-admin-accent hover:text-admin-accent"
           @click="addSnippet"
         >
-          + Add {{ filterType === 'js' ? 'JS' : filterType === 'css' ? 'CSS' : '' }} snippet
+          {{ filterType === 'js' ? t('pages.snippetsPage.addJs') : filterType === 'css' ? t('pages.snippetsPage.addCss') : t('pages.snippetsPage.addSnippet') }}
         </button>
       </div>
     </div>
@@ -255,7 +258,7 @@ function save() {
     <!-- Editor modal -->
     <BaseModal
       v-if="editing"
-      title="Edit Snippet"
+      :title="t('pages.snippetsPage.editModal.title')"
       width="640px"
       max-height="85vh"
       @close="cancelEditor"
@@ -264,7 +267,7 @@ function save() {
         <input
           v-model="editName"
           type="text"
-          placeholder="Snippet name..."
+          :placeholder="t('pages.snippetsPage.editModal.namePlaceholder')"
           class="flex-1 border border-admin-border rounded px-2.5 py-1.5 text-sm font-semibold focus:outline-none focus:border-admin-accent"
         >
         <select
@@ -284,12 +287,12 @@ function save() {
         ></textarea>
       </div>
       <div class="px-5 py-1 text-[11px] text-admin-muted">
-        {{ editType === 'css' ? 'Appended to style.css after build' : 'Injected as &lt;script&gt; on every page after build' }}
+        {{ editType === 'css' ? t('pages.snippetsPage.editModal.hintCss') : t('pages.snippetsPage.editModal.hintJs') }}
       </div>
 
       <template #footer>
-        <button class="btn-secondary" @click="cancelEditor">Cancel</button>
-        <button class="btn-primary" @click="saveEditor">Save</button>
+        <button class="btn-secondary" @click="cancelEditor">{{ t('pages.snippetsPage.editModal.cancel') }}</button>
+        <button class="btn-primary" @click="saveEditor">{{ t('pages.snippetsPage.editModal.save') }}</button>
       </template>
     </BaseModal>
   </template>

@@ -21,6 +21,7 @@ import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
 import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
 import { useLocale } from '@/composables/useLocale'
+import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
@@ -63,6 +64,7 @@ import SettingsTab from '@/components/editor/SettingsTab.vue'
 import PublishConfirmModal from '@/components/editor/PublishConfirmModal.vue'
 import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
 
+const { t } = useI18n()
 const { formatRelative } = useLocale()
 
 // --- Editor state (shared with blocks) ---
@@ -721,7 +723,7 @@ function handleSlugRename(newSlug: string) {
  * Uses a simple prompt for Phase 5C — a dedicated rename dialog is planned.
  */
 function handleRenameSlugFromRail() {
-  const newSlug = window.prompt('Rename slug:', slug.value)
+  const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)
   if (newSlug && newSlug !== slug.value) {
     handleSlugRename(newSlug)
   }
@@ -739,7 +741,7 @@ function handleDuplicate() {
 }
 
 async function confirmDelete() {
-  if (window.confirm('Delete this post? It moves to trash.')) {
+  if (window.confirm(t('pages.editorPage.deleteConfirm'))) {
     handleDelete()
   }
 }
@@ -1161,10 +1163,10 @@ async function loadHistory() {
   <!-- Loading -->
   <template v-if="loading">
     <div class="px-8 py-5 bg-white border-b border-gray-200 shrink-0">
-      <h1 class="text-xl font-semibold text-gray-900">Loading...</h1>
+      <h1 class="text-xl font-semibold text-gray-900">{{ t('pages.editorPage.loading') }}</h1>
     </div>
     <div class="flex-1 flex items-center justify-center">
-      <span class="text-sm text-gray-400">Loading post...</span>
+      <span class="text-sm text-gray-400">{{ t('pages.editorPage.loadingPost') }}</span>
     </div>
   </template>
 
@@ -1255,28 +1257,27 @@ async function loadHistory() {
     <!-- Error -->
     <div v-if="error" class="px-6 py-2 bg-red-50 text-red-700 text-sm border-b border-red-200 flex items-center gap-2 shrink-0">
       {{ error }}
-      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">dismiss</button>
+      <button class="ml-auto text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer text-xs" @click="error = ''">{{ t('pages.editorPage.dismiss') }}</button>
     </div>
 
     <!-- Draft recovery banner -->
     <div v-if="pendingDraft" class="px-4 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-2 shrink-0">
       <div class="i-carbon-warning-alt text-amber-500 text-base shrink-0"></div>
       <span class="text-xs text-amber-800">
-        You have unsaved changes from {{ formatRelative(new Date(pendingDraft.timestamp).toISOString()) }}.
-        The server version has changed since then.
+        {{ t('pages.editorPage.draftRecoveryMsg', { time: formatRelative(new Date(pendingDraft.timestamp).toISOString()) }) }}
       </span>
       <div class="flex-1"></div>
       <button
         class="px-2.5 py-1 text-xs rounded-md bg-amber-500 text-white hover:bg-amber-600 border-none cursor-pointer transition-colors"
         @click="draftAutosave.restoreDraft"
       >
-        Restore my draft
+        {{ t('pages.editorPage.restoreDraft') }}
       </button>
       <button
         class="px-2.5 py-1 text-xs rounded-md border border-amber-300 text-amber-700 bg-white hover:bg-amber-50 cursor-pointer transition-colors"
         @click="draftAutosave.discardDraft"
       >
-        Discard
+        {{ t('pages.editorPage.discard') }}
       </button>
     </div>
 
@@ -1291,7 +1292,7 @@ async function loadHistory() {
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="focusMode = 'editor'"
       >
-        Editor
+        {{ t('pages.editorPage.tabEditor') }}
       </button>
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
@@ -1300,16 +1301,16 @@ async function loadHistory() {
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="focusMode = 'preview'; compilePreview()"
       >
-        Preview
+        {{ t('pages.editorPage.tabPreview') }}
       </button>
       <div class="flex-1"></div>
       <button
         class="text-xs text-gray-400 hover:text-gray-600 bg-transparent border-none cursor-pointer px-2 py-1 rounded hover:bg-gray-100 transition-colors flex items-center gap-1"
-        title="Exit focus mode (Escape)"
+        :title="t('pages.editorPage.exitFocusModeTitle')"
         @click="exitFocus"
       >
         <div class="i-carbon-minimize text-sm"></div>
-        Exit focus
+        {{ t('pages.editorPage.exitFocus') }}
       </button>
     </div>
 
@@ -1322,7 +1323,7 @@ async function loadHistory() {
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="previewTabActive = 'editor'"
       >
-        Editor
+        {{ t('pages.editorPage.tabEditor') }}
       </button>
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
@@ -1331,7 +1332,7 @@ async function loadHistory() {
           : 'border-b-transparent text-gray-400 hover:text-gray-600'"
         @click="previewTabActive = 'preview'; compilePreview()"
       >
-        Preview
+        {{ t('pages.editorPage.tabPreview') }}
       </button>
     </div>
 
@@ -1383,7 +1384,7 @@ async function loadHistory() {
             class="absolute inset-0 bg-admin-accent-soft border-2 border-dashed border-admin-accent rounded-lg flex items-center justify-center z-10 pointer-events-none"
           >
             <span class="text-admin-accent font-medium text-sm bg-white/90 px-4 py-2 rounded-lg shadow-sm">
-              Drop to upload &amp; insert
+              {{ t('pages.editorPage.dropToUpload') }}
             </span>
           </div>
         </div>
@@ -1398,7 +1399,7 @@ async function loadHistory() {
           style="transition: background-color 0.15s"
           @mousedown="!splitLocked && splitZoneRef && startSplitDrag($event, splitZoneRef)"
           @dblclick="splitLocked ? undefined : resetSplitRatio()"
-          :title="splitLocked ? 'Split locked' : 'Drag to resize, double-click to reset'"
+          :title="splitLocked ? t('pages.editorPage.splitLocked') : t('pages.editorPage.splitDragHint')"
         >
           <div
             v-if="!splitLocked"
@@ -1419,15 +1420,15 @@ async function loadHistory() {
         >
           <!-- Preview header (only in split mode) -->
           <div v-if="previewLayout === 'split' && !focusMode" class="px-3 py-1.5 border-b border-gray-100 text-xs text-gray-400 flex items-center gap-2 shrink-0">
-            Preview
-            <span v-if="previewStatus === 'compiling'" class="text-amber-500">Compiling...</span>
-            <span v-else-if="previewStatus === 'error'" class="text-red-500">Error</span>
+            {{ t('pages.editorPage.preview') }}
+            <span v-if="previewStatus === 'compiling'" class="text-amber-500">{{ t('pages.editorPage.compiling') }}</span>
+            <span v-else-if="previewStatus === 'error'" class="text-red-500">{{ t('pages.editorPage.previewError') }}</span>
             <div class="flex-1"></div>
             <!-- Preview mode toggles: hand (grab-scroll) and edit (image editing) -->
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
               :class="previewMode === 'pan' ? 'text-admin-accent bg-admin-accent-soft' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
-              :title="previewMode === 'pan' ? 'Exit pan mode' : 'Pan (grab to scroll)'"
+              :title="previewMode === 'pan' ? t('pages.editorPage.exitPanMode') : t('pages.editorPage.panMode')"
               @click="setPreviewMode('pan')"
             >
               <div class="i-carbon-touch-1 text-base"></div>
@@ -1435,7 +1436,7 @@ async function loadHistory() {
             <button
               class="bg-transparent border-none cursor-pointer px-1.5 py-0.5 rounded transition-colors flex items-center gap-1"
               :class="previewMode === 'block' ? 'text-admin-accent bg-admin-accent-soft' : 'text-gray-300 hover:text-gray-500 hover:bg-gray-100'"
-              :title="previewMode === 'block' ? 'Exit block editing' : 'Block mode (edit elements)'"
+              :title="previewMode === 'block' ? t('pages.editorPage.exitBlockEditing') : t('pages.editorPage.blockMode')"
               @click="setPreviewMode('block')"
             >
               <div class="i-sakka-block-grab text-base"></div>
@@ -1443,14 +1444,14 @@ async function loadHistory() {
             <button
               class="bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
               :class="splitLocked ? 'text-amber-400 hover:text-amber-500' : 'text-gray-300 hover:text-gray-500'"
-              :title="splitLocked ? 'Unlock split ratio' : 'Lock split ratio'"
+              :title="splitLocked ? t('pages.editorPage.unlockSplit') : t('pages.editorPage.lockSplit')"
               @click="toggleSplitLock"
             >
               <div :class="splitLocked ? 'i-carbon-locked' : 'i-carbon-unlocked'" class="text-sm"></div>
             </button>
             <button
               class="text-gray-300 hover:text-gray-500 bg-transparent border-none cursor-pointer p-0.5 rounded hover:bg-gray-100 transition-colors"
-              title="Focus preview"
+              :title="t('pages.editorPage.focusPreview')"
               @click="enterFocus('preview')"
             >
               <div class="i-carbon-maximize text-sm"></div>
@@ -1515,15 +1516,15 @@ async function loadHistory() {
     </div>
 
     <!-- Settings dialogs (from ··· menu) -->
-    <EditorDialog v-if="openDialog === 'publish'" title="Publish Settings" @close="openDialog = null">
+    <EditorDialog v-if="openDialog === 'publish'" :title="t('pages.editorPage.publishSettingsTitle')" @close="openDialog = null">
       <PublishingBlock zone="panel" />
     </EditorDialog>
 
-    <EditorDialog v-if="openDialog === 'license'" title="License" @close="openDialog = null">
+    <EditorDialog v-if="openDialog === 'license'" :title="t('pages.editorPage.licenseTitle')" @close="openDialog = null">
       <LicenseBlock zone="panel" />
     </EditorDialog>
 
-    <EditorDialog v-if="openDialog === 'cover'" title="Cover Image" @close="openDialog = null">
+    <EditorDialog v-if="openDialog === 'cover'" :title="t('pages.editorPage.coverImageTitle')" @close="openDialog = null">
       <CoverBlock zone="panel" />
     </EditorDialog>
 

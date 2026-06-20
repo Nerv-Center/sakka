@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { getPage, updatePage, deletePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
@@ -9,6 +10,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const slug = route.params.slug as string
@@ -73,13 +75,13 @@ async function save() {
 
 // ── Block operations ─────────────────────────────────────────────────
 
-const blockTypes = [
-  { type: 'text', label: 'Text', icon: 'i-carbon-text-align-left' },
-  { type: 'image', label: 'Image', icon: 'i-carbon-image' },
-  { type: 'links', label: 'Links', icon: 'i-carbon-link' },
-  { type: 'spacer', label: 'Spacer', icon: 'i-carbon-subtract' },
-  { type: 'embed', label: 'Embed', icon: 'i-carbon-code' },
-]
+const blockTypes = computed(() => [
+  { type: 'text', label: t('pages.pageEditorPage.blockText'), icon: 'i-carbon-text-align-left' },
+  { type: 'image', label: t('pages.pageEditorPage.blockImage'), icon: 'i-carbon-image' },
+  { type: 'links', label: t('pages.pageEditorPage.blockLinks'), icon: 'i-carbon-link' },
+  { type: 'spacer', label: t('pages.pageEditorPage.blockSpacer'), icon: 'i-carbon-subtract' },
+  { type: 'embed', label: t('pages.pageEditorPage.blockEmbed'), icon: 'i-carbon-code' },
+])
 
 function addBlock(type: string) {
   const defaults: Record<string, Record<string, unknown>> = {
@@ -117,7 +119,7 @@ function removeLinkItem(block: Record<string, unknown>, index: number) {
   items.splice(index, 1)
 }
 
-const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Saved' : 'Save & Build')
+const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving') : saved.value ? t('pages.pageEditorPage.saved') : t('pages.pageEditorPage.saveAndBuild'))
 </script>
 
 <template>
@@ -132,7 +134,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
           v-model="title"
           type="text"
           class="bg-transparent border-none text-base font-medium focus:outline-none text-white/90 w-64"
-          placeholder="Page title"
+          :placeholder="t('pages.pageEditorPage.titlePlaceholder')"
         >
         <span class="text-xs text-white/30">/{{ slug }}</span>
       </div>
@@ -184,37 +186,37 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
                       v-model="(block as any).heading"
                       type="text"
                       class="input-base w-full text-sm"
-                      placeholder="Heading (optional)"
+                      :placeholder="t('pages.pageEditorPage.headingPlaceholder')"
                     >
                     <textarea
                       v-model="(block as any).body"
                       class="input-base w-full text-sm min-h-24 font-mono"
-                      placeholder="HTML content..."
+                      :placeholder="t('pages.pageEditorPage.htmlContentPlaceholder')"
                     />
                   </template>
 
                   <!-- Image block -->
                   <template v-else-if="block.type === 'image'">
-                    <input v-model="(block as any).src" type="text" class="input-base w-full text-sm" placeholder="Image filename (from media library)">
+                    <input v-model="(block as any).src" type="text" class="input-base w-full text-sm" :placeholder="t('pages.pageEditorPage.imageFilenamePlaceholder')">
                     <div class="flex gap-2">
-                      <input v-model="(block as any).alt" type="text" class="input-base flex-1 text-sm" placeholder="Alt text">
-                      <input v-model="(block as any).width" type="text" class="input-base w-24 text-sm" placeholder="Width">
+                      <input v-model="(block as any).alt" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.altTextPlaceholder')">
+                      <input v-model="(block as any).width" type="text" class="input-base w-24 text-sm" :placeholder="t('pages.pageEditorPage.widthPlaceholder')">
                     </div>
-                    <input v-model="(block as any).caption" type="text" class="input-base w-full text-sm" placeholder="Caption (optional)">
+                    <input v-model="(block as any).caption" type="text" class="input-base w-full text-sm" :placeholder="t('pages.pageEditorPage.captionPlaceholder')">
                   </template>
 
                   <!-- Links block -->
                   <template v-else-if="block.type === 'links'">
                     <div v-for="(item, li) in ((block as any).items || [])" :key="li" class="flex gap-2 items-center">
-                      <input v-model="item.label" type="text" class="input-base flex-1 text-sm" placeholder="Label">
-                      <input v-model="item.url" type="text" class="input-base flex-1 text-sm" placeholder="URL">
-                      <input v-model="item.icon" type="text" class="input-base w-32 text-sm" placeholder="Icon class">
+                      <input v-model="item.label" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkLabelPlaceholder')">
+                      <input v-model="item.url" type="text" class="input-base flex-1 text-sm" :placeholder="t('pages.pageEditorPage.linkUrlPlaceholder')">
+                      <input v-model="item.icon" type="text" class="input-base w-32 text-sm" :placeholder="t('pages.pageEditorPage.linkIconPlaceholder')">
                       <button class="text-white/20 hover:text-red-400 p-1" @click="removeLinkItem(block, li as number)">
                         <span class="i-carbon-close text-xs" />
                       </button>
                     </div>
                     <button class="text-xs text-white/40 hover:text-white/70 mt-1" @click="addLinkItem(block)">
-                      + Add link
+                      {{ t('pages.pageEditorPage.addLink') }}
                     </button>
                   </template>
 
@@ -233,7 +235,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
                     <textarea
                       v-model="(block as any).html"
                       class="input-base w-full text-sm min-h-24 font-mono"
-                      placeholder="<iframe src=&quot;...&quot;></iframe>"
+                      :placeholder="t('pages.pageEditorPage.embedPlaceholder')"
                     />
                   </template>
                 </div>
@@ -258,7 +260,7 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
             <textarea
               v-model="codeBody"
               class="input-base w-full font-mono text-sm min-h-[60vh]"
-              placeholder="<!DOCTYPE html>..."
+              :placeholder="t('pages.pageEditorPage.codePlaceholder')"
               spellcheck="false"
             />
           </template>
@@ -266,28 +268,28 @@ const saveLabel = computed(() => saving.value ? 'Saving...' : saved.value ? 'Sav
 
         <!-- Settings sidebar -->
         <div class="w-56 flex-shrink-0">
-          <SectionCard title="Settings">
+          <SectionCard :title="t('pages.pageEditorPage.settingsTitle')">
             <div class="space-y-3 text-sm">
               <div>
-                <label class="block text-xs text-white/40 mb-1">Mode</label>
+                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.modeLabel') }}</label>
                 <select v-model="mode" class="input-base w-full text-sm">
-                  <option value="block">Block</option>
-                  <option value="code">Code</option>
+                  <option value="block">{{ t('pages.pageEditorPage.modeBlock') }}</option>
+                  <option value="code">{{ t('pages.pageEditorPage.modeCode') }}</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs text-white/40 mb-1">Layout</label>
+                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.layoutLabel') }}</label>
                 <select v-model="layout" class="input-base w-full text-sm">
-                  <option value="default">Default (themed)</option>
-                  <option value="blank">Blank (no wrapper)</option>
+                  <option value="default">{{ t('pages.pageEditorPage.layoutDefault') }}</option>
+                  <option value="blank">{{ t('pages.pageEditorPage.layoutBlank') }}</option>
                 </select>
               </div>
               <div class="flex items-center justify-between">
-                <label class="text-xs text-white/40">Show in nav</label>
+                <label class="text-xs text-white/40">{{ t('pages.pageEditorPage.showInNav') }}</label>
                 <ToggleSwitch v-model="inNav" />
               </div>
               <div v-if="inNav">
-                <label class="block text-xs text-white/40 mb-1">Nav order</label>
+                <label class="block text-xs text-white/40 mb-1">{{ t('pages.pageEditorPage.navOrder') }}</label>
                 <input v-model.number="navOrder" type="number" class="input-base w-full text-sm" min="0">
               </div>
             </div>

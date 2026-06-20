@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   getSettings, listSpaces, listCategories,
   createSpace, updateSpace,
@@ -18,6 +19,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
+const { t } = useI18n()
 
 const spaces = ref<SpaceInfo[]>([])
 const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
@@ -77,26 +79,26 @@ async function handleCreateSpace() {
 }
 
 const themeOptions = computed(() => [
-  { name: `Site default (${defaultTheme.value})`, slug: '' },
-  ...themes.value.filter(t => t !== defaultTheme.value).map(t => ({ name: t, slug: t })),
+  { name: t('pages.spacesPage.siteDefault', { theme: defaultTheme.value }), slug: '' },
+  ...themes.value.filter(x => x !== defaultTheme.value).map(x => ({ name: x, slug: x })),
 ])
 </script>
 
 <template>
-  <PageHeader title="Spaces" :count="`${spaces.length} spaces`">
+  <PageHeader :title="t('pages.spacesPage.title')" :count="t('pages.spacesPage.count', { n: spaces.length })">
     <template #actions>
       <button
         class="btn-primary flex items-center gap-1.5"
         @click="showNewSpace = !showNewSpace"
       >
         <div class="i-carbon-add text-base"></div>
-        {{ showNewSpace ? 'Cancel' : 'New Space' }}
+        {{ showNewSpace ? t('pages.spacesPage.cancel') : t('pages.spacesPage.newSpace') }}
       </button>
     </template>
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto p-8">
-    <LoadingPlaceholder v-if="loading" text="Loading spaces..." />
+    <LoadingPlaceholder v-if="loading" :text="t('pages.spacesPage.loading')" />
 
     <template v-else>
       <div class="max-w-xl">
@@ -106,19 +108,19 @@ const themeOptions = computed(() => [
         <div v-if="showNewSpace" class="mb-4 p-3 bg-admin-surface rounded-md">
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <FormField label="Name">
+              <FormField :label="t('pages.spacesPage.form.labelName')">
                 <input
                   v-model="newSpaceName"
                   type="text"
-                  placeholder="e.g. Anime"
+                  :placeholder="t('pages.spacesPage.form.namePlaceholder')"
                   class="input-base"
                   @keydown.enter="handleCreateSpace"
                 >
               </FormField>
             </div>
             <div class="w-36">
-              <FormField label="Theme">
-                <SearchSelect v-model="newSpaceTheme" :options="themeOptions" placeholder="Site default" />
+              <FormField :label="t('pages.spacesPage.form.labelTheme')">
+                <SearchSelect v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault')" />
               </FormField>
             </div>
             <button
@@ -126,20 +128,20 @@ const themeOptions = computed(() => [
               :disabled="!newSpaceName.trim() || creatingSpace"
               @click="handleCreateSpace"
             >
-              Create
+              {{ t('pages.spacesPage.form.create') }}
             </button>
           </div>
         </div>
 
         <!-- Space list -->
         <SectionCard>
-          <EmptyState v-if="spaces.length === 0" compact>No spaces yet.</EmptyState>
+          <EmptyState v-if="spaces.length === 0" compact>{{ t('pages.spacesPage.empty') }}</EmptyState>
           <template v-else>
             <!-- Column headers -->
             <div class="flex items-center gap-3 pb-2 border-b border-admin-border text-[11px] font-semibold text-admin-muted uppercase tracking-wide">
-              <div class="flex-1">Space</div>
-              <div>Theme</div>
-              <div class="w-20 text-right">Categories</div>
+              <div class="flex-1">{{ t('pages.spacesPage.colSpace') }}</div>
+              <div>{{ t('pages.spacesPage.colTheme') }}</div>
+              <div class="w-20 text-right">{{ t('pages.spacesPage.colCategories') }}</div>
             </div>
             <div class="divide-y divide-admin-border">
               <ItemRow v-for="sb in spaces" :key="sb.slug">
@@ -150,11 +152,11 @@ const themeOptions = computed(() => [
                 <SearchSelect
                   :model-value="sb.theme ?? ''"
                   :options="themeOptions"
-                  placeholder="Site default"
+                  :placeholder="t('pages.spacesPage.form.siteDefault')"
                   @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
                 />
                 <div class="w-20 text-right text-xs text-admin-muted">
-                  {{ (spaceCategories[sb.slug]?.length ?? 0) === 1 ? '1 category' : `${spaceCategories[sb.slug]?.length ?? 0} categories` }}
+                  {{ t('pages.spacesPage.categoryCount', { n: spaceCategories[sb.slug]?.length ?? 0 }) }}
                 </div>
               </ItemRow>
             </div>
