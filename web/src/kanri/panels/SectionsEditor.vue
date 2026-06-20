@@ -506,7 +506,11 @@ onMounted(() => {
           </div>
           <div v-if="typeDef(sec.type)?.fields.length || layoutFields.length" class="row-fields">
             <template v-for="f in [...(typeDef(sec.type)?.fields ?? []), ...layoutFields]" :key="f.name">
+              <!-- bg_color is hidden (moving to Style editor, mirrors HomeSectionsPage). -->
+              <template v-if="f.name === 'bg_color'"><!-- hidden --></template>
               <div
+                v-else
+                v-show="f.name !== 'sticky_height' || !!sec['sticky']"
                 class="field"
                 :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' }"
               >
