@@ -1,0 +1,33 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import FieldRenderer from './FieldRenderer.vue'
+import HeroStyleGallery from './HeroStyleGallery.vue'
+
+interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
+
+function mountField(field: FieldDef, value: unknown = '') {
+  return mount(FieldRenderer, { props: { field, value, theme: 'vanilla-base' } })
+}
+
+describe('FieldRenderer', () => {
+  it('select renders friendly option labels', () => {
+    const w = mountField({ name: 'source', label: 'Content', field_type: 'select', options: ['spaces', 'recent'] }, 'spaces')
+    expect(w.html()).toContain('Feature blogs')
+    expect(w.html()).toContain('Recent posts')
+  })
+  it('hero_style renders the gallery', () => {
+    const w = mountField({ name: 'hero_style', label: 'Hero style', field_type: 'hero_style' }, 'focus')
+    expect(w.findComponent(HeroStyleGallery).exists()).toBe(true)
+  })
+  it('boolean renders a toggle and emits on change', async () => {
+    const w = mountField({ name: 'top_bar', label: 'Top bar', field_type: 'boolean' }, false)
+    // Raw checkbox (matches PortalSurface.vue; ToggleSwitch renders a <button> not input[type=checkbox])
+    await w.find('input[type="checkbox"]').setValue(true)
+    expect(w.emitted('update')?.[0]).toEqual([true])
+  })
+  it('select emits the chosen value', async () => {
+    const w = mountField({ name: 'source', label: 'Content', field_type: 'select', options: ['spaces', 'recent'] }, 'spaces')
+    await w.find('select').setValue('recent')
+    expect(w.emitted('update')?.[0]).toEqual(['recent'])
+  })
+})
