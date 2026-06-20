@@ -90,12 +90,23 @@ pub struct Job {
     /// other job kinds omit this field and deserialize cleanly via `#[serde(default)]`.
     #[serde(default)]
     pub blender: Option<BlenderParams>,
+    /// Capability URL to GET the source bytes from (the signed cap carries the
+    /// server-side path + a read scope + expiry; no login required).
     pub download_url: String,
-    /// Ordered list of variant upload URLs this job must produce.
-    /// Video jobs with av1=true carry two entries (`mp4` + `av1`); all other
-    /// jobs carry exactly one. The format slug is the last path segment
-    /// (e.g. `"mp4"`, `"av1"`, `"avif"`, `"jxl"`, `"png"`).
-    pub variants: Vec<String>,
+    /// Ordered outputs this job must produce. Video jobs with av1=true carry two
+    /// entries (`mp4` + `av1`); all other jobs carry exactly one.
+    pub outputs: Vec<JobOutput>,
+}
+
+/// One output slot of a job: the format to produce and the capability URL to
+/// PUT it to. The format is explicit (the cap URL does not encode it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JobOutput {
+    /// Format slug: `"mp4"` | `"av1"` | `"avif"` | `"jxl"` | `"png"` | `"jpeg"`.
+    pub format: String,
+    /// Capability URL to PUT the produced variant to (the server-side path is
+    /// baked into the signed cap, so the worker cannot redirect the write).
+    pub url: String,
 }
 
 /// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
@@ -259,8 +270,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
         // A video Job carries Some(params); an image Job carries None.
         let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
-            video: Some(p), blender: None, download_url: "/v1/baitai/jobs/1/source".into(),
-            variants: vec!["/v1/baitai/jobs/1/variant/mp4".into()] };
+            video: Some(p), blender: None, download_url: "/media-cap/readcap".into(),
+            outputs: vec![JobOutput { format: "mp4".into(), url: "/media-cap/writecap".into() }] };
         assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
     }
 
@@ -314,15 +325,16 @@ mod tests {
             quality: 80,
             video: None,
             blender: None,
-            download_url: "/v1/baitai/jobs/7/source".into(),
-            variants: vec!["/v1/baitai/jobs/7/variant/avif".into()],
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![JobOutput { format: "avif".into(), url: "/media-cap/writecap".into() }],
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
         assert_eq!(v["media_filename"], "blog/photo.png");
-        // variants must serialize as an array
-        assert!(v["variants"].is_array(), "variants must be a JSON array");
-        assert_eq!(v["variants"][0], "/v1/baitai/jobs/7/variant/avif");
+        // outputs must serialize as an array of {format, url}
+        assert!(v["outputs"].is_array(), "outputs must be a JSON array");
+        assert_eq!(v["outputs"][0]["format"], "avif");
+        assert_eq!(v["outputs"][0]["url"], "/media-cap/writecap");
         let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
     }
@@ -338,18 +350,18 @@ mod tests {
             quality: 0,
             video: Some(vp),
             blender: None,
-            download_url: "/v1/baitai/jobs/42/source".into(),
-            variants: vec![
-                "/v1/baitai/jobs/42/variant/mp4".into(),
-                "/v1/baitai/jobs/42/variant/av1".into(),
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![
+                JobOutput { format: "mp4".into(), url: "/media-cap/cap-mp4".into() },
+                JobOutput { format: "av1".into(), url: "/media-cap/cap-av1".into() },
             ],
         };
         let json = serde_json::to_string(&job).unwrap();
         let back: Job = serde_json::from_str(&json).unwrap();
         assert_eq!(back, job);
-        assert_eq!(back.variants.len(), 2, "dual-encode job must carry two variant URLs");
-        assert!(back.variants[0].ends_with("/variant/mp4"));
-        assert!(back.variants[1].ends_with("/variant/av1"));
+        assert_eq!(back.outputs.len(), 2, "dual-encode job must carry two outputs");
+        assert_eq!(back.outputs[0].format, "mp4");
+        assert_eq!(back.outputs[1].format, "av1");
     }
 
     #[test]

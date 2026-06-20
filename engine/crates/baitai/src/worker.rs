@@ -254,16 +254,18 @@ impl Client {
     }
 
     fn download(&self, job: &Job) -> Result<Vec<u8>> {
+        // No auth header: `download_url` is a capability URL — the signed cap is
+        // the authorization. The byte plane is deliberately separate from the
+        // job plane (and points at the media host, not necessarily baitai).
         let mut resp = ureq::get(&join(&self.base, &job.download_url))
-            .header("authorization", &self.auth)
             .call()
             .context("download original failed")?;
         resp.body_mut().read_to_vec().context("read original bytes")
     }
 
     fn upload_variant(&self, variant_url: &str, bytes: &[u8]) -> Result<()> {
+        // No auth header: `variant_url` is a capability URL (cap is the auth).
         ureq::put(&join(&self.base, variant_url))
-            .header("authorization", &self.auth)
             .header("content-type", "application/octet-stream")
             .send(bytes)
             .context("upload variant failed")?;
@@ -312,11 +314,10 @@ fn process_one(client: &Client, job: &Job) {
 
         // ── encode + upload each variant ──────────────────────────────
         // Progress is spread from 25 → 90 across all N variants.
-        let n = job.variants.len().max(1);
-        for (i, variant_url) in job.variants.iter().enumerate() {
-            // Extract the format slug from the last path segment of the URL.
-            // e.g. "/v1/baitai/jobs/1/variant/av1" → "av1"
-            let fmt = variant_url.rsplit('/').next().unwrap_or("unknown");
+        let n = job.outputs.len().max(1);
+        for (i, output) in job.outputs.iter().enumerate() {
+            // The format is explicit; the URL is a capability the server minted.
+            let fmt = output.format.as_str();
 
             match produce(job, &source, fmt)? {
                 EncodeOutcome::Produced(variant_bytes) => {
@@ -327,7 +328,7 @@ fn process_one(client: &Client, job: &Job) {
                     );
                     let _ = client.progress(job, pct);
 
-                    client.upload_variant(variant_url, &variant_bytes).map_err(|e| {
+                    client.upload_variant(&output.url, &variant_bytes).map_err(|e| {
                         let _ = client.fail(job, FailRequest {
                             error: format!("{e:#} (variant: {fmt})"),
                             stage: Some("upload".into()),
@@ -345,7 +346,7 @@ fn process_one(client: &Client, job: &Job) {
                 EncodeOutcome::Failed { stage, exit_code, summary, log } => {
                     // Any variant failure aborts the job entirely.
                     return client.fail(job, FailRequest {
-                        error: if job.variants.len() > 1 {
+                        error: if job.outputs.len() > 1 {
                             format!("{summary} (variant: {fmt})")
                         } else {
                             summary
@@ -438,8 +439,11 @@ mod tests {
             quality: 80,
             video: None,
             blender: None,
-            download_url: "/v1/baitai/jobs/1/source".into(),
-            variants: vec![format!("/v1/baitai/jobs/1/variant/{}", variant_slug)],
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![baitai_types::JobOutput {
+                format: variant_slug.into(),
+                url: "/media-cap/writecap".into(),
+            }],
         }
     }
 
