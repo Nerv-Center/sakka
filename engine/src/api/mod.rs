@@ -128,6 +128,7 @@ pub mod media;
 pub mod media_config;
 pub mod baitai_handler;
 pub mod baitai_admin_handler;
+pub mod baitai_control_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -880,6 +881,7 @@ pub fn router(state: ApiState) -> Router {
     public
         .merge(protected)
         .merge(baitai_handler::baitai_routes(state.clone()))
+        .merge(baitai_control_handler::baitai_control_routes(state.clone()))
         // Unknown paths and wrong-method requests both return the same 401 as
         // missing-token requests on protected routes. Without this, an attacker
         // can probe `/api/admin/foo` (returns 401 from the auth middleware on
