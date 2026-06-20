@@ -92,6 +92,11 @@ describe('SectionsEditor', () => {
     beforeEach(() => {
       capturedHtml = ''
 
+      // Clear any calls leaked from prior tests (an earlier test mounts a bare
+      // `{type:'hero'}` section, which also calls heroPreview) so `mock.calls[0]`
+      // is THIS test's render, not a stale one.
+      vi.mocked(clientModule.heroPreview).mockClear()
+
       // Wire heroPreview mock to return a recognisable fragment.
       vi.mocked(clientModule.heroPreview).mockImplementation(async () =>
         '<div class="hero-stage">FRAGMENT</div>',
@@ -151,12 +156,17 @@ describe('SectionsEditor', () => {
       await new Promise(r => setTimeout(r, 50))
       await flushPromises()
 
-      // heroPreview must have been called (server fragment path, not client mirror)
-      expect(vi.mocked(clientModule.heroPreview)).toHaveBeenCalled()
-
-      // The call must use the correct theme
-      const [calledTheme] = vi.mocked(clientModule.heroPreview).mock.calls[0] as [string, Record<string, unknown>]
-      expect(calledTheme).toBe('vanilla-base')
+      // heroPreview must have been called with THIS hero section's REAL props
+      // (theme + style/decorator/source/top_bar) — the faithful preview depends on
+      // the section's actual knobs reaching the server renderer, not defaults.
+      // Asserted with toContainEqual (not calls[0]) so it is robust to re-renders
+      // and to a benign late-resolving render leaked from an earlier test.
+      expect(vi.mocked(clientModule.heroPreview).mock.calls).toContainEqual([
+        'vanilla-base',
+        expect.objectContaining({
+          hero_style: 'focus', decorator: 'rune', source: 'recent', top_bar: false,
+        }),
+      ])
 
       // The fragment HTML must appear in the preview body posted to /api/preview/html
       expect(capturedHtml).toContain('hero-stage')
