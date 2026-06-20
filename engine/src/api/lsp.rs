@@ -473,8 +473,10 @@ fn parse_content_length(header: &[u8]) -> Option<usize> {
 // Pure proxy helpers — URI containment + initialize rewrite (Task 4)
 // ---------------------------------------------------------------------------
 
-/// Convert a `file://` URI to a filesystem path, handling percent-encoding and
-/// the Windows `file:///C:/...` form. Returns `None` for non-file URIs.
+/// Convert a `file://` URI to a filesystem path, handling percent-encoding,
+/// the Windows `file:///C:/...` (drive-absolute) form and the Unix
+/// `file:///home/...` (root-absolute) form. Returns `None` for a non-`file`
+/// scheme or a non-empty authority (`file://host/...`).
 fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     // Only a local `file:///…` URI is allowed: after `file://` the path must
@@ -482,8 +484,19 @@ fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     // has no leading slash here, so reject it rather than treat it as a path.
     let path_part = rest.strip_prefix('/')?;
     let decoded = percent_decode(path_part);
-    // On Windows a leading "C:/..." is correct after stripping the first slash.
-    Some(PathBuf::from(decoded))
+    #[cfg(windows)]
+    {
+        // `file:///C:/x` → `decoded` is "C:/x", already drive-absolute.
+        Some(PathBuf::from(decoded))
+    }
+    #[cfg(not(windows))]
+    {
+        // `file:///home/x` → `decoded` is "home/x"; restore the leading slash
+        // that belongs to the absolute path. Without this the path is relative
+        // and `uri_within_root`'s `starts_with(root)` would always be false,
+        // dropping the author's own document. Inverse of `path_to_file_uri`.
+        Some(PathBuf::from(format!("/{}", decoded)))
+    }
 }
 
 /// Decode `%XX` sequences in a URI path component. Non-UTF-8 bytes are
@@ -687,6 +700,16 @@ mod tests {
         assert!(file_uri_to_path("file:///legit/content/alpha/post.typ").is_some());
         // non-file scheme rejected.
         assert!(file_uri_to_path("untitled:Untitled-1").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_uri_to_path_restores_the_absolute_unix_path() {
+        // file:///abs/... must map back to the absolute "/abs/..." path, not a
+        // relative one — else uri_within_root's starts_with(root) is always
+        // false and the author's own didOpen gets dropped (Linux LSP breakage).
+        let p = file_uri_to_path("file:///home/user/site/content/alpha/post.typ").unwrap();
+        assert_eq!(p, std::path::PathBuf::from("/home/user/site/content/alpha/post.typ"));
     }
 
     #[test]
