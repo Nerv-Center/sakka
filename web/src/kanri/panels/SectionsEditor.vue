@@ -223,8 +223,12 @@ async function ensureHeroFragments() {
   const heros = props.modelValue.filter(s => s.type === 'hero')
   await Promise.all(heros.map(async sec => {
     const key = JSON.stringify(heroProps(sec))
-    if (heroFragments.value[key] === undefined) {
-      heroFragments.value[key] = await heroPreview(props.theme, heroProps(sec))
+    // (Re)fetch when uncached OR a prior fetch failed (empty). Only a non-empty
+    // result is cached, so a transient backend hiccup self-heals on the next
+    // render instead of sticking as a blank hero.
+    if (!heroFragments.value[key]) {
+      const html = await heroPreview(props.theme, heroProps(sec))
+      if (html) heroFragments.value[key] = html
     }
   }))
 }
@@ -383,7 +387,7 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
       // Drain the pool so subsequent sections see the correct offset,
       // but use the server-rendered fragment rather than the drained items.
       pool.splice(0, d === null ? pool.length : d)
-      return heroFragments.value[JSON.stringify(heroProps(sec))] ?? '<div class="hero-stage"></div>'
+      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
     }
     const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
     return renderPostsSection(sec, take)
@@ -392,7 +396,7 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   switch (sec.type) {
     case 'hero':
       // Server-rendered fragment; placeholder shown until ensureHeroFragments resolves.
-      return heroFragments.value[JSON.stringify(heroProps(sec))] ?? '<div class="hero-stage"></div>'
+      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
     case 'recent_posts': return renderRecentPosts(sec)
     case 'spaces': return renderSpaces(sec)
     case 'featured_posts': return renderFeaturedPosts(sec)
