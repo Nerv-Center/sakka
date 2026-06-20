@@ -33,6 +33,19 @@ const MAX_VARIANT_BYTES: usize = 55 * 1024 * 1024;
 /// Prevents a misbehaving worker from writing unbounded text to the DB.
 const MAX_ERROR_MSG_CHARS: usize = 2000;
 
+/// Per-API-key rate limit for the baitai worker plane. Baitai limits by the
+/// token id (its API key) and is blind to who holds it — like an AI API. The
+/// burst is generous enough for a small worker fleet sharing one key and polling
+/// steadily; a tight-loop abuser settles to the refill rate. These consts live
+/// here (not in serve.rs) so baitai's tuning travels with baitai when it
+/// extracts into its own service.
+pub(crate) const BAITAI_API_BURST: u32 = 30;
+pub(crate) const BAITAI_API_REFILL_PER_SEC: f64 = 5.0;
+/// Seconds advertised in `Retry-After` on a 429 — roughly the time to regenerate
+/// one token at the refill rate above. Lets any client back off correctly
+/// instead of hammering a closed door.
+const BAITAI_RETRY_AFTER_SECS: u64 = 1;
+
 /// Identifies the authenticated baitai worker (the api_tokens.id), injected by
 /// `baitai_auth_middleware`. Used as `claimed_by`.
 #[derive(Clone, Copy)]
@@ -42,6 +55,22 @@ fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         serde_json::json!({ "error": "invalid or missing baitai token" }).to_string(),
+    )
+        .into_response()
+}
+
+/// `429 Too Many Requests` with a `Retry-After` header and a JSON body. The
+/// header is the ergonomic half of the rate limit: a client (any client, not
+/// just Sakka) reads it and backs off the right amount instead of hammering.
+fn too_many_requests(retry_after_secs: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+        serde_json::json!({
+            "error": "baitai API rate limit exceeded for this token",
+            "retry_after_secs": retry_after_secs,
+        })
+        .to_string(),
     )
         .into_response()
 }
@@ -59,8 +88,16 @@ async fn baitai_auth_middleware(
     let hash = super::auth::sha256_hex(token);
     match sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await {
         Ok(Some(tok)) if tok.scope == "baitai" => {
-            let pool = state.pool.clone();
             let tid = tok.id;
+            // Per-API-key rate limit across the ENTIRE worker plane. Baitai limits
+            // by the token (its API key) and is blind to who holds it — like an AI
+            // API. Checked here, in the shared auth middleware, so every route
+            // (claim, source, variant, progress, fail) is covered in one place.
+            // Over budget → 429 + Retry-After so the worker backs off cleanly.
+            if !state.baitai_api_limiter.check(tid) {
+                return too_many_requests(BAITAI_RETRY_AFTER_SECS);
+            }
+            let pool = state.pool.clone();
             tokio::spawn(async move {
                 let _ = sakka_db::api_tokens::touch_last_used(&pool, tid).await;
             });
@@ -435,6 +472,75 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "user token must not reach baitai routes");
+    }
+
+    #[tokio::test]
+    async fn worker_plane_is_rate_limited_per_api_key() {
+        // Baitai limits by API key (the token id), like an AI API. Prove: a key's
+        // worker-plane calls pass up to the burst, then 429 with a Retry-After
+        // header, and a DIFFERENT key has its own independent budget.
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        // Deterministic bucket: burst 3, NO refill, so the 4th call on a key is
+        // always throttled regardless of wall-clock timing during the test.
+        st.baitai_api_limiter = sakka_security::rate_limit::TokenBucket::new(3, 0.0);
+        let state = Arc::new(st);
+
+        // Two baitai-scoped tokens = two API keys (same owner is irrelevant —
+        // baitai is blind to the holder; the key is the unit).
+        let h = crate::api::auth_core::hash_password("password12345").unwrap();
+        let uid = sakka_db::users::create(&pool, "enc", &h, sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        sakka_db::api_tokens::create(&pool, uid, "k1", &crate::api::auth::sha256_hex("key-one"), "baitai", None)
+            .await
+            .unwrap();
+        sakka_db::api_tokens::create(&pool, uid, "k2", &crate::api::auth::sha256_hex("key-two"), "baitai", None)
+            .await
+            .unwrap();
+
+        let app = crate::api::router(state);
+        let poll = |bearer: &str| {
+            let app = app.clone();
+            let auth = format!("Bearer {bearer}");
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .uri("/v1/baitai/jobs/next")
+                        .header("authorization", auth)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        // key-one: 3 polls within the burst succeed (empty queue → 200, job:null).
+        for i in 0..3 {
+            let res = poll("key-one").await;
+            assert_eq!(res.status(), StatusCode::OK, "poll {i} within burst should pass");
+        }
+        // 4th poll on the same key is throttled, with a Retry-After header.
+        let res = poll("key-one").await;
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-budget key is throttled"
+        );
+        assert!(
+            res.headers().get(axum::http::header::RETRY_AFTER).is_some(),
+            "429 must advertise Retry-After so the worker backs off"
+        );
+
+        // key-two has its own bucket — unaffected by key-one exhausting its budget.
+        let res = poll("key-two").await;
+        assert_eq!(
+            res.status(),
+            StatusCode::OK,
+            "a different API key has an independent budget"
+        );
     }
 
     #[tokio::test]

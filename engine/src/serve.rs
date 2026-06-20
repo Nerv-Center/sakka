@@ -216,6 +216,11 @@ pub struct AppState {
     /// Per-user token bucket for the preview compiler — one author may
     /// flurry-edit but cannot monopolise the shared compile budget.
     pub preview_rate_limiter: TokenBucket<i64>,
+    /// Per-API-key rate limit for the baitai worker plane, keyed by the token id.
+    /// Baitai limits by API key, blind to which user/space holds it (see
+    /// `api::baitai_handler` for the tuning) — keeps baitai a standalone service,
+    /// not a Sakka appendage.
+    pub baitai_api_limiter: TokenBucket<i64>,
     /// Short-lived single-use tickets for LSP WebSocket auth.
     ///
     /// Storing the raw session token in the WebSocket URL is unsafe (it appears
@@ -352,6 +357,10 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
+        baitai_api_limiter: TokenBucket::new(
+            crate::api::baitai_handler::BAITAI_API_BURST,
+            crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
+        ),
         lsp_tickets: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         webauthn,
         webauthn_reg_states: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
@@ -833,6 +842,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
+            baitai_api_limiter: TokenBucket::new(
+                crate::api::baitai_handler::BAITAI_API_BURST,
+                crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
+            ),
             lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn,
             webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
