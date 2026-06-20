@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getSettings, updateSettings } from '@/api/client'
 import type { MediaConfigResponse, BackendConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -13,6 +14,8 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+
+const { t } = useI18n()
 
 const config = ref<MediaConfigResponse | null>(null)
 const error = ref('')
@@ -113,8 +116,8 @@ async function loadConfig() {
 const { loading } = usePageLoad(loadConfig, error)
 
 const backendTypeOptions = computed(() => [
-  { name: 'Local filesystem', slug: 'local' },
-  ...(config.value?.s3_available ? [{ name: 'S3-compatible storage', slug: 's3' }] : []),
+  { name: t('settings.mediaSettings.backends.typeLocal'), slug: 'local' },
+  ...(config.value?.s3_available ? [{ name: t('settings.mediaSettings.backends.typeS3'), slug: 's3' }] : []),
 ])
 
 async function saveBackend(name: string) {
@@ -155,7 +158,7 @@ async function saveBackend(name: string) {
 }
 
 async function removeBackend(name: string) {
-  if (!confirm(`Remove backend "${name}"? Files stored on this backend will become inaccessible.`)) return
+  if (!confirm(t('settings.mediaSettings.backends.removeConfirm', { name }))) return
   saving.value = true
   try {
     config.value = await deleteBackendConfig({ name })
@@ -255,24 +258,23 @@ async function runMigration() {
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading media settings..." />
+  <LoadingPlaceholder v-if="loading" :text="t('settings.mediaSettings.loadingSettings')" />
 
   <template v-else-if="config">
     <div class="max-w-xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Image Conversion -->
-      <SectionCard title="Image Conversion">
+      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Uploaded JPEG and PNG images are automatically converted to modern formats.
-          Browsers receive the best format they support via content negotiation.
+          {{ t('settings.mediaSettings.imageConversion.hint') }}
         </p>
 
         <div class="space-y-4">
           <div class="flex items-center justify-between">
             <div>
               <div class="text-sm text-admin-fg">WebP</div>
-              <div class="text-xs text-admin-muted">Universal support (97%+). Good all-rounder.</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.webpHint') }}</div>
             </div>
             <ToggleSwitch v-model="convertWebp" />
           </div>
@@ -280,7 +282,7 @@ async function runMigration() {
           <div class="flex items-center justify-between">
             <div>
               <div class="text-sm text-admin-fg">AVIF</div>
-              <div class="text-xs text-admin-muted">Best compression for photos. Requires <span class="font-mono">avifenc</span> CLI.</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.avifHint') }}</div>
             </div>
             <ToggleSwitch v-model="convertAvif" />
           </div>
@@ -288,63 +290,63 @@ async function runMigration() {
           <div class="flex items-center justify-between">
             <div>
               <div class="text-sm text-admin-fg">JPEG XL</div>
-              <div class="text-xs text-admin-muted">No browser support. Future-proofing only.</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.jxlHint') }}</div>
             </div>
             <ToggleSwitch v-model="convertJxl" />
           </div>
 
-          <FormField label="Quality" :hint="`${convertQuality}% — higher = larger files, better quality`">
+          <FormField :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
             <RangeSlider v-model="convertQuality" :min="50" :max="100" :step="5" />
           </FormField>
         </div>
       </SectionCard>
 
       <!-- Video -->
-      <SectionCard title="Video Processing">
+      <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Generate poster thumbnails for uploaded videos. Requires <span class="font-mono">ffmpeg</span> on the server.
+          {{ t('settings.mediaSettings.videoProcessing.hint') }}
         </p>
         <div class="flex items-center justify-between">
           <div>
-            <div class="text-sm text-admin-fg">Video thumbnails</div>
-            <div class="text-xs text-admin-muted">Extract a frame at 1 second as JPEG poster image.</div>
+            <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoProcessing.thumbnailsLabel') }}</div>
+            <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoProcessing.thumbnailsHint') }}</div>
           </div>
           <ToggleSwitch v-model="videoThumbnails" />
         </div>
       </SectionCard>
 
       <!-- Video Transcoding -->
-      <SectionCard title="Video Transcoding">
+      <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Settings for baitai worker video transcoding jobs. Requires <span class="font-mono">ffmpeg</span> on the worker.
+          {{ t('settings.mediaSettings.videoTranscoding.hint') }}
         </p>
 
         <div class="space-y-4">
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-admin-fg">Normalize audio</div>
-              <div class="text-xs text-admin-muted">Apply loudness normalization (EBU R128) to transcoded video.</div>
+              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.normalizeLabel') }}</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.normalizeHint') }}</div>
             </div>
             <ToggleSwitch v-model="videoNormalize" />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-admin-fg">Optimize for streaming</div>
-              <div class="text-xs text-admin-muted">Move moov atom to start of file for fast web playback.</div>
+              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.optimizeLabel') }}</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.optimizeHint') }}</div>
             </div>
             <ToggleSwitch v-model="videoOptimize" />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-admin-fg">AV1 codec (advanced)</div>
-              <div class="text-xs text-admin-muted">Use SVT-AV1 instead of H.264. Better compression, slower encoding.</div>
+              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.av1Label') }}</div>
+              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.av1Hint') }}</div>
             </div>
             <ToggleSwitch v-model="videoAv1" />
           </div>
 
-          <FormField label="Quality (CRF)" :hint="`CRF ${videoCrf} — lower = better quality, larger file`">
+          <FormField :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
             <RangeSlider
               v-model="videoCrf"
               :min="0"
@@ -355,7 +357,7 @@ async function runMigration() {
             />
           </FormField>
 
-          <FormField label="Max height (px)" hint="Downscale to this height at most. 0 = no downscale.">
+          <FormField :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
             <input
               v-model.number="videoMaxHeight"
               type="number"
@@ -382,59 +384,59 @@ async function runMigration() {
             v-if="b.name === config.default_backend"
             class="text-[10px] px-1.5 py-0.5 rounded bg-admin-accent-soft text-admin-accent uppercase tracking-wide"
           >
-            default
+            {{ t('settings.mediaSettings.backends.defaultLabel') }}
           </span>
         </template>
 
         <div class="space-y-3.5">
-          <FormField label="Type">
+          <FormField :label="t('settings.mediaSettings.backends.typeLabel')">
             <SearchSelect
               v-model="editing[b.name]!.type"
               :options="backendTypeOptions"
-              placeholder="Select type..."
+              :placeholder="t('settings.mediaSettings.backends.selectType')"
             />
           </FormField>
 
           <template v-if="editing[b.name]!.type === 's3'">
-            <FormField label="Endpoint" hint="S3-compatible endpoint URL">
+            <FormField :label="t('settings.mediaSettings.backends.endpointLabel')" :hint="t('settings.mediaSettings.backends.endpointHint')">
               <input
                 v-model="editing[b.name]!.endpoint"
                 type="text"
-                placeholder="https://s3.amazonaws.com"
+                :placeholder="t('settings.mediaSettings.backends.endpointPlaceholder')"
                 class="input-base font-mono"
               >
             </FormField>
 
-            <FormField label="Bucket">
+            <FormField :label="t('settings.mediaSettings.backends.bucketLabel')">
               <input
                 v-model="editing[b.name]!.bucket"
                 type="text"
-                placeholder="my-media"
+                :placeholder="t('settings.mediaSettings.backends.bucketPlaceholder')"
                 class="input-base font-mono"
               >
             </FormField>
 
-            <FormField label="Region" hint="Leave empty for us-east-1">
+            <FormField :label="t('settings.mediaSettings.backends.regionLabel')" :hint="t('settings.mediaSettings.backends.regionHint')">
               <input
                 v-model="editing[b.name]!.region"
                 type="text"
-                placeholder="us-east-1"
+                :placeholder="t('settings.mediaSettings.backends.regionPlaceholder')"
                 class="input-base font-mono"
               >
             </FormField>
 
-            <FormField label="Public URL" hint="Base URL for accessing files (e.g. CDN URL)">
+            <FormField :label="t('settings.mediaSettings.backends.publicUrlLabel')" :hint="t('settings.mediaSettings.backends.publicUrlHint')">
               <input
                 v-model="editing[b.name]!.publicUrl"
                 type="text"
-                placeholder="https://cdn.example.com"
+                :placeholder="t('settings.mediaSettings.backends.publicUrlPlaceholder')"
                 class="input-base font-mono"
               >
             </FormField>
 
             <FormField
-              label="Access Key"
-              :hint="b.has_access_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
+              :label="t('settings.mediaSettings.backends.accessKeyLabel')"
+              :hint="b.has_access_key ? t('settings.mediaSettings.backends.keyReplaceHint') : undefined"
             >
               <input
                 v-model="editing[b.name]!.accessKey"
@@ -445,8 +447,8 @@ async function runMigration() {
             </FormField>
 
             <FormField
-              label="Secret Key"
-              :hint="b.has_secret_key ? 'A key is already saved. Enter a new one to replace it.' : undefined"
+              :label="t('settings.mediaSettings.backends.secretKeyLabel')"
+              :hint="b.has_secret_key ? t('settings.mediaSettings.backends.keyReplaceHint') : undefined"
             >
               <input
                 v-model="editing[b.name]!.secretKey"
@@ -463,8 +465,8 @@ async function runMigration() {
                 class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >
               <div>
-                <span class="text-sm text-admin-fg">Path-style access</span>
-                <p class="text-xs text-admin-muted mt-0.5">Required for MinIO and some S3-compatible providers</p>
+                <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.backends.pathStyleLabel') }}</span>
+                <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.backends.pathStyleHint') }}</p>
               </div>
             </label>
           </template>
@@ -475,7 +477,7 @@ async function runMigration() {
               :disabled="saving"
               @click="saveBackend(b.name)"
             >
-              Save
+              {{ t('settings.mediaSettings.backends.save') }}
             </button>
             <button
               v-if="config.backends.length > 1"
@@ -483,7 +485,7 @@ async function runMigration() {
               :disabled="saving"
               @click="removeBackend(b.name)"
             >
-              Remove
+              {{ t('settings.mediaSettings.backends.remove') }}
             </button>
           </div>
         </div>
@@ -495,52 +497,52 @@ async function runMigration() {
           class="text-xs text-admin-accent hover:text-admin-accent"
           @click="showNewForm = true"
         >
-          + Add backend
+          {{ t('settings.mediaSettings.backends.addBackend') }}
         </button>
       </div>
-      <SectionCard v-else title="New Backend">
+      <SectionCard v-else :title="t('settings.mediaSettings.backends.newBackendTitle')">
         <div class="space-y-3.5">
-          <FormField label="Name" hint="Alphanumeric, hyphens, underscores (e.g. wasabi, archive)">
+          <FormField :label="t('settings.mediaSettings.backends.nameLabel')" :hint="t('settings.mediaSettings.backends.nameHint')">
             <input
               v-model="newName"
               type="text"
-              placeholder="wasabi"
+              :placeholder="t('settings.mediaSettings.backends.namePlaceholder')"
               class="input-base font-mono"
             >
           </FormField>
-          <FormField label="Type">
-            <SearchSelect v-model="newType" :options="backendTypeOptions" placeholder="Select type..." />
+          <FormField :label="t('settings.mediaSettings.backends.typeLabel')">
+            <SearchSelect v-model="newType" :options="backendTypeOptions" :placeholder="t('settings.mediaSettings.backends.selectType')" />
           </FormField>
           <div class="flex gap-2 pt-1">
             <button class="btn-primary text-xs" :disabled="saving || !newName.trim()" @click="addBackend">
-              Add
+              {{ t('settings.mediaSettings.backends.add') }}
             </button>
             <button class="text-xs text-admin-muted hover:text-admin-muted" @click="showNewForm = false">
-              Cancel
+              {{ t('settings.mediaSettings.backends.cancel') }}
             </button>
           </div>
         </div>
       </SectionCard>
 
       <!-- Migration -->
-      <SectionCard v-if="hasMultipleBackends" title="Migrate Files">
+      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
-          Copy all files from one backend to another. Useful when switching storage providers.
+          {{ t('settings.mediaSettings.migration.hint') }}
         </p>
 
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField label="From">
-                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" placeholder="Source backend" />
+              <FormField :label="t('settings.mediaSettings.migration.fromLabel')">
+                <SearchSelect v-model="migrateSource" :options="migrateBackendOptions" :placeholder="t('settings.mediaSettings.migration.sourcePlaceholder')" />
               </FormField>
             </div>
             <div class="flex items-center pt-5 text-admin-muted">
               <div class="i-carbon-arrow-right text-lg" />
             </div>
             <div class="flex-1">
-              <FormField label="To">
-                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" placeholder="Destination backend" />
+              <FormField :label="t('settings.mediaSettings.migration.toLabel')">
+                <SearchSelect v-model="migrateDest" :options="migrateBackendOptions" :placeholder="t('settings.mediaSettings.migration.destPlaceholder')" />
               </FormField>
             </div>
           </div>
@@ -552,8 +554,8 @@ async function runMigration() {
               class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
             >
             <div>
-              <span class="text-sm text-admin-fg">Delete from source after transfer</span>
-              <p class="text-xs text-admin-muted mt-0.5">Remove files from the source backend once copied successfully.</p>
+              <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
+              <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.migration.deleteSourceHint') }}</p>
             </div>
           </label>
 
@@ -563,33 +565,33 @@ async function runMigration() {
               :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
               @click="runDryRun"
             >
-              Preview
+              {{ t('settings.mediaSettings.migration.preview') }}
             </button>
             <button
               class="btn-primary text-xs"
               :disabled="migrating || !migrateSource || !migrateDest || migrateSource === migrateDest"
               @click="runMigration"
             >
-              {{ migrating ? 'Migrating...' : 'Migrate' }}
+              {{ migrating ? t('settings.mediaSettings.migration.migrating') : t('settings.mediaSettings.migration.migrate') }}
             </button>
             <span v-if="migrateSource === migrateDest && migrateSource" class="text-xs text-orange-400">
-              Source and destination must be different
+              {{ t('settings.mediaSettings.migration.sameSrcDest') }}
             </span>
           </div>
 
           <div v-if="dryRunResult" class="text-sm bg-admin-accent-soft border border-admin-accent rounded-lg p-3">
-            <strong>{{ dryRunResult.migrated }}</strong> files would be migrated
+            <strong>{{ dryRunResult.migrated }}</strong> {{ t('settings.mediaSettings.migration.dryRunResult') }}
             <span v-if="dryRunResult.total_bytes">
-              ({{ formatBytes(dryRunResult.total_bytes) }} total)
+              ({{ formatBytes(dryRunResult.total_bytes) }} {{ t('settings.mediaSettings.migration.total') }})
             </span>
           </div>
 
           <!-- Result -->
           <div v-if="migrateResult" class="rounded-lg p-3 text-sm" :class="migrateResult.failed.length ? 'bg-amber-50 border border-amber-200' : 'bg-green-50 border border-green-200'">
             <p :class="migrateResult.failed.length ? 'text-amber-800' : 'text-green-800'">
-              {{ migrateResult.migrated }} file{{ migrateResult.migrated === 1 ? '' : 's' }} migrated
+              {{ migrateResult.migrated }} {{ migrateResult.migrated === 1 ? t('settings.mediaSettings.migration.file') : t('settings.mediaSettings.migration.files') }} {{ t('settings.mediaSettings.migration.migrated') }}
               <template v-if="migrateResult.failed.length">
-                · {{ migrateResult.failed.length }} failed
+                · {{ migrateResult.failed.length }} {{ t('settings.mediaSettings.migration.failed') }}
               </template>
             </p>
             <ul v-if="migrateResult.failed.length" class="mt-2 space-y-1">
@@ -602,7 +604,7 @@ async function runMigration() {
       </SectionCard>
 
       <p class="text-[10px] text-admin-muted">
-        Changes to storage backends require a server restart to take effect.
+        {{ t('settings.mediaSettings.backends.restartNote') }}
       </p>
     </div>
   </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
 import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '@/api/client'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -9,6 +10,8 @@ import type { HoneypotEntry } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
+
+const { t } = useI18n()
 
 // ── Tier definitions ──
 
@@ -22,58 +25,58 @@ interface TierDef {
   details: { label: string; value: string; cls: string }[]
 }
 
-const PRESET_TIERS: Record<Exclude<TierName, 'custom'>, TierDef> = {
+const PRESET_TIERS = computed<Record<Exclude<TierName, 'custom'>, TierDef>>(() => ({
   open: {
-    label: 'Open',
-    desc: 'All crawlers welcome. No restrictions on indexing or scraping.',
-    badge: 'Unrestricted',
+    label: t('settings.botProtectionSettings.tiers.open.label'),
+    desc: t('settings.botProtectionSettings.tiers.open.desc'),
+    badge: t('settings.botProtectionSettings.tiers.open.badge'),
     badgeClass: 'bg-emerald-50 text-emerald-600',
     details: [
-      { label: 'Search engines', value: 'Allowed', cls: 'text-emerald-600' },
-      { label: 'AI scrapers', value: 'Allowed', cls: 'text-emerald-600' },
-      { label: 'robots.txt', value: 'Allow all', cls: 'text-admin-fg' },
-      { label: 'X-Robots-Tag', value: 'None', cls: 'text-admin-muted' },
+      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
+      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
+      { label: t('settings.botProtectionSettings.details.robotsTxt'), value: t('settings.botProtectionSettings.details.allowAll'), cls: 'text-admin-fg' },
+      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.none'), cls: 'text-admin-muted' },
     ],
   },
   standard: {
-    label: 'Standard',
-    desc: 'Search engines can index your site. AI scrapers are politely blocked via robots.txt and headers.',
-    badge: 'Recommended',
+    label: t('settings.botProtectionSettings.tiers.standard.label'),
+    desc: t('settings.botProtectionSettings.tiers.standard.desc'),
+    badge: t('settings.botProtectionSettings.tiers.standard.badge'),
     badgeClass: 'bg-amber-50 text-amber-600',
     details: [
-      { label: 'Search engines', value: 'Allowed', cls: 'text-emerald-600' },
-      { label: 'AI scrapers', value: 'Blocked (robots.txt)', cls: 'text-red-500' },
-      { label: 'robots.txt', value: 'Disallow 28 known AI bots', cls: 'text-admin-fg' },
-      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-admin-fg' },
+      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
+      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.blockedRobots'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.robotsTxt'), value: t('settings.botProtectionSettings.details.disallow28'), cls: 'text-admin-fg' },
+      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.noaiNoimageai'), cls: 'text-admin-fg' },
     ],
   },
   restrictive: {
-    label: 'Restrictive',
-    desc: 'Search engines allowed with crawl-delay. AI scrapers actively rejected. Honeypot trap enabled.',
-    badge: 'Aggressive',
+    label: t('settings.botProtectionSettings.tiers.restrictive.label'),
+    desc: t('settings.botProtectionSettings.tiers.restrictive.desc'),
+    badge: t('settings.botProtectionSettings.tiers.restrictive.badge'),
     badgeClass: 'bg-orange-50 text-orange-600',
     details: [
-      { label: 'Search engines', value: 'Allowed (rate-limited)', cls: 'text-emerald-600' },
-      { label: 'AI scrapers', value: '403 Forbidden', cls: 'text-red-500' },
-      { label: 'Honeypot trap', value: 'Active \u2014 auto-bans bad IPs', cls: 'text-red-500' },
-      { label: 'X-Robots-Tag', value: 'noai, noimageai', cls: 'text-admin-fg' },
+      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowedRateLimited'), cls: 'text-emerald-600' },
+      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.forbidden403'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.honeypotTrap'), value: t('settings.botProtectionSettings.details.honeypotActive'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.noaiNoimageai'), cls: 'text-admin-fg' },
     ],
   },
   lockdown: {
-    label: 'Lockdown',
-    desc: 'Block all bots. Tarpit wastes their resources. Your site disappears from search engines.',
-    badge: 'Nuclear',
+    label: t('settings.botProtectionSettings.tiers.lockdown.label'),
+    desc: t('settings.botProtectionSettings.tiers.lockdown.desc'),
+    badge: t('settings.botProtectionSettings.tiers.lockdown.badge'),
     badgeClass: 'bg-red-50 text-red-600',
     details: [
-      { label: 'Search engines', value: 'Blocked (403)', cls: 'text-red-500' },
-      { label: 'AI scrapers', value: 'Blocked + tarpitted', cls: 'text-red-500' },
-      { label: 'Honeypot trap', value: 'Active \u2014 auto-bans bad IPs', cls: 'text-red-500' },
-      { label: 'Tarpit', value: '5\u201315s delay + garbage HTML maze', cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.blocked403'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.blockedTarpitted'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.honeypotTrap'), value: t('settings.botProtectionSettings.details.honeypotActive'), cls: 'text-red-500' },
+      { label: t('settings.botProtectionSettings.details.tarpit'), value: t('settings.botProtectionSettings.details.tarpitDelay'), cls: 'text-red-500' },
     ],
   },
-}
+}))
 
-const PRESET_ORDER: (keyof typeof PRESET_TIERS)[] = ['open', 'standard', 'restrictive', 'lockdown']
+const PRESET_ORDER: (Exclude<TierName, 'custom'>)[] = ['open', 'standard', 'restrictive', 'lockdown']
 
 // ── Custom flag definitions ──
 
@@ -94,14 +97,14 @@ interface FlagDef {
   warnText?: string
 }
 
-const FLAG_DEFS: FlagDef[] = [
-  { key: 'seoIndex', label: 'Search engine indexing', desc: 'Allow Google, Bing, and other search crawlers to index your site' },
-  { key: 'aiRobots', label: 'Block AI in robots.txt', desc: 'Add Disallow rules for 28 known AI scrapers (GPTBot, CCBot, ClaudeBot, etc.)' },
-  { key: 'ai403', label: 'Reject AI scrapers (403)', desc: 'Return 403 Forbidden to known AI crawler User-Agents' },
-  { key: 'aiXRobots', label: 'X-Robots-Tag: noai', desc: 'Send noai, noimageai headers to signal content should not be used for AI training' },
-  { key: 'honeypot', label: 'Honeypot trap', desc: 'Invisible link that auto-bans any IP that follows it (only bots can see it)', warnClass: 'text-orange-600', warnText: 'May occasionally catch aggressive prefetching tools' },
-  { key: 'tarpit', label: 'Tarpit', desc: 'Slow-drip garbage HTML to waste blocked bots\u2019 resources (5\u201315s delay per request)', warnClass: 'text-red-500', warnText: 'Aggressive \u2014 holds connections open deliberately' },
-]
+const FLAG_DEFS = computed<FlagDef[]>(() => [
+  { key: 'seoIndex', label: t('settings.botProtectionSettings.flags.seoIndex.label'), desc: t('settings.botProtectionSettings.flags.seoIndex.desc') },
+  { key: 'aiRobots', label: t('settings.botProtectionSettings.flags.aiRobots.label'), desc: t('settings.botProtectionSettings.flags.aiRobots.desc') },
+  { key: 'ai403', label: t('settings.botProtectionSettings.flags.ai403.label'), desc: t('settings.botProtectionSettings.flags.ai403.desc') },
+  { key: 'aiXRobots', label: t('settings.botProtectionSettings.flags.aiXRobots.label'), desc: t('settings.botProtectionSettings.flags.aiXRobots.desc') },
+  { key: 'honeypot', label: t('settings.botProtectionSettings.flags.honeypot.label'), desc: t('settings.botProtectionSettings.flags.honeypot.desc'), warnClass: 'text-orange-600', warnText: t('settings.botProtectionSettings.flags.honeypot.warn') },
+  { key: 'tarpit', label: t('settings.botProtectionSettings.flags.tarpit.label'), desc: t('settings.botProtectionSettings.flags.tarpit.desc'), warnClass: 'text-red-500', warnText: t('settings.botProtectionSettings.flags.tarpit.warn') },
+])
 
 // ── State ──
 
@@ -259,14 +262,14 @@ function formatTime(ts: number) {
 </script>
 
 <template>
-  <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">Loading settings...</div>
+  <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">{{ t('settings.botProtectionSettings.loadingSettings') }}</div>
 
   <template v-else>
     <div class="max-w-2xl space-y-5">
       <div>
-        <h2 class="text-lg font-semibold text-admin-fg">Bot Protection</h2>
+        <h2 class="text-lg font-semibold text-admin-fg">{{ t('settings.botProtectionSettings.title') }}</h2>
         <p class="text-sm text-admin-muted mt-1">
-          Control how search engines and AI scrapers interact with your site.
+          {{ t('settings.botProtectionSettings.subtitle') }}
         </p>
       </div>
 
@@ -301,7 +304,7 @@ function formatTime(ts: number) {
                   <span
                     v-if="tier === 'standard'"
                     class="text-xs text-admin-muted font-normal"
-                  >&mdash; default</span>
+                  >&mdash; {{ t('settings.botProtectionSettings.defaultLabel') }}</span>
                 </div>
                 <p class="text-xs text-admin-muted mt-0.5">{{ PRESET_TIERS[tier].desc }}</p>
               </div>
@@ -348,14 +351,14 @@ function formatTime(ts: number) {
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2">
-                <span class="font-semibold text-sm text-admin-fg">Custom</span>
+                <span class="font-semibold text-sm text-admin-fg">{{ t('settings.botProtectionSettings.tiers.custom.label') }}</span>
               </div>
               <p class="text-xs text-admin-muted mt-0.5">
-                Mix and match protections. Be friendly to search engines but hostile to AI scrapers, or any combination you want.
+                {{ t('settings.botProtectionSettings.tiers.custom.desc') }}
               </p>
             </div>
             <span class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full uppercase tracking-wide bg-admin-accent-soft text-admin-accent">
-              Advanced
+              {{ t('settings.botProtectionSettings.tiers.custom.badge') }}
             </span>
           </div>
         </button>
@@ -383,7 +386,7 @@ function formatTime(ts: number) {
             </label>
           </div>
           <p class="text-[10px] text-admin-muted mt-3">
-            {{ customFlagCount }} protection{{ customFlagCount !== 1 ? 's' : '' }} active
+            {{ customFlagCount }} {{ customFlagCount !== 1 ? t('settings.botProtectionSettings.protectionsActive.plural') : t('settings.botProtectionSettings.protectionsActive.singular') }}
           </p>
         </div>
       </div>
@@ -395,10 +398,9 @@ function formatTime(ts: number) {
       >
         <span class="text-red-500 text-base shrink-0">&#9888;</span>
         <div>
-          <strong class="text-red-600">Lockdown removes your site from search engines.</strong>
+          <strong class="text-red-600">{{ t('settings.botProtectionSettings.lockdownWarning.title') }}</strong>
           <span class="text-admin-muted">
-            This blocks Google, Bing, and all other search crawlers. Your site will become unfindable via search.
-            If you only want to stop AI scrapers, use Restrictive instead.
+            {{ t('settings.botProtectionSettings.lockdownWarning.body') }}
           </span>
         </div>
       </div>
@@ -410,9 +412,9 @@ function formatTime(ts: number) {
       >
         <span class="text-amber-500 text-base shrink-0">&#9888;</span>
         <div>
-          <strong class="text-amber-700">Search engine indexing is disabled.</strong>
+          <strong class="text-amber-700">{{ t('settings.botProtectionSettings.seoWarning.title') }}</strong>
           <span class="text-admin-muted">
-            Your site will not appear in Google, Bing, or other search results.
+            {{ t('settings.botProtectionSettings.seoWarning.body') }}
           </span>
         </div>
       </div>
@@ -426,21 +428,21 @@ function formatTime(ts: number) {
         <div class="flex items-center gap-4">
           <div>
             <span class="font-semibold text-orange-600">{{ honeypotEntries.length }}</span>
-            <span class="text-admin-muted ml-1">IPs caught</span>
+            <span class="text-admin-muted ml-1">{{ t('settings.botProtectionSettings.honeypot.ipsCaught') }}</span>
           </div>
           <div>
             <span class="font-semibold text-orange-600">{{ totalHits }}</span>
-            <span class="text-admin-muted ml-1">blocked requests</span>
+            <span class="text-admin-muted ml-1">{{ t('settings.botProtectionSettings.honeypot.blockedRequests') }}</span>
           </div>
         </div>
         <button
           class="ml-auto text-xs text-admin-accent hover:underline"
           @click="advancedOpen = !advancedOpen"
-        >View blocked IPs</button>
+        >{{ t('settings.botProtectionSettings.honeypot.viewBlockedIps') }}</button>
       </div>
 
       <!-- Advanced: Blocked IPs list -->
-      <SectionCard v-if="advancedOpen && honeypotEntries.length > 0" title="Blocked IPs">
+      <SectionCard v-if="advancedOpen && honeypotEntries.length > 0" :title="t('settings.botProtectionSettings.honeypot.blockedIpsTitle')">
         <div class="divide-y divide-admin-border -mx-5 -mb-5">
           <div
             v-for="entry in honeypotEntries"
@@ -451,23 +453,23 @@ function formatTime(ts: number) {
               <div class="flex items-center gap-2">
                 <code class="text-sm font-mono text-admin-fg">{{ entry.ip }}</code>
                 <span class="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700">
-                  {{ entry.hits }} hit{{ entry.hits !== 1 ? 's' : '' }}
+                  {{ entry.hits }} {{ entry.hits !== 1 ? t('settings.botProtectionSettings.honeypot.hits') : t('settings.botProtectionSettings.honeypot.hit') }}
                 </span>
               </div>
               <p class="text-xs text-admin-muted mt-0.5 truncate" :title="entry.user_agent">
-                {{ entry.user_agent || '(no user-agent)' }}
+                {{ entry.user_agent || t('settings.botProtectionSettings.honeypot.noUserAgent') }}
               </p>
               <p class="text-xs text-admin-muted">
-                First seen {{ formatTime(entry.first_seen) }}
+                {{ t('settings.botProtectionSettings.honeypot.firstSeen') }} {{ formatTime(entry.first_seen) }}
                 <template v-if="entry.first_seen !== entry.last_seen">
-                  &middot; Last {{ formatTime(entry.last_seen) }}
+                  &middot; {{ t('settings.botProtectionSettings.honeypot.last') }} {{ formatTime(entry.last_seen) }}
                 </template>
               </p>
             </div>
             <button
               class="shrink-0 text-xs px-2.5 py-1.5 rounded border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors"
               @click="handleUnblock(entry.ip)"
-            >Unblock</button>
+            >{{ t('settings.botProtectionSettings.honeypot.unblock') }}</button>
           </div>
         </div>
       </SectionCard>
@@ -475,7 +477,7 @@ function formatTime(ts: number) {
       <!-- robots.txt preview -->
       <DisclosureSection
         v-model:open="robotsOpen"
-        title="Preview generated robots.txt"
+        :title="t('settings.botProtectionSettings.robotsPreview.title')"
       >
         <pre class="text-xs font-mono text-admin-muted leading-relaxed whitespace-pre-wrap">{{ robotsPreview }}</pre>
       </DisclosureSection>
@@ -484,27 +486,26 @@ function formatTime(ts: number) {
       <DisclosureSection
         v-if="showCanary"
         v-model:open="canaryOpen"
-        title="Canary token verification"
-        subtitle="Detect if your content was scraped"
+        :title="t('settings.botProtectionSettings.canary.title')"
+        :subtitle="t('settings.botProtectionSettings.canary.subtitle')"
       >
         <div class="space-y-3">
           <p class="text-xs text-admin-muted">
-            Paste scraped content (HTML or text) to check if it contains a canary watermark from your site.
-            Optionally provide the page path to verify the exact source page.
+            {{ t('settings.botProtectionSettings.canary.hint') }}
           </p>
           <textarea
             v-model="canaryText"
             rows="4"
-            placeholder="Paste scraped HTML or text here..."
+            :placeholder="t('settings.botProtectionSettings.canary.placeholder')"
             class="input-base font-mono text-xs w-full"
           />
           <div class="flex items-end gap-3">
             <div class="flex-1">
-              <label class="block text-xs font-medium text-admin-muted mb-1">Page path (optional)</label>
+              <label class="block text-xs font-medium text-admin-muted mb-1">{{ t('settings.botProtectionSettings.canary.pagePathLabel') }}</label>
               <input
                 v-model="canaryPagePath"
                 type="text"
-                placeholder="/blog/my-post"
+                :placeholder="t('settings.botProtectionSettings.canary.pagePathPlaceholder')"
                 class="input-base text-sm"
               >
             </div>
@@ -512,30 +513,30 @@ function formatTime(ts: number) {
               class="btn-primary shrink-0"
               :disabled="!canaryText.trim() || canaryChecking"
               @click="handleCanaryVerify"
-            >{{ canaryChecking ? 'Checking...' : 'Verify' }}</button>
+            >{{ canaryChecking ? t('settings.botProtectionSettings.canary.checking') : t('settings.botProtectionSettings.canary.verify') }}</button>
           </div>
 
           <!-- Result -->
           <div v-if="canaryResult" class="rounded-lg px-4 py-3 text-sm" :class="canaryResult.found ? 'bg-emerald-50 border border-emerald-200' : 'bg-admin-surface border border-admin-border'">
             <template v-if="canaryResult.found">
-              <div class="font-medium text-emerald-700">Canary token found</div>
+              <div class="font-medium text-emerald-700">{{ t('settings.botProtectionSettings.canary.tokenFound') }}</div>
               <div class="text-xs text-admin-muted mt-1">
-                Fingerprint: <code class="font-mono bg-admin-surface px-1 py-0.5 rounded">{{ canaryResult.fingerprint }}</code>
+                {{ t('settings.botProtectionSettings.canary.fingerprint') }}: <code class="font-mono bg-admin-surface px-1 py-0.5 rounded">{{ canaryResult.fingerprint }}</code>
               </div>
               <div v-if="canaryResult.verified === true" class="text-xs text-emerald-600 mt-1 font-medium">
-                Verified &mdash; this content came from {{ canaryPagePath }}
+                {{ t('settings.botProtectionSettings.canary.verified', { path: canaryPagePath }) }}
               </div>
               <div v-else-if="canaryResult.verified === false" class="text-xs text-orange-600 mt-1 font-medium">
-                Token found but does not match the specified page path.
+                {{ t('settings.botProtectionSettings.canary.mismatch') }}
               </div>
               <div v-else class="text-xs text-admin-muted mt-1">
-                Provide a page path to verify the exact source.
+                {{ t('settings.botProtectionSettings.canary.providePathHint') }}
               </div>
             </template>
             <template v-else>
-              <div class="font-medium text-admin-muted">No canary token found</div>
+              <div class="font-medium text-admin-muted">{{ t('settings.botProtectionSettings.canary.notFound') }}</div>
               <div class="text-xs text-admin-muted mt-1">
-                The pasted content does not contain a canary watermark from this site.
+                {{ t('settings.botProtectionSettings.canary.notFoundDesc') }}
               </div>
             </template>
           </div>

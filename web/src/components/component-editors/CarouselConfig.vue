@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import iconFill from '@/assets/icons/fit-fill.svg?raw'
 import iconContain from '@/assets/icons/fit-contain.svg?raw'
 import iconCover from '@/assets/icons/fit-cover.svg?raw'
+
+const { t } = useI18n()
 
 defineProps<{
   config: Record<string, string>
@@ -13,9 +16,9 @@ const emit = defineEmits<{
 }>()
 
 const fitOptions = [
-  { value: 'fill',    label: 'Fill',  title: 'Stretch to fill — may distort',    icon: iconFill },
-  { value: 'contain', label: 'Fit',   title: 'Show full image — may letterbox',  icon: iconContain },
-  { value: 'cover',   label: 'Cover', title: 'Fill and crop — no empty space',   icon: iconCover },
+  { value: 'fill',    label: t('componentEditors.carouselConfig.fitFillLabel'),    title: t('componentEditors.carouselConfig.fitFillTitle'),    icon: iconFill },
+  { value: 'contain', label: t('componentEditors.carouselConfig.fitContainLabel'), title: t('componentEditors.carouselConfig.fitContainTitle'), icon: iconContain },
+  { value: 'cover',   label: t('componentEditors.carouselConfig.fitCoverLabel'),   title: t('componentEditors.carouselConfig.fitCoverTitle'),   icon: iconCover },
 ]
 </script>
 
@@ -23,7 +26,7 @@ const fitOptions = [
   <!-- Layout -->
   <template v-if="activeGroup === 'layout'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Max height</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.carouselConfig.maxHeightLabel') }}</label>
       <input
         type="range"
         min="200" max="1000" step="50"
@@ -36,7 +39,7 @@ const fitOptions = [
       </span>
     </div>
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Image fit</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.carouselConfig.imageFitLabel') }}</label>
       <div class="flex gap-1.5">
         <button
           v-for="opt in fitOptions"
@@ -58,7 +61,7 @@ const fitOptions = [
   <!-- Controls -->
   <template v-if="activeGroup === 'controls'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Show arrows</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.carouselConfig.showArrowsLabel') }}</label>
       <input
         type="checkbox"
         class="shrink-0 cursor-pointer accent-admin-accent"
@@ -67,7 +70,7 @@ const fitOptions = [
       />
     </div>
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Show dots</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.carouselConfig.showDotsLabel') }}</label>
       <input
         type="checkbox"
         class="shrink-0 cursor-pointer accent-admin-accent"
@@ -80,7 +83,7 @@ const fitOptions = [
   <!-- Animation -->
   <template v-if="activeGroup === 'animation'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Transition speed</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.carouselConfig.transitionSpeedLabel') }}</label>
       <input
         type="range"
         min="100" max="1000" step="50"

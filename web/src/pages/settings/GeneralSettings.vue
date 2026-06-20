@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getSettings, updateSettings, triggerBuild, exportSettings, importSettings } from '@/api/client'
 import type { SettingsExport } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -13,6 +14,8 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { toErrorMessage } from '@/utils/error'
+
+const { t } = useI18n()
 
 const title = ref('')
 const baseUrl = ref('')
@@ -86,13 +89,13 @@ function handleImportFile(event: Event) {
     try {
       const data = JSON.parse(reader.result as string) as SettingsExport
       if (!data.version || !data.settings) {
-        error.value = 'Invalid settings file — missing version or settings'
+        error.value = t('settings.generalSettings.exportImport.invalidFile')
         return
       }
       importPreview.value = data
       importStatus.value = 'preview'
     } catch {
-      error.value = 'Invalid JSON file'
+      error.value = t('settings.generalSettings.exportImport.invalidJson')
     }
   }
   reader.readAsText(file)
@@ -139,33 +142,33 @@ async function saveSettings() {
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading settings..." />
+  <LoadingPlaceholder v-if="loading" :text="t('settings.generalSettings.loadingSettings')" />
 
   <template v-else>
     <div class="max-w-xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <SectionCard title="Site Identity">
+      <SectionCard :title="t('settings.generalSettings.identity.title')">
         <div class="space-y-3.5">
-          <FormField label="Site Title">
+          <FormField :label="t('settings.generalSettings.identity.siteTitleLabel')">
             <input v-model="title" type="text" class="input-base">
           </FormField>
 
-          <FormField label="Base URL" hint="Used for absolute links in feeds, sitemaps, and social cards">
+          <FormField :label="t('settings.generalSettings.identity.baseUrlLabel')" :hint="t('settings.generalSettings.identity.baseUrlHint')">
             <input
               v-model="baseUrl"
               type="text"
-              placeholder="https://example.com"
+              :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')"
               class="input-base font-mono"
             >
           </FormField>
 
-          <FormField label="Site Description" hint="Recommended: under 160 characters. Used in RSS feeds and meta description.">
+          <FormField :label="t('settings.generalSettings.identity.descriptionLabel')" :hint="t('settings.generalSettings.identity.descriptionHint')">
             <div class="relative">
               <textarea
                 v-model="description"
                 rows="2"
-                placeholder="A short tagline or description for your site. Appears in feeds and meta tags."
+                :placeholder="t('settings.generalSettings.identity.descriptionPlaceholder')"
                 class="input-base resize-y pb-6!"
               ></textarea>
               <span
@@ -177,16 +180,16 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Language" class="mt-5">
+      <SectionCard :title="t('settings.generalSettings.language.title')" class="mt-5">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField label="Site Language" hint="Sets the locale for dates, numbers, and formatting on the public site">
-                <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" placeholder="Auto (browser default)" />
+              <FormField :label="t('settings.generalSettings.language.siteLanguageLabel')" :hint="t('settings.generalSettings.language.siteLanguageHint')">
+                <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" :placeholder="t('settings.generalSettings.language.autoPlaceholder')" />
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField label="Date Style" hint="How dates appear on posts and in the archive">
+              <FormField :label="t('settings.generalSettings.language.dateStyleLabel')" :hint="t('settings.generalSettings.language.dateStyleHint')">
                 <SearchSelect v-model="siteDateFormat" :options="DATE_FORMAT_OPTIONS" />
               </FormField>
             </div>
@@ -194,13 +197,13 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Registration" class="mt-5">
+      <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <div class="space-y-3.5">
           <div class="flex items-center justify-between">
             <div>
-              <div class="text-sm text-admin-fg">Open registration</div>
+              <div class="text-sm text-admin-fg">{{ t('settings.generalSettings.registration.openLabel') }}</div>
               <p class="text-xs text-admin-muted mt-0.5">
-                Allow anyone to create an account. When off, new users join by invitation only.
+                {{ t('settings.generalSettings.registration.openHint') }}
               </p>
             </div>
             <ToggleSwitch v-model="registrationOpen" />
@@ -208,16 +211,16 @@ async function saveSettings() {
 
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField label="Default Role" hint="Role granted to newly registered users">
+              <FormField :label="t('settings.generalSettings.registration.defaultRoleLabel')" :hint="t('settings.generalSettings.registration.defaultRoleHint')">
                 <select v-model="defaultRole" class="input-base">
-                  <option value="author">Author</option>
-                  <option value="editor">Editor</option>
-                  <option value="admin">Admin</option>
+                  <option value="author">{{ t('settings.generalSettings.registration.roleAuthor') }}</option>
+                  <option value="editor">{{ t('settings.generalSettings.registration.roleEditor') }}</option>
+                  <option value="admin">{{ t('settings.generalSettings.registration.roleAdmin') }}</option>
                 </select>
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField label="Invite Lifetime (hours)" hint="How long invitation links stay valid">
+              <FormField :label="t('settings.generalSettings.registration.inviteLifetimeLabel')" :hint="t('settings.generalSettings.registration.inviteLifetimeHint')">
                 <input v-model.number="inviteTtlHours" type="number" min="1" class="input-base">
               </FormField>
             </div>
@@ -225,20 +228,19 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Export & Import" class="mt-5">
+      <SectionCard :title="t('settings.generalSettings.exportImport.title')" class="mt-5">
         <p class="text-xs text-admin-muted -mt-3 mb-3">
-          Back up or restore all site settings (layout, components, home sections, preferences).
-          Does not include users, sessions, or credentials.
+          {{ t('settings.generalSettings.exportImport.hint') }}
         </p>
         <div class="flex gap-3 items-start">
           <button class="btn-secondary" :disabled="exporting" @click="handleExport">
             <div class="i-carbon-export inline-block mr-1 text-base align-text-bottom" />
-            {{ exporting ? 'Exporting...' : 'Export Settings' }}
+            {{ exporting ? t('settings.generalSettings.exportImport.exporting') : t('settings.generalSettings.exportImport.exportBtn') }}
           </button>
 
           <label class="btn-secondary cursor-pointer inline-flex items-center">
             <div class="i-carbon-upload inline-block mr-1 text-base align-text-bottom" />
-            Import Settings
+            {{ t('settings.generalSettings.exportImport.importBtn') }}
             <input type="file" accept=".json" class="hidden" @change="handleImportFile">
           </label>
         </div>
@@ -246,32 +248,32 @@ async function saveSettings() {
         <!-- Import preview -->
         <div v-if="importStatus === 'preview' && importPreview" class="mt-4 border border-amber-200 rounded-lg bg-amber-50 p-4">
           <p class="text-sm font-medium text-amber-800 mb-2">
-            Review import — {{ Object.keys(importPreview.settings).length }} settings will be overwritten
+            {{ t('settings.generalSettings.exportImport.reviewImport', { count: Object.keys(importPreview.settings).length }) }}
           </p>
           <p v-if="importPreview.exported_at" class="text-xs text-amber-600 mb-3">
-            Exported on {{ new Date(importPreview.exported_at).toLocaleDateString() }}
+            {{ t('settings.generalSettings.exportImport.exportedOn') }} {{ new Date(importPreview.exported_at).toLocaleDateString() }}
           </p>
           <div class="max-h-48 overflow-y-auto mb-3 rounded bg-admin-surface border border-amber-100">
             <table class="w-full text-xs">
               <thead class="sticky top-0 bg-admin-surface">
                 <tr>
-                  <th class="text-left px-2 py-1 text-admin-muted font-medium">Key</th>
-                  <th class="text-left px-2 py-1 text-admin-muted font-medium">Value</th>
+                  <th class="text-left px-2 py-1 text-admin-muted font-medium">{{ t('settings.generalSettings.exportImport.tableKey') }}</th>
+                  <th class="text-left px-2 py-1 text-admin-muted font-medium">{{ t('settings.generalSettings.exportImport.tableValue') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(value, key) in importPreview.settings" :key="key" class="border-t border-admin-border">
                   <td class="px-2 py-1 font-mono text-admin-muted">{{ key }}</td>
-                  <td class="px-2 py-1 text-admin-fg truncate max-w-xs">{{ value || '(empty)' }}</td>
+                  <td class="px-2 py-1 text-admin-fg truncate max-w-xs">{{ value || t('settings.generalSettings.exportImport.emptyValue') }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div class="flex gap-2">
             <button class="btn-primary" :disabled="importing" @click="confirmImport">
-              {{ importing ? 'Importing...' : 'Confirm Import' }}
+              {{ importing ? t('settings.generalSettings.exportImport.importing') : t('settings.generalSettings.exportImport.confirmImport') }}
             </button>
-            <button class="btn-secondary" :disabled="importing" @click="cancelImport">Cancel</button>
+            <button class="btn-secondary" :disabled="importing" @click="cancelImport">{{ t('settings.generalSettings.exportImport.cancel') }}</button>
           </div>
         </div>
       </SectionCard>

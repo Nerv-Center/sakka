@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getSettings, getLspStatus, updateSettings, triggerBuild } from '@/api/client'
 import type { LspStatus } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -11,6 +12,8 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+
+const { t } = useI18n()
 
 const defaultTheme = ref('')
 const homepageTheme = ref('')
@@ -51,24 +54,24 @@ useSettingsSave(isDirty, saveSettings, loadSettings)
 const { loading } = usePageLoad(loadSettings, error)
 
 const themeOptions = computed(() => [
-  { name: 'Default', slug: '' },
+  { name: t('settings.contentSettings.themes.defaultTheme'), slug: '' },
   ...themes.value
-    .filter(t => t.toLowerCase() !== 'vanilla-base')
-    .map(t => ({ name: t, slug: t })),
+    .filter(x => x.toLowerCase() !== 'vanilla-base')
+    .map(x => ({ name: x, slug: x })),
 ])
 
 const homepageThemeOptions = computed(() => [
-  { name: 'Same as site theme', slug: '' },
-  ...themes.value.map(t => ({ name: t, slug: t })),
+  { name: t('settings.contentSettings.themes.sameAsSiteTheme'), slug: '' },
+  ...themes.value.map(x => ({ name: x, slug: x })),
 ])
 
 // Site-wide default post visibility. Private is intentionally absent — a
 // site-wide default of "private for everything" makes no sense; spaces and
 // individual posts can still go private. A space may override this default.
-const visibilityOptions = [
-  { name: 'Public', slug: 'public' },
-  { name: 'Unlisted', slug: 'unlisted' },
-]
+const visibilityOptions = computed(() => [
+  { name: t('settings.contentSettings.visibility.public'), slug: 'public' },
+  { name: t('settings.contentSettings.visibility.unlisted'), slug: 'unlisted' },
+])
 
 async function saveSettings() {
   await updateSettings({
@@ -87,29 +90,29 @@ async function saveSettings() {
 </script>
 
 <template>
-  <LoadingPlaceholder v-if="loading" text="Loading settings..." />
+  <LoadingPlaceholder v-if="loading" :text="t('settings.contentSettings.loadingSettings')" />
 
   <template v-else>
     <div class="max-w-xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <SectionCard title="Themes">
+      <SectionCard :title="t('settings.contentSettings.themes.title')">
         <div class="space-y-3.5">
-          <FormField label="Site Theme" hint="Default theme for content pages (posts, wikis, spaces).">
-            <SearchSelect v-model="defaultTheme" :options="themeOptions" placeholder="Default" />
+          <FormField :label="t('settings.contentSettings.themes.siteThemeLabel')" :hint="t('settings.contentSettings.themes.siteThemeHint')">
+            <SearchSelect v-model="defaultTheme" :options="themeOptions" :placeholder="t('settings.contentSettings.themes.defaultTheme')" />
           </FormField>
-          <FormField label="Homepage Theme" hint="Theme for the homepage. Falls back to site theme if unset.">
-            <SearchSelect v-model="homepageTheme" :options="homepageThemeOptions" placeholder="Same as site theme" />
+          <FormField :label="t('settings.contentSettings.themes.homepageThemeLabel')" :hint="t('settings.contentSettings.themes.homepageThemeHint')">
+            <SearchSelect v-model="homepageTheme" :options="homepageThemeOptions" :placeholder="t('settings.contentSettings.themes.sameAsSiteTheme')" />
           </FormField>
         </div>
       </SectionCard>
 
-      <SectionCard title="Content Defaults" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">Default settings applied to new posts. Can be overridden per-post in the editor.</p>
+      <SectionCard :title="t('settings.contentSettings.defaults.title')" class="mt-5">
+        <p class="text-xs text-admin-muted -mt-3 mb-4">{{ t('settings.contentSettings.defaults.hint') }}</p>
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="w-36">
-              <FormField label="Blog Posts Per Page" hint="Posts shown per page on the public blog index">
+              <FormField :label="t('settings.contentSettings.defaults.postsPerPageLabel')" :hint="t('settings.contentSettings.defaults.postsPerPageHint')">
                 <input
                   v-model.number="postsPerPage"
                   type="number"
@@ -120,13 +123,13 @@ async function saveSettings() {
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField label="Default License" hint="Copyright license shown on posts unless overridden">
+              <FormField :label="t('settings.contentSettings.defaults.defaultLicenseLabel')" :hint="t('settings.contentSettings.defaults.defaultLicenseHint')">
                 <LicensePicker v-model="defaultLicense" size="small" />
               </FormField>
             </div>
           </div>
 
-          <FormField label="Default Visibility" hint="New posts start with this visibility unless changed per-post. A space may override it.">
+          <FormField :label="t('settings.contentSettings.defaults.defaultVisibilityLabel')" :hint="t('settings.contentSettings.defaults.defaultVisibilityHint')">
             <SearchSelect v-model="defaultVisibility" :options="visibilityOptions" data-testid="default-visibility" />
           </FormField>
 
@@ -138,8 +141,8 @@ async function saveSettings() {
                 class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
               >
               <div>
-                <span class="text-sm text-admin-fg">Show license in post footer</span>
-                <p class="text-xs text-admin-muted mt-0.5">Display the license name and link at the bottom of each post.</p>
+                <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showFooterLabel') }}</span>
+                <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showFooterHint') }}</p>
               </div>
             </label>
 
@@ -151,15 +154,15 @@ async function saveSettings() {
                 :disabled="!showLicenseFooter"
               >
               <div>
-                <span class="text-sm text-admin-fg">Show license badge</span>
-                <p class="text-xs text-admin-muted mt-0.5">Show the license icon (e.g. Creative Commons badge) alongside the text.</p>
+                <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showBadgeLabel') }}</span>
+                <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showBadgeHint') }}</p>
               </div>
             </label>
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="Editor" class="mt-5">
+      <SectionCard :title="t('settings.contentSettings.editor.title')" class="mt-5">
         <label class="flex items-center gap-3 cursor-pointer">
           <input
             v-model="tinymistLsp"
@@ -167,11 +170,9 @@ async function saveSettings() {
             class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
           >
           <div>
-            <span class="text-sm text-admin-fg">Tinymist LSP</span>
+            <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.editor.tinymistLabel') }}</span>
             <p class="text-xs text-admin-muted mt-0.5">
-              Real-time error diagnostics and smart autocomplete powered by the Tinymist language
-              server. Requires the <code class="font-mono">tinymist</code> binary in PATH, or
-              the <code class="font-mono">SAKKA_TINYMIST_PATH</code> env var set at server startup.
+              {{ t('settings.contentSettings.editor.tinymistHint') }}
             </p>
           </div>
         </label>
@@ -188,18 +189,16 @@ async function saveSettings() {
               : tinymistLsp ? 'bg-amber-500' : 'bg-admin-muted'"
           ></span>
           <div v-if="lspStatus.path" class="text-admin-muted">
-            Detected at <code class="font-mono text-admin-fg">{{ lspStatus.path }}</code>
+            {{ t('settings.contentSettings.editor.detectedAt') }} <code class="font-mono text-admin-fg">{{ lspStatus.path }}</code>
             <span class="text-admin-muted">
-              (via {{ lspStatus.source === 'env' ? 'SAKKA_TINYMIST_PATH' : 'PATH' }})
+              ({{ t('settings.contentSettings.editor.via') }} {{ lspStatus.source === 'env' ? 'SAKKA_TINYMIST_PATH' : 'PATH' }})
             </span>
           </div>
           <div v-else-if="tinymistLsp" class="text-amber-600">
-            Not detected — install tinymist on PATH, or set
-            <code class="font-mono">SAKKA_TINYMIST_PATH</code> at server startup.
-            The editor will return 503 for LSP requests until this resolves.
+            {{ t('settings.contentSettings.editor.notDetectedLspOn') }}
           </div>
           <div v-else class="text-admin-muted">
-            Not detected (LSP is disabled, so this is fine).
+            {{ t('settings.contentSettings.editor.notDetectedLspOff') }}
           </div>
         </div>
       </SectionCard>

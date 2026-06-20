@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 export interface GradientStop {
   color: string
@@ -58,15 +61,15 @@ function resetToOriginal() {
   }
 }
 
-const DIRECTIONS = [
-  { value: 'to bottom', label: 'Top → Bottom' },
-  { value: 'to top', label: 'Bottom → Top' },
-  { value: 'to right', label: 'Left → Right' },
-  { value: 'to left', label: 'Right → Left' },
-  { value: '135deg', label: 'Diagonal ↘' },
-  { value: '45deg', label: 'Diagonal ↗' },
-  { value: 'to bottom right', label: 'Corner ↘' },
-]
+const DIRECTIONS = computed(() => [
+  { value: 'to bottom', label: t('theme.gradientEditor.dirTopBottom') },
+  { value: 'to top', label: t('theme.gradientEditor.dirBottomTop') },
+  { value: 'to right', label: t('theme.gradientEditor.dirLeftRight') },
+  { value: 'to left', label: t('theme.gradientEditor.dirRightLeft') },
+  { value: '135deg', label: t('theme.gradientEditor.dirDiagDown') },
+  { value: '45deg', label: t('theme.gradientEditor.dirDiagUp') },
+  { value: 'to bottom right', label: t('theme.gradientEditor.dirCornerDown') },
+])
 
 const gradientCss = computed(() => {
   const stops = props.stops
@@ -217,7 +220,7 @@ function updateStopPosition(index: number, position: number) {
           v-if="stops.length > 2"
           :disabled="readOnly"
           class="ge-remove"
-          title="Remove stop"
+          :title="t('theme.gradientEditor.removeStop')"
           @click="removeStop(selectedIndex)"
         >
           <div class="i-carbon-close text-xs"></div>
@@ -227,7 +230,7 @@ function updateStopPosition(index: number, position: number) {
 
     <!-- Direction -->
     <div class="ge-direction">
-      <label class="ge-label">Direction</label>
+      <label class="ge-label">{{ t('theme.gradientEditor.direction') }}</label>
       <select
         :value="direction"
         :disabled="readOnly"
@@ -244,16 +247,16 @@ function updateStopPosition(index: number, position: number) {
         :disabled="readOnly"
         class="ge-apply"
         @click="emit('apply')"
-      >Apply</button>
+      >{{ t('theme.gradientEditor.apply') }}</button>
       <button
         v-if="isChanged"
         :disabled="readOnly"
         class="ge-reset"
-        title="Reset to saved gradient"
+        :title="t('theme.gradientEditor.resetTitle')"
         @click="resetToOriginal"
       >
         <div class="i-carbon-undo text-xs"></div>
-        Reset
+        {{ t('theme.gradientEditor.reset') }}
       </button>
     </div>
   </div>

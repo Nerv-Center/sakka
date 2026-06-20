@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getCardStyles, type CardStyleInfo } from '@/api/client'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   config: Record<string, string>
@@ -13,23 +16,23 @@ const emit = defineEmits<{
   (e: 'update', key: string, value: string): void
 }>()
 
-const SHAPES = [
-  { value: 'sharp', label: 'Sharp', desc: 'No rounding — architectural, editorial feel' },
-  { value: 'soft', label: 'Soft', desc: 'Subtle rounding — modern default' },
-  { value: 'rounded', label: 'Rounded', desc: 'Generous rounding — friendly, approachable' },
-]
+const SHAPES = computed(() => [
+  { value: 'sharp', label: t('componentEditors.cardsConfig.shapeSharpLabel'), desc: t('componentEditors.cardsConfig.shapeSharpDesc') },
+  { value: 'soft', label: t('componentEditors.cardsConfig.shapeSoftLabel'), desc: t('componentEditors.cardsConfig.shapeSoftDesc') },
+  { value: 'rounded', label: t('componentEditors.cardsConfig.shapeRoundedLabel'), desc: t('componentEditors.cardsConfig.shapeRoundedDesc') },
+])
 
-const DEPTHS = [
-  { value: 'flat', label: 'Flat', desc: 'No shadows — clean and minimal' },
-  { value: 'subtle', label: 'Subtle', desc: 'Light shadow — gentle depth cue' },
-  { value: 'elevated', label: 'Elevated', desc: 'Pronounced shadow — cards float above the page' },
-]
+const DEPTHS = computed(() => [
+  { value: 'flat', label: t('componentEditors.cardsConfig.depthFlatLabel'), desc: t('componentEditors.cardsConfig.depthFlatDesc') },
+  { value: 'subtle', label: t('componentEditors.cardsConfig.depthSubtleLabel'), desc: t('componentEditors.cardsConfig.depthSubtleDesc') },
+  { value: 'elevated', label: t('componentEditors.cardsConfig.depthElevatedLabel'), desc: t('componentEditors.cardsConfig.depthElevatedDesc') },
+])
 
-const BORDERS = [
-  { value: 'none', label: 'None', desc: 'No borders — relies on shadow for separation' },
-  { value: 'hairline', label: 'Hairline', desc: 'Very subtle border — just enough to define edges' },
-  { value: 'visible', label: 'Visible', desc: 'Clear border — strong card definition' },
-]
+const BORDERS = computed(() => [
+  { value: 'none', label: t('componentEditors.cardsConfig.borderNoneLabel'), desc: t('componentEditors.cardsConfig.borderNoneDesc') },
+  { value: 'hairline', label: t('componentEditors.cardsConfig.borderHairlineLabel'), desc: t('componentEditors.cardsConfig.borderHairlineDesc') },
+  { value: 'visible', label: t('componentEditors.cardsConfig.borderVisibleLabel'), desc: t('componentEditors.cardsConfig.borderVisibleDesc') },
+])
 
 const imageStyles = ref<CardStyleInfo[]>([])
 
@@ -51,7 +54,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
 <template>
   <template v-if="activeGroup === 'style'">
     <!-- Shape -->
-    <label class="text-xs font-medium text-admin-fg block mb-2">Shape</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.shapeLabel') }}</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="s in SHAPES"
@@ -68,7 +71,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
     </div>
 
     <!-- Depth -->
-    <label class="text-xs font-medium text-admin-fg block mb-2">Depth</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.depthLabel') }}</label>
     <div class="flex flex-col gap-1.5 mb-4">
       <button
         v-for="d in DEPTHS"
@@ -85,7 +88,7 @@ watch(() => props.theme, loadStyles, { immediate: true })
     </div>
 
     <!-- Borders -->
-    <label class="text-xs font-medium text-admin-fg block mb-2">Borders</label>
+    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.bordersLabel') }}</label>
     <div class="flex flex-col gap-1.5">
       <button
         v-for="b in BORDERS"
@@ -103,8 +106,8 @@ watch(() => props.theme, loadStyles, { immediate: true })
   </template>
 
   <template v-if="activeGroup === 'image'">
-    <label class="text-xs font-medium text-admin-fg block mb-2">Image Style</label>
-    <p class="text-[10px] text-admin-muted mb-3">Default cover image treatment for cards across the site. Spaces can override per-space.</p>
+    <label class="text-xs font-medium text-admin-fg block mb-2">{{ t('componentEditors.cardsConfig.imageStyleLabel') }}</label>
+    <p class="text-[10px] text-admin-muted mb-3">{{ t('componentEditors.cardsConfig.imageStyleHint') }}</p>
     <div v-if="imageStyles.length" class="flex flex-col gap-1.5">
       <button
         v-for="s in imageStyles"
@@ -118,6 +121,6 @@ watch(() => props.theme, loadStyles, { immediate: true })
         <span class="text-xs font-medium capitalize">{{ s.key }}</span>
       </button>
     </div>
-    <p v-else class="text-[10px] text-admin-muted">No card styles available for this theme.</p>
+    <p v-else class="text-[10px] text-admin-muted">{{ t('componentEditors.cardsConfig.noCardStyles') }}</p>
   </template>
 </template>

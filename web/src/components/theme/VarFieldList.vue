@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { BaseCssVar } from '@/utils/css-vars'
 import { varLabel, RANGE_META, parseRangeValue, formatRangeValue } from '@/utils/css-vars'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   vars: BaseCssVar[]
@@ -30,7 +33,7 @@ function resetVar(v: BaseCssVar) {
 
 <template>
   <div v-if="vars.length === 0" class="text-sm text-admin-muted">
-    No variables in this group.
+    {{ t('theme.varFieldList.noVars') }}
   </div>
 
   <div v-else class="flex flex-wrap gap-x-6 gap-y-3">
@@ -52,7 +55,7 @@ function resetVar(v: BaseCssVar) {
             <button
               v-if="isChanged(v) && !readOnly"
               class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 ml-auto"
-              title="Reset to saved value"
+              :title="t('theme.varFieldList.resetToSaved')"
               @mousedown.stop
               @click="resetVar(v)"
             >
@@ -101,14 +104,14 @@ function resetVar(v: BaseCssVar) {
                 class="px-2.5 py-1.5 text-xs rounded-md border border-admin-border text-admin-fg bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
                 @click="emit('pick-image', v.name)"
               >
-                Browse
+                {{ t('theme.varFieldList.browse') }}
               </button>
               <button
                 v-if="!readOnly && v.value !== 'none'"
                 class="px-2.5 py-1.5 text-xs rounded-md border border-admin-border text-admin-muted bg-admin-surface hover:bg-admin-accent-soft cursor-pointer transition-colors"
                 @click="emit('update', v.name, 'none')"
               >
-                Clear
+                {{ t('theme.varFieldList.clear') }}
               </button>
             </div>
           </template>

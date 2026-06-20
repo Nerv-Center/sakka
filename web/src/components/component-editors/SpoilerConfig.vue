@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
@@ -8,6 +9,8 @@ import { PATTERN_CSS, PRESETS, ICON_OPTIONS, LANGUAGES, resolveTranslations } fr
 import type { PresetKey } from './spoiler'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   config: Record<string, string>
@@ -108,7 +111,7 @@ function clearPatternImage() {
     <RangeSlider
       :model-value="+(config.blur_amount ?? '10')"
       :min="1" :max="30"
-      label="Blur amount"
+      :label="t('componentEditors.spoilerConfig.blurAmountLabel')"
       unit="px"
       :default-value="10"
       compact
@@ -119,23 +122,23 @@ function clearPatternImage() {
   <!-- Box mode -->
   <template v-if="activeGroup === 'box'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Overlay colors</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.spoilerConfig.overlayColorsLabel') }}</label>
       <div
         class="w-6 h-6 rounded border border-admin-border shrink-0"
         :style="{ background: config.placeholder_bg ?? '#111111' }"
-        title="Background"
+        :title="t('componentEditors.spoilerConfig.backgroundTitle')"
       ></div>
       <div
         class="w-6 h-6 rounded border border-admin-border shrink-0"
         :style="{ background: config.placeholder_fg ?? '#ffffff' }"
-        title="Foreground"
+        :title="t('componentEditors.spoilerConfig.foregroundTitle')"
       ></div>
-      <span class="text-[10px] text-admin-muted">Edit in Style &rsaquo; Colors</span>
+      <span class="text-[10px] text-admin-muted">{{ t('componentEditors.spoilerConfig.editInColors') }}</span>
     </div>
 
     <!-- Pattern selector -->
     <div class="py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Pattern</label>
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">{{ t('componentEditors.spoilerConfig.patternLabel') }}</label>
       <div class="flex flex-wrap gap-1.5 items-center">
         <button
           v-for="pat in ['none', 'stripes', 'crosshatch', 'dots']"
@@ -163,7 +166,7 @@ function clearPatternImage() {
           :style="(config.placeholder_pattern ?? 'none') === 'image' && config.placeholder_image
             ? { backgroundImage: `url('${config.placeholder_image}')`, backgroundSize: 'cover', background: '' }
             : { background: config.placeholder_bg ?? '#111111' }"
-          title="Custom image"
+          :title="t('componentEditors.spoilerConfig.customImageTitle')"
         >
           <div class="i-carbon-image text-[11px]" :style="{ color: config.placeholder_fg ?? '#ffffff' }"></div>
           <input type="file" accept="image/*" class="hidden" @change="onPatternImage">
@@ -173,7 +176,7 @@ function clearPatternImage() {
           v-if="(config.placeholder_pattern ?? 'none') === 'image' && config.placeholder_image"
           class="text-xs text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer ml-1"
           @click="clearPatternImage"
-        >Clear</button>
+        >{{ t('componentEditors.spoilerConfig.clearButton') }}</button>
       </div>
     </div>
   </template>
@@ -182,7 +185,7 @@ function clearPatternImage() {
   <template v-if="activeGroup === 'text'">
     <!-- Preset chips -->
     <div class="py-2 border-b border-admin-border">
-      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Preset</label>
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">{{ t('componentEditors.spoilerConfig.presetLabel') }}</label>
       <div class="flex flex-wrap gap-1.5">
         <button
           v-for="preset in PRESETS"
@@ -198,7 +201,7 @@ function clearPatternImage() {
 
     <!-- Icon picker -->
     <div class="py-2 border-b border-admin-border">
-      <label class="text-xs font-medium text-admin-fg mb-1.5 block">Button icon</label>
+      <label class="text-xs font-medium text-admin-fg mb-1.5 block">{{ t('componentEditors.spoilerConfig.buttonIconLabel') }}</label>
       <div class="flex gap-1.5 items-center">
         <button
           v-for="icon in ICON_OPTIONS"
@@ -219,7 +222,7 @@ function clearPatternImage() {
         @click="showI18n = !showI18n"
       >
         <span class="transition-transform" :class="showI18n ? 'rotate-90' : ''">▸</span>
-        Translations ({{ Object.keys(translations).length }} languages)
+        {{ t('componentEditors.spoilerConfig.translationsLabel', { count: Object.keys(translations).length }) }}
       </button>
       <div v-if="showI18n" class="mt-2 space-y-1.5">
         <div v-for="lang in LANGUAGES" :key="lang.code" class="flex items-center gap-2">
@@ -242,14 +245,14 @@ function clearPatternImage() {
     <RangeSlider
       :model-value="+(config.mosaic_block_size ?? '10')"
       :min="4" :max="40" :step="2"
-      label="Block size"
+      :label="t('componentEditors.spoilerConfig.blockSizeLabel')"
       unit="px"
       :default-value="10"
       compact
       @update:model-value="emit('update', 'mosaic_block_size', String($event))"
     />
     <div class="flex items-center gap-3 py-2">
-      <span class="text-xs font-semibold text-admin-fg uppercase tracking-wide">Censored blur</span>
+      <span class="text-xs font-semibold text-admin-fg uppercase tracking-wide">{{ t('componentEditors.spoilerConfig.censorBlurLabel') }}</span>
       <ToggleSwitch
         :model-value="censorBlurEnabled"
         @update:model-value="toggleCensorBlur($event)"
@@ -259,7 +262,7 @@ function clearPatternImage() {
       v-if="censorBlurEnabled"
       :model-value="+(config.censor_blur ?? '1.5')"
       :min="0.5" :max="8" :step="0.5"
-      label="Blur strength"
+      :label="t('componentEditors.spoilerConfig.blurStrengthLabel')"
       unit="px"
       :default-value="1.5"
       compact

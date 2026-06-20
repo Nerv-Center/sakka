@@ -558,5 +558,772 @@
       "by": "by {authors}",
       "repo": "Repo"
     }
+  },
+  "componentEditors": {
+    "cardsConfig": {
+      "shapeLabel": "Shape",
+      "shapeSharpLabel": "Sharp",
+      "shapeSharpDesc": "No rounding — architectural, editorial feel",
+      "shapeSoftLabel": "Soft",
+      "shapeSoftDesc": "Subtle rounding — modern default",
+      "shapeRoundedLabel": "Rounded",
+      "shapeRoundedDesc": "Generous rounding — friendly, approachable",
+      "depthLabel": "Depth",
+      "depthFlatLabel": "Flat",
+      "depthFlatDesc": "No shadows — clean and minimal",
+      "depthSubtleLabel": "Subtle",
+      "depthSubtleDesc": "Light shadow — gentle depth cue",
+      "depthElevatedLabel": "Elevated",
+      "depthElevatedDesc": "Pronounced shadow — cards float above the page",
+      "bordersLabel": "Borders",
+      "borderNoneLabel": "None",
+      "borderNoneDesc": "No borders — relies on shadow for separation",
+      "borderHairlineLabel": "Hairline",
+      "borderHairlineDesc": "Very subtle border — just enough to define edges",
+      "borderVisibleLabel": "Visible",
+      "borderVisibleDesc": "Clear border — strong card definition",
+      "imageStyleLabel": "Image Style",
+      "imageStyleHint": "Default cover image treatment for cards across the site. Spaces can override per-space.",
+      "noCardStyles": "No card styles available for this theme."
+    },
+    "carouselConfig": {
+      "maxHeightLabel": "Max height",
+      "imageFitLabel": "Image fit",
+      "fitFillLabel": "Fill",
+      "fitFillTitle": "Stretch to fill — may distort",
+      "fitContainLabel": "Fit",
+      "fitContainTitle": "Show full image — may letterbox",
+      "fitCoverLabel": "Cover",
+      "fitCoverTitle": "Fill and crop — no empty space",
+      "showArrowsLabel": "Show arrows",
+      "showDotsLabel": "Show dots",
+      "transitionSpeedLabel": "Transition speed"
+    },
+    "compareConfig": {
+      "handleColorLabel": "Handle color",
+      "editInColors": "Edit in Style › Colors",
+      "handleWidthLabel": "Handle width",
+      "showLabelsLabel": "Show labels"
+    },
+    "figureConfig": {
+      "figureStyleLabel": "Figure Style",
+      "styleNoneLabel": "None",
+      "styleNoneDesc": "Plain figure, no decoration",
+      "styleShadowLabel": "Shadow",
+      "styleShadowDesc": "Soft drop shadow with rounded corners",
+      "stylePolaroidLabel": "Polaroid",
+      "stylePolaroidDesc": "White border, slight tilt, serif caption",
+      "styleEditorialLabel": "Editorial",
+      "styleEditorialDesc": "Thin border with separated caption",
+      "styleVintageLabel": "Vintage",
+      "styleVintageDesc": "Aged paper, sepia tint, serif caption",
+      "captionAlignmentLabel": "Caption Alignment",
+      "alignLeft": "Left",
+      "alignCenter": "Center",
+      "alignRight": "Right"
+    },
+    "spoilerConfig": {
+      "blurAmountLabel": "Blur amount",
+      "overlayColorsLabel": "Overlay colors",
+      "backgroundTitle": "Background",
+      "foregroundTitle": "Foreground",
+      "editInColors": "Edit in Style › Colors",
+      "patternLabel": "Pattern",
+      "customImageTitle": "Custom image",
+      "clearButton": "Clear",
+      "presetLabel": "Preset",
+      "buttonIconLabel": "Button icon",
+      "translationsLabel": "Translations ({count} languages)",
+      "blockSizeLabel": "Block size",
+      "censorBlurLabel": "Censored blur",
+      "blurStrengthLabel": "Blur strength"
+    }
+  },
+  "kanri": {
+    "settings": {
+      "inheritIndicator": {
+        "inherited": "Inherited · {val}",
+        "default": "(default)",
+        "defaultValue": "Default: {val}",
+        "reset": "Reset"
+      },
+      "presentationSection": {
+        "heading": "Presentation",
+        "coverImage": "Cover Image",
+        "remove": "Remove",
+        "changeCover": "Change cover",
+        "chooseCover": "Choose from media",
+        "source": "Source",
+        "sourceAuto": "Auto — cover photo, else the generated card",
+        "sourceOg": "Identity card — always the generated og:card",
+        "sourceVideo": "Video — a looping cover video",
+        "sourceAnimation": "Animation — a generated motion identity",
+        "animDrift": "Drift",
+        "animAurora": "Aurora",
+        "animShimmer": "Shimmer",
+        "animMesh": "Mesh",
+        "coverVideoLabel": "Cover Video (loops; the cover image is its poster)",
+        "changeVideo": "Change video",
+        "chooseVideo": "Choose video from media",
+        "kickerLabel": "Kicker label (optional)",
+        "kickerPlaceholder": "e.g. Chapter 1 — empty hides the kicker",
+        "accentColor": "Accent color (optional)",
+        "accentHint": "Empty inherits the theme accent.",
+        "focalPoint": "Focal Point Remix",
+        "remixNone": "None (center)",
+        "edit": "Edit",
+        "noRemixes": "No remixes yet —",
+        "createOne": "create one",
+        "untitled": "Untitled",
+        "saving": "Saving…",
+        "savePresentation": "Save presentation",
+        "saved": "Saved.",
+        "saveError": "Failed to save presentation settings"
+      },
+      "settingControl": {
+        "default": "Default"
+      },
+      "settingsSurface": {
+        "title": "Settings",
+        "saved": "Saved",
+        "saving": "Saving…",
+        "save": "Save",
+        "loading": "Loading settings…",
+        "loadError": "Failed to load settings",
+        "saveError": "Save failed"
+      }
+    }
+  },
+  "settings": {
+    "botProtectionSettings": {
+      "loadingSettings": "Loading settings...",
+      "title": "Bot Protection",
+      "subtitle": "Control how search engines and AI scrapers interact with your site.",
+      "defaultLabel": "default",
+      "tiers": {
+        "open": {
+          "label": "Open",
+          "desc": "All crawlers welcome. No restrictions on indexing or scraping.",
+          "badge": "Unrestricted"
+        },
+        "standard": {
+          "label": "Standard",
+          "desc": "Search engines can index your site. AI scrapers are politely blocked via robots.txt and headers.",
+          "badge": "Recommended"
+        },
+        "restrictive": {
+          "label": "Restrictive",
+          "desc": "Search engines allowed with crawl-delay. AI scrapers actively rejected. Honeypot trap enabled.",
+          "badge": "Aggressive"
+        },
+        "lockdown": {
+          "label": "Lockdown",
+          "desc": "Block all bots. Tarpit wastes their resources. Your site disappears from search engines.",
+          "badge": "Nuclear"
+        },
+        "custom": {
+          "label": "Custom",
+          "desc": "Mix and match protections. Be friendly to search engines but hostile to AI scrapers, or any combination you want.",
+          "badge": "Advanced"
+        }
+      },
+      "details": {
+        "searchEngines": "Search engines",
+        "aiScrapers": "AI scrapers",
+        "robotsTxt": "robots.txt",
+        "xRobotsTag": "X-Robots-Tag",
+        "honeypotTrap": "Honeypot trap",
+        "tarpit": "Tarpit",
+        "allowed": "Allowed",
+        "allowAll": "Allow all",
+        "none": "None",
+        "blockedRobots": "Blocked (robots.txt)",
+        "disallow28": "Disallow 28 known AI bots",
+        "noaiNoimageai": "noai, noimageai",
+        "allowedRateLimited": "Allowed (rate-limited)",
+        "forbidden403": "403 Forbidden",
+        "honeypotActive": "Active — auto-bans bad IPs",
+        "blocked403": "Blocked (403)",
+        "blockedTarpitted": "Blocked + tarpitted",
+        "tarpitDelay": "5–15s delay + garbage HTML maze"
+      },
+      "flags": {
+        "seoIndex": {
+          "label": "Search engine indexing",
+          "desc": "Allow Google, Bing, and other search crawlers to index your site"
+        },
+        "aiRobots": {
+          "label": "Block AI in robots.txt",
+          "desc": "Add Disallow rules for 28 known AI scrapers (GPTBot, CCBot, ClaudeBot, etc.)"
+        },
+        "ai403": {
+          "label": "Reject AI scrapers (403)",
+          "desc": "Return 403 Forbidden to known AI crawler User-Agents"
+        },
+        "aiXRobots": {
+          "label": "X-Robots-Tag: noai",
+          "desc": "Send noai, noimageai headers to signal content should not be used for AI training"
+        },
+        "honeypot": {
+          "label": "Honeypot trap",
+          "desc": "Invisible link that auto-bans any IP that follows it (only bots can see it)",
+          "warn": "May occasionally catch aggressive prefetching tools"
+        },
+        "tarpit": {
+          "label": "Tarpit",
+          "desc": "Slow-drip garbage HTML to waste blocked bots’ resources (5–15s delay per request)",
+          "warn": "Aggressive — holds connections open deliberately"
+        }
+      },
+      "protectionsActive": {
+        "singular": "protection active",
+        "plural": "protections active"
+      },
+      "lockdownWarning": {
+        "title": "Lockdown removes your site from search engines.",
+        "body": "This blocks Google, Bing, and all other search crawlers. Your site will become unfindable via search. If you only want to stop AI scrapers, use Restrictive instead."
+      },
+      "seoWarning": {
+        "title": "Search engine indexing is disabled.",
+        "body": "Your site will not appear in Google, Bing, or other search results."
+      },
+      "honeypot": {
+        "ipsCaught": "IPs caught",
+        "blockedRequests": "blocked requests",
+        "viewBlockedIps": "View blocked IPs",
+        "blockedIpsTitle": "Blocked IPs",
+        "hit": "hit",
+        "hits": "hits",
+        "noUserAgent": "(no user-agent)",
+        "firstSeen": "First seen",
+        "last": "Last",
+        "unblock": "Unblock"
+      },
+      "robotsPreview": {
+        "title": "Preview generated robots.txt"
+      },
+      "canary": {
+        "title": "Canary token verification",
+        "subtitle": "Detect if your content was scraped",
+        "hint": "Paste scraped content (HTML or text) to check if it contains a canary watermark from your site. Optionally provide the page path to verify the exact source page.",
+        "placeholder": "Paste scraped HTML or text here...",
+        "pagePathLabel": "Page path (optional)",
+        "pagePathPlaceholder": "/blog/my-post",
+        "checking": "Checking...",
+        "verify": "Verify",
+        "tokenFound": "Canary token found",
+        "fingerprint": "Fingerprint",
+        "verified": "Verified — this content came from {path}",
+        "mismatch": "Token found but does not match the specified page path.",
+        "providePathHint": "Provide a page path to verify the exact source.",
+        "notFound": "No canary token found",
+        "notFoundDesc": "The pasted content does not contain a canary watermark from this site."
+      }
+    },
+    "contentSettings": {
+      "loadingSettings": "Loading settings...",
+      "themes": {
+        "title": "Themes",
+        "siteThemeLabel": "Site Theme",
+        "siteThemeHint": "Default theme for content pages (posts, wikis, spaces).",
+        "homepageThemeLabel": "Homepage Theme",
+        "homepageThemeHint": "Theme for the homepage. Falls back to site theme if unset.",
+        "defaultTheme": "Default",
+        "sameAsSiteTheme": "Same as site theme"
+      },
+      "defaults": {
+        "title": "Content Defaults",
+        "hint": "Default settings applied to new posts. Can be overridden per-post in the editor.",
+        "postsPerPageLabel": "Blog Posts Per Page",
+        "postsPerPageHint": "Posts shown per page on the public blog index",
+        "defaultLicenseLabel": "Default License",
+        "defaultLicenseHint": "Copyright license shown on posts unless overridden",
+        "defaultVisibilityLabel": "Default Visibility",
+        "defaultVisibilityHint": "New posts start with this visibility unless changed per-post. A space may override it."
+      },
+      "visibility": {
+        "public": "Public",
+        "unlisted": "Unlisted"
+      },
+      "license": {
+        "showFooterLabel": "Show license in post footer",
+        "showFooterHint": "Display the license name and link at the bottom of each post.",
+        "showBadgeLabel": "Show license badge",
+        "showBadgeHint": "Show the license icon (e.g. Creative Commons badge) alongside the text."
+      },
+      "editor": {
+        "title": "Editor",
+        "tinymistLabel": "Tinymist LSP",
+        "tinymistHint": "Real-time error diagnostics and smart autocomplete powered by the Tinymist language server. Requires the tinymist binary in PATH, or the SAKKA_TINYMIST_PATH env var set at server startup.",
+        "detectedAt": "Detected at",
+        "via": "via",
+        "notDetectedLspOn": "Not detected — install tinymist on PATH, or set SAKKA_TINYMIST_PATH at server startup. The editor will return 503 for LSP requests until this resolves.",
+        "notDetectedLspOff": "Not detected (LSP is disabled, so this is fine)."
+      }
+    },
+    "generalSettings": {
+      "loadingSettings": "Loading settings...",
+      "identity": {
+        "title": "Site Identity",
+        "siteTitleLabel": "Site Title",
+        "baseUrlLabel": "Base URL",
+        "baseUrlHint": "Used for absolute links in feeds, sitemaps, and social cards",
+        "baseUrlPlaceholder": "https://example.com",
+        "descriptionLabel": "Site Description",
+        "descriptionHint": "Recommended: under 160 characters. Used in RSS feeds and meta description.",
+        "descriptionPlaceholder": "A short tagline or description for your site. Appears in feeds and meta tags."
+      },
+      "language": {
+        "title": "Language",
+        "siteLanguageLabel": "Site Language",
+        "siteLanguageHint": "Sets the locale for dates, numbers, and formatting on the public site",
+        "autoPlaceholder": "Auto (browser default)",
+        "dateStyleLabel": "Date Style",
+        "dateStyleHint": "How dates appear on posts and in the archive"
+      },
+      "registration": {
+        "title": "Registration",
+        "openLabel": "Open registration",
+        "openHint": "Allow anyone to create an account. When off, new users join by invitation only.",
+        "defaultRoleLabel": "Default Role",
+        "defaultRoleHint": "Role granted to newly registered users",
+        "roleAuthor": "Author",
+        "roleEditor": "Editor",
+        "roleAdmin": "Admin",
+        "inviteLifetimeLabel": "Invite Lifetime (hours)",
+        "inviteLifetimeHint": "How long invitation links stay valid"
+      },
+      "exportImport": {
+        "title": "Export & Import",
+        "hint": "Back up or restore all site settings (layout, components, home sections, preferences). Does not include users, sessions, or credentials.",
+        "exportBtn": "Export Settings",
+        "exporting": "Exporting...",
+        "importBtn": "Import Settings",
+        "reviewImport": "Review import — {count} settings will be overwritten",
+        "exportedOn": "Exported on",
+        "tableKey": "Key",
+        "tableValue": "Value",
+        "emptyValue": "(empty)",
+        "confirmImport": "Confirm Import",
+        "importing": "Importing...",
+        "cancel": "Cancel",
+        "invalidFile": "Invalid settings file — missing version or settings",
+        "invalidJson": "Invalid JSON file"
+      }
+    },
+    "gitSettings": {
+      "loadingSettings": "Loading version settings...",
+      "versionHistory": {
+        "title": "Version History",
+        "autoSaveLabel": "Automatically save versions when content changes",
+        "autoSaveHint": "Every time you create, edit, or delete content, a version snapshot is saved",
+        "version": "version",
+        "versions": "versions",
+        "saved": "saved",
+        "notInitialized": "Not initialized"
+      },
+      "remotes": {
+        "title": "Content Remotes",
+        "description": "Named git repos for pushing content. Assign spaces to remotes in the space editor.",
+        "remoteUrlLabel": "Remote URL",
+        "authLabel": "Authentication",
+        "usernameLabel": "Username",
+        "tokenLabel": "Token",
+        "tokenKeepHint": "Leave blank to keep existing token",
+        "codenameLabel": "Codename",
+        "codenameHint": "Alphanumeric, hyphens, underscores",
+        "codenamePlaceholder": "public",
+        "remoteUrlPlaceholder": "https://codeberg.org/user/content.git",
+        "space": "space",
+        "spaces": "spaces",
+        "unpushed": "unpushed",
+        "syncing": "Syncing...",
+        "sync": "Sync",
+        "edit": "Edit",
+        "delete": "Delete",
+        "save": "Save",
+        "cancel": "Cancel",
+        "creating": "Creating...",
+        "create": "Create",
+        "addRemote": "Add Remote",
+        "deleteConfirm": "Delete \"{codename}\"?",
+        "deleteConfirmSpaces": "Delete \"{codename}\"? {count} space(s) will become local-only."
+      },
+      "auth": {
+        "none": "None",
+        "token": "Personal Access Token"
+      },
+      "backup": {
+        "title": "Remote Backup",
+        "remoteUrlLabel": "Remote URL",
+        "remoteUrlHint": "HTTPS URL of your git repository",
+        "remoteUrlPlaceholder": "https://codeberg.org/user/my-site.git",
+        "selectAuth": "Select auth...",
+        "usernamePlaceholder": "your-username",
+        "tokenReplaceHint": "A token is already saved. Enter a new one to replace it.",
+        "tokenPlaceholder": "ghp_... or your access token",
+        "version": "version",
+        "versions": "versions",
+        "notSynced": "not yet synced",
+        "allSynced": "All synced",
+        "noRemote": "No remote configured",
+        "syncNow": "Sync Now",
+        "syncing": "Syncing..."
+      }
+    },
+    "integrationsSettings": {
+      "connected": "Connected",
+      "notConfigured": "Not configured",
+      "abuseipdb": {
+        "subtitle": "IP abuse confidence scoring. Used by the firewall for reputation-based blocking.",
+        "apiKeyLabel": "API Key",
+        "apiKeyHint": "Free tier: 1,000 checks/day.",
+        "apiKeyPlaceholder": "Your AbuseIPDB API key",
+        "getFreeKey": "Get a free API key"
+      },
+      "crowdsec": {
+        "subtitle": "Community-driven threat intelligence. Used by the firewall for reputation-based blocking.",
+        "apiUrlLabel": "API URL",
+        "apiUrlHint": "Your CrowdSec Local API endpoint.",
+        "apiUrlPlaceholder": "https://your-crowdsec.example.com/v1",
+        "bouncerKeyLabel": "Bouncer Key",
+        "bouncerKeyPlaceholder": "Your CrowdSec bouncer key"
+      },
+      "geoip": {
+        "subtitle": "Country-level IP geolocation. Used by the firewall for country-based filtering.",
+        "loaded": "Loaded",
+        "mmdbPathLabel": "MMDB File Path",
+        "mmdbPathHint": "Path to a MaxMind-format database file (e.g. DB-IP Lite).",
+        "mmdbPathPlaceholder": "/path/to/dbip-country-lite.mmdb",
+        "downloadLink": "Download DB-IP Lite",
+        "downloadNote": "(free, CC-BY-4.0)"
+      },
+      "getipintel": {
+        "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
+        "emailLabel": "Contact Email",
+        "emailHint": "Required for rate limiting. Free tier: 15 requests/minute.",
+        "emailPlaceholder": "admin@example.com",
+        "description": "— returns probability (0-1) that an IP is a proxy/VPN"
+      }
+    },
+    "mediaSettings": {
+      "loadingSettings": "Loading media settings...",
+      "imageConversion": {
+        "title": "Image Conversion",
+        "hint": "Uploaded JPEG and PNG images are automatically converted to modern formats. Browsers receive the best format they support via content negotiation.",
+        "webpHint": "Universal support (97%+). Good all-rounder.",
+        "avifHint": "Best compression for photos. Requires avifenc CLI.",
+        "jxlHint": "No browser support. Future-proofing only.",
+        "qualityLabel": "Quality",
+        "qualityHint": "higher = larger files, better quality"
+      },
+      "videoProcessing": {
+        "title": "Video Processing",
+        "hint": "Generate poster thumbnails for uploaded videos. Requires ffmpeg on the server.",
+        "thumbnailsLabel": "Video thumbnails",
+        "thumbnailsHint": "Extract a frame at 1 second as JPEG poster image."
+      },
+      "videoTranscoding": {
+        "title": "Video Transcoding",
+        "hint": "Settings for baitai worker video transcoding jobs. Requires ffmpeg on the worker.",
+        "normalizeLabel": "Normalize audio",
+        "normalizeHint": "Apply loudness normalization (EBU R128) to transcoded video.",
+        "optimizeLabel": "Optimize for streaming",
+        "optimizeHint": "Move moov atom to start of file for fast web playback.",
+        "av1Label": "AV1 codec (advanced)",
+        "av1Hint": "Use SVT-AV1 instead of H.264. Better compression, slower encoding.",
+        "crfLabel": "Quality (CRF)",
+        "crfHint": "lower = better quality, larger file",
+        "maxHeightLabel": "Max height (px)",
+        "maxHeightHint": "Downscale to this height at most. 0 = no downscale."
+      },
+      "backends": {
+        "defaultLabel": "default",
+        "typeLabel": "Type",
+        "selectType": "Select type...",
+        "typeLocal": "Local filesystem",
+        "typeS3": "S3-compatible storage",
+        "endpointLabel": "Endpoint",
+        "endpointHint": "S3-compatible endpoint URL",
+        "endpointPlaceholder": "https://s3.amazonaws.com",
+        "bucketLabel": "Bucket",
+        "bucketPlaceholder": "my-media",
+        "regionLabel": "Region",
+        "regionHint": "Leave empty for us-east-1",
+        "regionPlaceholder": "us-east-1",
+        "publicUrlLabel": "Public URL",
+        "publicUrlHint": "Base URL for accessing files (e.g. CDN URL)",
+        "publicUrlPlaceholder": "https://cdn.example.com",
+        "accessKeyLabel": "Access Key",
+        "secretKeyLabel": "Secret Key",
+        "keyReplaceHint": "A key is already saved. Enter a new one to replace it.",
+        "pathStyleLabel": "Path-style access",
+        "pathStyleHint": "Required for MinIO and some S3-compatible providers",
+        "save": "Save",
+        "remove": "Remove",
+        "addBackend": "+ Add backend",
+        "newBackendTitle": "New Backend",
+        "nameLabel": "Name",
+        "nameHint": "Alphanumeric, hyphens, underscores (e.g. wasabi, archive)",
+        "namePlaceholder": "wasabi",
+        "add": "Add",
+        "cancel": "Cancel",
+        "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
+        "restartNote": "Changes to storage backends require a server restart to take effect."
+      },
+      "migration": {
+        "title": "Migrate Files",
+        "hint": "Copy all files from one backend to another. Useful when switching storage providers.",
+        "fromLabel": "From",
+        "toLabel": "To",
+        "sourcePlaceholder": "Source backend",
+        "destPlaceholder": "Destination backend",
+        "deleteSourceLabel": "Delete from source after transfer",
+        "deleteSourceHint": "Remove files from the source backend once copied successfully.",
+        "preview": "Preview",
+        "migrate": "Migrate",
+        "migrating": "Migrating...",
+        "sameSrcDest": "Source and destination must be different",
+        "dryRunResult": "files would be migrated",
+        "total": "total",
+        "file": "file",
+        "files": "files",
+        "migrated": "migrated",
+        "failed": "failed"
+      }
+    },
+    "securitySettings": {
+      "loadingSettings": "Loading security settings...",
+      "zones": {
+        "local": "Local",
+        "lan": "LAN",
+        "wan": "WAN",
+        "wanDesc": "Public internet",
+        "blocked": "Blocked"
+      },
+      "mfa": {
+        "label": "MFA",
+        "optional": "Optional",
+        "required": "Required",
+        "exempt": "Exempt"
+      },
+      "zoneStatus": {
+        "zones": "zones",
+        "mfaRequired": "MFA required"
+      },
+      "acp": {
+        "title": "Access Control Policies",
+        "hint": "Control who can log in from which network zones and whether MFA is required."
+      },
+      "wanWarning": {
+        "title": "Insecure WAN access",
+        "body": "Privileged roles exposed to the public internet without MFA are vulnerable to credential attacks. Set MFA to Required or disable WAN access.",
+        "roleWarning": "{role} can access from WAN without MFA required"
+      },
+      "userOverrides": {
+        "title": "User Overrides",
+        "hint": "Override role policies for specific users.",
+        "remove": "Remove",
+        "none": "No user overrides configured.",
+        "placeholder": "Username or user ID",
+        "add": "Add",
+        "cancel": "Cancel",
+        "addOverride": "Add override"
+      }
+    }
+  },
+  "theme": {
+    "assignThemeModal": {
+      "title": "Assign: {theme}",
+      "hint": "Check the surfaces that should use this theme. Unchecked surfaces inherit the site default.",
+      "homepage": "Homepage",
+      "login": "Login",
+      "invitation": "Invitation",
+      "spacesHeading": "Spaces",
+      "noSpaces": "No spaces yet.",
+      "done": "Done"
+    },
+    "backgroundPanel": {
+      "layerMode": "Layer",
+      "singleMode": "Single",
+      "layerModeTitle": "Layer mode: backgrounds stack",
+      "singleModeTitle": "Single mode: one at a time",
+      "active": "Active",
+      "modeSolid": "Solid",
+      "modeGradient": "Gradient",
+      "modeImage": "Image",
+      "modeEffect": "Effect",
+      "bgColor": "Background Color",
+      "resetToSaved": "Reset to saved",
+      "presets": "Presets",
+      "customGradient": "Custom Gradient",
+      "clearGradient": "Clear gradient",
+      "bgImage": "Background Image",
+      "bgImageAlt": "Background",
+      "noImageSelected": "No image selected",
+      "browse": "Browse",
+      "clear": "Clear",
+      "size": "Size",
+      "position": "Position",
+      "repeat": "Repeat",
+      "repeatNone": "None",
+      "repeatAll": "Repeat",
+      "attachment": "Attachment",
+      "opacity": "Opacity",
+      "blendMode": "Blend Mode",
+      "filmFilter": "Film Filter",
+      "filmNone": "None",
+      "filmBw": "Black & White",
+      "filmDesaturated": "Desaturated",
+      "filmWarm": "Warm Tone",
+      "filmCool": "Cool Tone",
+      "filmFaded": "Faded",
+      "crushBlacks": "Crush Blacks",
+      "clearEffect": "Clear effect"
+    },
+    "bgEffectControls": {
+      "bgEffect": "Background Effect",
+      "effectNone": "None",
+      "effectStarfield": "Starfield",
+      "effectTopographic": "Topographic",
+      "effectCamouflage": "Camouflage",
+      "effectLava": "Lava Lamp",
+      "effectPrism": "Prism",
+      "effectMondrian": "Mondrian",
+      "effectPappi": "Pappi",
+      "effectSky": "Sky",
+      "webglWarning": "WebGL unavailable. This effect requires WebGL — try closing other tabs or restarting the browser.",
+      "driftDirection": "Drift Direction",
+      "speed": "Speed",
+      "starDensity": "Star Density",
+      "shootingStars": "Shooting stars",
+      "mouseParallax": "Mouse parallax",
+      "lightMode": "Light mode (dark dots)",
+      "contourDensity": "Contour Density",
+      "colorScheme": "Color Scheme",
+      "chromaticAberration": "Chromatic Aberration",
+      "custom": "Custom",
+      "blob1": "Blob 1",
+      "blob2": "Blob 2",
+      "blobBg": "Background",
+      "glowIntensity": "Glow Intensity",
+      "beamInterval": "Beam Interval",
+      "cardStyle": "Card Style",
+      "mode": "Mode",
+      "timeOfDay": "Time of Day",
+      "clouds": "Clouds",
+      "windSpeed": "Wind Speed",
+      "ships": "Ships",
+      "zeppelins": "Zeppelins",
+      "galleons": "Galleons",
+      "castle": "Castle"
+    },
+    "bodyPanel": {
+      "cardEffect": "Card + Effect",
+      "presets": "Presets",
+      "custom": "Custom",
+      "bgEffect": "Background Effect",
+      "effectNone": "None",
+      "effectStarfield": "Starfield",
+      "effectTopographic": "Topographic",
+      "effectCamouflage": "Camouflage",
+      "effectLava": "Lava Lamp",
+      "effectPrism": "Prism",
+      "effectMondrian": "Mondrian",
+      "effectFilmGrain": "Film Grain",
+      "effectPappi": "Pappi",
+      "cardStyle": "Card Style",
+      "paired": "Paired",
+      "showBgThrough": "Show Background Through",
+      "resetToSaved": "Reset to saved",
+      "bgThroughHint": "When on, the content area becomes transparent so the page background (gradient, image, or effect) shows through.",
+      "transparent": "Transparent",
+      "opaque": "Opaque",
+      "roundedEdges": "Rounded edges",
+      "contentBg": "Content Background",
+      "presetNightSky": "Night Sky",
+      "presetNightSkyDesc": "Starfield + glass card",
+      "presetTopographic": "Topographic",
+      "presetTopographicDesc": "Contour lines + glass card",
+      "presetFilmGrain": "Film Grain",
+      "presetFilmGrainDesc": "Analog texture + frosted card",
+      "presetMondrian": "Mondrian",
+      "presetMondrianDesc": "Geometric blocks + solid card",
+      "presetPappi": "Pappi",
+      "presetPappiDesc": "Playful sketch + wobbly card",
+      "presetPrism": "Prism",
+      "presetPrismDesc": "Light beams + rainbow CTA",
+      "presetLava": "Lava",
+      "presetLavaDesc": "Flowing blobs + rounded card",
+      "presetClean": "Clean",
+      "presetCleanDesc": "No effect + minimal card"
+    },
+    "decorationPanel": {
+      "dragToReorder": "Drag to reorder",
+      "filmGrain": "Film Grain",
+      "visBoth": "Both",
+      "visLight": "Light",
+      "visDark": "Dark",
+      "visLightOnly": "Light only",
+      "visDarkOnly": "Dark only",
+      "hide": "Hide",
+      "show": "Show",
+      "remove": "Remove",
+      "placement": "Placement",
+      "wallpaper": "Wallpaper",
+      "floating": "Floating",
+      "size": "Size",
+      "position": "Position",
+      "repeat": "Repeat",
+      "repeatNone": "None",
+      "repeatAll": "Repeat",
+      "attachment": "Attachment",
+      "filmFilter": "Film Filter",
+      "filmNone": "None",
+      "filmBw": "Black & White",
+      "filmDesaturated": "Desaturated",
+      "filmWarm": "Warm Tone",
+      "filmCool": "Cool Tone",
+      "filmFaded": "Faded",
+      "speed": "Speed",
+      "color": "Color",
+      "brightnessGrain": "Brightness Grain",
+      "brightnessGrainOff": "Off",
+      "brightnessGrainShadows": "More in shadows",
+      "brightnessGrainHighlights": "More in highlights",
+      "blendMode": "Blend Mode",
+      "visibility": "Visibility",
+      "noLayers": "No decoration layers",
+      "noLayersHint": "Add images to overlay on your background — characters, patterns, ornaments.",
+      "addImageLayer": "+ Image layer",
+      "addGrainLayer": "+ Grain layer"
+    },
+    "fontManager": {
+      "confirmDelete": "Delete font file \"{filename}\"?",
+      "uploading": "Uploading…",
+      "dropOrBrowse": "Drop font files here or",
+      "browse": "browse",
+      "hint": ".woff2 only — max 10 MB"
+    },
+    "gradientEditor": {
+      "direction": "Direction",
+      "dirTopBottom": "Top → Bottom",
+      "dirBottomTop": "Bottom → Top",
+      "dirLeftRight": "Left → Right",
+      "dirRightLeft": "Right → Left",
+      "dirDiagDown": "Diagonal ↘",
+      "dirDiagUp": "Diagonal ↗",
+      "dirCornerDown": "Corner ↘",
+      "removeStop": "Remove stop",
+      "apply": "Apply",
+      "reset": "Reset",
+      "resetTitle": "Reset to saved gradient"
+    },
+    "varFieldList": {
+      "noVars": "No variables in this group.",
+      "resetToSaved": "Reset to saved value",
+      "browse": "Browse",
+      "clear": "Clear"
+    }
   }
 }

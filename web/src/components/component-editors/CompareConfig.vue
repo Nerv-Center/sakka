@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
 defineProps<{
   config: Record<string, string>
   activeGroup: string
@@ -13,15 +17,15 @@ const emit = defineEmits<{
   <!-- Style -->
   <template v-if="activeGroup === 'style'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Handle color</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.compareConfig.handleColorLabel') }}</label>
       <div
         class="w-6 h-6 rounded border border-admin-border shrink-0"
         :style="{ background: config.handle_color ?? '#ffffff' }"
       ></div>
-      <span class="text-[10px] text-admin-muted">Edit in Style &rsaquo; Colors</span>
+      <span class="text-[10px] text-admin-muted">{{ t('componentEditors.compareConfig.editInColors') }}</span>
     </div>
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Handle width</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.compareConfig.handleWidthLabel') }}</label>
       <input
         type="range"
         min="1" max="6" step="1"
@@ -38,7 +42,7 @@ const emit = defineEmits<{
   <!-- Labels -->
   <template v-if="activeGroup === 'labels'">
     <div class="flex items-center gap-4 py-2 border-b border-admin-border last:border-0">
-      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">Show labels</label>
+      <label class="text-xs font-medium text-admin-fg w-32 shrink-0">{{ t('componentEditors.compareConfig.showLabelsLabel') }}</label>
       <input
         type="checkbox"
         class="shrink-0 cursor-pointer accent-admin-accent"
