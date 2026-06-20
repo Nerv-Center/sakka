@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   getPost, listSpaces, listCategories, listTags,
   getPostHistory, getSettings, getThemeFile, createCategory,
+  getMySpacePermission,
 } from '@/api/client'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
 import type { VersionEntry } from '@/api/types'
@@ -376,6 +377,16 @@ const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tab
 
 // Sync editorView into shared state
 watch(editorView, (v) => { es.editorView.value = v })
+
+// Per-space write permission — determines whether the LSP can be enabled
+// for the current post's space. Updated reactively when the space changes.
+const canWriteSpace = ref(false)
+watch(selectedSpace, async (space) => {
+  canWriteSpace.value = false
+  if (!space) return
+  try { canWriteSpace.value = (await getMySpacePermission(space)).can_write }
+  catch { canWriteSpace.value = false }
+}, { immediate: true })
 
 // --- Media ---
 const {
@@ -928,12 +939,10 @@ onMounted(async () => {
     await nextTick()
 
     await initCM({
-      // The Typst LSP proxy is admin-only (it reads the whole project tree —
-      // see the admin-gated /api/auth/lsp-ticket). Only enable it for admins;
-      // non-admin authors fall back to the local typst autocomplete instead of
-      // firing a futile 403 ticket request + failed WS. (Per-space author LSP
-      // is the deferred enhancement.)
-      enabled: (settings?.config.editor?.tinymist_lsp ?? false) && _auth.user.value?.role === 'admin',
+      // Enable the Typst LSP only when (a) the instance setting is on and
+      // (b) the current user can write the post's space. Non-writers fall back
+      // to local Typst autocomplete without firing a futile ticket request.
+      enabled: (settings?.config.editor?.tinymist_lsp ?? false) && canWriteSpace.value,
       projectRootUri: settings?.project_root_uri ?? '',
       space: paramSpace ?? '',
       category: paramCategory ?? '',

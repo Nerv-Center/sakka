@@ -64,6 +64,8 @@ export async function typstLspExtension(
     const res = await fetch('/api/auth/lsp-ticket', {
       method: 'POST',
       credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ space }),
     })
     if (res.ok) {
       const data = await res.json()
