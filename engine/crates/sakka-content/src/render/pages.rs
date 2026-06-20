@@ -47,7 +47,7 @@ struct SpaceNav {
     base_path: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct SpaceView {
     name: String,
     slug: String,
@@ -70,7 +70,7 @@ struct SpaceView {
     card_visual: CardVisual,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct PostPreview {
     title: String,
     date: String,
@@ -956,21 +956,27 @@ fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
 }
 
 /// The hero feed for the HOME, by source. Visibility-safe by construction: it
-/// only composes `build_spaces_list()` (public/listed blogs) and
-/// `all_public_posts()` (public blogs × public posts). It adds NO query that
-/// could bypass either — a private/unlisted blog and a draft/private post can
-/// never surface here.
-fn home_hero_feed(graph: &ContentGraph, source: &str, limit: usize) -> Vec<FeaturedItem> {
+/// projects ONLY the home's already-computed public-post and public-space lists
+/// (`all_public_posts` / `build_spaces_list`, each walked once per render in
+/// [`render_home`]) — a private/unlisted blog and a draft/private post can never
+/// surface here.
+fn home_hero_feed(
+    graph: &ContentGraph,
+    all_posts: &[ContentId],
+    spaces_list: &[SpaceView],
+    source: &str,
+    limit: usize,
+) -> Vec<FeaturedItem> {
     match source {
-        "spaces" => build_spaces_list(graph)
+        "spaces" => spaces_list
             .iter()
             .take(limit)
             .map(featured_from_space)
             .collect(),
-        "recent" => all_public_posts(graph)
-            .into_iter()
+        "recent" => all_posts
+            .iter()
             .take(limit)
-            .map(|cid| featured_from_post(&post_view_from_content(graph, cid)))
+            .map(|&cid| featured_from_post(&post_view_from_content(graph, cid)))
             .collect(),
         _ => Vec::new(),
     }
@@ -1633,11 +1639,12 @@ fn resolve_home_sections(
     sections_json: &str,
     themes_dir: &Path,
     theme: &str,
+    all_posts: &[ContentId],
+    spaces_list: &[SpaceView],
 ) -> Vec<HomeSectionView> {
     let sections: Vec<serde_json::Value> = serde_json::from_str(sections_json)
         .unwrap_or_else(|_| vec![serde_json::json!({"type": "spaces"})]);
 
-    let all_posts = all_public_posts(graph);
     let hero_catalog = build_hero_catalog(themes_dir, theme);
 
     sections
@@ -1658,7 +1665,7 @@ fn resolve_home_sections(
                     };
                     let source = sec.get("source").and_then(|v| v.as_str()).unwrap_or("spaces");
                     let limit = sec.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
-                    let items = home_hero_feed(graph, source, limit);
+                    let items = home_hero_feed(graph, all_posts, spaces_list, source, limit);
                     let props = sec.as_object()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                         .unwrap_or_default();
@@ -1756,7 +1763,7 @@ fn resolve_home_sections(
                     sticky_height: sticky_height.clone(),
                     body: None,
                     posts: vec![],
-                    spaces: build_spaces_list(graph),
+                    spaces: spaces_list.to_vec(),
                     card_style: sec.get("card_style")
                         .and_then(|v| v.as_str())
                         .filter(|s| crate::content::space::CARD_STYLES.contains(s))
@@ -1801,10 +1808,15 @@ pub fn render_home(
     insert_site_scoped(&mut ctx, graph, theme, "homepage");
     insert_nav(&mut ctx, graph);
 
-    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme);
+    // Compute the public-post + public-space lists ONCE, then thread them through
+    // section resolution (the hero feed + the spaces/recent sections) and reuse
+    // for the back-compat `spaces` context — avoids re-walking the graph per use.
+    let all_posts = all_public_posts(graph);
+    let spaces_list = build_spaces_list(graph);
+    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme, &all_posts, &spaces_list);
     ctx.insert("sections", &sections);
     // Backward compat: also pass spaces directly for themes that don't use sections
-    ctx.insert("spaces", &build_spaces_list(graph));
+    ctx.insert("spaces", &spaces_list);
     // Per-theme card data — the generic hub-card partial reads card_specs[theme]
     // so the identity-card dispatch carries no theme-name branches.
     ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
@@ -3108,7 +3120,9 @@ mod tests {
     #[test]
     fn home_hero_feed_spaces_excludes_unlisted_and_private_blogs() {
         let graph = crate::content::graph::build_visibility_test_graph();
-        let feed = home_hero_feed(&graph, "spaces", 10);
+        let all_posts = all_public_posts(&graph);
+        let spaces_list = build_spaces_list(&graph);
+        let feed = home_hero_feed(&graph, &all_posts, &spaces_list, "spaces", 10);
         let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
         assert_eq!(titles, vec!["openblog"], "only the public blog may surface");
     }
@@ -3116,7 +3130,9 @@ mod tests {
     #[test]
     fn home_hero_feed_recent_excludes_private_posts_and_posts_in_hidden_blogs() {
         let graph = crate::content::graph::build_visibility_test_graph();
-        let feed = home_hero_feed(&graph, "recent", 10);
+        let all_posts = all_public_posts(&graph);
+        let spaces_list = build_spaces_list(&graph);
+        let feed = home_hero_feed(&graph, &all_posts, &spaces_list, "recent", 10);
         let titles: Vec<&str> = feed.iter().map(|f| f.title.as_str()).collect();
         assert_eq!(titles, vec!["live-post"], "only the public post in the public blog may surface");
     }
@@ -3124,9 +3140,11 @@ mod tests {
     #[test]
     fn home_hero_feed_respects_limit_and_unknown_source_is_empty() {
         let graph = crate::content::graph::build_visibility_test_graph();
-        assert!(home_hero_feed(&graph, "spaces", 0).is_empty());
-        assert!(home_hero_feed(&graph, "picked", 10).is_empty(), "picked is not a home source");
-        assert!(home_hero_feed(&graph, "bogus", 10).is_empty());
+        let all_posts = all_public_posts(&graph);
+        let spaces_list = build_spaces_list(&graph);
+        assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "spaces", 0).is_empty());
+        assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "picked", 10).is_empty(), "picked is not a home source");
+        assert!(home_hero_feed(&graph, &all_posts, &spaces_list, "bogus", 10).is_empty());
     }
 }
 
