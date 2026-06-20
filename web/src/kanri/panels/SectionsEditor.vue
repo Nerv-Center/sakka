@@ -25,15 +25,12 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
 import { renderHeroPreview, escHtml, type HeroPreviewItem } from '@/kanri/portal/renderHeroPreview'
+import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import FieldRenderer from '@/components/FieldRenderer.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker, { type PresetDef } from '@/components/ui/PresetPicker.vue'
 
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
-
-// Stable across the entire session: computed once at module load so a tab-switch
-// that remounts this component does not re-fetch the theme stylesheet.
-const previewVersion = Date.now()
 
 const props = withDefaults(defineProps<{
   /** null = instance/home; a SpaceInfo = that space's portal. */
@@ -175,7 +172,11 @@ watch(presetPick, slug => {
 })
 
 // ── Preview ──────────────────────────────────────────────────────────
-const previewRef = ref<HTMLIFrameElement | null>(null)
+const iframeA = ref<HTMLIFrameElement | null>(null)
+const iframeB = ref<HTMLIFrameElement | null>(null)
+const frame = usePreviewFrame({ a: iframeA, b: iframeB })
+// Destructure so the template can auto-unwrap as a top-level ref.
+const { frontIs: frameFrontIs } = frame
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 watch(() => props.modelValue, () => {
@@ -399,11 +400,11 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   }
 }
 
-function buildPreviewHtml(): string {
+function buildPreviewHtml(): PreviewDoc {
   const pool = [...(props.posts ?? [])]
   const hasMasthead = props.modelValue.some(s => s.type === 'masthead')
   // Each section in a section-wrap honoring the wrapper props.
-  const body = props.modelValue.map(sec => {
+  const sectionsBody = props.modelValue.map(sec => {
     const styles: string[] = []
     if (typeof sec.background_image === 'string' && sec.background_image)
       styles.push(`background-image:url('/media/${escHtml(sec.background_image)}');background-size:cover;background-position:center;`)
@@ -414,7 +415,6 @@ function buildPreviewHtml(): string {
   }).join('\n')
 
   const title = props.scope?.name ?? props.brand
-  const scopeAttr = props.scope ? `space.${escHtml(props.scope.slug)}` : 'home'
   // Space auto-renders its space-header when no masthead and no instance chrome;
   // the home passes its chrome via previewHeader instead.
   const autoHeader = (props.scope && !hasMasthead && !props.previewHeader)
@@ -425,45 +425,32 @@ function buildPreviewHtml(): string {
 
   // Relative asset URLs on purpose: the document is served same-origin by
   // /api/preview/html/{token}; absolute backend origins violate its CSP.
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escHtml(title)} preview</title>
-  <link rel="stylesheet" href="/static/themes/${props.theme}/style.css?v=${previewVersion}">
-  <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
-</head>
-<body data-scope="${scopeAttr}" data-density="comfy">
-  <div class="page-bg sakka-page" aria-hidden="true"></div>
+  // The doc-shell (DOCTYPE/head/theme link/theme-init/theme.js) is supplied by
+  // buildPreviewDoc inside the composable — do NOT duplicate it here.
+  const body = `  <div class="page-bg sakka-page" aria-hidden="true"></div>
   ${props.previewHeader ?? ''}
   <main><div class="content-wrap sakka-content"><div class="${wrapClass}">
     ${autoHeader}
-    ${body}
+    ${sectionsBody}
   </div></div></main>
-  ${props.previewFooter ?? ''}
-  <script src="/static/themes/${props.theme}/theme.js?v=${previewVersion}" defer></` + `script>
-</body>
-</html>`
+  ${props.previewFooter ?? ''}`
+
+  return {
+    theme: props.theme,
+    // Pass raw title — buildPreviewDoc HTML-escapes it; do NOT pre-escape.
+    title: `${title} preview`,
+    body,
+    bodyClass: '',
+    // Pass raw slug — buildPreviewDoc escapes attribute values via bodyAttrs.
+    bodyAttrs: {
+      'data-scope': props.scope ? `space.${props.scope.slug}` : 'home',
+      'data-density': 'comfy',
+    },
+  }
 }
 
 async function renderPreview() {
-  if (!previewRef.value) return
-  const html = buildPreviewHtml()
-  try {
-    const res = await fetch('/api/preview/html', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html }),
-    })
-    if (res.ok) {
-      const { token } = await res.json()
-      previewRef.value.src = `/api/preview/html/${token}`
-      return
-    }
-  } catch { /* backend unavailable — fall through to blob */ }
-  previewRef.value.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+  await frame.render(buildPreviewHtml())
 }
 
 onMounted(() => {
@@ -546,7 +533,18 @@ onMounted(() => {
         <span>Preview</span>
         <span class="preview-theme">{{ theme }}</span>
       </div>
-      <iframe ref="previewRef" class="preview-frame" title="Landing page preview"></iframe>
+      <iframe
+        ref="iframeA"
+        class="preview-frame"
+        :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
+        title="Landing page preview"
+      ></iframe>
+      <iframe
+        ref="iframeB"
+        class="preview-frame"
+        :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
+        title="Landing page preview (back buffer)"
+      ></iframe>
     </div>
   </div>
 </template>
@@ -613,7 +611,7 @@ onMounted(() => {
 .preset-row { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--admin-border); }
 .preset-hint { margin: 2px 0 8px; font-size: 12px; }
 
-.preview-col { display: flex; flex-direction: column; min-height: 0; background: var(--admin-bg); }
+.preview-col { display: flex; flex-direction: column; min-height: 0; background: var(--admin-bg); position: relative; }
 .preview-bar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 8px 14px; font-size: 11px; font-weight: 600; letter-spacing: .05em;
@@ -622,4 +620,5 @@ onMounted(() => {
 }
 .preview-theme { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .preview-frame { flex: 1; width: 100%; border: none; background: #fff; }
+.preview-frame-hidden { position: absolute; visibility: hidden; pointer-events: none; }
 </style>

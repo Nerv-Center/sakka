@@ -40,6 +40,18 @@ describe('buildPreviewDoc', () => {
     expect(html).not.toContain('onload="x"')
     expect(html).toContain('&quot;')
   })
+
+  // bodyAttrs: Record<string, string> — values are escaped, unescaped raw strings must not appear
+  it('emits bodyAttrs on the body tag and escapes values containing "', () => {
+    const html = buildPreviewDoc({
+      theme: 't',
+      body: '',
+      bodyAttrs: { 'data-scope': 'a"x', 'data-density': 'comfy' },
+    })
+    expect(html).toContain('data-density="comfy"')
+    expect(html).toContain('data-scope="a&quot;x"')
+    expect(html).not.toContain('data-scope="a"x"')
+  })
 })
 
 describe('usePreviewFrame', () => {

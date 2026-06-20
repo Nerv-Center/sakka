@@ -4,6 +4,10 @@ export interface PreviewDoc {
   theme: string
   body: string          // everything inside <body> EXCEPT the trailing theme.js
   bodyClass?: string
+  /** Extra HTML attributes to emit on <body>. Values are HTML-escaped by
+   *  buildPreviewDoc — pass raw values, do NOT pre-escape. Keys are trusted
+   *  code-literal names (e.g. 'data-scope', 'data-density'). */
+  bodyAttrs?: Record<string, string>
   headExtra?: string    // extra <style>/<link> the surface injects
   themeJs?: boolean      // append theme.js (default true)
   title?: string
@@ -23,7 +27,10 @@ function escapeHtml(s: string): string {
 }
 
 export function buildPreviewDoc(doc: PreviewDoc): string {
-  const { theme, body, bodyClass = '', headExtra = '', themeJs = true, title = 'Preview' } = doc
+  const { theme, body, bodyClass = '', bodyAttrs, headExtra = '', themeJs = true, title = 'Preview' } = doc
+  const extraAttrs = bodyAttrs
+    ? Object.entries(bodyAttrs).map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join('')
+    : ''
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -34,7 +41,7 @@ export function buildPreviewDoc(doc: PreviewDoc): string {
   <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
   ${headExtra}
 </head>
-<body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}>
+<body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}${extraAttrs}>
 ${body}
 ${themeJs ? `<script src="/static/themes/${theme}/theme.js?v=${previewVersion}" defer></` + `script>` : ''}
 </body>
