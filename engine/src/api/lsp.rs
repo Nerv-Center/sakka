@@ -355,8 +355,28 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                     }
                     Some(Ok(Message::Binary(b))) => {
                         if b.len() > MAX_LSP_MSG_BYTES { break; }
-                        let framed = lsp_frame(&b);
-                        if stdin.write_all(&framed).await.is_err() { break; }
+                        match classify_inbound(&b, &root) {
+                            InboundAction::Rewritten(framed) => {
+                                if stdin.write_all(&framed).await.is_err() { break; }
+                            }
+                            InboundAction::Drop => {
+                                if let Some(uri) = inbound_doc_uri(&b) {
+                                    eprintln!(
+                                        "lsp: dropped out-of-space document URI (possible probe, binary frame): {}",
+                                        uri
+                                    );
+                                }
+                            }
+                            InboundAction::Forward => {
+                                if !sakka_injected
+                                    && let Some(inject) = maybe_inject_sakka(&b) {
+                                        if stdin.write_all(&inject).await.is_err() { break; }
+                                        sakka_injected = true;
+                                    }
+                                let framed = lsp_frame(&b);
+                                if stdin.write_all(&framed).await.is_err() { break; }
+                            }
+                        }
                     }
                     _ => break,
                 }
@@ -1080,5 +1100,94 @@ mod tests {
         })
         .to_string();
         assert_eq!(inbound_doc_uri(msg.as_bytes()), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // SECURITY REGRESSION: binary-frame bypass closed
+    //
+    // A WebSocket client can send any JSON payload as either a Text or Binary
+    // frame. The enforcement must be frame-type-agnostic: the same
+    // classify_inbound decision applies to both. These tests verify that
+    // delivering an `initialize` or out-of-root `textDocument/didOpen` as raw
+    // binary bytes (as the Binary arm receives them) produces the same
+    // classification as the equivalent Text frame.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn classify_inbound_binary_initialize_is_rewritten() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        // Bytes that a Binary-frame client would deliver: identical JSON
+        // payload, just arriving via Message::Binary instead of Message::Text.
+        let init_bytes = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": "file:///evil/project",
+                "capabilities": {}
+            }
+        })
+        .to_string()
+        .into_bytes();
+
+        match classify_inbound(&init_bytes, &root) {
+            InboundAction::Rewritten(framed) => {
+                let header_end = find_header_end(&framed).unwrap();
+                let body: serde_json::Value =
+                    serde_json::from_slice(&framed[header_end..]).unwrap();
+                let root_uri = body["params"]["rootUri"].as_str().unwrap();
+                assert!(
+                    root_uri.contains("alpha"),
+                    "binary initialize: rootUri must be forced to scoped dir, got: {}",
+                    root_uri
+                );
+                assert!(
+                    !root_uri.contains("evil"),
+                    "binary initialize: client rootUri must not survive, got: {}",
+                    root_uri
+                );
+            }
+            other => panic!("binary initialize: expected Rewritten, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn classify_inbound_binary_out_of_root_textdocument_is_dropped() {
+        let tmp = TempDir::new().unwrap();
+        let alpha = tmp.path().join("content").join("alpha");
+        let beta = tmp.path().join("content").join("beta");
+        std::fs::create_dir_all(&alpha).unwrap();
+        std::fs::create_dir_all(&beta).unwrap();
+        let root = alpha.canonicalize().unwrap();
+
+        let beta_canon = beta.canonicalize().unwrap();
+        let beta_slash = beta_canon.to_string_lossy().replace('\\', "/");
+        let beta_uri = format!("file:///{}", beta_slash.trim_start_matches('/'));
+
+        // Same JSON as the Text-frame test, delivered as binary bytes.
+        let msg_bytes = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": beta_uri,
+                    "languageId": "typst",
+                    "version": 1,
+                    "text": "SECRET_BETA"
+                }
+            }
+        })
+        .to_string()
+        .into_bytes();
+
+        assert_eq!(
+            classify_inbound(&msg_bytes, &root),
+            InboundAction::Drop,
+            "binary out-of-root textDocument/didOpen must be dropped just like its Text-frame equivalent"
+        );
     }
 }
