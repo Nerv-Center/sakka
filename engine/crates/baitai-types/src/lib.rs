@@ -183,6 +183,71 @@ pub struct BaitaiJobsResponse {
     pub encoder_online: bool,
 }
 
+// ── Control plane (clients submit jobs + read status) ────────────────────────
+
+/// A job submitted via the control plane (`POST /v1/baitai/submit`). `params` is
+/// kind-specific (VideoParams/BlenderParams) as raw JSON, validated server-side;
+/// `None` for image kinds that take no params.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobSubmit {
+    pub kind: JobKind,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: Option<String>,
+    pub params: Option<serde_json::Value>,
+}
+
+/// Response to a successful `POST /v1/baitai/submit`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubmitResponse {
+    pub job_id: i64,
+}
+
+/// Job status from `GET /v1/baitai/status/{id}`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobStatusView {
+    pub id: i64,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub last_error: Option<String>,
+}
+
+#[cfg(test)]
+mod control_dto_tests {
+    use super::*;
+
+    #[test]
+    fn job_submit_round_trips_minimal() {
+        let j = JobSubmit {
+            kind: JobKind::Avif,
+            media_filename: "blog/cat.png".into(),
+            space: Some("blog".into()),
+            backend: None,
+            params: None,
+        };
+        let s = serde_json::to_string(&j).unwrap();
+        let back: JobSubmit = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.media_filename, "blog/cat.png");
+        assert_eq!(back.kind, JobKind::Avif);
+    }
+
+    #[test]
+    fn status_view_round_trips() {
+        let v = JobStatusView {
+            id: 7,
+            kind: "video".into(),
+            status: "processing".into(),
+            progress: 42,
+            last_error: None,
+        };
+        let s = serde_json::to_string(&v).unwrap();
+        let back: JobStatusView = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.id, 7);
+        assert_eq!(back.progress, 42);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
