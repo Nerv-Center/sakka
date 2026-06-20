@@ -237,7 +237,11 @@ pub async fn render_job(
     })
     .map_err(|e| ApiError::internal(format!("failed to serialize BlenderParams: {e}")))?;
 
-    let job_id = sakka_db::baitai_jobs::enqueue(
+    // Attribute the job to the triggering admin. Admin renders are not
+    // quota-limited (the flood vector is the public upload path, not this
+    // require_admin endpoint), but recording the creator keeps attribution
+    // consistent across every enqueue path.
+    let job_id = sakka_db::baitai_jobs::enqueue_attributed(
         &state.pool,
         &req.media_filename,
         space.as_deref(),
@@ -245,6 +249,7 @@ pub async fn render_job(
         "blender",
         0,
         Some(&params),
+        Some(auth_user.id).filter(|&id| id != 0),
     )
     .await?;
 

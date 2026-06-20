@@ -71,7 +71,7 @@ pub async fn video_variant_manifest(
     Ok(map)
 }
 
-/// Enqueue a pending job. Returns the new job id.
+/// Enqueue a pending job with no user attribution. Returns the new job id.
 pub async fn enqueue(
     pool: &Pool,
     media_filename: &str,
@@ -81,11 +81,27 @@ pub async fn enqueue(
     quality: i64,
     params_json: Option<&str>,
 ) -> Result<i64> {
+    enqueue_attributed(pool, media_filename, space, backend, kind, quality, params_json, None).await
+}
+
+/// Enqueue a pending job attributed to `created_by` (the requesting user), so
+/// per-user quotas can bound queue/worker flooding. Returns the new job id.
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_attributed(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -95,9 +111,23 @@ pub async fn enqueue(
     .bind(quality)
     .bind(params_json)
     .bind(now)
+    .bind(created_by)
     .fetch_one(pool)
     .await?;
     Ok(id)
+}
+
+/// Count a user's not-yet-finished jobs (pending or processing). Basis for the
+/// per-user enqueue quota that bounds queue/worker flooding.
+pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(&q(
+        "SELECT COUNT(*) FROM baitai_jobs \
+         WHERE created_by = $1 AND status IN ('pending', 'processing')",
+    ))
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
 }
 
 /// Atomically claim the oldest claimable job for `token_id`. A job is
@@ -438,6 +468,60 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let tid = make_token(&pool, "b").await;
         assert!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
+        // Backs the per-user enqueue quota: the count must include a user's
+        // pending AND processing (in-flight) jobs, exclude finished ones, and
+        // never leak across users or count unattributed/system jobs.
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "cpfu").await;
+
+        // created_by has no FK, so arbitrary user ids are fine here.
+        const ALICE: i64 = 100;
+        const BOB: i64 = 200;
+
+        // Alice: two jobs; Bob: one; plus one unattributed (system) job.
+        enqueue_attributed(&pool, "a1.png", None, "local", "avif", 80, None, Some(ALICE))
+            .await
+            .unwrap();
+        enqueue_attributed(&pool, "a2.png", None, "local", "avif", 80, None, Some(ALICE))
+            .await
+            .unwrap();
+        enqueue_attributed(&pool, "b1.png", None, "local", "avif", 80, None, Some(BOB))
+            .await
+            .unwrap();
+        enqueue(&pool, "sys.png", None, "local", "avif", 80, None)
+            .await
+            .unwrap();
+
+        // Pending jobs count; the unattributed job counts for nobody.
+        assert_eq!(count_pending_for_user(&pool, ALICE).await.unwrap(), 2);
+        assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1);
+        assert_eq!(count_pending_for_user(&pool, 999).await.unwrap(), 0);
+
+        // Claim the oldest job (Alice's a1) → it becomes 'processing'. An
+        // in-flight job still counts: it's tying up a worker.
+        let claimed = claim_next(&pool, token, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("a claimable job");
+        assert_eq!(claimed.media_filename, "a1.png", "oldest job (Alice's a1) is claimed first");
+        assert_eq!(
+            count_pending_for_user(&pool, ALICE).await.unwrap(),
+            2,
+            "processing (in-flight) still counts toward the quota"
+        );
+
+        // Finishing the claimed job drops it from the count.
+        mark_done(&pool, claimed.id).await.unwrap();
+        assert_eq!(
+            count_pending_for_user(&pool, ALICE).await.unwrap(),
+            1,
+            "done jobs no longer count"
+        );
+        assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1, "Bob unaffected");
     }
 
     #[tokio::test]
