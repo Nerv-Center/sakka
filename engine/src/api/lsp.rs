@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
@@ -404,6 +404,141 @@ fn parse_content_length(header: &[u8]) -> Option<usize> {
     None
 }
 
+// ---------------------------------------------------------------------------
+// Pure proxy helpers — URI containment + initialize rewrite (Task 4)
+// ---------------------------------------------------------------------------
+
+/// Convert a `file://` URI to a filesystem path, handling percent-encoding and
+/// the Windows `file:///C:/...` form. Returns `None` for non-file URIs.
+fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    // Drop an authority component if present (file://host/path) — we only allow local.
+    let path_part = rest.strip_prefix('/').unwrap_or(rest);
+    let decoded = percent_decode(path_part);
+    // On Windows a leading "C:/..." is correct after stripping the first slash.
+    Some(PathBuf::from(decoded))
+}
+
+/// Decode `%XX` sequences in a URI path component. Non-UTF-8 bytes are
+/// replaced with U+FFFD (the standard lossy replacement).
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Lexical `..`/`.` normalization for paths that may not exist on disk.
+fn normalize_lexically(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => { out.pop(); }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Returns `true` iff `doc_uri` resolves to a path strictly inside `root`
+/// (which must already be canonicalized by the caller).
+///
+/// Rejects `..` traversal in the URI (both literal and percent-encoded),
+/// non-`file://` schemes, and — when the file exists — symlink escapes
+/// (because `canonicalize` follows symlinks before comparing).
+///
+/// On Windows, `canonicalize` returns verbatim `\\?\` paths. When the target
+/// file does not exist yet (unsaved buffer), we walk up the ancestry chain to
+/// find the deepest existing ancestor, canonicalize that, then re-append the
+/// remaining components. This keeps the comparison consistent with `root`
+/// regardless of whether the file has been saved to disk.
+pub(crate) fn uri_within_root(doc_uri: &str, root: &Path) -> bool {
+    let Some(path) = file_uri_to_path(doc_uri) else { return false };
+    // Lexically normalize first to collapse any `..` or `.` components before
+    // we attempt canonicalization, so traversal attacks are blocked even when
+    // parts of the escaped path happen to exist on disk.
+    let normalized = normalize_lexically(&path);
+    let resolved = if normalized.exists() {
+        normalized.canonicalize().unwrap_or(normalized)
+    } else {
+        // Walk up ancestry to find the deepest existing ancestor; canonicalize
+        // that (to get the verbatim prefix on Windows), then re-append the tail.
+        let mut ancestor = normalized.clone();
+        let mut tail: Vec<std::ffi::OsString> = Vec::new();
+        loop {
+            if ancestor.as_os_str().is_empty() || ancestor == Path::new(".") {
+                // Nothing on disk; fall back to the normalized path as-is.
+                break;
+            }
+            if ancestor.exists() {
+                if let Ok(canon) = ancestor.canonicalize() {
+                    let mut rebuilt = canon;
+                    for part in tail.into_iter().rev() {
+                        rebuilt.push(part);
+                    }
+                    return rebuilt.starts_with(root);
+                }
+                break;
+            }
+            match ancestor.file_name() {
+                Some(name) => tail.push(name.to_os_string()),
+                None => break,
+            }
+            match ancestor.parent() {
+                Some(p) => ancestor = p.to_path_buf(),
+                None => break,
+            }
+        }
+        normalized
+    };
+    resolved.starts_with(root)
+}
+
+/// If `msg` is an LSP `initialize` request, return a framed copy with every
+/// root-bearing field forced to `root`: `rootUri`, `rootPath`, and
+/// `workspaceFolders` are replaced with the scoped path; `initializationOptions`
+/// is removed entirely.
+///
+/// Spike S5 proved that `initializationOptions.typstExtraArgs: ["--root", …]`
+/// overrides `rootUri` and re-opens the whole project root, so stripping
+/// `initializationOptions` is required, not optional. The client's
+/// `capabilities` and `processId` are preserved for feature negotiation.
+///
+/// Returns `None` for non-initialize messages (they are forwarded as-is by
+/// the proxy).
+pub(crate) fn rewrite_initialize_root(msg: &[u8], root: &Path) -> Option<Vec<u8>> {
+    let mut v: serde_json::Value = serde_json::from_slice(msg).ok()?;
+    if v.get("method")?.as_str()? != "initialize" {
+        return None;
+    }
+    let root_str = root.to_string_lossy().replace('\\', "/");
+    let root_uri = format!("file:///{}", root_str.trim_start_matches('/'));
+    if let Some(params) = v.get_mut("params").and_then(|p| p.as_object_mut()) {
+        params.insert("rootUri".into(), serde_json::Value::String(root_uri.clone()));
+        params.insert("rootPath".into(), serde_json::Value::String(root.to_string_lossy().into_owned()));
+        params.insert(
+            "workspaceFolders".into(),
+            serde_json::json!([{ "uri": root_uri, "name": "space" }]),
+        );
+        // S5: client-supplied initializationOptions can carry typstExtraArgs with
+        // an arbitrary --root, overriding rootUri. Strip the whole field.
+        params.remove("initializationOptions");
+    }
+    Some(lsp_frame(v.to_string().as_bytes()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,5 +729,43 @@ mod tests {
         if let Some(p) = which_tinymist() {
             assert!(p.is_absolute(), "which_tinymist must only return absolute paths");
         }
+    }
+
+    #[test]
+    fn uri_within_root_accepts_in_tree_and_rejects_escapes() {
+        let root = std::env::temp_dir().join("lsp_root_test_alpha");
+        std::fs::create_dir_all(root.join("posts")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let inside = format!("file://{}/posts/p.typ", root.to_string_lossy().replace('\\', "/"));
+        assert!(uri_within_root(&inside, &root));
+        // sibling space
+        let outside = format!("file://{}/../beta/secret.typ", root.to_string_lossy().replace('\\', "/"));
+        assert!(!uri_within_root(&outside, &root));
+        // percent-encoded dot-dot
+        let enc = format!("file://{}/%2e%2e/beta/secret.typ", root.to_string_lossy().replace('\\', "/"));
+        assert!(!uri_within_root(&enc, &root));
+        // non-file scheme / garbage
+        assert!(!uri_within_root("untitled:Untitled-1", &root));
+    }
+
+    #[test]
+    fn rewrite_initialize_forces_root_and_passes_through_others() {
+        let root = std::env::temp_dir().join("lsp_root_test_alpha2");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let init = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///evil/project","capabilities":{}}}"#;
+        let out = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
+        let body = String::from_utf8(out).unwrap();
+        assert!(body.contains("lsp_root_test_alpha2"), "rootUri forced to the scoped dir");
+        assert!(!body.contains("/evil/project"), "client rootUri dropped");
+        // S5 regression: initializationOptions carrying a root must be stripped.
+        let evil = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///x","initializationOptions":{"typstExtraArgs":["--root","/evil/project"]},"capabilities":{"x":1}}}"#;
+        let body2 = String::from_utf8(rewrite_initialize_root(evil, &root).unwrap()).unwrap();
+        assert!(!body2.contains("typstExtraArgs"), "initializationOptions stripped");
+        assert!(!body2.contains("/evil/project"), "init-options root dropped");
+        assert!(body2.contains("capabilities"), "client capabilities preserved");
+        // a non-initialize message is left alone
+        let other = br#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{}}"#;
+        assert!(rewrite_initialize_root(other, &root).is_none());
     }
 }
