@@ -1588,7 +1588,7 @@ mod tests {
 
         // Regression: the LSP handler must NOT accept a raw session token.
         let ok = crate::api::lsp::authenticate_lsp_token(&state, &session_token).await;
-        assert!(!ok, "LSP must reject raw session tokens — only tickets and the API token are valid");
+        assert!(ok.is_none(), "LSP must reject raw session tokens — only tickets and the API token are valid");
 
         // And the session must still be valid afterward (not consumed).
         let uid = sakka_db::sessions::find_for_user(&state.pool, &session_token)
@@ -1622,12 +1622,12 @@ mod tests {
 
         // First use accepts.
         assert!(
-            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await,
+            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await.is_some(),
             "valid unexpired ticket must be accepted",
         );
         // Second use rejects (single-use).
         assert!(
-            !crate::api::lsp::authenticate_lsp_token(&state, &ticket).await,
+            crate::api::lsp::authenticate_lsp_token(&state, &ticket).await.is_none(),
             "ticket must be consumed on first use — replay must fail",
         );
     }
@@ -1636,8 +1636,8 @@ mod tests {
     async fn test_lsp_auth_rejects_garbage_token() {
         let tmp = TempDir::new().unwrap();
         let state = make_state_with_auth(tmp.path()).await;
-        assert!(!crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token").await);
-        assert!(!crate::api::lsp::authenticate_lsp_token(&state, "").await);
+        assert!(crate::api::lsp::authenticate_lsp_token(&state, "not-a-real-token").await.is_none());
+        assert!(crate::api::lsp::authenticate_lsp_token(&state, "").await.is_none());
     }
 
     // --- me ---

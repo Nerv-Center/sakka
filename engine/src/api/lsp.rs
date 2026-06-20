@@ -40,17 +40,20 @@ pub async fn lsp_ws_handler(
     // token is passed as `?token=`. We accept only credentials that have
     // already been gated for LSP access:
     //
-    //   1. an LSP ticket from POST /api/auth/lsp-ticket — which itself
-    //      enforces `require_admin` at issuance time;
+    //   1. an LSP ticket from POST /api/auth/lsp-ticket — issued only to users
+    //      with a per-space write role; scoped to that specific space.
     //   2. the global API token (operator-level credential used by
-    //      CLI / scripts).
+    //      CLI / scripts), which grants project-wide access.
     //
     // Raw user session tokens are NOT accepted here. Honoring them bypasses
     // the editor/admin gate enforced by `lsp-ticket` and lets any logged-in
     // viewer drive tinymist over `project_dir` (read+write).
     //
     // Dev mode (no api_token_hash) skips auth — consistent with auth_middleware.
-    if state.api_token_hash.is_some() {
+
+    // Resolve the credential's scope. Dev mode (no api_token_hash) keeps the
+    // project-wide root, matching auth_middleware.
+    let scope = if state.api_token_hash.is_some() {
         let token = match params.get("token").map(String::as_str) {
             Some(t) => t,
             None => {
@@ -61,15 +64,19 @@ pub async fn lsp_ws_handler(
                     .into_response();
             }
         };
-
-        if !authenticate_lsp_token(&state, token).await {
-            return (
-                StatusCode::UNAUTHORIZED,
-                serde_json::json!({ "error": "invalid or missing token" }).to_string(),
-            )
-                .into_response();
+        match authenticate_lsp_token(&state, token).await {
+            Some(a) => a,
+            None => {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    serde_json::json!({ "error": "invalid or missing token" }).to_string(),
+                )
+                    .into_response();
+            }
         }
-    }
+    } else {
+        LspAuth::Operator
+    };
 
     // Reject if no permits are available (too many concurrent LSP connections).
     let permit = match state.lsp_semaphore.clone().try_acquire_owned() {
@@ -114,51 +121,70 @@ pub async fn lsp_ws_handler(
             .into_response();
     };
 
-    let project_dir = state.project_dir.clone();
+    let root = match &scope {
+        LspAuth::Space(slug) => state.project_dir.join("content").join(slug),
+        LspAuth::Operator => state.project_dir.clone(),
+    };
+    // The space slug was validate_slug'd at ticket issuance, so it cannot escape
+    // `content/`. Canonicalize for the proxy's containment checks; refuse if the
+    // space has no content dir yet (LSP needs a real working directory).
+    let root = match root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                serde_json::json!({ "error": "space has no content directory yet" }).to_string(),
+            )
+                .into_response();
+        }
+    };
     ws.on_upgrade(move |socket| async move {
         // `permit` is held here and dropped when the connection ends,
         // releasing the slot for the next caller.
         let _permit = permit;
-        proxy_lsp(socket, tinymist_path, project_dir).await;
+        proxy_lsp(socket, tinymist_path, root).await;
     })
 }
 
-/// Validate an LSP WebSocket auth token. Returns true if the caller may proceed.
+/// What a redeemed LSP credential authorizes.
+#[derive(Debug, Clone)]
+pub(crate) enum LspAuth {
+    /// A per-space ticket: tinymist root is scoped to this space's content dir.
+    Space(String),
+    /// The operator API token (CLI/scripts): project-wide root.
+    Operator,
+}
+
+/// Validate an LSP WebSocket credential and return what it authorizes.
 ///
-/// Accepts: (a) an unexpired single-use LSP ticket from `/api/auth/lsp-ticket`
-/// (which itself gates on `require_admin`), or (b) the global
-/// API token. Plain user session tokens are intentionally rejected — see the
+/// Accepts: (a) an unexpired single-use LSP ticket from `/api/auth/lsp-ticket`,
+/// which binds to a specific space and is issued only to users with a
+/// per-space write role (or instance admins); (b) the global API token
+/// (operator credential for CLI/scripts), which grants project-wide access.
+///
+/// Plain user session tokens are intentionally rejected — see the
 /// comment in [`lsp_ws_handler`].
-pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> bool {
-    // 1. LSP ticket (single-use, 60s TTL). Redeem and discard.
+pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Option<LspAuth> {
     let hash = crate::api::auth::sha256_hex(token);
     {
         let mut tickets = state.lsp_tickets.lock().await;
         let now = std::time::Instant::now();
-        match tickets.get(&hash).cloned() {
-            Some(t) if t.expiry > now => {
-                tickets.remove(&hash);
-                return true;
+        if let Some(ticket) = tickets.get(&hash).cloned() {
+            tickets.remove(&hash); // single-use: always discard
+            if ticket.expiry > now {
+                return Some(LspAuth::Space(ticket.space));
             }
-            Some(_) => {
-                tickets.remove(&hash); // expired — clean up
-            }
-            None => {}
         }
     }
-
-    // 2. Global API token (operator credential for CLI/scripts).
-    if let Some(hash) = state.api_token_hash.as_deref() {
-        let hash = hash.to_owned();
+    if let Some(hash_pw) = state.api_token_hash.as_deref() {
+        let hash_pw = hash_pw.to_owned();
         let token = token.to_owned();
-        return tokio::task::spawn_blocking(move || {
-            super::auth::verify_password(&token, &hash)
-        })
-        .await
-        .unwrap_or(false);
+        let ok = tokio::task::spawn_blocking(move || super::auth::verify_password(&token, &hash_pw))
+            .await
+            .unwrap_or(false);
+        if ok { return Some(LspAuth::Operator); }
     }
-
-    false
+    None
 }
 
 /// Resolve which tinymist binary to spawn.
@@ -379,6 +405,31 @@ fn parse_content_length(header: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        Arc::new(crate::serve::test_app_state(tmp, pool).await)
+    }
+
+    #[tokio::test]
+    async fn redeeming_a_ticket_returns_its_bound_space() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let raw = "rawtoken123";
+        let hash = crate::api::auth::sha256_hex(raw);
+        state.lsp_tickets.lock().await.insert(
+            hash,
+            LspTicket { expiry: std::time::Instant::now() + std::time::Duration::from_secs(60), space: "alpha".into() },
+        );
+        match authenticate_lsp_token(&state, raw).await {
+            Some(LspAuth::Space(s)) => assert_eq!(s, "alpha"),
+            other => panic!("expected Space(alpha), got {:?}", other.map(|_| ())),
+        }
+        // single-use: gone after redemption
+        assert!(state.lsp_tickets.lock().await.is_empty());
+    }
 
     #[test]
     fn test_find_header_end_found() {
