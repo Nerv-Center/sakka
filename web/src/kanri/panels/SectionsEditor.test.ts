@@ -1,7 +1,14 @@
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
 import SectionsEditor from './SectionsEditor.vue'
 import FieldRenderer from '@/components/FieldRenderer.vue'
+import * as clientModule from '@/api/client'
+
+// vi.mock is hoisted: it intercepts the module before SectionsEditor imports it.
+// We only need to stub heroPreview; other client exports are never called in these tests.
+vi.mock('@/api/client', () => ({
+  heroPreview: vi.fn(async () => ''),
+}))
 
 const SPACE_TYPES = [
   { name: 'posts', label: 'Posts', fields: [{ name: 'section_style', label: 'Style', field_type: 'section_style' }] },
@@ -76,5 +83,86 @@ describe('SectionsEditor', () => {
     const emitted = w.emitted('update:modelValue')!
     const sections = emitted.at(-1)![0] as Record<string, unknown>[]
     expect(sections[0]!['slugs']).toEqual(['a', 'b'])
+  })
+
+  describe('hero section uses real-partial fragment, not client mirror', () => {
+    let capturedHtml: string
+    let fetchSpy: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      capturedHtml = ''
+
+      // Wire heroPreview mock to return a recognisable fragment.
+      vi.mocked(clientModule.heroPreview).mockImplementation(async () =>
+        '<div class="hero-stage">FRAGMENT</div>',
+      )
+
+      // Stub global fetch so usePreviewFrame.render (POST /api/preview/html) doesn't
+      // actually hit the network; capture the posted HTML so we can assert the fragment.
+      fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+        if (typeof url === 'string' && url.includes('/api/preview/html')) {
+          if (init?.body) {
+            try { capturedHtml = JSON.parse(init.body as string).html ?? '' } catch { /* ignore */ }
+          }
+          return new Response(JSON.stringify({ token: 'test-token' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response('{}', { status: 200 })
+      })
+      vi.stubGlobal('fetch', fetchSpy)
+    })
+
+    afterEach(() => {
+      vi.mocked(clientModule.heroPreview).mockReset()
+      vi.unstubAllGlobals()
+    })
+
+    it('hero section is previewed via the real-partial fragment, not a client mirror', async () => {
+      const heroSection = {
+        type: 'hero',
+        hero_style: 'focus',
+        decorator: 'rune',
+        source: 'recent',
+        top_bar: false,
+        sidebar_bg: '',
+        hero_image: '',
+      }
+
+      const w = mount(SectionsEditor, {
+        props: {
+          scope: { slug: 'x', name: 'X', space_type: 'blog' } as never,
+          modelValue: [heroSection],
+          sectionTypes: [
+            { name: 'hero', label: 'Hero', fields: [
+              { name: 'hero_style', label: 'Style', field_type: 'hero_style' },
+              { name: 'source', label: 'Content', field_type: 'select', options: ['recent', 'picked'] },
+            ]},
+          ],
+          theme: 'vanilla-base',
+          brand: 'TestBrand',
+        },
+        global: { stubs: { teleport: true } },
+      })
+
+      // Wait for onMounted (setTimeout 0) + ensureHeroFragments + frame.render
+      await flushPromises()
+      await new Promise(r => setTimeout(r, 50))
+      await flushPromises()
+
+      // heroPreview must have been called (server fragment path, not client mirror)
+      expect(vi.mocked(clientModule.heroPreview)).toHaveBeenCalled()
+
+      // The call must use the correct theme
+      const [calledTheme] = vi.mocked(clientModule.heroPreview).mock.calls[0] as [string, Record<string, unknown>]
+      expect(calledTheme).toBe('vanilla-base')
+
+      // The fragment HTML must appear in the preview body posted to /api/preview/html
+      expect(capturedHtml).toContain('hero-stage')
+      expect(capturedHtml).toContain('FRAGMENT')
+
+      w.unmount()
+    })
   })
 })

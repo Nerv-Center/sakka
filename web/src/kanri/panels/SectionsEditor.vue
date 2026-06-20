@@ -6,9 +6,9 @@
  * pipeline; it does NOT fetch or persist — the shells own those and pass the
  * sections via v-model (controlled).
  *
- * The RENDER is shared: hero sections go through `renderHeroPreview`, the rest
- * reuse the per-type markup lifted from the two source editors. Only the item
- * SOURCING is scope-branched:
+ * The RENDER is shared: hero sections fetch a server-rendered fragment via the
+ * hero-preview endpoint (faithful to the real partial); the rest reuse per-type
+ * markup lifted from the two source editors. Only the item SOURCING is scope-branched:
  *   - space (`scope != null`): one shared post pool drained section-by-section
  *     by `demand(sec)` (mirrors the engine's section_post_demand);
  *   - home (`scope == null`): per-section sourcing from `posts`/`spaces` by the
@@ -24,7 +24,8 @@
  */
 import { ref, computed, watch, onMounted } from 'vue'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
-import { renderHeroPreview, escHtml, type HeroPreviewItem } from '@/kanri/portal/renderHeroPreview'
+import { heroPreview } from '@/api/client'
+import { escHtml } from '@/kanri/portal/esc'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import FieldRenderer from '@/components/FieldRenderer.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -195,37 +196,36 @@ function demand(sec: SpaceSection): number | null {
   }
 }
 
-/** A space post → a hero preview item. */
-function postItem(p: PostEntry): HeroPreviewItem {
+// ── Hero fragment cache ───────────────────────────────────────────────
+/** Cache of server-rendered hero fragments, keyed by stable JSON of heroProps. */
+const heroFragments = ref<Record<string, string>>({})
+
+/** Pick the hero knobs that the engine uses for rendering so the cache key
+ *  is consistent between ensureHeroFragments and renderSection. */
+function heroProps(sec: SpaceSection): Record<string, unknown> {
   return {
-    title: p.title,
-    summary: p.summary || undefined,
-    cover: p.cover ? '/media/' + p.cover : undefined,
-    date: p.date || undefined,
+    hero_style: sec.hero_style,
+    decorator: sec.decorator,
+    source: sec.source,
+    top_bar: sec.top_bar,
+    sidebar_bg: sec.sidebar_bg,
+    hero_image: sec.hero_image,
+    mascot_size: sec.mascot_size,
+    mascot_layer: sec.mascot_layer,
+    mascot_anchor: sec.mascot_anchor,
+    mascot_flip: sec.mascot_flip,
   }
 }
 
-// ── Home per-section sourcing (mirrors HomeSectionsPage) ──────────────
-function homeHeroItems(sec: SpaceSection): HeroPreviewItem[] {
-  const source = (sec.source as string) || 'spaces'
-  const limit = Number(sec.limit) || 5
-  if (source === 'spaces') {
-    return (props.spaces ?? []).slice(0, limit).map(s => ({
-      title: s.name,
-      summary: s.description || undefined,
-      cover: s.cover ? '/media/' + s.cover : undefined,
-      kicker: s.space_type,
-      link: '#',
-      date: '',
-    }))
-  }
-  return (props.posts ?? []).slice(0, limit).map(p => ({
-    title: p.title,
-    summary: p.summary || undefined,
-    cover: p.cover ? '/media/' + p.cover : undefined,
-    kicker: p.tags?.[0] || '',
-    link: '#',
-    date: p.date || '',
+/** Fetch any missing hero fragments (one per unique props-hash). Awaited at
+ *  the start of renderPreview so the cache is populated before building the body. */
+async function ensureHeroFragments() {
+  const heros = props.modelValue.filter(s => s.type === 'hero')
+  await Promise.all(heros.map(async sec => {
+    const key = JSON.stringify(heroProps(sec))
+    if (heroFragments.value[key] === undefined) {
+      heroFragments.value[key] = await heroPreview(props.theme, heroProps(sec))
+    }
   }))
 }
 
@@ -378,20 +378,21 @@ function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
   if (props.scope) {
     // Space: drain the shared pool by this section's demand, then render.
     const d = demand(sec)
-    const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
     if (sec.type === 'masthead') return renderMasthead()
     if (sec.type === 'hero') {
-      const mode = props.heroModes?.[sec.hero_style as string] === 'carousel' ? 'carousel' : 'focus'
-      return renderHeroPreview(sec, take.map(postItem), mode, props.brand)
+      // Drain the pool so subsequent sections see the correct offset,
+      // but use the server-rendered fragment rather than the drained items.
+      pool.splice(0, d === null ? pool.length : d)
+      return heroFragments.value[JSON.stringify(heroProps(sec))] ?? '<div class="hero-stage"></div>'
     }
+    const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
     return renderPostsSection(sec, take)
   }
   // Home: source per section type from props.
   switch (sec.type) {
-    case 'hero': {
-      const mode = props.heroModes?.[sec.hero_style as string] === 'carousel' ? 'carousel' : 'focus'
-      return renderHeroPreview(sec, homeHeroItems(sec), mode, props.brand)
-    }
+    case 'hero':
+      // Server-rendered fragment; placeholder shown until ensureHeroFragments resolves.
+      return heroFragments.value[JSON.stringify(heroProps(sec))] ?? '<div class="hero-stage"></div>'
     case 'recent_posts': return renderRecentPosts(sec)
     case 'spaces': return renderSpaces(sec)
     case 'featured_posts': return renderFeaturedPosts(sec)
@@ -450,6 +451,7 @@ function buildPreviewHtml(): PreviewDoc {
 }
 
 async function renderPreview() {
+  await ensureHeroFragments()
   await frame.render(buildPreviewHtml())
 }
 
