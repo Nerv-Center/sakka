@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    Extension, Json,
+    Json,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // ── Request/Response types ──
 
@@ -62,12 +61,9 @@ pub struct RevokeShareResponse {
 /// Grant a user access to a private post.
 pub async fn grant_access(
     State(state): State<Arc<AppState>>,
-    Extension(auth): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<GrantRequest>,
 ) -> Result<Json<GrantResponse>, ApiError> {
-    require_admin(&auth)?;
-
     let bit_index =
         sakka_db::post_access::ensure_bit_index(&state.pool, &space, &category, &slug).await?;
     sakka_db::post_access::grant(&state.pool, body.user_id, bit_index).await?;
@@ -78,11 +74,8 @@ pub async fn grant_access(
 /// Revoke a user's access to a private post.
 pub async fn revoke_access(
     State(state): State<Arc<AppState>>,
-    Extension(auth): Extension<AuthUser>,
     Path((space, category, slug, user_id)): Path<(String, String, String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth)?;
-
     let bit_index = sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug)
         .await?
         .ok_or_else(|| ApiError::not_found("Post has no access control configured"))?;
@@ -95,11 +88,8 @@ pub async fn revoke_access(
 /// List users who have access to a private post.
 pub async fn list_access(
     State(state): State<Arc<AppState>>,
-    Extension(auth): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<AccessListResponse>, ApiError> {
-    require_admin(&auth)?;
-
     let bit_index =
         sakka_db::post_access::get_bit_index(&state.pool, &space, &category, &slug).await?;
 
@@ -123,16 +113,9 @@ pub async fn list_access(
 /// Create a share link for a private post.
 pub async fn create_share_link(
     State(state): State<Arc<AppState>>,
-    Extension(auth): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
     Json(body): Json<ShareRequest>,
 ) -> Result<Json<ShareResponse>, ApiError> {
-    // Admin-only, consistent with the rest of the post-access link family
-    // (grant_access / revoke_access / revoke_share_links). The post-access
-    // share-token system is operator tooling; author draft-sharing is the
-    // separate post_shares path.
-    require_admin(&auth)?;
-
     let nonce =
         sakka_db::post_access::ensure_share_nonce(&state.pool, &space, &category, &slug).await?;
     let ttl = body.ttl_hours.unwrap_or(24);
@@ -159,11 +142,8 @@ pub async fn create_share_link(
 /// Revoke all outstanding share links for a post by rotating its nonce.
 pub async fn revoke_share_links(
     State(state): State<Arc<AppState>>,
-    Extension(auth): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<RevokeShareResponse>, ApiError> {
-    require_admin(&auth)?;
-
     sakka_db::post_access::rotate_share_nonce(&state.pool, &space, &category, &slug).await?;
 
     Ok(Json(RevokeShareResponse { revoked: true }))
@@ -174,7 +154,6 @@ mod tests {
     use super::*;
     use axum::extract::State;
     use axum::http::StatusCode;
-    use axum::Extension;
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
@@ -183,14 +162,6 @@ mod tests {
             api_token_hash: Some("test-share-secret".to_string()),
             ..crate::serve::test_app_state(tmp, pool.clone()).await
         })
-    }
-
-    fn make_admin(id: i64) -> AuthUser {
-        AuthUser { id, username: "admin".to_string(), role: "admin".to_string() }
-    }
-
-    fn make_author(id: i64) -> AuthUser {
-        AuthUser { id, username: "author".to_string(), role: "author".to_string() }
     }
 
     async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
@@ -234,13 +205,12 @@ mod tests {
     async fn test_grant_access_creates_bit_index() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target = create_user(&state, "reader", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         let resp = grant_access(
             State(state.clone()),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(GrantRequest { user_id: target }),
         )
@@ -254,26 +224,8 @@ mod tests {
         assert!(sakka_db::post_access::has_access(&state.pool, target, 0).await.unwrap());
     }
 
-    // ── 2. grant_access non-admin rejected ───────────────────────────────
-
-    #[tokio::test]
-    async fn test_grant_access_non_admin_rejected() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "author", sakka_db::users::Role::User).await;
-        create_test_post(&state).await;
-
-        let err = grant_access(
-            State(state),
-            Extension(make_author(uid)),
-            Path(post_path()),
-            Json(GrantRequest { user_id: 999 }),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
+    // test_grant_access_non_admin_rejected removed — admin gate moved to
+    // enforce_policy middleware (Admin label); covered by admin_routes_reject_viewer/author.
 
     // ── 3. revoke_access removes grant ───────────────────────────────────
 
@@ -281,14 +233,13 @@ mod tests {
     async fn test_revoke_access_removes_grant() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target = create_user(&state, "reader", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
 
         // Grant first
         let _ = grant_access(
             State(state.clone()),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(GrantRequest { user_id: target }),
         )
@@ -300,7 +251,6 @@ mod tests {
         let (space, category, slug) = post_path();
         let _ = revoke_access(
             State(state.clone()),
-            Extension(make_admin(uid)),
             Path((space, category, slug, target)),
         )
         .await
@@ -315,13 +265,12 @@ mod tests {
     async fn test_revoke_access_no_bit_index_returns_404() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         let (space, category, slug) = post_path();
         let err = revoke_access(
             State(state),
-            Extension(make_admin(uid)),
             Path((space, category, slug, 999)),
         )
         .await
@@ -336,12 +285,11 @@ mod tests {
     async fn test_list_access_empty() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         let resp = list_access(
             State(state),
-            Extension(make_admin(uid)),
             Path(post_path()),
         )
         .await
@@ -357,7 +305,7 @@ mod tests {
     async fn test_list_access_shows_granted_users() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let user_a = create_user(&state, "alice", sakka_db::users::Role::User).await;
         let user_b = create_user(&state, "bob", sakka_db::users::Role::User).await;
         create_test_post(&state).await;
@@ -366,7 +314,6 @@ mod tests {
         for uid in [user_a, user_b] {
             let _ = grant_access(
                 State(state.clone()),
-                Extension(make_admin(admin_id)),
                 Path(post_path()),
                 Json(GrantRequest { user_id: uid }),
             )
@@ -376,7 +323,6 @@ mod tests {
 
         let resp = list_access(
             State(state),
-            Extension(make_admin(admin_id)),
             Path(post_path()),
         )
         .await
@@ -394,12 +340,11 @@ mod tests {
     async fn test_create_share_link_returns_token() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         let resp = create_share_link(
             State(state),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(ShareRequest { ttl_hours: Some(24) }),
         )
@@ -418,7 +363,7 @@ mod tests {
     async fn test_create_share_link_default_ttl() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         let now = std::time::SystemTime::now()
@@ -428,7 +373,6 @@ mod tests {
 
         let resp = create_share_link(
             State(state),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(ShareRequest { ttl_hours: None }),
         )
@@ -447,7 +391,7 @@ mod tests {
     async fn test_create_share_link_custom_ttl() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         let now = std::time::SystemTime::now()
@@ -457,7 +401,6 @@ mod tests {
 
         let resp = create_share_link(
             State(state),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(ShareRequest { ttl_hours: Some(168) }),
         )
@@ -474,13 +417,12 @@ mod tests {
     async fn test_revoke_share_links_rotates_nonce() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         create_test_post(&state).await;
 
         // Create a share link to establish the initial nonce
         let _ = create_share_link(
             State(state.clone()),
-            Extension(make_admin(uid)),
             Path(post_path()),
             Json(ShareRequest { ttl_hours: Some(24) }),
         )
@@ -498,7 +440,6 @@ mod tests {
         // Revoke all share links (rotates the nonce)
         let resp = revoke_share_links(
             State(state.clone()),
-            Extension(make_admin(uid)),
             Path(post_path()),
         )
         .await

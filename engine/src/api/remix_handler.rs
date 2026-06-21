@@ -1,23 +1,19 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // ── Handlers ─────────────────────────────────────────────────────────
 
 /// GET /api/admin/remixes/{id} — get a single remix.
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
-    require_admin(&auth_user)?;
     let remix = sakka_db::media_remixes::get(&state.pool, id)
         .await
         .map_err(|e| anyhow::anyhow!(e))?
@@ -28,10 +24,8 @@ pub async fn get_one(
 /// GET /api/admin/remixes/by-file/{filename} — list remixes for an image.
 pub async fn list_for_file(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<sakka_db::media_remixes::Remix>>, ApiError> {
-    require_admin(&auth_user)?;
     let remixes = sakka_db::media_remixes::list_for_file(&state.pool, &filename)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -48,11 +42,8 @@ pub struct CreateRemixRequest {
 /// POST /api/admin/remixes — create a remix.
 pub async fn create(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<CreateRemixRequest>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
-    require_admin(&auth_user)?;
-
     if body.filename.is_empty() {
         return Err(ApiError::bad_request("filename is required"));
     }
@@ -88,12 +79,9 @@ pub struct UpdateRemixRequest {
 /// PUT /api/admin/remixes/{id} — update a remix.
 pub async fn update(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
     Json(body): Json<UpdateRemixRequest>,
 ) -> Result<Json<sakka_db::media_remixes::Remix>, ApiError> {
-    require_admin(&auth_user)?;
-
     if !body.transforms.is_object() {
         return Err(ApiError::bad_request("transforms must be a JSON object"));
     }
@@ -124,11 +112,8 @@ pub async fn update(
 /// DELETE /api/admin/remixes/{id} — delete a remix.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
-
     let deleted = sakka_db::media_remixes::delete(&state.pool, id)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -148,11 +133,8 @@ pub struct RemixUsage {
 
 pub async fn usage(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<RemixUsage>, ApiError> {
-    require_admin(&auth_user)?;
-
     let spaces = sakka_db::media_remixes::spaces_using_remix(&state.pool, id)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
