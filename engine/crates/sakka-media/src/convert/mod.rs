@@ -58,6 +58,31 @@ pub(crate) fn run_with_timeout(
     }
 }
 
+/// Max bytes for an encoder's produced output. Aligned to the media-cap upload
+/// limit (55 MiB): a larger output would be rejected by the capped upload anyway,
+/// so refusing it here avoids the worker allocating gigabytes for a runaway
+/// transcode/render (a huge output from a small source) before that rejection.
+pub(crate) const MAX_OUTPUT_BYTES: u64 = 55 * 1024 * 1024;
+
+/// Read a produced output file, refusing it (without reading) if it exceeds
+/// `MAX_OUTPUT_BYTES`. Every encoder/render output read goes through here so a
+/// runaway output can't OOM the worker.
+pub(crate) fn read_output_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    read_capped(path, MAX_OUTPUT_BYTES)
+}
+
+/// Inner of [`read_output_capped`] with an injectable cap (testable with small files).
+fn read_capped(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
+    let len = std::fs::metadata(path)?.len();
+    if len > cap {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("encoder output is {len} bytes, exceeds the {cap}-byte cap"),
+        ));
+    }
+    std::fs::read(path)
+}
+
 #[cfg(test)]
 mod timeout_tests {
     use std::process::Command;
@@ -75,6 +100,18 @@ mod timeout_tests {
         { let mut c = Command::new("ping"); c.args(["-n", "1", "127.0.0.1"]); c }
         #[cfg(not(windows))]
         { Command::new("true") }
+    }
+
+    #[test]
+    fn read_capped_refuses_oversized_output() {
+        let path = std::env::temp_dir().join(format!("sakka_cap_test_{}.bin", rand::random::<u64>()));
+        std::fs::write(&path, vec![0u8; 100]).unwrap();
+        assert!(super::read_capped(&path, 1024).is_ok(), "a file under the cap reads");
+        assert!(
+            super::read_capped(&path, 10).is_err(),
+            "a file over the cap is refused without reading it"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

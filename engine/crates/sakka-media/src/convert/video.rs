@@ -177,7 +177,7 @@ pub fn extract_thumbnail(source: &[u8], timestamp: f64) -> Result<Option<Vec<u8>
         return Ok(None);
     }
 
-    let thumb_bytes = std::fs::read(&output)?;
+    let thumb_bytes = super::read_output_capped(&output)?;
     if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     Ok(Some(thumb_bytes))
@@ -279,7 +279,7 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
         });
     }
 
-    let read_res = std::fs::read(&output);
+    let read_res = super::read_output_capped(&output);
     let _ = std::fs::remove_file(&output); // always remove output
     Ok(TranscodeOutcome::Produced(read_res?))
 }

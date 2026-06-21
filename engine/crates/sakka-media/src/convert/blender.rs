@@ -206,7 +206,7 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
 
     let bytes = match produced_file {
         Some(entry) => {
-            let read_res = fs::read(entry.path());
+            let read_res = super::read_output_capped(&entry.path());
             let _ = fs::remove_dir_all(&outdir);
             read_res.context("failed to read blender output file")?
         }

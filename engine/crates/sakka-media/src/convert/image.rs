@@ -244,7 +244,7 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
         anyhow::bail!("avifenc exited with status {}", out.status);
     }
 
-    let avif_bytes = std::fs::read(&output)?;
+    let avif_bytes = super::read_output_capped(&output)?;
     if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     if avif_bytes.len() < source.len() {
@@ -318,7 +318,7 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
 
-    let jxl_bytes = std::fs::read(&output)?;
+    let jxl_bytes = super::read_output_capped(&output)?;
     if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
 
     if jxl_bytes.len() < source.len() {
