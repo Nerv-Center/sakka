@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::{Extension, Json};
+use axum::Json;
 use serde::Deserialize;
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct AssignBody {
@@ -25,10 +24,8 @@ pub async fn list_assignments(
 /// `PUT /api/theme-assignments` — set a scope→theme assignment.
 pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     Json(body): Json<AssignBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
 
     // Validate scope format
     if body.scope != "default"
@@ -50,10 +47,8 @@ pub async fn set_assignment(
 /// `DELETE /api/theme-assignments/:scope` — remove a scope assignment (reverts to default).
 pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     Path(scope): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
 
     if scope == "default" {
         return Err(ApiError::bad_request("Cannot delete the default assignment"));

@@ -3,15 +3,14 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::{Extension, Json};
+use axum::Json;
 use serde::Serialize;
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 use serde_json;
 
 #[derive(Deserialize)]
@@ -374,12 +373,10 @@ pub struct ComponentConfigPatch {
 /// is performed — the operation is all-or-nothing.
 pub async fn update_config(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<ComponentConfigPatch>,
 ) -> Result<Json<ComponentConfigState>, ApiError> {
-    require_admin(&user)?;
 
     let Some(def) = find_component(&name) else {
         return Err(ApiError::not_found(format!("unknown component: {name}")));
@@ -1126,15 +1123,11 @@ mod tests {
     }
 
     // ── handler-level: sources + partial writes + reset ─────────────────────
-    // (Harness — make_state / admin_user / no_theme — lives further down with
+    // (Harness — make_state / no_theme — lives further down with
     // the original round-trip tests.)
 
     fn theme_q(theme: &str) -> axum::extract::Query<ThemeQuery> {
         axum::extract::Query(ThemeQuery { theme: Some(theme.to_string()) })
-    }
-
-    fn admin() -> Extension<crate::api::auth::AuthUser> {
-        Extension(admin_user(1))
     }
 
     #[tokio::test]
@@ -1156,7 +1149,7 @@ mod tests {
 
         // Instance override wins; inherited still shows the reset target.
         let Json(st) = update_config(
-            State(state.clone()), admin(), Path("cards".into()), theme_q("zine"),
+            State(state.clone()), Path("cards".into()), theme_q("zine"),
             Json(ComponentConfigPatch {
                 set: HashMap::from([("depth".to_string(), "elevated".to_string())]),
                 reset: vec![],
@@ -1168,7 +1161,7 @@ mod tests {
 
         // Reset returns the key to the theme leg and deletes the empty row.
         let Json(st) = update_config(
-            State(state.clone()), admin(), Path("cards".into()), theme_q("zine"),
+            State(state.clone()), Path("cards".into()), theme_q("zine"),
             Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["depth".into()] }),
         ).await.unwrap();
         assert_eq!(st.values["depth"], "flat");
@@ -1184,7 +1177,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let err = update_config(
-            State(state.clone()), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
             Json(ComponentConfigPatch {
                 set: HashMap::from([("bogus".to_string(), "x".to_string())]),
                 reset: vec![],
@@ -1193,7 +1186,7 @@ mod tests {
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
         let err = update_config(
-            State(state.clone()), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
             Json(ComponentConfigPatch {
                 set: HashMap::from([("depth".to_string(), "nonsense".to_string())]),
                 reset: vec![],
@@ -1202,7 +1195,7 @@ mod tests {
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
         let err = update_config(
-            State(state), admin(), Path("cards".into()), theme_q("vanilla-base"),
+            State(state), Path("cards".into()), theme_q("vanilla-base"),
             Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["bogus".into()] }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -1379,10 +1372,6 @@ mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
-    fn admin_user(id: i64) -> crate::api::auth::AuthUser {
-        crate::api::auth::AuthUser { id, username: "admin".into(), role: "admin".into() }
-    }
-
     /// Wrap an old-style flat body as a set-only patch.
     fn set_patch(body: HashMap<String, String>) -> Json<ComponentConfigPatch> {
         Json(ComponentConfigPatch { set: body, reset: vec![] })
@@ -1437,17 +1426,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("handle_width".into(), "5".into());
 
         let Json(result) = update_config(
             State(state.clone()),
-            Extension(admin_user(user_id)),
             Path("compare".into()),
             no_theme(),
             set_patch(body),
@@ -1467,16 +1450,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("handle_color".into(), "not-a-color".into());
 
         let err = update_config(
-            State(state), Extension(admin_user(user_id)),
+            State(state),
             Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -1487,16 +1465,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("handle_width".into(), "99".into());
 
         let err = update_config(
-            State(state), Extension(admin_user(user_id)),
+            State(state),
             Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -1507,16 +1480,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("nonexistent_key".into(), "value".into());
 
         let err = update_config(
-            State(state), Extension(admin_user(user_id)),
+            State(state),
             Path("compare".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -1527,11 +1495,6 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let translations = r#"{"en":"Custom label","fr":"Etiquette"}"#;
         let mut body = HashMap::new();
         body.insert("reveal_preset".into(), "custom".into());
@@ -1539,7 +1502,6 @@ mod tests {
 
         let Json(result) = update_config(
             State(state.clone()),
-            Extension(admin_user(user_id)),
             Path("spoiler".into()),
             no_theme(),
             set_patch(body),
@@ -1561,16 +1523,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("reveal_preset".into(), "nonexistent".into());
 
         let err = update_config(
-            State(state), Extension(admin_user(user_id)),
+            State(state),
             Path("spoiler".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
@@ -1614,16 +1571,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let user_id = sakka_db::users::create(
-            &state.pool, "admin", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap();
-
         let mut body = HashMap::new();
         body.insert("reveal_translations".into(), "not-json".into());
 
         let err = update_config(
-            State(state), Extension(admin_user(user_id)),
+            State(state),
             Path("spoiler".into()), no_theme(), set_patch(body),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);

@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::{Extension, Json};
+use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 use super::components::ThemeQuery;
 
 /// Available section types and their field schemas. Shared with the space
@@ -184,11 +183,9 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
 /// Instance-scoped; `?theme=` accepted and ignored.
 pub async fn update_home_sections(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
     validate_sections(&body.sections)?;
 
     let json = serde_json::to_string(&body.sections)
@@ -204,11 +201,9 @@ pub async fn update_home_sections(
 /// (The theme param is only meaningful here for preview rendering context.)
 pub async fn preview_home(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
 
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
@@ -300,11 +295,9 @@ pub struct UpdatePortalConfig {
 /// accepted and ignored.
 pub async fn update_portal_config(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdatePortalConfig>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
     use sakka_db::settings as s;
 
     if let Some(sections) = body.sections {
@@ -362,10 +355,6 @@ mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
-    fn admin_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "admin".into(), role: "admin".into() }
-    }
-
     fn theme_q(theme: Option<&str>) -> axum::extract::Query<ThemeQuery> {
         axum::extract::Query(ThemeQuery { theme: theme.map(String::from) })
     }
@@ -380,7 +369,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let _ = update_portal_config(
-            State(state.clone()), Extension(admin_user(1)), theme_q(None),
+            State(state.clone()), theme_q(None),
             Json(UpdatePortalConfig {
                 sections: Some(vec![serde_json::json!({"type": "spaces"})]),
                 nav_links: Some(serde_json::json!([{"label": "Docs", "url": "/docs"}])),
@@ -415,7 +404,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let _ = update_portal_config(
-            State(state.clone()), Extension(admin_user(1)), theme_q(Some("zine")),
+            State(state.clone()), theme_q(Some("zine")),
             Json(UpdatePortalConfig {
                 sections: None,
                 nav_links: Some(serde_json::json!([{"label": "A", "url": "/a"}])),
@@ -437,7 +426,7 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let err = update_portal_config(
-            State(state.clone()), Extension(admin_user(1)), theme_q(None),
+            State(state.clone()), theme_q(None),
             Json(UpdatePortalConfig {
                 sections: Some(vec![serde_json::json!({"type": "bogus"})]),
                 nav_links: None, header: None, footer: None,
@@ -446,7 +435,7 @@ mod tests {
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
         let err = update_portal_config(
-            State(state), Extension(admin_user(1)), theme_q(None),
+            State(state), theme_q(None),
             Json(UpdatePortalConfig {
                 sections: None,
                 nav_links: Some(serde_json::json!({"not": "an array"})),
@@ -504,7 +493,6 @@ mod tests {
 
         let _ = preview_home(
             State(state.clone()),
-            Extension(admin_user(1)),
             theme_q(None),
             Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
         )

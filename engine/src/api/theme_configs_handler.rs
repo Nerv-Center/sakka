@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::{Extension, Json};
+use axum::Json;
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 use super::components::ThemeQuery;
 
 /// `GET /api/theme-configs/:scope/:key?theme=<slug>` — read a single config blob.
@@ -24,12 +23,10 @@ pub async fn get_config(
 /// `PUT /api/theme-configs/:scope/:key?theme=<slug>` — write a single config blob.
 pub async fn set_config(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     Path((scope, key)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&user)?;
     let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
     sakka_db::theme_configs::set(&state.pool, &theme, &scope, &key, &body).await?;
     state.build_queue.build_background();
