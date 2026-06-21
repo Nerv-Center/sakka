@@ -758,15 +758,22 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 
-    // ── Regression: require_admin is present in handler source ───────────────
+    // ── Regression: baitai admin endpoints must be admin-only ────────────────
 
+    // Regression: baitai admin endpoints must be admin-only. Enforcement moved to
+    // the enforce_policy middleware; behavioral denial is proven by
+    // admin_routes_reject_viewer/_author. This guards the classification.
     #[test]
     fn baitai_admin_handler_requires_admin() {
-        let src = include_str!("baitai_admin_handler.rs");
-        assert!(
-            src.contains("require_admin"),
-            "baitai_admin_handler.rs must enforce admin role on all handlers"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let routes: Vec<_> = ROUTE_POLICIES
+            .iter()
+            .filter(|p| p.path.starts_with("/admin/baitai"))
+            .collect();
+        assert!(!routes.is_empty(), "no /admin/baitai routes in ROUTE_POLICIES");
+        for p in routes {
+            assert_eq!(p.auth, AuthLevel::Admin, "{} {} must be Admin", p.method, p.path);
+        }
     }
 
     // ── DTO enrichment: params, output_path, error_log ────────────────────────

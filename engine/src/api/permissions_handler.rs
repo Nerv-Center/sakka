@@ -181,10 +181,6 @@ mod tests {
         AuthUser { id, username: "testuser".to_string(), role: "admin".to_string() }
     }
 
-    fn make_non_admin(id: i64) -> AuthUser {
-        AuthUser { id, username: "regular".to_string(), role: "author".to_string() }
-    }
-
     async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
         let hash = crate::api::auth_core::hash_password("password12345").unwrap();
         sakka_db::users::create(&state.pool, username, &hash, role).await.unwrap()
@@ -411,29 +407,13 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // 7. Non-admin rejected on list_for_user (handler-level require_admin)
+    // list_for_space / set / delete / list_for_user no longer carry
+    // handler-level gates — the enforce_policy middleware enforces
+    // SpaceAdmin (space routes) and Admin (GET /admin/users/{id}/permissions).
+    // Behavioral rejection lives in the auth_enforcement suite
+    // (space_routes_reject_non_member, admin_routes_reject_viewer/_author)
+    // and the rbac_http_test integration suite.
     // ---------------------------------------------------------------
-    // Note: list_for_space / set / delete no longer carry handler-level
-    // gates — the enforce_policy middleware enforces SpaceAdmin for those
-    // routes. The per-space rejection tests live in the rbac_http_test
-    // integration suite (space_routes_reject_non_member etc.). Only
-    // list_for_user retains a handler-level require_admin call.
-    #[tokio::test]
-    async fn test_non_admin_rejected_list_for_user() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
-
-        let err = list_for_user(
-            State(state),
-            Extension(make_non_admin(uid)),
-            Path(uid),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
 
     // ---------------------------------------------------------------
     // 11–14. Space-admin delegation (M5): a per-space `space-admin` may
