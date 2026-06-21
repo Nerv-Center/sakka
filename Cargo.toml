@@ -38,6 +38,16 @@ type_complexity        = "allow"
 needless_pass_by_value = "allow"
 only_used_in_recursion = "allow"
 
+# Dev/test debug info. `line-tables-only` keeps full-quality backtraces
+# (function + file:line) but drops heavy variable/type info — that info is
+# what fills the R: RAM disk with PDBs on Windows. Backtraces, tests, and
+# dbg!/println! are unaffected; only live-debugger variable inspection
+# (lldb / VS Code `p var`) is lost (breakpoints + stepping still work).
+# To get it back: set `debug = 2` (full) or `debug = 1` (middle ground).
+# `[profile.test]` inherits these dev settings.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 strip = true
 lto = "thin"
