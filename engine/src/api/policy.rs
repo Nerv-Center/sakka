@@ -11,13 +11,13 @@ pub(crate) enum AuthLevel {
     Public,
     /// Any authenticated user (on the protected sub-router).
     Auth,
-    /// System admin — handler calls `require_admin()` (Phase 2: middleware).
+    /// System admin — enforced by the `enforce_policy` middleware via `require_admin()`.
     Admin,
-    /// Space-admin of the `{space}` path param — handler calls `require_space_admin()`.
+    /// Space-admin of the `{space}` path param — enforced by the middleware via `require_space_admin()`.
     SpaceAdmin,
-    /// Space-writer of the `{space}` path param — handler calls `require_space_write()`.
+    /// Space-writer of the `{space}` path param — enforced by the middleware via `require_space_write()`.
     SpaceWrite,
-    /// Space-reader of the `{space}` path param (auth required) — `require_space_read()`.
+    /// Space-reader of the `{space}` path param (auth required) — enforced by the middleware via `require_space_read()`.
     SpaceRead,
     /// Gate is bespoke and stays in the handler (optional-auth, owner-or-editor,
     /// body-dependent, conditional). The string names why. Must be registered in

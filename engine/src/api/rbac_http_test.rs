@@ -2973,7 +2973,7 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
 }
 
 /// A viewer (non-admin) POST to card-preview must be denied (non-2xx). The editor
-/// is admin-only; the handler's require_admin gate must hold over the wire.
+/// is admin-only; the admin gate (enforce_policy middleware) must hold over the wire.
 #[tokio::test]
 async fn card_preview_viewer_denied() {
     let tmp = TempDir::new().unwrap();
