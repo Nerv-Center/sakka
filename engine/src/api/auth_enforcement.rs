@@ -526,3 +526,27 @@ fn no_phantom_policies() {
         phantoms.iter().map(|p| format!("\"{}\"", p)).collect::<Vec<_>>().join("\n  ")
     );
 }
+
+/// Every entry in ROUTE_POLICIES must be resolvable by `policy::lookup` both
+/// with and without the `/api` prefix. This guards against the HashMap key
+/// format drifting from the paths stored in the table.
+#[test]
+fn every_policy_entry_resolves_and_api_prefix_is_stripped() {
+    for p in policy::ROUTE_POLICIES {
+        assert_eq!(
+            policy::lookup(&p.method, p.path),
+            Some(p.auth),
+            "un-prefixed lookup must resolve {} {}",
+            p.method,
+            p.path
+        );
+        let prefixed = format!("/api{}", p.path);
+        assert_eq!(
+            policy::lookup(&p.method, &prefixed),
+            Some(p.auth),
+            "prefixed lookup must resolve {} {}",
+            p.method,
+            prefixed
+        );
+    }
+}

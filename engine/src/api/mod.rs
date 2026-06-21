@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, MatchedPath, RawPathParams, State};
 use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use axum::RequestExt;
 use tower_governor::{
     governor::GovernorConfigBuilder,
     key_extractor::KeyExtractor,
@@ -436,6 +437,106 @@ async fn auth_middleware(
     }
 
     unauthorized_response()
+}
+
+/// Policy-enforcement middleware: validates that the calling user satisfies the
+/// `AuthLevel` declared in `ROUTE_POLICIES` for the matched route.
+///
+/// Runs AFTER `auth_middleware` (which has already injected `AuthUser` into
+/// extensions). Fail-closed: missing `MatchedPath`, unknown route, missing
+/// `AuthUser`, or missing `{space}` param all produce 403 rather than passing
+/// through.
+///
+/// Layer ordering note: in axum, the LAST `.layer()` call in the source is the
+/// outermost (first to see the request). The wiring in `router()` places this
+/// layer first, making it the innermost; `auth_middleware` is placed second,
+/// making it the outermost. This means `auth_middleware` runs first (injects
+/// `AuthUser`), then `enforce_policy` runs (reads that `AuthUser`).
+async fn enforce_policy(
+    State(state): State<ApiState>,
+    mut req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    use policy::AuthLevel;
+
+    // Require a matched path — without it we can't look up the policy.
+    let matched_path = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|p| p.as_str().to_owned());
+    let Some(path) = matched_path else {
+        return ApiError::forbidden("no matched path".to_string()).into_response();
+    };
+
+    let method = req.method().clone();
+    let Some(level) = policy::lookup(&method, &path) else {
+        return ApiError::forbidden(format!("no policy for {method} {path}")).into_response();
+    };
+
+    match level {
+        // Public, Auth, HandlerGated: no middleware check — pass through.
+        // Public routes may not even have AuthUser injected; Auth routes have
+        // it injected by auth_middleware which already verified the token.
+        // HandlerGated gates are bespoke — the handler handles them.
+        AuthLevel::Public | AuthLevel::Auth | AuthLevel::HandlerGated(_) => {
+            next.run(req).await
+        }
+
+        // Admin: require system-admin role.
+        AuthLevel::Admin => {
+            let user = match req.extensions().get::<auth::AuthUser>().cloned() {
+                Some(u) => u,
+                None => return ApiError::forbidden("not authenticated".to_string()).into_response(),
+            };
+            match require_admin(&user) {
+                Ok(()) => next.run(req).await,
+                Err(e) => e.into_response(),
+            }
+        }
+
+        // SpaceAdmin / SpaceWrite / SpaceRead: extract {space} from path params.
+        level @ (AuthLevel::SpaceAdmin | AuthLevel::SpaceWrite | AuthLevel::SpaceRead) => {
+            let user = match req.extensions().get::<auth::AuthUser>().cloned() {
+                Some(u) => u,
+                None => return ApiError::forbidden("not authenticated".to_string()).into_response(),
+            };
+
+            // RawPathParams is FromRequestParts — consumes from parts but does
+            // not consume the body, so the subsequent next.run(req) still works.
+            let path_params = match req.extract_parts::<RawPathParams>().await {
+                Ok(p) => p,
+                Err(_) => return ApiError::forbidden("could not extract path params".to_string()).into_response(),
+            };
+
+            let space_slug = path_params
+                .iter()
+                .find(|(k, _)| *k == "space")
+                .map(|(_, v)| v.to_owned());
+            let Some(space) = space_slug else {
+                return ApiError::forbidden("missing {space} path param".to_string()).into_response();
+            };
+
+            let result = match level {
+                AuthLevel::SpaceAdmin => {
+                    require_space_admin(&state.pool, &user, &space).await
+                }
+                AuthLevel::SpaceWrite => {
+                    require_space_write(&state.pool, &user, &space).await
+                }
+                AuthLevel::SpaceRead => {
+                    // require_space_read returns 404 for private spaces — pass through unchanged.
+                    access::require_space_read(&state, Some(&user), &space).await
+                }
+                // The outer match arm already constrains to these three variants.
+                _ => unreachable!(),
+            };
+
+            match result {
+                Ok(()) => next.run(req).await,
+                Err(e) => e.into_response(),
+            }
+        }
+    }
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -875,6 +976,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/auth/totp/setup/start",   post(totp_handler::setup_start))
         .route("/auth/totp/setup/confirm", post(totp_handler::setup_confirm))
         .route("/auth/totp",               axum::routing::delete(totp_handler::delete_totp))
+        .layer(middleware::from_fn_with_state(state.clone(), enforce_policy))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
         // Write tier: 60/min per IP, restricted to mutation methods only.
         // The `methods()` filter on the GovernorConfig means GET/HEAD/OPTIONS
