@@ -129,6 +129,7 @@ pub mod media_config;
 pub mod baitai_handler;
 pub mod baitai_admin_handler;
 pub mod baitai_control_handler;
+pub mod baitai_submit;
 pub mod media_cap_handler;
 pub mod packages;
 pub mod posts;

@@ -116,23 +116,6 @@ struct NextJobQuery {
     kinds: Option<String>,
 }
 
-/// Server-derived storage path for a job's variant of `fmt`. `frame` is used
-/// only for blender. Returns `None` for a `(kind, fmt)` pair outside the
-/// allow-list (mirrors `put_variant`'s path derivation).
-fn variant_path(kind: JobKind, media_filename: &str, fmt: &str, frame: i64) -> Option<String> {
-    match (kind, fmt) {
-        (JobKind::Avif, "avif") => Some(media::convert::image_variant_paths(media_filename).avif),
-        (JobKind::Jxl, "jxl") => Some(media::convert::image_variant_paths(media_filename).jxl),
-        (JobKind::Video, "mp4") | (JobKind::Video, "av1") => {
-            Some(media::convert::video::video_variant_path(media_filename, fmt))
-        }
-        (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => {
-            Some(media::convert::blender::blender_variant_path(media_filename, frame, fmt))
-        }
-        _ => None,
-    }
-}
-
 /// `GET /v1/baitai/jobs/next` — atomically claim the next job.
 async fn next_job(
     State(state): State<Arc<AppState>>,
@@ -201,54 +184,24 @@ async fn next_job(
     } else {
         None
     };
-    // Compute the variant format slots for this job.
-    // - Video with av1=true: ["mp4", "av1"] (dual-encode: H.264 first, then AV1).
-    // - Video with av1=false: ["mp4"] (H.264 only).
-    // - Blender: [params.format] (e.g. "png" or "jpeg").
-    // - Image (avif/jxl): [kind.as_str()].
-    // Use owned Strings so `blender`/`video` are not borrowed when moved into Job.
-    let fmt_slots: Vec<String> = match kind {
-        JobKind::Video => {
-            if video.as_ref().is_some_and(|p| p.av1) {
-                vec!["mp4".into(), "av1".into()]
-            } else {
-                vec!["mp4".into()]
-            }
+    // Resolve the byte-plane capability refs. The cap authority is Sakka's
+    // submit path (it mints at submit and stores the refs on the job), so the
+    // happy path just RELAYS them. Legacy rows (minted before submit-time caps)
+    // have NULL refs → fall back to minting at claim, lease-scoped.
+    let (download_url, outputs) = match (&r.download_url, &r.outputs_json) {
+        (Some(dl), Some(oj)) => {
+            let outputs: Vec<JobOutput> = serde_json::from_str(oj).unwrap_or_default();
+            (dl.clone(), outputs)
         }
-        JobKind::Blender => {
-            vec![blender.as_ref().map(|p| p.format.clone()).unwrap_or_else(|| "png".into())]
-        }
-        _ => vec![kind.as_str().to_string()],
+        _ => crate::api::baitai_submit::mint_job_refs(
+            state.share_secret.as_bytes(),
+            &r.backend,
+            &r.media_filename,
+            kind,
+            r.params_json.as_deref(),
+            LEASE_SECS,
+        ),
     };
-    // Mint per-job capabilities at claim time, scoped to the lease window, so the
-    // worker reads the source + writes each variant directly against Sakka — no
-    // Sakka login, and no path the cap wasn't minted for. Minting here (not at
-    // enqueue) keeps caps fresh: a job that waited in the queue still gets a cap
-    // valid for the full lease once claimed.
-    let secret = state.share_secret.as_bytes();
-    let cap_expiry = (chrono::Utc::now().timestamp() + LEASE_SECS).max(0) as u64;
-    let frame = blender.as_ref().map(|p| p.frame).unwrap_or(1);
-
-    let read_cap = sakka_auth::media_cap::create_media_cap(
-        secret, &r.backend, &r.media_filename, sakka_auth::media_cap::CapOp::Read, cap_expiry,
-    );
-    let download_url = format!("/media-cap/{read_cap}");
-
-    let mut outputs = Vec::with_capacity(fmt_slots.len());
-    for fmt in &fmt_slots {
-        let Some(path) = variant_path(kind, &r.media_filename, fmt, frame) else {
-            // fmt_slots are derived from `kind`, so this is unreachable in
-            // practice; fail the job loudly rather than mint a bad cap.
-            sakka_db::baitai_jobs::mark_failed(
-                &state.pool, r.id, "internal: unmappable variant slot", 0,
-            ).await?;
-            return Ok(Json(NextJobResponse { job: None }));
-        };
-        let write_cap = sakka_auth::media_cap::create_media_cap(
-            secret, &r.backend, &path, sakka_auth::media_cap::CapOp::Write, cap_expiry,
-        );
-        outputs.push(JobOutput { format: fmt.clone(), url: format!("/media-cap/{write_cap}") });
-    }
 
     let job = Job {
         id: r.id,
