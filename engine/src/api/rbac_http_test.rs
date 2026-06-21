@@ -4331,3 +4331,195 @@ async fn lsp_ticket_no_write_role_gets_403() {
         "reader must be refused an LSP ticket for the space (per-space write gate)"
     );
 }
+
+// ── enforce_policy middleware tests ──────────────────────────────────────────
+#[cfg(test)]
+mod enforce_policy_tests {
+    use super::*;
+    use axum::{
+        http::StatusCode,
+        middleware,
+        routing::{get, post, put},
+        Router,
+    };
+    use tower::ServiceExt;
+    use tempfile::TempDir;
+
+    /// Build a small test app with dummy 200 handlers mounted at REAL policied
+    /// paths, protected by enforce_policy + auth_middleware, nested under /api
+    /// like prod.
+    async fn enforce_app(state: ApiState) -> Router {
+        async fn ok() -> StatusCode { StatusCode::OK }
+
+        let inner = Router::new()
+            // Admin-level: POST /home-sections/preview
+            .route("/home-sections/preview", post(ok))
+            // SpaceAdmin-level: PUT /spaces/{space}/settings
+            .route("/spaces/{space}/settings", put(ok))
+            // SpaceWrite-level: POST /spaces/{space}/categories
+            .route("/spaces/{space}/categories", post(ok))
+            // SpaceRead-level: GET /spaces/{space}/posts/light
+            .route("/spaces/{space}/posts/light", get(ok))
+            .layer(middleware::from_fn_with_state(state.clone(), enforce_policy))
+            .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+
+        Router::new().nest("/api", inner)
+    }
+
+    #[tokio::test]
+    async fn non_admin_on_admin_route_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (_, token) = create_test_user(
+            &state.pool, "user_nonadmin", sakka_db::users::Role::User,
+        ).await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/home-sections/preview", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "non-admin must be denied Admin route",
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_on_admin_route_gets_200() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let (_, token) = create_test_user(
+            &state.pool, "admin_enforce", sakka_db::users::Role::Admin,
+        ).await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/home-sections/preview", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::OK,
+            "admin must pass Admin route to dummy handler",
+        );
+    }
+
+    #[tokio::test]
+    async fn non_member_on_space_admin_route_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "myspace", "public").await;
+        let (_, token) = create_test_user(
+            &state.pool, "outsider_sa", sakka_db::users::Role::User,
+        ).await;
+        let app = enforce_app(state).await;
+
+        let req = put_request(
+            "/api/spaces/myspace/settings", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "non-member must be denied SpaceAdmin route",
+        );
+    }
+
+    #[tokio::test]
+    async fn space_admin_on_space_admin_route_gets_200() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "myspace2", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "spadmin_enforce", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "myspace2", "space-admin").await;
+        let app = enforce_app(state).await;
+
+        let req = put_request(
+            "/api/spaces/myspace2/settings", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::OK,
+            "space-admin must pass SpaceAdmin route to dummy handler",
+        );
+    }
+
+    #[tokio::test]
+    async fn non_member_on_space_write_route_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "wspace", "public").await;
+        let (_, token) = create_test_user(
+            &state.pool, "outsider_sw", sakka_db::users::Role::User,
+        ).await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/spaces/wspace/categories", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "non-member must be denied SpaceWrite route",
+        );
+    }
+
+    #[tokio::test]
+    async fn space_writer_on_space_write_route_gets_200() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "wspace2", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "author_enforce", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "wspace2", "author").await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/spaces/wspace2/categories", Some(&token), serde_json::json!({}),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::OK,
+            "space author must pass SpaceWrite route to dummy handler",
+        );
+    }
+
+    #[tokio::test]
+    async fn non_member_on_private_space_read_route_gets_404() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "priv_space", "private").await;
+        let (_, token) = create_test_user(
+            &state.pool, "outsider_sr", sakka_db::users::Role::User,
+        ).await;
+        let app = enforce_app(state).await;
+
+        let req = get_request("/api/spaces/priv_space/posts/light", Some(&token));
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::NOT_FOUND,
+            "non-member on private space must get 404 (disclosure invariant)",
+        );
+    }
+
+    #[tokio::test]
+    async fn space_reader_on_private_space_read_route_gets_200() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "priv_space2", "private").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "reader_enforce", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "priv_space2", "reader").await;
+        let app = enforce_app(state).await;
+
+        let req = get_request("/api/spaces/priv_space2/posts/light", Some(&token));
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::OK,
+            "space reader on private space must pass SpaceRead route to dummy handler",
+        );
+    }
+}
