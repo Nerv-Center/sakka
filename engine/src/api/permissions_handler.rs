@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, require_space_write, ApiError};
+use super::{require_space_write, ApiError};
 
 #[derive(Debug, Serialize)]
 pub struct PermissionEntry {
@@ -87,10 +87,8 @@ pub async fn delete(
 /// List all space permissions for a user.
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(user_id): Path<i64>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
-    require_admin(&auth_user)?;
     let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
@@ -371,7 +369,7 @@ mod tests {
     async fn test_list_for_user_shows_all_spaces() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "eve", sakka_db::users::Role::User).await;
 
         let _ = set(
@@ -392,7 +390,6 @@ mod tests {
 
         let list = list_for_user(
             State(state),
-            Extension(make_auth_user(admin_id)),
             Path(target_id),
         )
         .await
@@ -469,18 +466,19 @@ mod tests {
     // scenarios are exercised in the rbac_http_test integration suite.
 
     #[tokio::test]
-    async fn space_admin_cannot_use_cross_space_list_for_user() {
+    async fn list_for_user_returns_all_space_permissions() {
+        // gate-level enforcement moved to enforce_policy middleware
+        // (Admin); direct-call rejection is covered by admin_routes_reject_viewer/author.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        // list_for_user spans all spaces → system-admin only, even for a space-admin.
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        let err = list_for_user(
+        let list = list_for_user(
             State(state),
-            Extension(member_auth(sa)),
             Path(sa),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
+        ).await.unwrap();
+        // sa has one permission entry in 'tech'.
+        assert_eq!(list.0.len(), 1);
     }
 
     // ---------------------------------------------------------------

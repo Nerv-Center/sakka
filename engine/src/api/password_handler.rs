@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::api::auth::{hash_password, verify_password, AuthUser};
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // ---------------------------------------------------------------------------
 // Request types
@@ -105,8 +105,6 @@ pub async fn reset_password_handler(
     Path(id): Path<i64>,
     Json(body): Json<ResetPasswordRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
-
     // Verify target user exists.
     sakka_db::users::find_by_id(&state.pool, id)
         .await?
@@ -290,23 +288,9 @@ mod tests {
         assert!(ok, "new password must verify after admin reset");
     }
 
-    #[tokio::test]
-    async fn reset_password_rejects_non_admin() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let user_id = make_user(&state, "attacker", "attackpass123", sakka_db::users::Role::User).await;
-        let target_id = make_user(&state, "target", "targetpass123", sakka_db::users::Role::User).await;
-
-        let err = reset_password_handler(
-            State(state.clone()),
-            Extension(auth_user(user_id, "user")),
-            Path(target_id),
-            Json(ResetPasswordRequest { new: "new_target_pass456".into() }),
-        ).await.unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
+    // reset_password_rejects_non_admin was removed: the in-handler require_admin
+    // gate is now enforced by the enforce_policy middleware (Admin). Rejection is
+    // verified by admin_routes_reject_viewer / admin_routes_reject_author.
 
     #[tokio::test]
     async fn reset_password_rejects_invalid_new() {

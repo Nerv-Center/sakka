@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct PaginationQuery {
@@ -24,11 +24,8 @@ pub struct HoneypotListResponse {
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<HoneypotListResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     let limit = query.limit.unwrap_or(100).min(500);
     let offset = query.offset.unwrap_or(0);
     let entries = sakka_db::honeypot::list_blocked_paginated(&state.pool, limit, offset).await?;
@@ -42,8 +39,6 @@ pub async fn unblock(
     Extension(auth_user): Extension<AuthUser>,
     Path(ip): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
-
     let removed = sakka_db::honeypot::unblock(&state.pool, &ip).await?;
 
     if removed {
