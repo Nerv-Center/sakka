@@ -189,7 +189,12 @@ async fn list_jobs_proxied(
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
     let mut hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
         .await
-        .map_err(|e| ApiError::internal(format!("baitai-hub list failed: {e}")))?;
+        .map_err(|e| {
+            // Log the detail server-side; a remote service's error text must not
+            // be forwarded into the admin response (topology / hub-controlled content).
+            tracing::error!("baitai-hub list failed: {e:#}");
+            ApiError::internal("baitai-hub request failed")
+        })?;
     hub.jobs.truncate(limit.max(0) as usize);
 
     // source_specs come from Sakka's own media DB (the byte plane stays here).
@@ -365,7 +370,10 @@ pub async fn retry_job(
     {
         let retried = crate::api::baitai_client::retry(hub_url, admin_key, id)
             .await
-            .map_err(|e| ApiError::internal(format!("baitai-hub retry failed: {e}")))?;
+            .map_err(|e| {
+                tracing::error!("baitai-hub retry failed: {e:#}");
+                ApiError::internal("baitai-hub request failed")
+            })?;
         return if retried {
             Ok(Json(RetryResponse { retried: true }))
         } else {
@@ -407,7 +415,10 @@ pub async fn cancel_job(
     {
         let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
             .await
-            .map_err(|e| ApiError::internal(format!("baitai-hub cancel failed: {e}")))?;
+            .map_err(|e| {
+                tracing::error!("baitai-hub cancel failed: {e:#}");
+                ApiError::internal("baitai-hub request failed")
+            })?;
         return if canceled {
             Ok(Json(CancelResponse { canceled: true }))
         } else {

@@ -262,13 +262,22 @@ impl Client {
     }
 
     fn download(&self, job: &Job) -> Result<Vec<u8>> {
+        // Max source bytes to buffer — aligned to Sakka's upload + media-cap body
+        // limit (55 MiB). ureq's default read_to_vec cap is 10 MiB, which would
+        // wrongly fail legitimate 10–55 MiB sources; the explicit limit still
+        // bounds memory against an unexpectedly huge response.
+        const MAX_SOURCE_BYTES: u64 = 55 * 1024 * 1024;
         // No auth header: `download_url` is a capability URL — the signed cap is
         // the authorization. The byte plane is deliberately separate from the
         // job plane (and points at the media host, not necessarily baitai).
         let mut resp = ureq::get(&join(&self.base, &job.download_url))
             .call()
             .context("download original failed")?;
-        resp.body_mut().read_to_vec().context("read original bytes")
+        resp.body_mut()
+            .with_config()
+            .limit(MAX_SOURCE_BYTES)
+            .read_to_vec()
+            .context("read original bytes")
     }
 
     fn upload_variant(&self, variant_url: &str, bytes: &[u8]) -> Result<()> {

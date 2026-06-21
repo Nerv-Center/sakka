@@ -6,11 +6,36 @@
 //! the async upload/render handlers don't block the runtime.
 
 use std::io::BufRead;
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use baitai_types::{BaitaiEvent, HubAdminJobsResponse, HubSubmit};
 use serde::Deserialize;
 use tokio::sync::broadcast;
+
+/// Connect timeout for every hub call (requests + the relay's initial connect).
+const HUB_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Whole-call timeout for the short request/response hub calls.
+const HUB_CALL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Shared agent for the short request/response hub calls, with EXPLICIT
+/// timeouts. ureq's defaults are unbounded — without these a hanging or slow hub
+/// would park the calling `spawn_blocking` thread forever and could exhaust the
+/// blocking pool (a server-wide DoS reachable from the untrusted hub). Built
+/// once; `Agent` clones cheaply (Arc-backed).
+fn request_agent() -> ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::Agent::config_builder()
+                .timeout_global(Some(HUB_CALL_TIMEOUT))
+                .timeout_connect(Some(HUB_CONNECT_TIMEOUT))
+                .build()
+                .new_agent()
+        })
+        .clone()
+}
 
 #[derive(Deserialize)]
 struct SubmitResp {
@@ -30,7 +55,7 @@ struct CancelResp {
 /// Blocking POST of a job to the hub's `/v1/jobs`. Returns the hub's job id.
 fn submit_blocking(hub_url: &str, submit_key: &str, spec: &HubSubmit) -> Result<i64> {
     let url = format!("{}/v1/jobs", hub_url.trim_end_matches('/'));
-    let resp: SubmitResp = ureq::post(&url)
+    let resp: SubmitResp = request_agent().post(&url)
         .header("authorization", &format!("Bearer {submit_key}"))
         .send_json(spec)
         .context("submit to baitai-hub failed")?
@@ -58,7 +83,7 @@ pub async fn submit(hub_url: &str, submit_key: &str, spec: HubSubmit) -> Result<
 /// Blocking GET of the hub's admin queue (`GET {hub}/admin/jobs`).
 fn list_jobs_blocking(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsResponse> {
     let url = format!("{}/admin/jobs", hub_url.trim_end_matches('/'));
-    let resp: HubAdminJobsResponse = ureq::get(&url)
+    let resp: HubAdminJobsResponse = request_agent().get(&url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .call()
         .context("list jobs from baitai-hub failed")?
@@ -80,7 +105,7 @@ pub async fn list_jobs(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsRes
 /// Blocking POST `{hub}/admin/jobs/{id}/retry`. Returns the hub's `retried` flag.
 fn retry_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
     let url = format!("{}/admin/jobs/{}/retry", hub_url.trim_end_matches('/'), id);
-    let resp: RetryResp = ureq::post(&url)
+    let resp: RetryResp = request_agent().post(&url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .send_empty()
         .context("retry on baitai-hub failed")?
@@ -102,7 +127,7 @@ pub async fn retry(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
 /// Blocking POST `{hub}/admin/jobs/{id}/cancel`. Returns the hub's `canceled` flag.
 fn cancel_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
     let url = format!("{}/admin/jobs/{}/cancel", hub_url.trim_end_matches('/'), id);
-    let resp: CancelResp = ureq::post(&url)
+    let resp: CancelResp = request_agent().post(&url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .send_empty()
         .context("cancel on baitai-hub failed")?
@@ -127,8 +152,13 @@ pub async fn cancel(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
 // channel. Sakka's existing `/admin/baitai/events` handler then streams the
 // hub's live state to admins unchanged — the browser never talks to the hub.
 
-/// Backoff before reconnecting the relay after the stream ends or errors.
-const RELAY_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_secs(5);
+/// Reconnect backoff bounds for the relay: doubles on each consecutive failure,
+/// capped, with jitter — a permanently-down hub neither spins nor floods logs.
+const RELAY_BACKOFF_MIN: Duration = Duration::from_secs(2);
+const RELAY_BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// Max bytes buffered for one SSE line. A hostile hub could otherwise stream a
+/// single newline-less multi-GB "line" and OOM this thread; abort past this.
+const MAX_SSE_LINE: usize = 64 * 1024;
 
 /// Parse one SSE line into a `BaitaiEvent`. Returns `None` for non-`data:` lines
 /// (comments `:`, `event:`, blank keep-alive lines) and for `data:` payloads that
@@ -138,33 +168,87 @@ fn parse_sse_data_line(line: &str) -> Option<BaitaiEvent> {
     serde_json::from_str::<BaitaiEvent>(data.trim()).ok()
 }
 
+/// Read one line (through `\n`) into `buf`, but never buffer more than `cap`
+/// bytes — a hostile peer must not be able to OOM us with a newline-less stream.
+/// Returns bytes read (0 = EOF); errors if `cap` is exceeded before a newline.
+fn read_capped_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, cap: usize) -> Result<usize> {
+    use std::io::Read;
+    let mut byte = [0u8; 1];
+    loop {
+        match r.read(&mut byte) {
+            Ok(0) => return Ok(buf.len()),
+            Ok(_) => {
+                buf.push(byte[0]);
+                if byte[0] == b'\n' {
+                    return Ok(buf.len());
+                }
+                if buf.len() > cap {
+                    anyhow::bail!("SSE line exceeded {cap} bytes — aborting oversized/hostile stream");
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
 /// Open ONE connection to the hub's admin SSE and forward every event into `tx`
-/// until the stream ends or errors. `Ok(())` on a clean stream end.
+/// until the stream ends or errors. `Ok(())` on a clean stream end. Uses a
+/// connect timeout (but no body timeout — the stream is long-lived) and a hard
+/// per-line size cap, so a hostile hub can neither hang the connect nor OOM us.
 fn connect_and_read(url: &str, admin_key: &str, tx: &broadcast::Sender<BaitaiEvent>) -> Result<()> {
-    let resp = ureq::get(url)
+    let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(HUB_CONNECT_TIMEOUT))
+        .build()
+        .new_agent();
+    let resp = agent
+        .get(url)
         .header("authorization", &format!("Bearer {admin_key}"))
         .call()
         .context("connect to baitai-hub admin events failed")?;
-    let reader = std::io::BufReader::new(resp.into_body().into_reader());
-    for line in reader.lines() {
-        let line = line.context("read baitai-hub SSE line")?;
-        if let Some(ev) = parse_sse_data_line(&line) {
-            // No subscribers (no admin watching) is fine — the event is dropped.
-            let _ = tx.send(ev);
+    let mut reader = std::io::BufReader::new(resp.into_body().into_reader());
+    let mut line = Vec::with_capacity(256);
+    loop {
+        line.clear();
+        if read_capped_line(&mut reader, &mut line, MAX_SSE_LINE)? == 0 {
+            return Ok(()); // EOF — clean stream end
+        }
+        if let Ok(s) = std::str::from_utf8(&line) {
+            if let Some(ev) = parse_sse_data_line(s.trim_end()) {
+                // No subscribers (no admin watching) is fine — the event is dropped.
+                let _ = tx.send(ev);
+            }
         }
     }
-    Ok(())
 }
 
-/// Relay the hub's admin SSE into `tx` forever, reconnecting with a fixed backoff
-/// after any disconnect (hub restart, network blip). Runs on a dedicated thread.
+/// Relay the hub's admin SSE into `tx` forever. After a disconnect it reconnects
+/// with exponential, jittered, capped backoff; a clean stream end resets it. The
+/// disconnect warning is logged only when the error changes, so a permanently
+/// failing hub neither spins nor floods the logs. Runs on a dedicated thread.
 fn relay_admin_events(hub_url: &str, admin_key: &str, tx: broadcast::Sender<BaitaiEvent>) {
     let url = format!("{}/admin/events", hub_url.trim_end_matches('/'));
+    let mut backoff = RELAY_BACKOFF_MIN;
+    let mut last_err: Option<String> = None;
     loop {
-        if let Err(e) = connect_and_read(&url, admin_key, &tx) {
-            tracing::warn!("baitai-hub admin SSE relay disconnected: {e:#}");
+        match connect_and_read(&url, admin_key, &tx) {
+            Ok(()) => {
+                // Clean stream end (e.g. hub restart): reset, reconnect promptly.
+                backoff = RELAY_BACKOFF_MIN;
+                last_err = None;
+                std::thread::sleep(RELAY_BACKOFF_MIN);
+            }
+            Err(e) => {
+                let msg = format!("{e:#}");
+                if last_err.as_deref() != Some(msg.as_str()) {
+                    tracing::warn!("baitai-hub admin SSE relay disconnected: {msg}");
+                    last_err = Some(msg);
+                }
+                let jitter = Duration::from_millis(rand::random::<u64>() % 1000);
+                std::thread::sleep(backoff + jitter);
+                backoff = (backoff * 2).min(RELAY_BACKOFF_MAX);
+            }
         }
-        std::thread::sleep(RELAY_RECONNECT_BACKOFF);
     }
 }
 
@@ -306,6 +390,24 @@ mod tests {
         assert!(parse_sse_data_line("").is_none());
         // A data line that isn't a valid event must not crash the relay.
         assert!(parse_sse_data_line("data: not-json").is_none());
+    }
+
+    #[test]
+    fn read_capped_line_rejects_oversized_lines() {
+        use std::io::Cursor;
+        // A normal newline-terminated line reads fine.
+        let mut r = Cursor::new(b"data: hello\n".to_vec());
+        let mut buf = Vec::new();
+        assert_eq!(read_capped_line(&mut r, &mut buf, 1024).unwrap(), 12);
+        assert_eq!(&buf, b"data: hello\n");
+        // A newline-less stream past the cap errors instead of buffering it all.
+        let mut r = Cursor::new(vec![b'x'; 10_000]);
+        let mut buf = Vec::new();
+        assert!(
+            read_capped_line(&mut r, &mut buf, 1024).is_err(),
+            "an oversized newline-less line must be rejected, not buffered"
+        );
+        assert!(buf.len() <= 1025, "must not buffer far past the cap, got {}", buf.len());
     }
 
     #[tokio::test(flavor = "multi_thread")]
