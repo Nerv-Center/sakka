@@ -69,6 +69,36 @@ pub fn blender_variant_path(filename: &str, frame: i64, format: &str) -> String 
     }
 }
 
+/// Build blender's argument vector. `--disable-autoexec` comes FIRST so embedded
+/// Python in the `.blend` (pydrivers, auto-run startup scripts) never executes —
+/// a `.blend` is executable content, and the worker must never run a scene's
+/// code. `-f` stays LAST because it triggers the render (flags after it are
+/// ignored).
+fn blender_args(
+    input: &str,
+    engine: Option<&str>,
+    output_prefix: &str,
+    format_upper: &str,
+    frame: &str,
+) -> Vec<String> {
+    let mut args = vec![
+        "--disable-autoexec".to_string(),
+        "-b".to_string(),
+        input.to_string(),
+    ];
+    if let Some(engine) = engine {
+        args.push("-E".to_string());
+        args.push(engine.to_string());
+    }
+    args.push("-o".to_string());
+    args.push(output_prefix.to_string());
+    args.push("-F".to_string());
+    args.push(format_upper.to_string());
+    args.push("-f".to_string());
+    args.push(frame.to_string());
+    args
+}
+
 /// Render one frame of a self-contained `.blend` headlessly.
 ///
 /// `blend` is the raw bytes of the `.blend` file.  `src_name` is used
@@ -80,7 +110,7 @@ pub fn blender_variant_path(filename: &str, frame: i64, format: &str) -> String 
 /// Blender's CLI is order-sensitive.  The required sequence is:
 ///
 /// ```text
-/// blender -b <input.blend> [-E <ENGINE>] -o <outdir>/frame_ -F <FORMAT> -f <frame>
+/// blender --disable-autoexec -b <input.blend> [-E <ENGINE>] -o <outdir>/frame_ -F <FORMAT> -f <frame>
 /// ```
 ///
 /// `-f` must come last because it triggers the actual render; flags after
@@ -120,28 +150,40 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
     let frame_str = opts.frame.to_string();
     let output_prefix = outdir.join("frame_");
     let output_prefix_str = output_prefix.to_string_lossy().into_owned();
+    let input_str = input.to_string_lossy().into_owned();
 
+    let args = blender_args(
+        &input_str,
+        opts.engine.as_deref(),
+        &output_prefix_str,
+        &format_upper,
+        &frame_str,
+    );
     let mut cmd = Command::new("blender");
-    cmd.arg("-b").arg(&input);
+    cmd.args(&args);
 
-    if let Some(engine) = &opts.engine {
-        cmd.arg("-E").arg(engine);
-    }
+    // Run with a hard timeout — a crafted .blend must not hang/peg the worker.
+    // stderr is captured (to a temp file in the helper) for diagnostics.
+    let stderr_path = tmp_dir.join(format!("baitai_blend_err_{id}.log"));
+    let run_res = super::run_with_timeout(cmd, super::BLENDER_RENDER_TIMEOUT, &stderr_path);
 
-    cmd.arg("-o").arg(&output_prefix_str);
-    cmd.arg("-F").arg(&format_upper);
-    cmd.arg("-f").arg(&frame_str);
-
-    // Capture stderr (errors/warnings) for diagnostics; discard stdout
-    // (Blender's verbose render progress goes there).
-    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
-
-    let output_res = cmd.output();
-
-    // Remove temp input on all paths, exactly mirroring transcode().
+    // Remove temp input + stderr on all paths, exactly mirroring transcode().
     let _ = fs::remove_file(&input);
+    let _ = fs::remove_file(&stderr_path);
 
-    let out = output_res.context("failed to spawn blender")?;
+    let out = match run_res.context("failed to spawn blender")? {
+        Some(out) => out,
+        None => {
+            let _ = fs::remove_dir_all(&outdir);
+            return Ok(RenderOutcome::Failed {
+                exit_code: None,
+                stderr: format!(
+                    "blender timed out after {}s and was killed",
+                    super::BLENDER_RENDER_TIMEOUT.as_secs()
+                ),
+            });
+        }
+    };
 
     if !out.status.success() {
         // Remove outdir even on failure (may be empty or partially written).
@@ -164,7 +206,7 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
 
     let bytes = match produced_file {
         Some(entry) => {
-            let read_res = fs::read(entry.path());
+            let read_res = super::read_output_capped(&entry.path());
             let _ = fs::remove_dir_all(&outdir);
             read_res.context("failed to read blender output file")?
         }
@@ -192,6 +234,27 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blender_args_disable_autoexec_first_and_render_last() {
+        let a = blender_args("/tmp/in.blend", Some("CYCLES"), "/tmp/frame_", "PNG", "3");
+        // autoexec must be disabled BEFORE the file loads, or embedded Python runs.
+        assert_eq!(a[0], "--disable-autoexec");
+        assert_eq!(a[1], "-b");
+        assert_eq!(a[2], "/tmp/in.blend");
+        // -f must be the final flag pair (it triggers the render).
+        assert_eq!(a[a.len() - 2], "-f");
+        assert_eq!(a[a.len() - 1], "3");
+        // engine is passed through when present.
+        assert!(a.windows(2).any(|w| w == ["-E", "CYCLES"]));
+    }
+
+    #[test]
+    fn blender_args_omits_engine_when_none() {
+        let a = blender_args("/tmp/in.blend", None, "/tmp/frame_", "PNG", "1");
+        assert_eq!(a[0], "--disable-autoexec");
+        assert!(!a.iter().any(|s| s == "-E"), "no -E when engine is None");
+    }
 
     #[test]
     fn blender_variant_path_flat() {

@@ -87,6 +87,12 @@ async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
     }
 }
 
+/// Cap on a single user's in-flight (pending + processing) encode jobs. Beyond
+/// this, new encode jobs for that user's uploads are skipped (the upload still
+/// succeeds; the original always serves). Bounds queue growth / worker
+/// starvation from one account flooding uploads.
+const MAX_PENDING_JOBS_PER_USER: i64 = 50;
+
 /// Decide which heavy variants to enqueue for an image upload, given the
 /// conversion config. WebP is NOT here — it stays inline. Returns `(kind, quality)`
 /// pairs where `kind` is the wire enum value (`"avif"` / `"jxl"`).
@@ -610,6 +616,19 @@ pub async fn upload(
             Some("media"), Some(&scoped_name), None, None,
         ).await;
 
+        // Attribute enqueued jobs to the uploader (id 0 = no real user → NULL,
+        // never quota-limited) and check the per-user in-flight cap once for this
+        // upload. When over quota we skip enqueueing encode jobs below; the
+        // upload already succeeded and the original always serves.
+        let creator = Some(auth_user.id).filter(|&id| id != 0);
+        let over_quota = match creator {
+            Some(uid) => sakka_db::baitai_jobs::count_pending_for_user(&state.pool, uid)
+                .await
+                .map(|n| n >= MAX_PENDING_JOBS_PER_USER)
+                .unwrap_or(false),
+            None => false,
+        };
+
         // WebP stays inline (fast, libwebp, no external CLI) so every image gets
         // an immediate optimized variant. AVIF/JXL are offloaded to the
         // standalone baitai worker via the job queue — the main process
@@ -645,19 +664,34 @@ pub async fn upload(
             }
 
             let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
-            for (kind, quality) in jobs_to_enqueue(&full_config) {
-                if let Err(e) = sakka_db::baitai_jobs::enqueue(
-                    &state.pool,
-                    &scoped_name,
-                    space.as_deref(),
-                    target_backend,
-                    kind,
-                    quality,
-                    None,
-                )
-                .await
-                {
-                    eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}");
+            let image_jobs = jobs_to_enqueue(&full_config);
+            if over_quota {
+                if !image_jobs.is_empty() {
+                    eprintln!(
+                        "baitai: skipping {} image encode job(s) for '{scoped_name}': \
+                         user {} at pending-job quota ({MAX_PENDING_JOBS_PER_USER})",
+                        image_jobs.len(),
+                        auth_user.id
+                    );
+                }
+            } else {
+                for (kind, quality) in image_jobs {
+                    let Some(jk) = baitai_types::JobKind::parse(kind) else { continue };
+                    match crate::api::baitai_submit::submit(
+                        &state,
+                        &scoped_name,
+                        space.as_deref(),
+                        target_backend,
+                        jk,
+                        quality,
+                        None,
+                        creator,
+                    )
+                    .await
+                    {
+                        Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                        Err(e) => eprintln!("enqueue {kind} job for '{scoped_name}' failed: {e}"),
+                    }
                 }
             }
         }
@@ -691,18 +725,28 @@ pub async fn upload(
             // the worker has a stable spec even if settings change mid-flight.
             let v = load_video_params(&state.pool).await;
             if v.normalize || v.optimize || v.av1 {
-                let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
-                let params = serde_json::to_string(&v).ok();
-                if let Err(e) = sakka_db::baitai_jobs::enqueue(
-                    &state.pool,
-                    &scoped_name,
-                    space.as_deref(),
-                    target_backend,
-                    "video",
-                    0,
-                    params.as_deref(),
-                ).await {
-                    eprintln!("enqueue video job for '{scoped_name}' failed: {e}");
+                if over_quota {
+                    eprintln!(
+                        "baitai: skipping video encode job for '{scoped_name}': \
+                         user {} at pending-job quota ({MAX_PENDING_JOBS_PER_USER})",
+                        auth_user.id
+                    );
+                } else {
+                    let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
+                    let params = serde_json::to_string(&v).ok();
+                    match crate::api::baitai_submit::submit(
+                        &state,
+                        &scoped_name,
+                        space.as_deref(),
+                        target_backend,
+                        baitai_types::JobKind::Video,
+                        0,
+                        params.as_deref(),
+                        creator,
+                    ).await {
+                        Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
+                        Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
+                    }
                 }
             }
 

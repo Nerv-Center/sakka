@@ -210,9 +210,17 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
     }
 }
 
-/// Build a full URL from the API base and a server-relative path.
+/// Build a full URL from the API base and a path. An ABSOLUTE path (a hub-mode
+/// capability URL pointing at the media host) is used as-is; a relative path
+/// (the in-tree byte plane) is resolved against `base`. This lets one worker
+/// serve both modes: point `base` at Sakka (in-tree) or the hub (cutover), and
+/// the byte URLs in each job resolve correctly either way.
 fn join(base: &str, path: &str) -> String {
-    format!("{}{}", base.trim_end_matches('/'), path)
+    if path.starts_with("http://") || path.starts_with("https://") {
+        path.to_string()
+    } else {
+        format!("{}{}", base.trim_end_matches('/'), path)
+    }
 }
 
 struct Client {
@@ -254,16 +262,27 @@ impl Client {
     }
 
     fn download(&self, job: &Job) -> Result<Vec<u8>> {
+        // Max source bytes to buffer — aligned to Sakka's upload + media-cap body
+        // limit (55 MiB). ureq's default read_to_vec cap is 10 MiB, which would
+        // wrongly fail legitimate 10–55 MiB sources; the explicit limit still
+        // bounds memory against an unexpectedly huge response.
+        const MAX_SOURCE_BYTES: u64 = 55 * 1024 * 1024;
+        // No auth header: `download_url` is a capability URL — the signed cap is
+        // the authorization. The byte plane is deliberately separate from the
+        // job plane (and points at the media host, not necessarily baitai).
         let mut resp = ureq::get(&join(&self.base, &job.download_url))
-            .header("authorization", &self.auth)
             .call()
             .context("download original failed")?;
-        resp.body_mut().read_to_vec().context("read original bytes")
+        resp.body_mut()
+            .with_config()
+            .limit(MAX_SOURCE_BYTES)
+            .read_to_vec()
+            .context("read original bytes")
     }
 
     fn upload_variant(&self, variant_url: &str, bytes: &[u8]) -> Result<()> {
+        // No auth header: `variant_url` is a capability URL (cap is the auth).
         ureq::put(&join(&self.base, variant_url))
-            .header("authorization", &self.auth)
             .header("content-type", "application/octet-stream")
             .send(bytes)
             .context("upload variant failed")?;
@@ -312,11 +331,10 @@ fn process_one(client: &Client, job: &Job) {
 
         // ── encode + upload each variant ──────────────────────────────
         // Progress is spread from 25 → 90 across all N variants.
-        let n = job.variants.len().max(1);
-        for (i, variant_url) in job.variants.iter().enumerate() {
-            // Extract the format slug from the last path segment of the URL.
-            // e.g. "/v1/baitai/jobs/1/variant/av1" → "av1"
-            let fmt = variant_url.rsplit('/').next().unwrap_or("unknown");
+        let n = job.outputs.len().max(1);
+        for (i, output) in job.outputs.iter().enumerate() {
+            // The format is explicit; the URL is a capability the server minted.
+            let fmt = output.format.as_str();
 
             match produce(job, &source, fmt)? {
                 EncodeOutcome::Produced(variant_bytes) => {
@@ -327,7 +345,7 @@ fn process_one(client: &Client, job: &Job) {
                     );
                     let _ = client.progress(job, pct);
 
-                    client.upload_variant(variant_url, &variant_bytes).map_err(|e| {
+                    client.upload_variant(&output.url, &variant_bytes).map_err(|e| {
                         let _ = client.fail(job, FailRequest {
                             error: format!("{e:#} (variant: {fmt})"),
                             stage: Some("upload".into()),
@@ -345,7 +363,7 @@ fn process_one(client: &Client, job: &Job) {
                 EncodeOutcome::Failed { stage, exit_code, summary, log } => {
                     // Any variant failure aborts the job entirely.
                     return client.fail(job, FailRequest {
-                        error: if job.variants.len() > 1 {
+                        error: if job.outputs.len() > 1 {
                             format!("{summary} (variant: {fmt})")
                         } else {
                             summary
@@ -438,8 +456,11 @@ mod tests {
             quality: 80,
             video: None,
             blender: None,
-            download_url: "/v1/baitai/jobs/1/source".into(),
-            variants: vec![format!("/v1/baitai/jobs/1/variant/{}", variant_slug)],
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![baitai_types::JobOutput {
+                format: variant_slug.into(),
+                url: "/media-cap/writecap".into(),
+            }],
         }
     }
 
@@ -454,8 +475,19 @@ mod tests {
 
     #[test]
     fn join_builds_full_urls() {
+        // Relative paths (the in-tree byte plane) resolve against the base.
         assert_eq!(join("http://h/api/", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
         assert_eq!(join("http://h/api", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
+        // Absolute paths (hub-mode capability URLs) are used as-is, NOT re-based —
+        // the cap points at the media host, which is not the worker's job base.
+        assert_eq!(
+            join("http://hub/v1", "https://sakka.example/api/media-cap/CAP"),
+            "https://sakka.example/api/media-cap/CAP"
+        );
+        assert_eq!(
+            join("http://hub/v1", "http://sakka.local/api/media-cap/CAP"),
+            "http://sakka.local/api/media-cap/CAP"
+        );
     }
 
     #[test]

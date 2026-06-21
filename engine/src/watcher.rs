@@ -171,7 +171,7 @@ pub fn watch_and_rebuild(
                     body: r.body, layout: r.layout, in_nav: r.in_nav,
                 }).collect()
             };
-            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), false, Some(&preloaded)) {
+            match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), false, Some(&preloaded), &std::collections::HashMap::new()) {
                 Ok(()) => {
                     tracing::info!("Rebuild complete.");
                     let content_dir = project_dir.join("content");

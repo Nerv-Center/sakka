@@ -429,6 +429,68 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     Ok(())
 }
 
+/// Phase-1 baitai key roles. `submit` = clients (POST jobs + read status);
+/// `worker` = encoders (claim + report). Pure guard, kept testable.
+#[cfg(feature = "serve")]
+pub fn validate_baitai_role(role: &str) -> Result<()> {
+    match role {
+        "submit" | "worker" => Ok(()),
+        other => Err(anyhow!(
+            "unknown baitai key role '{other}' (expected submit|worker)"
+        )),
+    }
+}
+
+/// `sakka baitai-key …` — mint baitai's own API keys (decoupled from user tokens).
+#[cfg(feature = "serve")]
+pub fn baitai_key(project_dir: &Path, action: crate::cli::BaitaiKeyAction) -> Result<()> {
+    match action {
+        crate::cli::BaitaiKeyAction::Create { role, label } => {
+            baitai_key_create(project_dir, &role, &label)
+        }
+    }
+}
+
+/// Generate a random key, store only its sha256 hash in `baitai_api_keys`, and
+/// print the raw key ONCE (it cannot be recovered).
+#[cfg(feature = "serve")]
+fn baitai_key_create(project_dir: &Path, role: &str, label: &str) -> Result<()> {
+    use rand::RngExt;
+    validate_baitai_role(role)?;
+
+    let suffix: String = rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(48)
+        .map(char::from)
+        .collect();
+    let raw = format!("bk_{suffix}");
+    let hash = crate::api::auth::sha256_hex(&raw);
+
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async {
+        let pool = sakka_db::init(project_dir).await?;
+        sakka_db::baitai_api_keys::create(&pool, &hash, role, label).await?;
+        Ok::<(), anyhow::Error>(())
+    })?;
+
+    println!("baitai {role} key '{label}' created. Save this — it is shown once:\n");
+    println!("  {raw}");
+    Ok(())
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod baitai_key_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unknown_role() {
+        assert!(validate_baitai_role("submit").is_ok());
+        assert!(validate_baitai_role("worker").is_ok());
+        assert!(validate_baitai_role("admin").is_err());
+        assert!(validate_baitai_role("").is_err());
+    }
+}
+
 /// Classify a stored password hash by scheme. Prefix-based: argon2id hashes
 /// start with `$argon2`, bcrypt with `$2a$`/`$2b$`/`$2y$`. Anything else
 /// (the OIDC-only dummy, an empty hash) has no usable password.

@@ -271,6 +271,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/admin/baitai/jobs/{id}/retry",      auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/baitai/jobs/{id}/cancel",     auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/baitai/render",               auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/baitai/events",               auth: Admin },
 
     // ── Admin: media management ──────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/media",                      auth: Admin },

@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 
-use baitai_types::{BlenderParams, FailRequest, Job, JobKind, NextJobResponse, ProgressRequest, VideoParams};
+use baitai_types::{BlenderParams, FailRequest, Job, JobKind, JobOutput, NextJobResponse, ProgressRequest, VideoParams};
 use sakka_media as media;
 
 use crate::serve::AppState;
@@ -33,6 +33,19 @@ const MAX_VARIANT_BYTES: usize = 55 * 1024 * 1024;
 /// Prevents a misbehaving worker from writing unbounded text to the DB.
 const MAX_ERROR_MSG_CHARS: usize = 2000;
 
+/// Per-API-key rate limit for the baitai worker plane. Baitai limits by the
+/// token id (its API key) and is blind to who holds it — like an AI API. The
+/// burst is generous enough for a small worker fleet sharing one key and polling
+/// steadily; a tight-loop abuser settles to the refill rate. These consts live
+/// here (not in serve.rs) so baitai's tuning travels with baitai when it
+/// extracts into its own service.
+pub(crate) const BAITAI_API_BURST: u32 = 30;
+pub(crate) const BAITAI_API_REFILL_PER_SEC: f64 = 5.0;
+/// Seconds advertised in `Retry-After` on a 429 — roughly the time to regenerate
+/// one token at the refill rate above. Lets any client back off correctly
+/// instead of hammering a closed door.
+const BAITAI_RETRY_AFTER_SECS: u64 = 1;
+
 /// Identifies the authenticated baitai worker (the api_tokens.id), injected by
 /// `baitai_auth_middleware`. Used as `claimed_by`.
 #[derive(Clone, Copy)]
@@ -42,6 +55,22 @@ fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         serde_json::json!({ "error": "invalid or missing baitai token" }).to_string(),
+    )
+        .into_response()
+}
+
+/// `429 Too Many Requests` with a `Retry-After` header and a JSON body. The
+/// header is the ergonomic half of the rate limit: a client (any client, not
+/// just Sakka) reads it and backs off the right amount instead of hammering.
+fn too_many_requests(retry_after_secs: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+        serde_json::json!({
+            "error": "baitai API rate limit exceeded for this token",
+            "retry_after_secs": retry_after_secs,
+        })
+        .to_string(),
     )
         .into_response()
 }
@@ -59,8 +88,16 @@ async fn baitai_auth_middleware(
     let hash = super::auth::sha256_hex(token);
     match sakka_db::api_tokens::find_by_hash(&state.pool, &hash).await {
         Ok(Some(tok)) if tok.scope == "baitai" => {
-            let pool = state.pool.clone();
             let tid = tok.id;
+            // Per-API-key rate limit across the ENTIRE worker plane. Baitai limits
+            // by the token (its API key) and is blind to who holds it — like an AI
+            // API. Checked here, in the shared auth middleware, so every route
+            // (claim, source, variant, progress, fail) is covered in one place.
+            // Over budget → 429 + Retry-After so the worker backs off cleanly.
+            if !state.baitai_api_limiter.check(tid) {
+                return too_many_requests(BAITAI_RETRY_AFTER_SECS);
+            }
+            let pool = state.pool.clone();
             tokio::spawn(async move {
                 let _ = sakka_db::api_tokens::touch_last_used(&pool, tid).await;
             });
@@ -100,6 +137,8 @@ async fn next_job(
     let Some(r) = row else {
         return Ok(Json(NextJobResponse { job: None }));
     };
+    // The job just transitioned pending → processing — notify the admin queue.
+    crate::api::baitai_admin_handler::emit(&state, r.id, "processing", r.progress);
     // Unrecognised kind → mark the job terminal so it is never re-dispatched, and
     // tell the worker there is nothing to do. A corrupted DB row must not be
     // silently treated as Avif and written to the wrong variant path.
@@ -145,29 +184,26 @@ async fn next_job(
     } else {
         None
     };
-    // Compute the variant format slots for this job.
-    // - Video with av1=true: ["mp4", "av1"] (dual-encode: H.264 first, then AV1).
-    // - Video with av1=false: ["mp4"] (H.264 only).
-    // - Blender: [params.format] (e.g. "png" or "jpeg").
-    // - Image (avif/jxl): [kind.as_str()].
-    // Use owned Strings so `blender`/`video` are not borrowed when moved into Job.
-    let fmt_slots: Vec<String> = match kind {
-        JobKind::Video => {
-            if video.as_ref().is_some_and(|p| p.av1) {
-                vec!["mp4".into(), "av1".into()]
-            } else {
-                vec!["mp4".into()]
-            }
+    // Resolve the byte-plane capability refs. The cap authority is Sakka's
+    // submit path (it mints at submit and stores the refs on the job), so the
+    // happy path just RELAYS them. Legacy rows (minted before submit-time caps)
+    // have NULL refs → fall back to minting at claim, lease-scoped.
+    let (download_url, outputs) = match (&r.download_url, &r.outputs_json) {
+        (Some(dl), Some(oj)) => {
+            let outputs: Vec<JobOutput> = serde_json::from_str(oj).unwrap_or_default();
+            (dl.clone(), outputs)
         }
-        JobKind::Blender => {
-            vec![blender.as_ref().map(|p| p.format.clone()).unwrap_or_else(|| "png".into())]
-        }
-        _ => vec![kind.as_str().to_string()],
+        _ => crate::api::baitai_submit::mint_job_refs(
+            state.share_secret.as_bytes(),
+            "", // in-tree fallback: relative caps (resolved against the worker's base)
+            &r.backend,
+            &r.media_filename,
+            kind,
+            r.params_json.as_deref(),
+            LEASE_SECS,
+        ),
     };
-    let variants: Vec<String> = fmt_slots
-        .iter()
-        .map(|fmt| format!("/v1/baitai/jobs/{}/variant/{}", r.id, fmt))
-        .collect();
+
     let job = Job {
         id: r.id,
         media_filename: r.media_filename,
@@ -175,13 +211,39 @@ async fn next_job(
         quality: r.quality.clamp(1, 100) as u8,
         video,
         blender,
-        download_url: format!("/v1/baitai/jobs/{}/source", r.id),
-        variants,
+        download_url,
+        outputs,
     };
     Ok(Json(NextJobResponse { job: Some(job) }))
 }
 
 /// Load a claimed job and assert it belongs to this worker and is processing.
+/// Reject a media filename that could escape its directory when used to build a
+/// backend path (`..`, absolute, backslash, null, or an empty/`.` component).
+/// Allows a normal space-scope prefix like `space/file.ext`. baitai self-defends
+/// here so a hostile or corrupted `media_filename` never reaches `backend.get`
+/// or a variant-path builder — even with no upstream Sakka sanitizer in front
+/// (the standalone case, where remote backends lack the local `is_variant_path`
+/// guard).
+/// True if `name` could escape its backend (empty, absolute, backslash, null, or
+/// an empty/`.`/`..` path component). The single source of truth for media-path
+/// safety; reused by every enqueue path (worker plane, control plane, the cap
+/// mint chokepoint) so the check can't drift.
+pub(crate) fn is_unsafe_media_filename(name: &str) -> bool {
+    name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+}
+
+fn reject_unsafe_media_filename(name: &str) -> Result<(), ApiError> {
+    if is_unsafe_media_filename(name) {
+        return Err(ApiError::bad_request("invalid media filename"));
+    }
+    Ok(())
+}
+
 async fn claimed_job(
     state: &AppState,
     id: i64,
@@ -193,6 +255,8 @@ async fn claimed_job(
     if job.status != "processing" || job.claimed_by != Some(tid) {
         return Err(ApiError::forbidden("job is not claimed by this token"));
     }
+    // Self-defense: never derive a backend path from an unsafe media_filename.
+    reject_unsafe_media_filename(&job.media_filename)?;
     Ok(job)
 }
 
@@ -283,7 +347,9 @@ async fn progress(
     Json(body): Json<ProgressRequest>,
 ) -> Result<StatusCode, ApiError> {
     claimed_job(&state, id, tid).await?;
-    sakka_db::baitai_jobs::set_progress(&state.pool, id, body.percent.min(100) as i64).await?;
+    let pct = body.percent.min(100) as i64;
+    sakka_db::baitai_jobs::set_progress(&state.pool, id, pct).await?;
+    crate::api::baitai_admin_handler::emit(&state, id, "processing", pct);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -295,6 +361,7 @@ async fn complete(
 ) -> Result<StatusCode, ApiError> {
     claimed_job(&state, id, tid).await?;
     sakka_db::baitai_jobs::mark_done(&state.pool, id).await?;
+    crate::api::baitai_admin_handler::emit(&state, id, "done", 100);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -320,6 +387,10 @@ async fn fail(
         log,
         MAX_ATTEMPTS,
     ).await?;
+    // The resulting status may be `failed` or (auto-retry) `pending`; either way
+    // this differs from the worker's `processing`, so the client refetches and
+    // reads the true status from the enriched list.
+    crate::api::baitai_admin_handler::emit(&state, id, "failed", 0);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -408,6 +479,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worker_plane_is_rate_limited_per_api_key() {
+        // Baitai limits by API key (the token id), like an AI API. Prove: a key's
+        // worker-plane calls pass up to the burst, then 429 with a Retry-After
+        // header, and a DIFFERENT key has its own independent budget.
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        // Deterministic bucket: burst 3, NO refill, so the 4th call on a key is
+        // always throttled regardless of wall-clock timing during the test.
+        st.baitai_api_limiter = sakka_security::rate_limit::TokenBucket::new(3, 0.0);
+        let state = Arc::new(st);
+
+        // Two baitai-scoped tokens = two API keys (same owner is irrelevant —
+        // baitai is blind to the holder; the key is the unit).
+        let h = crate::api::auth_core::hash_password("password12345").unwrap();
+        let uid = sakka_db::users::create(&pool, "enc", &h, sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        sakka_db::api_tokens::create(&pool, uid, "k1", &crate::api::auth::sha256_hex("key-one"), "baitai", None)
+            .await
+            .unwrap();
+        sakka_db::api_tokens::create(&pool, uid, "k2", &crate::api::auth::sha256_hex("key-two"), "baitai", None)
+            .await
+            .unwrap();
+
+        let app = crate::api::router(state);
+        let poll = |bearer: &str| {
+            let app = app.clone();
+            let auth = format!("Bearer {bearer}");
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .uri("/v1/baitai/jobs/next")
+                        .header("authorization", auth)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        // key-one: 3 polls within the burst succeed (empty queue → 200, job:null).
+        for i in 0..3 {
+            let res = poll("key-one").await;
+            assert_eq!(res.status(), StatusCode::OK, "poll {i} within burst should pass");
+        }
+        // 4th poll on the same key is throttled, with a Retry-After header.
+        let res = poll("key-one").await;
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-budget key is throttled"
+        );
+        assert!(
+            res.headers().get(axum::http::header::RETRY_AFTER).is_some(),
+            "429 must advertise Retry-After so the worker backs off"
+        );
+
+        // key-two has its own bucket — unaffected by key-one exhausting its budget.
+        let res = poll("key-two").await;
+        assert_eq!(
+            res.status(),
+            StatusCode::OK,
+            "a different API key has an independent budget"
+        );
+    }
+
+    #[tokio::test]
     async fn claim_download_complete_round_trip() {
         let tmp = TempDir::new().unwrap();
         let (state, raw) = state_with_baitai_token(tmp.path()).await;
@@ -432,25 +572,25 @@ mod tests {
         let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
         let job = parsed.job.expect("a job");
         assert_eq!(job.kind, baitai_types::JobKind::Avif);
-        assert_eq!(job.download_url, format!("/v1/baitai/jobs/{}/source", job.id));
+        assert!(job.download_url.starts_with("/media-cap/"), "source is a capability URL");
 
-        // Download the original.
+        // Download the original via the capability — NO auth header (cap is the auth).
         let res = app.clone().oneshot(
-            Request::builder().uri(&job.download_url)
-                .header("authorization", &auth).body(Body::empty()).unwrap()).await.unwrap();
+            Request::builder().uri(&job.download_url).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let src = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
         assert_eq!(&src[..], b"PNGDATA");
 
-        // avif job has exactly one variant URL.
-        assert_eq!(job.variants.len(), 1, "avif job must have one variant");
-        assert!(job.variants[0].ends_with("/variant/avif"), "variant URL must end with /variant/avif");
+        // avif job has exactly one output (format "avif") via a capability URL.
+        assert_eq!(job.outputs.len(), 1, "avif job must have one output");
+        assert_eq!(job.outputs[0].format, "avif");
+        assert!(job.outputs[0].url.starts_with("/media-cap/"), "variant target is a capability URL");
 
-        // PUT the variant.
+        // PUT the variant via the capability — NO auth header.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.variants[0])
-                .header("authorization", &auth).body(Body::from("AVIFDATA")).unwrap()).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
+            Request::builder().method("PUT").uri(&job.outputs[0].url)
+                .body(Body::from("AVIFDATA")).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
 
         // Complete.
         let res = app.clone().oneshot(
@@ -464,6 +604,41 @@ mod tests {
         assert_eq!(&stored[..], b"AVIFDATA");
         let done = sakka_db::baitai_jobs::get(&state.pool, job.id).await.unwrap().unwrap();
         assert_eq!(done.status, "done");
+    }
+
+    #[tokio::test]
+    async fn next_job_relays_submit_time_refs() {
+        // A job enqueued via the cap authority (submit-time minting) must have
+        // next_job RELAY the stored caps verbatim — not re-mint at claim.
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+        state.backend(&state.default_backend).unwrap()
+            .upload("blog/cat.png", b"PNG", "image/png").await.unwrap();
+
+        let id = crate::api::baitai_submit::submit(
+            &state, "blog/cat.png", Some("blog"), &state.default_backend,
+            baitai_types::JobKind::Avif, 80, None, None,
+        ).await.unwrap();
+
+        let stored = sakka_db::baitai_jobs::get(&state.pool, id).await.unwrap().unwrap();
+        let stored_dl = stored.download_url.clone().expect("submit stores a download_url");
+        assert!(stored_dl.starts_with("/media-cap/"), "stored ref is a capability URL");
+
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder().uri("/v1/baitai/jobs/next")
+                    .header("authorization", format!("Bearer {raw}")).body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let job = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes)
+            .unwrap()
+            .job
+            .expect("a job");
+        assert_eq!(job.download_url, stored_dl, "next_job must relay the stored cap, not re-mint");
+        assert_eq!(job.outputs.len(), 1);
+        assert_eq!(job.outputs[0].format, "avif");
     }
 
     #[tokio::test]
@@ -487,6 +662,34 @@ mod tests {
             .uri(format!("/v1/baitai/jobs/{id}/variant/jxl"))
             .header("authorization", &auth).body(Body::from("x")).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    /// A job whose media_filename tries to escape its directory (a hostile or
+    /// corrupted row, or a standalone deployment with no upstream sanitizer) must
+    /// be refused before any backend path op — both on source read and variant write.
+    #[tokio::test]
+    async fn claimed_job_rejects_traversal_media_filename() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+        sakka_db::baitai_jobs::enqueue(
+            &state.pool, "../../etc/evil.png", None, &state.default_backend, "avif", 80, None,
+        ).await.unwrap();
+        let app = crate::api::router(state.clone());
+        let auth = format!("Bearer {raw}");
+        // Claim it — the claim itself never touches the filename as a path.
+        let _ = app.clone().oneshot(Request::builder().uri("/v1/baitai/jobs/next")
+            .header("authorization", &auth).body(Body::empty()).unwrap()).await.unwrap();
+        let id = sakka_db::baitai_jobs::list_recent(&state.pool, 1).await.unwrap()[0].id;
+
+        let src = app.clone().oneshot(Request::builder()
+            .uri(format!("/v1/baitai/jobs/{id}/source"))
+            .header("authorization", &auth).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(src.status(), StatusCode::BAD_REQUEST, "source read must reject traversal");
+
+        let put = app.oneshot(Request::builder().method("PUT")
+            .uri(format!("/v1/baitai/jobs/{id}/variant/avif"))
+            .header("authorization", &auth).body(Body::from("x")).unwrap()).await.unwrap();
+        assert_eq!(put.status(), StatusCode::BAD_REQUEST, "variant write must reject traversal");
     }
 
     /// A retried job (one that PUT its variant but died before `complete`) must
@@ -515,22 +718,22 @@ mod tests {
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
         let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
         let job = parsed.job.expect("a job should be claimed");
-        assert_eq!(job.variants.len(), 1, "avif job must have one variant");
-        let upload_url = job.variants[0].clone();
+        assert_eq!(job.outputs.len(), 1, "avif job must have one output");
+        let upload_url = job.outputs[0].url.clone();
 
         // First PUT — simulates the worker writing the variant before dying.
         let res = app.clone().oneshot(
             Request::builder().method("PUT").uri(&upload_url)
-                .header("authorization", &auth).body(Body::from("AVIFDATA_V1")).unwrap(),
+                .body(Body::from("AVIFDATA_V1")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "first PUT must succeed");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "first PUT must succeed");
 
         // Second PUT (retry) — must NOT 500 even though the file already exists.
         let res = app.clone().oneshot(
             Request::builder().method("PUT").uri(&upload_url)
-                .header("authorization", &auth).body(Body::from("AVIFDATA_V2")).unwrap(),
+                .body(Body::from("AVIFDATA_V2")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "retried PUT must be idempotent (not 500)");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "retried PUT must be idempotent (not 500)");
 
         // The stored bytes must reflect the latest PUT.
         let stored = state.backend(&state.default_backend).unwrap()
@@ -577,19 +780,15 @@ mod tests {
         let vp = job.video.unwrap();
         assert_eq!(vp.crf, 23);
         assert!(!vp.av1);
-        assert_eq!(job.variants.len(), 1, "av1=false video job must have exactly one variant");
-        assert!(
-            job.variants[0].ends_with("/variant/mp4"),
-            "variant URL must end with /variant/mp4 for H.264 job, got: {}",
-            job.variants[0]
-        );
+        assert_eq!(job.outputs.len(), 1, "av1=false video job must have exactly one output");
+        assert_eq!(job.outputs[0].format, "mp4", "H.264 job output format must be mp4");
 
-        // PUT fake MP4 bytes to the server-assigned variant URL.
+        // PUT fake MP4 bytes via the capability URL — NO auth header.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.variants[0])
-                .header("authorization", &auth).body(Body::from("MP4DATA")).unwrap(),
+            Request::builder().method("PUT").uri(&job.outputs[0].url)
+                .body(Body::from("MP4DATA")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "PUT variant must succeed");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "PUT variant must succeed");
 
         // Complete.
         let res = app.clone().oneshot(
@@ -639,22 +838,22 @@ mod tests {
         let parsed: baitai_types::NextJobResponse = serde_json::from_slice(&bytes).unwrap();
         let job = parsed.job.expect("a video job with av1=true");
         assert_eq!(job.kind, baitai_types::JobKind::Video);
-        assert_eq!(job.variants.len(), 2, "av1=true video job must have two variants");
-        assert!(job.variants[0].ends_with("/variant/mp4"), "first variant must be mp4, got: {}", job.variants[0]);
-        assert!(job.variants[1].ends_with("/variant/av1"), "second variant must be av1, got: {}", job.variants[1]);
+        assert_eq!(job.outputs.len(), 2, "av1=true video job must have two outputs");
+        assert_eq!(job.outputs[0].format, "mp4", "first output must be mp4");
+        assert_eq!(job.outputs[1].format, "av1", "second output must be av1");
 
-        // PUT both variants.
+        // PUT both variants via their capability URLs — NO auth header.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.variants[0])
-                .header("authorization", &auth).body(Body::from("MP4BYTES")).unwrap(),
+            Request::builder().method("PUT").uri(&job.outputs[0].url)
+                .body(Body::from("MP4BYTES")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "PUT mp4 variant must succeed");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "PUT mp4 variant must succeed");
 
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.variants[1])
-                .header("authorization", &auth).body(Body::from("AV1BYTES")).unwrap(),
+            Request::builder().method("PUT").uri(&job.outputs[1].url)
+                .body(Body::from("AV1BYTES")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "PUT av1 variant must succeed");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "PUT av1 variant must succeed");
 
         // Complete.
         let res = app.clone().oneshot(
@@ -683,11 +882,9 @@ mod tests {
         let backend = state.backend(&state.default_backend).unwrap();
         let auth = format!("Bearer {raw}");
 
-        // Helper: extract format slugs from a claimed job's variant URLs.
+        // Helper: extract format slugs from a claimed job's outputs.
         let fmt_slugs_of = |job: baitai_types::Job| -> Vec<String> {
-            job.variants.iter()
-                .map(|u| u.rsplit('/').next().unwrap_or("").to_string())
-                .collect()
+            job.outputs.iter().map(|o| o.format.clone()).collect()
         };
 
         // avif → ["avif"]
@@ -988,20 +1185,16 @@ mod tests {
         let bp = job.blender.as_ref().unwrap();
         assert_eq!(bp.frame, 3, "frame must match params_json");
         assert_eq!(bp.format, "png", "format must match params_json");
-        assert_eq!(job.variants.len(), 1, "blender job must have exactly one variant");
-        assert!(
-            job.variants[0].ends_with("/variant/png"),
-            "variant URL must end with /variant/png, got: {}",
-            job.variants[0]
-        );
+        assert_eq!(job.outputs.len(), 1, "blender job must have exactly one output");
+        assert_eq!(job.outputs[0].format, "png", "blender output format must be png");
         assert!(job.video.is_none(), "video must be None for a blender job");
 
-        // PUT fake PNG bytes to the server-assigned variant URL.
+        // PUT fake PNG bytes via the capability URL — NO auth header.
         let res = app.clone().oneshot(
-            Request::builder().method("PUT").uri(&job.variants[0])
-                .header("authorization", &auth).body(Body::from("PNGDATA")).unwrap(),
+            Request::builder().method("PUT").uri(&job.outputs[0].url)
+                .body(Body::from("PNGDATA")).unwrap(),
         ).await.unwrap();
-        assert_eq!(res.status(), StatusCode::OK, "PUT variant must succeed");
+        assert_eq!(res.status(), StatusCode::NO_CONTENT, "PUT variant must succeed");
 
         // Complete.
         let res = app.clone().oneshot(

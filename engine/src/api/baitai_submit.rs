@@ -1,0 +1,272 @@
+//! The cap authority: Sakka derives a job's output paths and mints its
+//! capability refs (a source read cap + a write cap per output) at SUBMIT time,
+//! then enqueues the job carrying those refs. `next_job` relays them instead of
+//! minting at claim.
+//!
+//! This centralizes the variant-path scheme + cap minting on the Sakka side —
+//! where it belongs once baitai is a separate process (baitai never holds
+//! Sakka's signing secret). In 3a it runs in-tree; in 3b it lifts into the
+//! Sakka→baitai client unchanged.
+
+use std::sync::Arc;
+
+use baitai_types::{BlenderParams, JobKind, JobOutput, VideoParams};
+use sakka_auth::media_cap::{create_media_cap, CapOp};
+use sakka_media as media;
+
+use crate::serve::AppState;
+
+/// Submit-time cap TTL. Must cover worst-case queue wait + the lease window so a
+/// job that waits before being claimed still has a valid cap. Tunable.
+pub const SUBMIT_CAP_TTL_SECS: i64 = 6 * 3600;
+
+/// Server-derived storage path for a job's variant of `fmt`. `frame` is used
+/// only for blender. `None` for a `(kind, fmt)` pair outside the allow-list.
+pub(crate) fn variant_path(kind: JobKind, media_filename: &str, fmt: &str, frame: i64) -> Option<String> {
+    match (kind, fmt) {
+        (JobKind::Avif, "avif") => Some(media::convert::image_variant_paths(media_filename).avif),
+        (JobKind::Jxl, "jxl") => Some(media::convert::image_variant_paths(media_filename).jxl),
+        (JobKind::Video, "mp4") | (JobKind::Video, "av1") => {
+            Some(media::convert::video::video_variant_path(media_filename, fmt))
+        }
+        (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => {
+            Some(media::convert::blender::blender_variant_path(media_filename, frame, fmt))
+        }
+        _ => None,
+    }
+}
+
+/// The `(format, variant_path)` outputs a job produces. `params_json` carries
+/// `VideoParams` (av1 → dual mp4+av1) / `BlenderParams` (format + frame); image
+/// kinds ignore it.
+pub(crate) fn derive_outputs(
+    kind: JobKind,
+    media_filename: &str,
+    params_json: Option<&str>,
+) -> Vec<(String, String)> {
+    let (fmt_slots, frame): (Vec<String>, i64) = match kind {
+        JobKind::Video => {
+            let av1 = params_json
+                .and_then(|s| serde_json::from_str::<VideoParams>(s).ok())
+                .is_some_and(|p| p.av1);
+            let slots = if av1 { vec!["mp4".into(), "av1".into()] } else { vec!["mp4".into()] };
+            (slots, 1)
+        }
+        JobKind::Blender => {
+            let p = params_json.and_then(|s| serde_json::from_str::<BlenderParams>(s).ok());
+            let fmt = p.as_ref().map(|p| p.format.clone()).unwrap_or_else(|| "png".into());
+            let frame = p.map(|p| p.frame).unwrap_or(1);
+            (vec![fmt], frame)
+        }
+        _ => (vec![kind.as_str().to_string()], 1),
+    };
+    fmt_slots
+        .into_iter()
+        .filter_map(|fmt| variant_path(kind, media_filename, &fmt, frame).map(|p| (fmt, p)))
+        .collect()
+}
+
+/// Mint a source read cap + a write cap per output, valid for `ttl_secs`.
+/// Returns `(download_url, outputs)` as `/media-cap/{cap}` refs.
+/// `base` prefixes every cap URL: `""` for the in-tree byte plane (relative
+/// `/media-cap/{cap}`, resolved against the worker's own base) or an absolute
+/// origin like `https://sakka.example/api` when a remote worker must reach
+/// Sakka's media-cap endpoint across hosts.
+pub(crate) fn mint_job_refs(
+    secret: &[u8],
+    base: &str,
+    backend: &str,
+    media_filename: &str,
+    kind: JobKind,
+    params_json: Option<&str>,
+    ttl_secs: i64,
+) -> (String, Vec<JobOutput>) {
+    let expiry = (chrono::Utc::now().timestamp() + ttl_secs).max(0) as u64;
+    let read_cap = create_media_cap(secret, backend, media_filename, CapOp::Read, expiry);
+    let download_url = format!("{base}/media-cap/{read_cap}");
+    let outputs = derive_outputs(kind, media_filename, params_json)
+        .into_iter()
+        .map(|(format, path)| {
+            let write_cap = create_media_cap(secret, backend, &path, CapOp::Write, expiry);
+            JobOutput { format, url: format!("{base}/media-cap/{write_cap}") }
+        })
+        .collect();
+    (download_url, outputs)
+}
+
+/// Mint submit-time caps and enqueue the job carrying them. The single enqueue
+/// path for every caller (upload, admin render, control-plane submit). Returns
+/// the new job id.
+#[allow(clippy::too_many_arguments)]
+pub async fn submit(
+    state: &Arc<AppState>,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: JobKind,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+) -> anyhow::Result<i64> {
+    // Defense-in-depth: this is the single chokepoint where a job's signed caps
+    // are minted, so refuse any path that could escape the backend here — even
+    // if a caller forgot to validate. Callers should validate first for a proper
+    // 4xx; this is the backstop.
+    if crate::api::baitai_handler::is_unsafe_media_filename(media_filename) {
+        anyhow::bail!("invalid media filename");
+    }
+
+    // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
+    // worker can reach Sakka's media-cap endpoint across hosts) and submit the
+    // job to the hub over HTTP. Unset (the default) → the in-tree path below,
+    // unchanged.
+    #[cfg(feature = "serve")]
+    if let (Some(hub_url), Some(submit_key)) =
+        (state.baitai_hub_url.as_deref(), state.baitai_submit_key.as_deref())
+    {
+        let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
+        let (download_url, outputs) = mint_job_refs(
+            state.share_secret.as_bytes(),
+            &base,
+            backend,
+            media_filename,
+            kind,
+            params_json,
+            SUBMIT_CAP_TTL_SECS,
+        );
+        let spec = baitai_types::HubSubmit {
+            kind,
+            media_filename: media_filename.to_string(),
+            space: space.map(|s| s.to_string()),
+            backend: backend.to_string(),
+            quality,
+            params: params_json.and_then(|s| serde_json::from_str(s).ok()),
+            download_url,
+            outputs,
+        };
+        return crate::api::baitai_client::submit(hub_url, submit_key, spec).await;
+    }
+
+    // Default: in-tree queue + relative caps (current behavior, unchanged).
+    let (download_url, outputs) = mint_job_refs(
+        state.share_secret.as_bytes(),
+        "",
+        backend,
+        media_filename,
+        kind,
+        params_json,
+        SUBMIT_CAP_TTL_SECS,
+    );
+    let outputs_json = serde_json::to_string(&outputs).ok();
+    sakka_db::baitai_jobs::enqueue_with_refs(
+        &state.pool,
+        media_filename,
+        space,
+        backend,
+        kind.as_str(),
+        quality,
+        params_json,
+        created_by,
+        Some(&download_url),
+        outputs_json.as_deref(),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derive_outputs_per_kind() {
+        // avif → one output (format avif) under a .variants/ path.
+        let o = derive_outputs(JobKind::Avif, "blog/cat.png", None);
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].0, "avif");
+        assert!(o[0].1.contains("/.variants/") && o[0].1.ends_with(".avif"), "got {}", o[0].1);
+
+        // video av1=false → [mp4]
+        let vp = serde_json::to_string(&VideoParams {
+            normalize: true, optimize: true, crf: 23, av1: false, max_height: 0,
+        }).unwrap();
+        let o = derive_outputs(JobKind::Video, "m/clip.mkv", Some(&vp));
+        assert_eq!(o.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["mp4"]);
+
+        // video av1=true → [mp4, av1]
+        let vp = serde_json::to_string(&VideoParams {
+            normalize: true, optimize: true, crf: 28, av1: true, max_height: 0,
+        }).unwrap();
+        let o = derive_outputs(JobKind::Video, "m/clip.mkv", Some(&vp));
+        assert_eq!(o.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["mp4", "av1"]);
+
+        // blender → [png] with the frame encoded in the path.
+        let bp = r#"{"frame":3,"format":"png","engine":null}"#;
+        let o = derive_outputs(JobKind::Blender, "r/scene.blend", Some(bp));
+        assert_eq!(o.len(), 1);
+        assert_eq!(o[0].0, "png");
+        assert!(o[0].1.contains("f0003"), "blender path must encode the frame, got {}", o[0].1);
+    }
+
+    #[test]
+    fn mint_job_refs_applies_the_base_prefix() {
+        let secret = b"test-secret-bytes-for-mint-refs!";
+        // In-tree: empty base → relative caps.
+        let (dl, outs) = mint_job_refs(secret, "", "local", "blog/cat.png", JobKind::Avif, None, 3600);
+        assert!(dl.starts_with("/media-cap/"), "relative download cap, got {dl}");
+        assert!(outs[0].url.starts_with("/media-cap/"));
+        // Hub: absolute origin → absolute caps the cross-host worker can reach.
+        let (dl, outs) =
+            mint_job_refs(secret, "https://sakka.example/api", "local", "blog/cat.png", JobKind::Avif, None, 3600);
+        assert!(dl.starts_with("https://sakka.example/api/media-cap/"), "absolute download cap, got {dl}");
+        assert!(outs[0].url.starts_with("https://sakka.example/api/media-cap/"));
+    }
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod hub_cutover_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// With a hub configured, `submit()` routes the job to the HUB (over HTTP)
+    /// with ABSOLUTE caps — not into Sakka's in-tree queue.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn submit_routes_to_the_hub_when_configured() {
+        // Spawn a real hub on an ephemeral port with a submit key.
+        let hub_pool = baitai_hub::db::init_in_memory().await.unwrap();
+        let hub_state = baitai_hub::HubState::new(hub_pool.clone());
+        let raw = "sub-key";
+        baitai_hub::db::keys::create(&hub_pool, &baitai_hub::auth::sha256_hex(raw), "submit", "sakka")
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, baitai_hub::router(hub_state)).await.unwrap();
+        });
+
+        // A Sakka AppState configured to use the hub.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        st.baitai_hub_url = Some(format!("http://{addr}"));
+        st.baitai_submit_key = Some(raw.to_string());
+        st.public_base_url = "https://sakka.example".to_string();
+        let state = Arc::new(st);
+
+        let job_id = submit(&state, "blog/cat.png", Some("blog"), "local", JobKind::Avif, 80, None, None)
+            .await
+            .unwrap();
+
+        // The job landed in the HUB's DB with absolute caps...
+        let row = baitai_hub::db::jobs::get(&hub_pool, job_id).await.unwrap().unwrap();
+        assert_eq!(row.media_filename, "blog/cat.png");
+        assert!(
+            row.download_url.as_deref().unwrap().starts_with("https://sakka.example/api/media-cap/"),
+            "absolute cap expected, got {:?}",
+            row.download_url
+        );
+        // ...and NOT in Sakka's in-tree queue.
+        let sakka_jobs = sakka_db::baitai_jobs::list_recent(&pool, 10).await.unwrap();
+        assert!(sakka_jobs.is_empty(), "job must not be enqueued in Sakka's in-tree queue");
+    }
+}

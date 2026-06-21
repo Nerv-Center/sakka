@@ -66,6 +66,12 @@ pub enum Command {
     /// Create an admin user and optionally enroll TOTP (headless setup)
     #[cfg(feature = "serve")]
     Setup,
+    /// Mint a baitai API key (submit or worker role) and print it once
+    #[cfg(feature = "serve")]
+    BaitaiKey {
+        #[command(subcommand)]
+        action: BaitaiKeyAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -84,6 +90,20 @@ pub enum SetupTokenAction {
     Generate,
     /// Remove the setup token
     Remove,
+}
+
+#[cfg(feature = "serve")]
+#[derive(Subcommand)]
+pub enum BaitaiKeyAction {
+    /// Create a key with a role ('submit' or 'worker') and a label
+    Create {
+        /// Key role: submit | worker
+        #[arg(long)]
+        role: String,
+        /// Human label, e.g. "sakka" or "worker-gpu-1"
+        #[arg(long)]
+        label: String,
+    },
 }
 
 #[derive(Subcommand)]

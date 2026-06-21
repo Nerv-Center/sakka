@@ -10,11 +10,16 @@ use clap::Parser;
 #[derive(Parser, Debug, Clone)]
 #[command(name = "baitai", about = "Standalone media encoder worker for Sakka")]
 struct Args {
-    /// Sakka API base URL (e.g. http://localhost:4444/api). Job paths are joined onto this.
+    /// Job-source base URL. In cutover mode this is the baitai-hub's base URL
+    /// (e.g. http://hub-host:4500); talking to Sakka directly it is Sakka's API
+    /// base (e.g. http://localhost:4444/api). Job paths are joined onto this.
     #[arg(long, env = "SAKKA_URL")]
     sakka_url: String,
 
-    /// A baitai-scoped API token (mint via POST /api/auth/tokens with scope=baitai).
+    /// Worker auth token. In cutover mode a baitai-hub `worker`-role key (bk_...);
+    /// talking to Sakka directly a `baitai`-scoped Sakka API token (POST
+    /// /api/auth/tokens with scope=baitai). The SAKKA_BAITAI_TOKEN env name is
+    /// historical — in cutover mode it carries the hub worker key.
     #[arg(long, env = "SAKKA_BAITAI_TOKEN")]
     token: String,
 

@@ -9,6 +9,7 @@
 
 pub mod bitfield;
 pub mod mac;
+pub mod media_cap;
 pub mod share_token;
 
 use std::sync::LazyLock;
