@@ -90,12 +90,23 @@ pub struct Job {
     /// other job kinds omit this field and deserialize cleanly via `#[serde(default)]`.
     #[serde(default)]
     pub blender: Option<BlenderParams>,
+    /// Capability URL to GET the source bytes from (the signed cap carries the
+    /// server-side path + a read scope + expiry; no login required).
     pub download_url: String,
-    /// Ordered list of variant upload URLs this job must produce.
-    /// Video jobs with av1=true carry two entries (`mp4` + `av1`); all other
-    /// jobs carry exactly one. The format slug is the last path segment
-    /// (e.g. `"mp4"`, `"av1"`, `"avif"`, `"jxl"`, `"png"`).
-    pub variants: Vec<String>,
+    /// Ordered outputs this job must produce. Video jobs with av1=true carry two
+    /// entries (`mp4` + `av1`); all other jobs carry exactly one.
+    pub outputs: Vec<JobOutput>,
+}
+
+/// One output slot of a job: the format to produce and the capability URL to
+/// PUT it to. The format is explicit (the cap URL does not encode it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JobOutput {
+    /// Format slug: `"mp4"` | `"av1"` | `"avif"` | `"jxl"` | `"png"` | `"jpeg"`.
+    pub format: String,
+    /// Capability URL to PUT the produced variant to (the server-side path is
+    /// baked into the signed cap, so the worker cannot redirect the write).
+    pub url: String,
 }
 
 /// Response to `GET /v1/baitai/jobs/next`: a job, or `None` when idle.
@@ -132,6 +143,170 @@ pub struct FailRequest {
     pub log: Option<String>,
 }
 
+// ── Admin / UI contract (admin plane) ──────────────────────────────────────
+// Read + push DTOs for `/api/admin/baitai/*`, shared so any client — Sakka's Vue
+// admin today, a standalone baitai-ui (e.g. Leptos) tomorrow — consumes one
+// source of truth. serde-only for now; JsonSchema / TS-codegen integration is a
+// deliberate follow-up (these aren't in the schemars→TypeBox pipeline yet).
+
+/// A live job-state change pushed to admins over SSE (`GET /api/admin/baitai/events`).
+/// Just enough for the queue UI to patch a row's `progress` in place, or to
+/// refetch the enriched list on a status transition / newly-seen job.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiEvent {
+    pub job_id: i64,
+    pub status: String,
+    pub progress: i64,
+}
+
+/// One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched
+/// row; deliberately omits internal columns (claimed_by, quality, raw params_json).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiJobView {
+    pub id: i64,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+    /// Unix ts when last claimed (`None` = never claimed / cleared on retry).
+    pub claimed_at: Option<i64>,
+    /// Parsed params for any kind (video: crf/av1…; blender: frame/format/engine);
+    /// the UI renders generically. `None` when absent/unparseable.
+    pub params: Option<serde_json::Value>,
+    /// Server-derived variant path for this job's kind + params; `None` if unknown.
+    pub output_path: Option<String>,
+    /// Per-attempt failure array (parsed from the stored JSON); `None` if none.
+    pub error_log: Option<serde_json::Value>,
+    /// Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.
+    pub source_specs: Option<serde_json::Value>,
+}
+
+/// `GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaitaiJobsResponse {
+    pub jobs: Vec<BaitaiJobView>,
+    pub encoder_online: bool,
+}
+
+// ── Control plane (clients submit jobs + read status) ────────────────────────
+
+/// A job submitted via the control plane (`POST /v1/baitai/submit`). `params` is
+/// kind-specific (VideoParams/BlenderParams) as raw JSON, validated server-side;
+/// `None` for image kinds that take no params.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobSubmit {
+    pub kind: JobKind,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: Option<String>,
+    pub params: Option<serde_json::Value>,
+}
+
+/// Response to a successful `POST /v1/baitai/submit`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubmitResponse {
+    pub job_id: i64,
+}
+
+/// Job status from `GET /v1/baitai/status/{id}`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobStatusView {
+    pub id: i64,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub last_error: Option<String>,
+}
+
+/// A job submitted to the standalone hub (`POST {hub}/v1/jobs`). Unlike
+/// `JobSubmit` (the in-tree control plane, which derives refs server-side), the
+/// CLIENT has already minted the capability refs (`download_url` + `outputs`),
+/// so the hub stores them verbatim — it never mints. Shared by Sakka (the
+/// submitter) and the hub (the receiver).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubSubmit {
+    pub kind: JobKind,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub quality: i64,
+    pub params: Option<serde_json::Value>,
+    pub download_url: String,
+    pub outputs: Vec<JobOutput>,
+}
+
+/// One job as the hub's admin plane returns it (`GET {hub}/admin/jobs`). The
+/// JOB-PLANE projection the hub owns — including the raw `params` and per-attempt
+/// `error_log` it stores — but NOT byte-plane derivations like the variant
+/// `output_path` (the proxying client owns the byte plane and layers those on
+/// when mapping to `BaitaiJobView`). Shared by the hub (serializes) and Sakka's
+/// admin proxy (deserializes), so the wire shape can't drift between them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubAdminJob {
+    pub id: i64,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+    pub claimed_at: Option<i64>,
+    pub params: Option<serde_json::Value>,
+    pub error_log: Option<serde_json::Value>,
+}
+
+/// `GET {hub}/admin/jobs` response: recent jobs + the encoder-online flag.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubAdminJobsResponse {
+    pub jobs: Vec<HubAdminJob>,
+    pub encoder_online: bool,
+}
+
+#[cfg(test)]
+mod control_dto_tests {
+    use super::*;
+
+    #[test]
+    fn job_submit_round_trips_minimal() {
+        let j = JobSubmit {
+            kind: JobKind::Avif,
+            media_filename: "blog/cat.png".into(),
+            space: Some("blog".into()),
+            backend: None,
+            params: None,
+        };
+        let s = serde_json::to_string(&j).unwrap();
+        let back: JobSubmit = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.media_filename, "blog/cat.png");
+        assert_eq!(back.kind, JobKind::Avif);
+    }
+
+    #[test]
+    fn status_view_round_trips() {
+        let v = JobStatusView {
+            id: 7,
+            kind: "video".into(),
+            status: "processing".into(),
+            progress: 42,
+            last_error: None,
+        };
+        let s = serde_json::to_string(&v).unwrap();
+        let back: JobStatusView = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.id, 7);
+        assert_eq!(back.progress, 42);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,8 +318,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<VideoParams>(&j).unwrap(), p);
         // A video Job carries Some(params); an image Job carries None.
         let job = Job { id: 1, media_filename: "c.mp4".into(), kind: JobKind::Video, quality: 0,
-            video: Some(p), blender: None, download_url: "/v1/baitai/jobs/1/source".into(),
-            variants: vec!["/v1/baitai/jobs/1/variant/mp4".into()] };
+            video: Some(p), blender: None, download_url: "/media-cap/readcap".into(),
+            outputs: vec![JobOutput { format: "mp4".into(), url: "/media-cap/writecap".into() }] };
         assert_eq!(serde_json::from_value::<Job>(serde_json::to_value(&job).unwrap()).unwrap(), job);
     }
 
@@ -198,15 +373,16 @@ mod tests {
             quality: 80,
             video: None,
             blender: None,
-            download_url: "/v1/baitai/jobs/7/source".into(),
-            variants: vec!["/v1/baitai/jobs/7/variant/avif".into()],
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![JobOutput { format: "avif".into(), url: "/media-cap/writecap".into() }],
         };
         let v: serde_json::Value = serde_json::to_value(&job).unwrap();
         assert_eq!(v["kind"], "avif");
         assert_eq!(v["media_filename"], "blog/photo.png");
-        // variants must serialize as an array
-        assert!(v["variants"].is_array(), "variants must be a JSON array");
-        assert_eq!(v["variants"][0], "/v1/baitai/jobs/7/variant/avif");
+        // outputs must serialize as an array of {format, url}
+        assert!(v["outputs"].is_array(), "outputs must be a JSON array");
+        assert_eq!(v["outputs"][0]["format"], "avif");
+        assert_eq!(v["outputs"][0]["url"], "/media-cap/writecap");
         let back: Job = serde_json::from_value(v).unwrap();
         assert_eq!(back, job);
     }
@@ -222,18 +398,18 @@ mod tests {
             quality: 0,
             video: Some(vp),
             blender: None,
-            download_url: "/v1/baitai/jobs/42/source".into(),
-            variants: vec![
-                "/v1/baitai/jobs/42/variant/mp4".into(),
-                "/v1/baitai/jobs/42/variant/av1".into(),
+            download_url: "/media-cap/readcap".into(),
+            outputs: vec![
+                JobOutput { format: "mp4".into(), url: "/media-cap/cap-mp4".into() },
+                JobOutput { format: "av1".into(), url: "/media-cap/cap-av1".into() },
             ],
         };
         let json = serde_json::to_string(&job).unwrap();
         let back: Job = serde_json::from_str(&json).unwrap();
         assert_eq!(back, job);
-        assert_eq!(back.variants.len(), 2, "dual-encode job must carry two variant URLs");
-        assert!(back.variants[0].ends_with("/variant/mp4"));
-        assert!(back.variants[1].ends_with("/variant/av1"));
+        assert_eq!(back.outputs.len(), 2, "dual-encode job must carry two outputs");
+        assert_eq!(back.outputs[0].format, "mp4");
+        assert_eq!(back.outputs[1].format, "av1");
     }
 
     #[test]

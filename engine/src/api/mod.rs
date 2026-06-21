@@ -128,6 +128,11 @@ pub mod media;
 pub mod media_config;
 pub mod baitai_handler;
 pub mod baitai_admin_handler;
+pub mod baitai_control_handler;
+pub mod baitai_submit;
+#[cfg(feature = "serve")]
+pub mod baitai_client;
+pub mod media_cap_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
@@ -771,6 +776,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/baitai/jobs/{id}/retry",  post(baitai_admin_handler::retry_job))
         .route("/admin/baitai/jobs/{id}/cancel", post(baitai_admin_handler::cancel_job))
         .route("/admin/baitai/render",           post(baitai_admin_handler::render_job))
+        .route("/admin/baitai/events",           get(baitai_admin_handler::events))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
         .route("/admin/media/bulk-move",         post(media::bulk_move))
@@ -879,6 +885,10 @@ pub fn router(state: ApiState) -> Router {
     public
         .merge(protected)
         .merge(baitai_handler::baitai_routes(state.clone()))
+        .merge(baitai_control_handler::baitai_control_routes(state.clone()))
+        // Byte plane: capability-authenticated media GET/PUT. No auth layer — the
+        // signed cap in the path IS the authorization (presigned-URL pattern).
+        .merge(media_cap_handler::media_cap_routes())
         // Unknown paths and wrong-method requests both return the same 401 as
         // missing-token requests on protected routes. Without this, an attacker
         // can probe `/api/admin/foo` (returns 401 from the auth middleware on

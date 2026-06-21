@@ -27,6 +27,11 @@ pub struct JobRow {
     pub claimed_at: Option<i64>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
+    /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
+    pub download_url: Option<String>,
+    /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
+    /// for legacy rows minted at claim.
+    pub outputs_json: Option<String>,
 }
 
 /// One per-attempt failure record stored in `error_log` as a JSON array.
@@ -43,7 +48,35 @@ pub struct AttemptFailure {
 const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 
-/// Enqueue a pending job. Returns the new job id.
+/// For each video that has a completed encode job, whether an AV1 variant exists
+/// (the value); a normalized H.264 MP4 always exists for any returned key, since
+/// a `done` video job guarantees every listed variant was produced and uploaded.
+/// The site builder uses this to emit AV1/MP4 `<source>` elements preferring the
+/// better-compressed variant. The latest job per filename wins, so it reflects
+/// the current encode settings.
+pub async fn video_variant_manifest(
+    pool: &Pool,
+) -> Result<std::collections::HashMap<String, bool>> {
+    let rows = sqlx::query_as::<_, (String, Option<String>)>(&q(
+        "SELECT media_filename, params_json FROM baitai_jobs \
+         WHERE kind = 'video' AND status = 'done' ORDER BY created_at, id",
+    ))
+    .fetch_all(pool)
+    .await?;
+
+    let mut map = std::collections::HashMap::new();
+    for (filename, params_json) in rows {
+        let av1 = params_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+            .and_then(|v| v.get("av1").and_then(|b| b.as_bool()))
+            .unwrap_or(false);
+        map.insert(filename, av1); // newer rows overwrite older
+    }
+    Ok(map)
+}
+
+/// Enqueue a pending job with no user attribution. Returns the new job id.
 pub async fn enqueue(
     pool: &Pool,
     media_filename: &str,
@@ -53,11 +86,50 @@ pub async fn enqueue(
     quality: i64,
     params_json: Option<&str>,
 ) -> Result<i64> {
+    enqueue_attributed(pool, media_filename, space, backend, kind, quality, params_json, None).await
+}
+
+/// Enqueue a pending job attributed to `created_by` (the requesting user), so
+/// per-user quotas can bound queue/worker flooding. Returns the new job id.
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_attributed(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+) -> Result<i64> {
+    enqueue_with_refs(
+        pool, media_filename, space, backend, kind, quality, params_json, created_by, None, None,
+    )
+    .await
+}
+
+/// Enqueue a job carrying pre-minted capability refs (submit-time minting):
+/// `download_url` is the source read-cap URL and `outputs_json` is a JSON array
+/// of `{format,url}` write caps. `next_job` relays these instead of minting at
+/// claim. Both `None` reproduces the legacy claim-time path.
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_with_refs(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, download_url, outputs_json)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -67,9 +139,25 @@ pub async fn enqueue(
     .bind(quality)
     .bind(params_json)
     .bind(now)
+    .bind(created_by)
+    .bind(download_url)
+    .bind(outputs_json)
     .fetch_one(pool)
     .await?;
     Ok(id)
+}
+
+/// Count a user's not-yet-finished jobs (pending or processing). Basis for the
+/// per-user enqueue quota that bounds queue/worker flooding.
+pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(&q(
+        "SELECT COUNT(*) FROM baitai_jobs \
+         WHERE created_by = $1 AND status IN ('pending', 'processing')",
+    ))
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
 }
 
 /// Atomically claim the oldest claimable job for `token_id`. A job is
@@ -321,6 +409,45 @@ mod tests {
     const LEASE: i64 = 600;
     const MAX_ATTEMPTS: i64 = 3;
 
+    /// Drive a job through the real lifecycle to `done`: enqueue → claim → done.
+    /// `mark_done` only transitions a `processing` job, so the claim is required.
+    async fn enqueue_done(pool: &Pool, token: i64, filename: &str, kind: &str, params: Option<&str>) {
+        let id = enqueue(pool, filename, None, "local", kind, 0, params).await.unwrap();
+        let claimed = claim_next(pool, token, LEASE, &[kind.to_string()]).await.unwrap();
+        assert_eq!(claimed.as_ref().map(|j| j.id), Some(id), "claim should grab the new {kind} job");
+        mark_done(pool, id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn video_variant_manifest_reflects_done_video_jobs() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "vvm").await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"crf":23}"#)).await;
+        enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":false}"#)).await;
+        enqueue_done(&pool, token, "d.png", "avif", None).await;
+        // c.mp4 stays pending (never claimed) → must be excluded.
+        enqueue(&pool, "c.mp4", None, "local", "video", 0, Some(r#"{"av1":true}"#)).await.unwrap();
+
+        let m = video_variant_manifest(&pool).await.unwrap();
+        assert_eq!(m.get("a.mp4"), Some(&true), "av1 video → true: {m:?}");
+        assert_eq!(m.get("b.mp4"), Some(&false), "non-av1 video → false: {m:?}");
+        assert!(!m.contains_key("c.mp4"), "pending video excluded: {m:?}");
+        assert!(!m.contains_key("d.png"), "non-video excluded: {m:?}");
+        assert_eq!(m.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn video_variant_manifest_latest_job_wins() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "vvm2").await;
+        // Re-encoded: first av1=true, then av1=false. The later job (higher id)
+        // wins, reflecting the current encode settings.
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true}"#)).await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
+        let m = video_variant_manifest(&pool).await.unwrap();
+        assert_eq!(m.get("a.mp4"), Some(&false), "latest job wins: {m:?}");
+    }
+
     /// Create a real api_tokens row so claimed_by satisfies the FK constraint.
     /// The baitai_jobs.claimed_by column is REFERENCES api_tokens(id).
     async fn make_token(pool: &Pool, suffix: &str) -> i64 {
@@ -371,6 +498,84 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
         let tid = make_token(&pool, "b").await;
         assert!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn count_pending_for_user_counts_only_unfinished_attributed_jobs() {
+        // Backs the per-user enqueue quota: the count must include a user's
+        // pending AND processing (in-flight) jobs, exclude finished ones, and
+        // never leak across users or count unattributed/system jobs.
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "cpfu").await;
+
+        // created_by has no FK, so arbitrary user ids are fine here.
+        const ALICE: i64 = 100;
+        const BOB: i64 = 200;
+
+        // Alice: two jobs; Bob: one; plus one unattributed (system) job.
+        enqueue_attributed(&pool, "a1.png", None, "local", "avif", 80, None, Some(ALICE))
+            .await
+            .unwrap();
+        enqueue_attributed(&pool, "a2.png", None, "local", "avif", 80, None, Some(ALICE))
+            .await
+            .unwrap();
+        enqueue_attributed(&pool, "b1.png", None, "local", "avif", 80, None, Some(BOB))
+            .await
+            .unwrap();
+        enqueue(&pool, "sys.png", None, "local", "avif", 80, None)
+            .await
+            .unwrap();
+
+        // Pending jobs count; the unattributed job counts for nobody.
+        assert_eq!(count_pending_for_user(&pool, ALICE).await.unwrap(), 2);
+        assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1);
+        assert_eq!(count_pending_for_user(&pool, 999).await.unwrap(), 0);
+
+        // Claim the oldest job (Alice's a1) → it becomes 'processing'. An
+        // in-flight job still counts: it's tying up a worker.
+        let claimed = claim_next(&pool, token, LEASE, &[])
+            .await
+            .unwrap()
+            .expect("a claimable job");
+        assert_eq!(claimed.media_filename, "a1.png", "oldest job (Alice's a1) is claimed first");
+        assert_eq!(
+            count_pending_for_user(&pool, ALICE).await.unwrap(),
+            2,
+            "processing (in-flight) still counts toward the quota"
+        );
+
+        // Finishing the claimed job drops it from the count.
+        mark_done(&pool, claimed.id).await.unwrap();
+        assert_eq!(
+            count_pending_for_user(&pool, ALICE).await.unwrap(),
+            1,
+            "done jobs no longer count"
+        );
+        assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1, "Bob unaffected");
+    }
+
+    #[tokio::test]
+    async fn enqueue_with_refs_persists_and_legacy_is_null() {
+        let pool = init_in_memory().await.unwrap();
+        let id = enqueue_with_refs(
+            &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7),
+            Some("/media-cap/readcap"),
+            Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#),
+        )
+        .await
+        .unwrap();
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.download_url.as_deref(), Some("/media-cap/readcap"));
+        assert_eq!(
+            row.outputs_json.as_deref(),
+            Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#)
+        );
+
+        // The legacy enqueue path leaves the refs NULL (claim-time minting).
+        let id2 = enqueue(&pool, "b.png", None, "local", "avif", 80, None).await.unwrap();
+        let row2 = get(&pool, id2).await.unwrap().unwrap();
+        assert!(row2.download_url.is_none());
+        assert!(row2.outputs_json.is_none());
     }
 
     #[tokio::test]

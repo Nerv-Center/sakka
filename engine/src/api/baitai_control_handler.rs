@@ -1,0 +1,360 @@
+//! baitai control plane (`/v1/baitai/submit`, `/v1/baitai/status/{id}`).
+//!
+//! Clients (Sakka, a CLI, automation) submit encode jobs and read their status,
+//! authenticated by a `submit`-role baitai API key — decoupled from Sakka's
+//! user-scoped tokens. This is the API that replaces the in-process `enqueue()`
+//! call; when baitai extracts into its own service this module moves with it.
+//!
+//! Phase 1 scope: image/video kinds. Blender stays on the admin-render endpoint
+//! until a later phase. Image `quality` is defaulted here; a client-specified
+//! quality arrives when Sakka's upload path migrates onto this plane.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::{Request, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+
+use baitai_types::{JobKind, JobStatusView, JobSubmit, SubmitResponse};
+
+use crate::serve::AppState;
+
+use super::{bearer_token, ApiError};
+
+/// Default image-encode quality when the submitter doesn't specify one. Image
+/// jobs read `quality` from the job column (avif/jxl); a sane default keeps the
+/// Phase-1 control plane usable before client-supplied quality lands.
+const DEFAULT_IMAGE_QUALITY: i64 = 80;
+
+/// The authenticated submit-key id, injected by `submit_auth_middleware`.
+#[derive(Clone, Copy)]
+pub struct SubmitKey(pub i64);
+
+fn unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        serde_json::json!({ "error": "invalid or missing baitai submit key" }).to_string(),
+    )
+        .into_response()
+}
+
+/// Accept ONLY `submit`-role baitai API keys. Worker keys, Sakka session cookies,
+/// and user tokens are all rejected here.
+async fn submit_auth_middleware(
+    State(state): State<Arc<AppState>>,
+    mut req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let Some(token) = bearer_token(&req) else {
+        return unauthorized();
+    };
+    let hash = super::auth::sha256_hex(token);
+    match sakka_db::baitai_api_keys::find_by_hash(&state.pool, &hash).await {
+        Ok(Some(k)) if k.role == "submit" => {
+            let pool = state.pool.clone();
+            let id = k.id;
+            tokio::spawn(async move {
+                let _ = sakka_db::baitai_api_keys::touch_last_used(&pool, id).await;
+            });
+            req.extensions_mut().insert(SubmitKey(id));
+            next.run(req).await
+        }
+        _ => unauthorized(),
+    }
+}
+
+/// `POST /v1/baitai/submit` — enqueue an encode job. Phase 1: image/video kinds.
+async fn submit(
+    State(state): State<Arc<AppState>>,
+    Extension(SubmitKey(_kid)): Extension<SubmitKey>,
+    Json(req): Json<JobSubmit>,
+) -> Result<Json<SubmitResponse>, ApiError> {
+    // Phase 1 handles image/video; blender stays on the admin-render endpoint.
+    let quality = match req.kind {
+        JobKind::Avif | JobKind::Jxl => DEFAULT_IMAGE_QUALITY,
+        JobKind::Video => 0,
+        JobKind::Blender => {
+            return Err(ApiError::bad_request(
+                "blender submission is not yet on the control plane",
+            ));
+        }
+    };
+    if req.media_filename.is_empty() {
+        return Err(ApiError::bad_request("media_filename is required"));
+    }
+    // Path safety + existence. A submit key authorizes encoding EXISTING media —
+    // not reading an arbitrary backend path. Without these checks a key holder
+    // could mint a read cap for any path (the cap byte plane has no per-file
+    // authz and bypasses the `is_private` gate), so refuse unsafe paths (400) and
+    // require the file to exist (404), mirroring the admin render path.
+    if crate::api::baitai_handler::is_unsafe_media_filename(&req.media_filename) {
+        return Err(ApiError::bad_request("invalid media filename"));
+    }
+    sakka_db::media::find(&state.pool, &req.media_filename)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such media file"))?;
+    let backend = req.backend.as_deref().unwrap_or(&state.default_backend);
+    if state.backend(backend).is_none() {
+        return Err(ApiError::bad_request("unknown backend"));
+    }
+    let params = req.params.as_ref().map(|v| v.to_string());
+    // Mint submit-time caps + enqueue with the refs stored (the cap authority).
+    let job_id = crate::api::baitai_submit::submit(
+        &state,
+        &req.media_filename,
+        req.space.as_deref(),
+        backend,
+        req.kind,
+        quality,
+        params.as_deref(),
+        None, // submit-key attribution lands when the queue moves to baitai's DB
+    )
+    .await
+    .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
+    crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
+    Ok(Json(SubmitResponse { job_id }))
+}
+
+/// `GET /v1/baitai/status/{id}` — read a job's status.
+async fn status(
+    State(state): State<Arc<AppState>>,
+    Extension(SubmitKey(_kid)): Extension<SubmitKey>,
+    Path(id): Path<i64>,
+) -> Result<Json<JobStatusView>, ApiError> {
+    let row = sakka_db::baitai_jobs::get(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such job"))?;
+    Ok(Json(JobStatusView {
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        progress: row.progress,
+        last_error: row.last_error,
+    }))
+}
+
+/// The control-plane sub-router, gated by the submit-key middleware. Returns a
+/// `Router<Arc<AppState>>`; state is applied when merged into the main router
+/// (mirrors `baitai_handler::baitai_routes`).
+pub fn baitai_control_routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/v1/baitai/submit", post(submit))
+        .route("/v1/baitai/status/{id}", get(status))
+        .layer(middleware::from_fn_with_state(state, submit_auth_middleware))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tempfile::TempDir;
+    use tower::ServiceExt;
+
+    async fn state_with_submit_key(tmp: &std::path::Path) -> (Arc<AppState>, String) {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let state = Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await);
+        let raw = "submit-secret";
+        let hash = crate::api::auth::sha256_hex(raw);
+        sakka_db::baitai_api_keys::create(&pool, &hash, "submit", "sakka")
+            .await
+            .unwrap();
+        (state, raw.to_string())
+    }
+
+    /// Seed a media DB row so submit's existence check passes.
+    async fn seed_media(pool: &sakka_db::Pool, filename: &str) {
+        sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
+            filename: filename.to_string(),
+            content_type: "image/png".into(),
+            size: 10,
+            sha256: "abc123".into(),
+            uploaded_at: 1_000_000,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn submit_requires_a_submit_key() {
+        let tmp = TempDir::new().unwrap();
+        let (state, _raw) = state_with_submit_key(tmp.path()).await;
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"a.png","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn worker_key_is_rejected_on_submit() {
+        let tmp = TempDir::new().unwrap();
+        let (state, _raw) = state_with_submit_key(tmp.path()).await;
+        let wh = crate::api::auth::sha256_hex("worker-key");
+        sakka_db::baitai_api_keys::create(&state.pool, &wh, "worker", "w")
+            .await
+            .unwrap();
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", "Bearer worker-key")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"a.png","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::UNAUTHORIZED,
+            "worker key must not submit"
+        );
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_missing_media() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        // No seed → the referenced media does not exist.
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"ghost/missing.png","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "submit for absent media must be 404");
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_unsafe_filename() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"../../etc/passwd","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "a traversal filename must be 400");
+    }
+
+    #[tokio::test]
+    async fn submit_enqueues_and_returns_job_id() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        seed_media(&state.pool, "blog/cat.png").await;
+        let res = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"blog/cat.png","space":"blog","backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let parsed: baitai_types::SubmitResponse = serde_json::from_slice(&bytes).unwrap();
+        let row = sakka_db::baitai_jobs::get(&state.pool, parsed.job_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.media_filename, "blog/cat.png");
+        assert_eq!(row.kind, "avif");
+        assert_eq!(row.status, "pending");
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_blender_scope_boundary() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"blender","media_filename":"s.blend","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn status_returns_job_state() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let id = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "blog/cat.png",
+            Some("blog"),
+            &state.default_backend,
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap();
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/baitai/status/{id}"))
+                    .header("authorization", format!("Bearer {raw}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let view: baitai_types::JobStatusView = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(view.id, id);
+        assert_eq!(view.status, "pending");
+    }
+}

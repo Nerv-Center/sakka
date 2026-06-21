@@ -189,6 +189,20 @@ pub struct AppState {
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
+    /// When BOTH are set (env `BAITAI_HUB_URL` + `BAITAI_SUBMIT_KEY`), baitai
+    /// jobs are submitted to the standalone hub over HTTP instead of the in-tree
+    /// queue, and caps are minted ABSOLUTE against `public_base_url`. Unset (the
+    /// default) → the in-tree queue + relative caps (current behavior, unchanged).
+    pub baitai_hub_url: Option<String>,
+    pub baitai_submit_key: Option<String>,
+    /// An `admin`-role hub key (env `BAITAI_ADMIN_KEY`). When set together with
+    /// `baitai_hub_url`, Sakka's admin queue endpoints proxy the hub (list /
+    /// retry / cancel / live events) instead of reading the in-tree queue. Held
+    /// server-side only — the hub is never exposed to the browser.
+    pub baitai_admin_key: Option<String>,
+    /// Sakka's externally-reachable base URL (from `config.base_url`), used to
+    /// mint absolute media-cap URLs when submitting to a remote hub.
+    pub public_base_url: String,
     /// Inner CPU-exhaustion guard for the API-token verify path.
     /// Per-IP, 10 attempts / 15 min. Kept as a programmatic check (not a
     /// middleware layer) because the limit only applies inside the
@@ -216,6 +230,11 @@ pub struct AppState {
     /// Per-user token bucket for the preview compiler — one author may
     /// flurry-edit but cannot monopolise the shared compile budget.
     pub preview_rate_limiter: TokenBucket<i64>,
+    /// Per-API-key rate limit for the baitai worker plane, keyed by the token id.
+    /// Baitai limits by API key, blind to which user/space holds it (see
+    /// `api::baitai_handler` for the tuning) — keeps baitai a standalone service,
+    /// not a Sakka appendage.
+    pub baitai_api_limiter: TokenBucket<i64>,
     /// Short-lived single-use tickets for LSP WebSocket auth.
     ///
     /// Storing the raw session token in the WebSocket URL is unsafe (it appears
@@ -272,6 +291,11 @@ pub struct AppState {
     /// serializing on the git lock (4 commits → 1 commit).
     pub commit_queue: sakka_git::CommitQueue,
     pub build_queue: Arc<crate::builder::BuildQueue>,
+    /// Broadcasts baitai job-state changes to connected admin SSE clients
+    /// (`GET /api/admin/baitai/events`). Handlers fire after a successful DB
+    /// mutation; with no admin watching, sends are dropped (the queue reconciles
+    /// on connect via the initial list fetch).
+    pub baitai_events: tokio::sync::broadcast::Sender<baitai_types::BaitaiEvent>,
 }
 
 impl AppState {
@@ -335,6 +359,10 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         is_https: false,
         media_backends,
         default_backend: "local".to_string(),
+        baitai_hub_url: None,
+        baitai_submit_key: None,
+        baitai_admin_key: None,
+        public_base_url: "http://localhost".to_string(),
         auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
         login_backoff: Arc::new(LoginBackoff::new(
             Duration::from_secs(60),
@@ -348,6 +376,10 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_semaphore: Arc::new(tokio::sync::Semaphore::new(2)),
         preview_rate_limiter: TokenBucket::new(64, 8.0),
+        baitai_api_limiter: TokenBucket::new(
+            crate::api::baitai_handler::BAITAI_API_BURST,
+            crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
+        ),
         lsp_tickets: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         webauthn,
         webauthn_reg_states: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
@@ -369,6 +401,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         )),
         commit_queue,
         build_queue,
+        baitai_events: tokio::sync::broadcast::channel(256).0,
     }
 }
 
@@ -815,6 +848,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             is_https: config.base_url.starts_with("https://"),
             media_backends,
             default_backend,
+            // Opt-in: when both are set, baitai jobs go to the standalone hub.
+            baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
+            baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
+            baitai_admin_key: std::env::var("BAITAI_ADMIN_KEY").ok().filter(|s| !s.is_empty()),
+            public_base_url: config.base_url.clone(),
             auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
             login_backoff: Arc::new(LoginBackoff::new(
                 std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
@@ -828,6 +866,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
             preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
             preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
+            baitai_api_limiter: TokenBucket::new(
+                crate::api::baitai_handler::BAITAI_API_BURST,
+                crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
+            ),
             lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             webauthn,
             webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -855,7 +897,23 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 output_dir.clone(),
                 pool.clone(),
             ),
+            baitai_events: tokio::sync::broadcast::channel(256).0,
         });
+
+        // When a standalone hub is configured for the admin queue, relay its live
+        // job-state SSE into this instance's event channel so the admin UI shows
+        // hub progress in real time (the browser never talks to the hub directly).
+        #[cfg(feature = "serve")]
+        if let (Some(hub_url), Some(admin_key)) =
+            (state.baitai_hub_url.clone(), state.baitai_admin_key.clone())
+        {
+            crate::api::baitai_client::spawn_admin_event_relay(
+                hub_url,
+                admin_key,
+                state.baitai_events.clone(),
+            );
+            tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
+        }
 
         // Load initial crawler cache from DB
         {

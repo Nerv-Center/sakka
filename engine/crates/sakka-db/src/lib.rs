@@ -23,6 +23,7 @@ pub fn is_unique_violation(e: &anyhow::Error) -> bool {
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
+pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod addon_placements;
 pub mod theme_assignments;

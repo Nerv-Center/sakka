@@ -21,6 +21,119 @@ pub use probe::{MediaKind, is_image_convertible, is_video_convertible};
 /// The directory name inside media/ where variants are stored.
 pub const VARIANTS_DIR: &str = ".variants";
 
+// ── Subprocess timeouts ────────────────────────────────────────────────────
+// External encode/render tools run on untrusted, user-uploaded bytes — a crafted
+// file must not hang or peg a worker forever. Generous (the goal is killing true
+// runaways, not tight limits) and tunable.
+pub(crate) const IMAGE_ENCODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+pub(crate) const VIDEO_ENCODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1800);
+pub(crate) const BLENDER_RENDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1800);
+
+/// Run a prepared `cmd` with a hard `timeout`, killing it if it overruns. stdout
+/// is discarded; stderr is captured to `stderr_path` (a temp file the caller owns
+/// — a file instead of a pipe avoids the buffer-deadlock a chatty tool would hit
+/// while we block on the wait). Returns `Ok(None)` when the tool overran the
+/// timeout and was killed; the caller maps that to its own failure outcome.
+pub(crate) fn run_with_timeout(
+    mut cmd: std::process::Command,
+    timeout: std::time::Duration,
+    stderr_path: &std::path::Path,
+) -> std::io::Result<Option<std::process::Output>> {
+    use wait_timeout::ChildExt;
+    let stderr_file = std::fs::File::create(stderr_path)?;
+    let mut child = cmd
+        .stdout(std::process::Stdio::null())
+        .stderr(stderr_file)
+        .spawn()?;
+    match child.wait_timeout(timeout)? {
+        Some(status) => {
+            let stderr = std::fs::read(stderr_path).unwrap_or_default();
+            Ok(Some(std::process::Output { status, stdout: Vec::new(), stderr }))
+        }
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Ok(None)
+        }
+    }
+}
+
+/// Max bytes for an encoder's produced output. Aligned to the media-cap upload
+/// limit (55 MiB): a larger output would be rejected by the capped upload anyway,
+/// so refusing it here avoids the worker allocating gigabytes for a runaway
+/// transcode/render (a huge output from a small source) before that rejection.
+pub(crate) const MAX_OUTPUT_BYTES: u64 = 55 * 1024 * 1024;
+
+/// Read a produced output file, refusing it (without reading) if it exceeds
+/// `MAX_OUTPUT_BYTES`. Every encoder/render output read goes through here so a
+/// runaway output can't OOM the worker.
+pub(crate) fn read_output_capped(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    read_capped(path, MAX_OUTPUT_BYTES)
+}
+
+/// Inner of [`read_output_capped`] with an injectable cap (testable with small files).
+fn read_capped(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
+    let len = std::fs::metadata(path)?.len();
+    if len > cap {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("encoder output is {len} bytes, exceeds the {cap}-byte cap"),
+        ));
+    }
+    std::fs::read(path)
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    /// A process that runs for ~`secs` seconds (real exe → direct child → clean kill).
+    fn sleeper(secs: &str) -> Command {
+        #[cfg(windows)]
+        { let mut c = Command::new("ping"); c.args(["-n", secs, "127.0.0.1"]); c }
+        #[cfg(not(windows))]
+        { let mut c = Command::new("sleep"); c.arg(secs); c }
+    }
+    fn quick() -> Command {
+        #[cfg(windows)]
+        { let mut c = Command::new("ping"); c.args(["-n", "1", "127.0.0.1"]); c }
+        #[cfg(not(windows))]
+        { Command::new("true") }
+    }
+
+    #[test]
+    fn read_capped_refuses_oversized_output() {
+        let path = std::env::temp_dir().join(format!("sakka_cap_test_{}.bin", rand::random::<u64>()));
+        std::fs::write(&path, vec![0u8; 100]).unwrap();
+        assert!(super::read_capped(&path, 1024).is_ok(), "a file under the cap reads");
+        assert!(
+            super::read_capped(&path, 10).is_err(),
+            "a file over the cap is refused without reading it"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn kills_an_overrunning_process_promptly() {
+        let p = std::env::temp_dir().join(format!("sakka_to_kill_{}.log", rand::random::<u64>()));
+        let start = Instant::now();
+        let res = super::run_with_timeout(sleeper("30"), Duration::from_secs(1), &p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        assert!(res.is_none(), "an overrunning process must time out -> None");
+        assert!(start.elapsed() < Duration::from_secs(15), "must return ~at the timeout, not wait for the process");
+    }
+
+    #[test]
+    fn returns_output_for_a_quick_process() {
+        let p = std::env::temp_dir().join(format!("sakka_to_ok_{}.log", rand::random::<u64>()));
+        let out = super::run_with_timeout(quick(), Duration::from_secs(30), &p).unwrap()
+            .expect("a quick process finishes within the timeout -> Some");
+        let _ = std::fs::remove_file(&p);
+        assert!(out.status.success(), "exit 0 -> success");
+    }
+}
+
 /// Which image formats to generate variants for.
 #[derive(Debug, Clone)]
 pub struct ConvertConfig {
