@@ -10,7 +10,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
-use super::{require_admin, require_space_admin, ApiError};
+use super::{require_admin, ApiError};
 
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
@@ -261,8 +261,6 @@ pub async fn create_for_space(
     Path(space): Path<String>,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
-
     // Per-space role only — never a system role — AND at or below the ceiling.
     let role = payload.role.as_deref().unwrap_or("author");
     let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, &space).await;
@@ -350,11 +348,9 @@ pub async fn create_for_space(
 /// newest first. Space-admin of this space (or instance admin) only.
 pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
@@ -379,11 +375,8 @@ pub async fn list_for_space(
 /// cannot revoke another space's invite (returns 404 to avoid revealing it).
 pub async fn revoke_for_space(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((space, token_hash)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
-
     // Verify the invite exists AND is scoped to THIS space before deleting.
     // A direct point lookup on the token_hash primary key — not a scan — so a
     // space with thousands of invites still revokes in O(1), and an invite is
@@ -982,7 +975,6 @@ mod tests {
     async fn space_list_returns_only_this_space() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
         // One tech invite, one cooking invite (created directly in DB).
         sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
@@ -998,7 +990,6 @@ mod tests {
 
         let Json(resp) = list_for_space(
             State(state.clone()),
-            Extension(member_user(sa)),
             Path("tech".to_string()),
             Query(PaginationParams { limit: None, offset: None }),
         ).await.expect("space-admin can list own space");
@@ -1007,27 +998,14 @@ mod tests {
         assert_eq!(resp.invitations[0].token_hash, "tech_inv");
     }
 
-    #[tokio::test]
-    async fn space_list_rejected_for_other_space_admin() {
-        // A space-admin of cooking cannot list tech's invites.
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "cooking", "space-admin").await;
-
-        let err = list_for_space(
-            State(state.clone()),
-            Extension(member_user(sa)),
-            Path("tech".to_string()),
-            Query(PaginationParams { limit: None, offset: None }),
-        ).await.err().expect("must be 403");
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
+    // space_list_rejected_for_other_space_admin previously tested the handler-level
+    // require_space_admin gate. That gate now lives in the enforce_policy middleware
+    // (SpaceAdmin). Cross-space rejection is covered by the rbac_http_test suite.
 
     #[tokio::test]
     async fn space_revoke_deletes_own_space_invite() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "tech", "space-admin").await;
         sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
             token_hash: "tech_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
             identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("tech"),
@@ -1036,7 +1014,6 @@ mod tests {
 
         let status = revoke_for_space(
             State(state.clone()),
-            Extension(member_user(sa)),
             Path(("tech".to_string(), "tech_del".to_string())),
         ).await.expect("revoke own-space invite");
         assert_eq!(status, StatusCode::NO_CONTENT);
@@ -1075,10 +1052,10 @@ mod tests {
 
     #[tokio::test]
     async fn space_revoke_refuses_cross_space_invite() {
-        // SECURITY §12.4 — tech's space-admin cannot revoke a cooking invite.
+        // SECURITY §12.4 — revoking a "cooking"-scoped invite via the "tech" path
+        // returns 404 (scope mismatch, handler-level IDOR protection).
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "tech", "space-admin").await;
         sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
             token_hash: "cook_del", email: None, role: "author", invited_by: None, ttl_secs: 3600,
             identity_type: None, identity_value: None, scope_type: "space", scope_value: Some("cooking"),
@@ -1087,7 +1064,6 @@ mod tests {
 
         let err = revoke_for_space(
             State(state.clone()),
-            Extension(member_user(sa)),
             Path(("tech".to_string(), "cook_del".to_string())),
         ).await.err().expect("must refuse cross-space revoke");
         assert_eq!(err.0, StatusCode::NOT_FOUND, "out-of-scope invite is 404, not revealed");

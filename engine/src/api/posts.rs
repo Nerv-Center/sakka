@@ -249,9 +249,6 @@ pub async fn list_in_space(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     validate_slug(&space_slug)?;
 
-    // Gate: caller must be able to read this space (404 for private+unprivileged).
-    require_space_read(&state, Some(&auth_user), &space_slug).await?;
-
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
 
@@ -1336,9 +1333,6 @@ pub async fn list_backlinks(
     validate_slug(&space_slug)?;
     validate_slug(&post_slug)?;
 
-    // Gate: caller must be able to read this space (404 for private+unprivileged).
-    require_space_read(&state, Some(&auth_user), &space_slug).await?;
-
     let content_dir = state.project_dir.join("content");
     let config = SiteConfig::load(&state.project_dir)
         .map_err(|e| ApiError::internal(format!("Failed to load site config: {e}")))?;
@@ -1494,9 +1488,6 @@ pub async fn list_lightweight(
     Query(params): Query<ListLightParams>,
 ) -> Result<Json<Vec<PostLight>>, ApiError> {
     validate_slug(&space_slug)?;
-
-    // Gate: caller must be able to read this space (404 for private+unprivileged).
-    require_space_read(&state, Some(&auth_user), &space_slug).await?;
 
     let limit = params.limit.unwrap_or(LIST_LIGHT_DEFAULT).min(LIST_LIGHT_MAX);
 

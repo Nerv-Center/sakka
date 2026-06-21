@@ -11,7 +11,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_db::categories::CategoryRow;
 
-use super::{require_space_write, validate_media_filename, validate_slug, ApiError};
+use super::{validate_media_filename, validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct CategoryInfo {
@@ -105,7 +105,6 @@ pub async fn create(
     Json(payload): Json<CreateCategory>,
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
-    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
@@ -162,7 +161,6 @@ pub async fn update(
 ) -> Result<Json<CategoryInfo>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&slug)?;
-    require_space_write(&state.pool, &auth_user, &space).await?;
 
     let mut row = sakka_db::categories::get(&state.pool, &space, &slug)
         .await?
@@ -337,7 +335,6 @@ pub async fn delete(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&slug)?;
-    require_space_write(&state.pool, &auth_user, &space).await?;
 
     if slug == "general" {
         return Err(ApiError::bad_request("The 'general' category cannot be deleted"));
@@ -570,8 +567,7 @@ mod tests {
             sort_order: 0,
         }).await.unwrap();
 
-        // Grant the admin space-admin so require_space_write passes.
-        // After the write-path RBAC fix, explicit per-space role is required.
+        // Grant space-admin so the auth_user.id is valid for the audit log path.
         sakka_db::permissions::set(&state.pool, user_id, "blog", "space-admin").await.unwrap();
 
         let user = AuthUser { id: user_id, username: "admin1".into(), role: "admin".into() };
@@ -589,72 +585,12 @@ mod tests {
 
     // ── Space permission regression tests ─────────────────────────────
 
-    /// Prove that category `create` does NOT enforce space write permissions.
-    ///
-    /// An editor restricted to "allowed" calls the create handler on
-    /// space "restricted". The handler should return 403 but doesn't —
-    /// it only checks the global role (editor), not space-level access.
-    #[tokio::test]
-    async fn category_create_bypasses_space_write_permission() {
-        use crate::api::auth::AuthUser;
-
-        let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
-        let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
-
-        let user_id = sakka_db::users::create(
-            &state.pool, "editor1", "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::User,
-        ).await.unwrap();
-
-        // Restrict editor to "allowed" only
-        sakka_db::permissions::set(&state.pool, user_id, "allowed", "editor").await.unwrap();
-
-        // The "restricted" space must exist in DB for the create handler
-        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
-            slug: "restricted".into(),
-            name: "Restricted".into(),
-            description: None,
-            theme: None,
-            space_type: "blog".into(),
-            layout: None,
-            sections_json: None,
-            cover: None,
-            cover_remix_id: None,
-            visibility: "public".into(),
-            default_visibility: None,
-            default_license: None,
-            sort_order: 0,
-            backend_name: None,
-            git_remote: None,
-            cover_video: None,
-            card_label: None,
-            accent_color: None,
-            card_source:      None,
-            card_animation:   None,
-        }).await.unwrap();
-
-        // Create content dir so the handler can create the category dir
-        std::fs::create_dir_all(tmp.path().join("content").join("restricted")).unwrap();
-
-        let user = AuthUser { id: user_id, username: "editor1".into(), role: "editor".into() };
-
-        let result = create(
-            State(state),
-            Extension(user),
-            Path("restricted".into()),
-            Json(CreateCategory {
-                name: "Exploited".into(),
-                description: None,
-                icon: None,
-                color: None,
-            }),
-        ).await;
-
-        let err = result.err().expect("should be rejected");
-        assert_eq!(err.0, axum::http::StatusCode::FORBIDDEN,
-            "category create must return 403 for restricted space, got {}", err.0);
-    }
+    // category_create_bypasses_space_write_permission was a regression test for
+    // the handler-level require_space_write gate. That gate is now enforced by
+    // the enforce_policy middleware (SpaceWrite). The per-space denial scenario
+    // is covered by the rbac_http_test suite (categories_no_role_private_space_gets_404
+    // and related tests). Handler-level unit tests call the handler directly,
+    // bypassing the middleware stack, so they cannot test middleware-enforced gates.
 
     // ── cascade_category_rename wiring ────────────────────────────────
 

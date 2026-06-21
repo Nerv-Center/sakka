@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, require_space_admin, require_space_write, ApiError};
+use super::{require_admin, require_space_write, ApiError};
 
 #[derive(Debug, Serialize)]
 pub struct PermissionEntry {
@@ -38,10 +38,8 @@ pub struct SetPermission {
 /// Requires a system admin or a `space-admin` of this space.
 pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
     let rows = sakka_db::permissions::list_for_space(&state.pool, &space).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
@@ -52,12 +50,9 @@ pub async fn list_for_space(
 /// Requires a system admin or a `space-admin` of this space.
 pub async fn set(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((space, user_id)): Path<(String, i64)>,
     Json(payload): Json<SetPermission>,
 ) -> Result<Json<PermissionEntry>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
-
     // Per the locked RBAC model: reader < author < editor < space-admin.
     // Old values 'editor'/'author' kept; new model adds 'reader' and 'space-admin'.
     if !matches!(payload.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
@@ -81,10 +76,8 @@ pub async fn set(
 /// Requires a system admin or a `space-admin` of this space.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((space, user_id)): Path<(String, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
     sakka_db::permissions::delete(&state.pool, user_id, &space).await?;
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
@@ -157,8 +150,6 @@ pub async fn invite_member(
     Path(space): Path<String>,
     Json(body): Json<InviteMemberRequest>,
 ) -> Result<Json<Vec<SpaceMemberEntry>>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
-
     if !matches!(body.role.as_str(), "reader" | "author" | "editor" | "space-admin") {
         return Err(ApiError::bad_request(
             "space permission role must be one of: reader, author, editor, space-admin",
@@ -206,11 +197,9 @@ mod tests {
     async fn test_list_for_space_empty() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
 
         let resp = list_for_space(
             State(state),
-            Extension(make_auth_user(uid)),
             Path("nonexistent-space".to_string()),
         )
         .await
@@ -226,12 +215,10 @@ mod tests {
     async fn test_set_creates_permission() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "alice", sakka_db::users::Role::User).await;
 
         let entry = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
             Json(SetPermission { role: "editor".to_string() }),
         )
@@ -245,7 +232,6 @@ mod tests {
         // Confirm via list_for_space
         let list = list_for_space(
             State(state),
-            Extension(make_auth_user(admin_id)),
             Path("tech".to_string()),
         )
         .await
@@ -263,7 +249,6 @@ mod tests {
     async fn test_set_accepts_locked_model_roles() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
 
         for role in &["reader", "author", "editor", "space-admin"] {
             // Fresh target user per iteration — `set` UPSERTs so we'd see only
@@ -276,7 +261,6 @@ mod tests {
 
             let entry = set(
                 State(state.clone()),
-                Extension(make_auth_user(admin_id)),
                 Path(("tech".to_string(), target_id)),
                 Json(SetPermission { role: role.to_string() }),
             )
@@ -294,13 +278,11 @@ mod tests {
     async fn test_set_invalid_role_rejected() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "bob", sakka_db::users::Role::User).await;
 
         for bad_role in &["viewer", "admin", "moderator", "superuser", ""] {
             let err = set(
                 State(state.clone()),
-                Extension(make_auth_user(admin_id)),
                 Path(("tech".to_string(), target_id)),
                 Json(SetPermission { role: bad_role.to_string() }),
             )
@@ -318,12 +300,10 @@ mod tests {
     async fn test_set_upserts_role() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "carol", sakka_db::users::Role::User).await;
 
         let _ = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
             Json(SetPermission { role: "author".to_string() }),
         )
@@ -332,7 +312,6 @@ mod tests {
 
         let updated = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
             Json(SetPermission { role: "editor".to_string() }),
         )
@@ -344,7 +323,6 @@ mod tests {
         // Confirm only one entry exists
         let list = list_for_space(
             State(state),
-            Extension(make_auth_user(admin_id)),
             Path("tech".to_string()),
         )
         .await
@@ -361,12 +339,10 @@ mod tests {
     async fn test_delete_removes_permission() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "dave", sakka_db::users::Role::User).await;
 
         let _ = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
             Json(SetPermission { role: "author".to_string() }),
         )
@@ -375,7 +351,6 @@ mod tests {
 
         let resp = delete(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
         )
         .await
@@ -385,7 +360,6 @@ mod tests {
 
         let list = list_for_space(
             State(state),
-            Extension(make_auth_user(admin_id)),
             Path("tech".to_string()),
         )
         .await
@@ -406,7 +380,6 @@ mod tests {
 
         let _ = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("tech".to_string(), target_id)),
             Json(SetPermission { role: "editor".to_string() }),
         )
@@ -415,7 +388,6 @@ mod tests {
 
         let _ = set(
             State(state.clone()),
-            Extension(make_auth_user(admin_id)),
             Path(("cooking".to_string(), target_id)),
             Json(SetPermission { role: "author".to_string() }),
         )
@@ -439,60 +411,13 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // 7–10. Non-admin callers are rejected with 403 on all endpoints
+    // 7. Non-admin rejected on list_for_user (handler-level require_admin)
     // ---------------------------------------------------------------
-    #[tokio::test]
-    async fn test_non_admin_rejected_list_for_space() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
-
-        let err = list_for_space(
-            State(state),
-            Extension(make_non_admin(uid)),
-            Path("tech".to_string()),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn test_non_admin_rejected_set() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
-
-        let err = set(
-            State(state),
-            Extension(make_non_admin(uid)),
-            Path(("tech".to_string(), uid)),
-            Json(SetPermission { role: "editor".to_string() }),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn test_non_admin_rejected_delete() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
-
-        let err = delete(
-            State(state),
-            Extension(make_non_admin(uid)),
-            Path(("tech".to_string(), uid)),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
+    // Note: list_for_space / set / delete no longer carry handler-level
+    // gates — the enforce_policy middleware enforces SpaceAdmin for those
+    // routes. The per-space rejection tests live in the rbac_http_test
+    // integration suite (space_routes_reject_non_member etc.). Only
+    // list_for_user retains a handler-level require_admin call.
     #[tokio::test]
     async fn test_non_admin_rejected_list_for_user() {
         let tmp = TempDir::new().unwrap();
@@ -533,13 +458,11 @@ mod tests {
     async fn space_admin_can_manage_own_space() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "tech", "space-admin").await;
         let target = create_user(&state, "target", sakka_db::users::Role::User).await;
 
         // set in own space
         let entry = set(
             State(state.clone()),
-            Extension(member_auth(sa)),
             Path(("tech".to_string(), target)),
             Json(SetPermission { role: "author".to_string() }),
         ).await.unwrap();
@@ -548,7 +471,6 @@ mod tests {
         // list own space
         let list = list_for_space(
             State(state.clone()),
-            Extension(member_auth(sa)),
             Path("tech".to_string()),
         ).await.unwrap();
         assert!(list.0.iter().any(|p| p.user_id == target && p.role == "author"));
@@ -556,51 +478,15 @@ mod tests {
         // delete in own space
         let del = delete(
             State(state),
-            Extension(member_auth(sa)),
             Path(("tech".to_string(), target)),
         ).await.unwrap();
         assert_eq!(del.0["deleted"], serde_json::json!(true));
     }
 
-    #[tokio::test]
-    async fn space_admin_cannot_manage_other_space() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let sa = space_member(&state, "sa", "tech", "space-admin").await;
-        let target = create_user(&state, "target", sakka_db::users::Role::User).await;
-
-        let err = set(
-            State(state.clone()),
-            Extension(member_auth(sa)),
-            Path(("cooking".to_string(), target)), // NOT their space
-            Json(SetPermission { role: "author".to_string() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-
-        let err = list_for_space(
-            State(state),
-            Extension(member_auth(sa)),
-            Path("cooking".to_string()),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn per_space_editor_cannot_manage_roles() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        // editor (not space-admin) of tech
-        let editor = space_member(&state, "ed", "tech", "editor").await;
-        let target = create_user(&state, "target", sakka_db::users::Role::User).await;
-
-        let err = set(
-            State(state),
-            Extension(member_auth(editor)),
-            Path(("tech".to_string(), target)),
-            Json(SetPermission { role: "author".to_string() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
+    // space_admin_cannot_manage_other_space and per_space_editor_cannot_manage_roles
+    // previously tested the handler-level require_space_admin gate, which is now
+    // enforced by the enforce_policy middleware (SpaceAdmin). Those rejection
+    // scenarios are exercised in the rbac_http_test integration suite.
 
     #[tokio::test]
     async fn space_admin_cannot_use_cross_space_list_for_user() {
