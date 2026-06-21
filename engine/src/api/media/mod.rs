@@ -681,12 +681,13 @@ pub async fn upload(
                 }
             } else {
                 for (kind, quality) in image_jobs {
-                    match sakka_db::baitai_jobs::enqueue_attributed(
-                        &state.pool,
+                    let Some(jk) = baitai_types::JobKind::parse(kind) else { continue };
+                    match crate::api::baitai_submit::submit(
+                        &state,
                         &scoped_name,
                         space.as_deref(),
                         target_backend,
-                        kind,
+                        jk,
                         quality,
                         None,
                         creator,
@@ -738,12 +739,12 @@ pub async fn upload(
                 } else {
                     let space = media::scoped_prefix(&scoped_name).map(|s| s.to_string());
                     let params = serde_json::to_string(&v).ok();
-                    match sakka_db::baitai_jobs::enqueue_attributed(
-                        &state.pool,
+                    match crate::api::baitai_submit::submit(
+                        &state,
                         &scoped_name,
                         space.as_deref(),
                         target_backend,
-                        "video",
+                        baitai_types::JobKind::Video,
                         0,
                         params.as_deref(),
                         creator,

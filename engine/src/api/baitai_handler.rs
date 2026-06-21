@@ -599,6 +599,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn next_job_relays_submit_time_refs() {
+        // A job enqueued via the cap authority (submit-time minting) must have
+        // next_job RELAY the stored caps verbatim — not re-mint at claim.
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_baitai_token(tmp.path()).await;
+        state.backend(&state.default_backend).unwrap()
+            .upload("blog/cat.png", b"PNG", "image/png").await.unwrap();
+
+        let id = crate::api::baitai_submit::submit(
+            &state, "blog/cat.png", Some("blog"), &state.default_backend,
+            baitai_types::JobKind::Avif, 80, None, None,
+        ).await.unwrap();
+
+        let stored = sakka_db::baitai_jobs::get(&state.pool, id).await.unwrap().unwrap();
+        let stored_dl = stored.download_url.clone().expect("submit stores a download_url");
+        assert!(stored_dl.starts_with("/media-cap/"), "stored ref is a capability URL");
+
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder().uri("/v1/baitai/jobs/next")
+                    .header("authorization", format!("Bearer {raw}")).body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+        let job = serde_json::from_slice::<baitai_types::NextJobResponse>(&bytes)
+            .unwrap()
+            .job
+            .expect("a job");
+        assert_eq!(job.download_url, stored_dl, "next_job must relay the stored cap, not re-mint");
+        assert_eq!(job.outputs.len(), 1);
+        assert_eq!(job.outputs[0].format, "avif");
+    }
+
+    #[tokio::test]
     async fn put_variant_rejects_mismatched_format() {
         let tmp = TempDir::new().unwrap();
         let (state, raw) = state_with_baitai_token(tmp.path()).await;

@@ -241,17 +241,18 @@ pub async fn render_job(
     // quota-limited (the flood vector is the public upload path, not this
     // require_admin endpoint), but recording the creator keeps attribution
     // consistent across every enqueue path.
-    let job_id = sakka_db::baitai_jobs::enqueue_attributed(
-        &state.pool,
+    let job_id = crate::api::baitai_submit::submit(
+        &state,
         &req.media_filename,
         space.as_deref(),
         backend,
-        "blender",
+        baitai_types::JobKind::Blender,
         0,
         Some(&params),
         Some(auth_user.id).filter(|&id| id != 0),
     )
-    .await?;
+    .await
+    .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
 
     emit(&state, job_id, "pending", 0);
     Ok(Json(RenderResponse { job_id }))

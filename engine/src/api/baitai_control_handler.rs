@@ -73,10 +73,9 @@ async fn submit(
     Json(req): Json<JobSubmit>,
 ) -> Result<Json<SubmitResponse>, ApiError> {
     // Phase 1 handles image/video; blender stays on the admin-render endpoint.
-    let (kind, quality) = match req.kind {
-        JobKind::Avif => ("avif", DEFAULT_IMAGE_QUALITY),
-        JobKind::Jxl => ("jxl", DEFAULT_IMAGE_QUALITY),
-        JobKind::Video => ("video", 0),
+    let quality = match req.kind {
+        JobKind::Avif | JobKind::Jxl => DEFAULT_IMAGE_QUALITY,
+        JobKind::Video => 0,
         JobKind::Blender => {
             return Err(ApiError::bad_request(
                 "blender submission is not yet on the control plane",
@@ -91,17 +90,19 @@ async fn submit(
         return Err(ApiError::bad_request("unknown backend"));
     }
     let params = req.params.as_ref().map(|v| v.to_string());
-    let job_id = sakka_db::baitai_jobs::enqueue_attributed(
-        &state.pool,
+    // Mint submit-time caps + enqueue with the refs stored (the cap authority).
+    let job_id = crate::api::baitai_submit::submit(
+        &state,
         &req.media_filename,
         req.space.as_deref(),
         backend,
-        kind,
+        req.kind,
         quality,
         params.as_deref(),
         None, // submit-key attribution lands when the queue moves to baitai's DB
     )
-    .await?;
+    .await
+    .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
     crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0);
     Ok(Json(SubmitResponse { job_id }))
 }
