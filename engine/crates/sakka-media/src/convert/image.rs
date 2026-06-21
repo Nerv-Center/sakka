@@ -47,6 +47,38 @@ impl ImageEncodeOutcome {
     }
 }
 
+// ── Bounded decode (decompression-bomb guard) ────────────────────────────
+
+/// Max pixels per side accepted during decode. Generous for legitimate photos;
+/// rejects absurd header-declared dimensions.
+const MAX_DECODE_DIM: u32 = 30_000;
+/// Max total allocation the decoder may request. A "pixel bomb" — a tiny file
+/// whose header declares enormous dimensions — would otherwise allocate
+/// gigabytes (a 50000×50000 RGBA image is ~10 GB). 512 MiB comfortably covers
+/// any legitimate upload while refusing the bomb before it allocates.
+const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
+
+/// Decode with explicit `image::Limits`. Factored out so the limit enforcement
+/// is unit-testable with small images + a tight limit.
+fn load_image_with_limits(data: &[u8], limits: image::Limits) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)?;
+    reader.limits(limits);
+    reader.decode()
+}
+
+/// Decode an image with resource limits, defusing decompression / pixel-bomb
+/// inputs. `image::load_from_memory` applies NO limits by default, so EVERY
+/// decode in this crate must go through here rather than calling it directly.
+pub fn load_image_limited(data: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIM);
+    limits.max_image_height = Some(MAX_DECODE_DIM);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    load_image_with_limits(data, limits)
+}
+
 // ── Image sanitization ──────────────────────────────────────────────────
 
 /// Re-encode an image to strip all metadata (EXIF, XMP, IPTC, GPS) and
@@ -64,7 +96,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
 
     match ext.as_str() {
         "jpg" | "jpeg" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode JPEG for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 95);
@@ -73,7 +105,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "png" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode PNG for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Png)
@@ -81,7 +113,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "webp" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode WebP for sanitization")?;
             let encoder = webp::Encoder::from_image(&img)
                 .map_err(|e| anyhow::anyhow!("WebP sanitize encoder error: {e}"))?;
@@ -90,7 +122,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(mem.to_vec()))
         }
         "gif" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode GIF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Gif)
@@ -98,7 +130,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "bmp" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode BMP for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Bmp)
@@ -106,7 +138,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "tif" | "tiff" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode TIFF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Tiff)
@@ -114,7 +146,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             Ok(Some(buf.into_inner()))
         }
         "ico" => {
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode ICO for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Ico)
@@ -126,7 +158,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
             // to pixels (stripping all metadata) and re-encode as PNG. The
             // upload pipeline generates AVIF variants from the sanitized
             // source separately via `to_avif()`.
-            let img = image::load_from_memory(data)
+            let img = load_image_limited(data)
                 .context("failed to decode AVIF for sanitization")?;
             let mut buf = std::io::Cursor::new(Vec::with_capacity(data.len()));
             img.write_to(&mut buf, image::ImageFormat::Png)
@@ -142,7 +174,7 @@ pub fn sanitize_image(data: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
 /// Encode to WebP using libwebp.
 /// Returns `None` if the result is larger than the original.
 pub fn to_webp(source: &[u8], quality: f32) -> Result<Option<Vec<u8>>> {
-    let img = image::load_from_memory(source)
+    let img = load_image_limited(source)
         .context("Failed to decode image for WebP conversion")?;
 
     let encoder = webp::Encoder::from_image(&img)
@@ -298,7 +330,7 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
 
 /// Built-in pure-Rust JXL encoder (zune-jpegxl).
 fn to_jxl_builtin(source: &[u8]) -> Result<Option<Vec<u8>>> {
-    let img = image::load_from_memory(source)
+    let img = load_image_limited(source)
         .context("Failed to decode image for JXL conversion")?;
     let rgb = img.to_rgb8();
     let (w, h) = (rgb.width() as usize, rgb.height() as usize);
@@ -409,6 +441,22 @@ mod tests {
     fn webp_rejects_invalid_input() {
         let result = to_webp(b"not an image", 80.0);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn load_image_limited_enforces_decode_limits() {
+        // A normal image decodes fine under the production limits.
+        let jpeg = make_test_jpeg(64, 64);
+        assert!(load_image_limited(&jpeg).is_ok(), "a normal image must decode");
+        // A tight dimension limit rejects it — proving the limit is enforced, so a
+        // pixel bomb's header-declared dimensions are refused before allocation.
+        let mut tiny = image::Limits::default();
+        tiny.max_image_width = Some(16);
+        tiny.max_image_height = Some(16);
+        assert!(
+            load_image_with_limits(&jpeg, tiny).is_err(),
+            "a 64px image must exceed a 16px decode limit"
+        );
     }
 
     // ── sanitize_image tests ────────────────────────────────────────

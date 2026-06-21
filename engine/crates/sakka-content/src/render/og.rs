@@ -249,10 +249,24 @@ fn build_svg(params: &OgParams) -> String {
     )
 }
 
+/// Decode an image with explicit resource limits. `image::load_from_memory`
+/// applies NO limits, so a tiny "pixel bomb" whose header declares enormous
+/// dimensions would allocate gigabytes and OOM the process. Bound it.
+fn decode_cover_limited(bytes: &[u8]) -> Result<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .context("failed to read cover image header")?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(20_000);
+    limits.max_image_height = Some(20_000);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().context("failed to decode cover image")
+}
+
 /// Build a pixmap from cover image bytes with a dark overlay.
 fn build_cover_pixmap(cover_bytes: &[u8]) -> Result<resvg::tiny_skia::Pixmap> {
-    let img = image::load_from_memory(cover_bytes)
-        .context("failed to decode cover image")?;
+    let img = decode_cover_limited(cover_bytes)?;
 
     let resized = img.resize_to_fill(WIDTH, HEIGHT, image::imageops::FilterType::Lanczos3);
     let rgba = resized.to_rgba8();
