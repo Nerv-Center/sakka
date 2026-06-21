@@ -1,4 +1,15 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.wait-timeout]]
+who = "0xdev <0xdev@noreply.codeberg.org>"
+criteria = "safe-to-deploy"
+version = "0.2.1"
+notes = """
+Tiny cross-platform "wait for a child process with a timeout" crate (used by
+sakka-media to bound external encoder/render subprocesses). No build.rs, no
+dependencies beyond libc. unix.rs is the classic SIGCHLD self-pipe + poll +
+waitpid pattern; windows.rs is a WaitForSingleObject wrapper. No network, fs,
+or process spawning; all unsafe is the necessary signal/wait FFI. Already
+audited safe-to-run upstream by Google (0.2.0) and Mozilla (0.2.0 -> 0.2.1).
+"""
