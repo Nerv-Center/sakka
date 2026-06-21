@@ -27,6 +27,11 @@ pub struct JobRow {
     pub claimed_at: Option<i64>,
     pub created_at: i64,
     pub completed_at: Option<i64>,
+    /// Submit-time source read-cap URL; `None` for legacy rows minted at claim.
+    pub download_url: Option<String>,
+    /// Submit-time outputs as a JSON array of `{format,url}` write caps; `None`
+    /// for legacy rows minted at claim.
+    pub outputs_json: Option<String>,
 }
 
 /// One per-attempt failure record stored in `error_log` as a JSON array.
@@ -97,11 +102,34 @@ pub async fn enqueue_attributed(
     params_json: Option<&str>,
     created_by: Option<i64>,
 ) -> Result<i64> {
+    enqueue_with_refs(
+        pool, media_filename, space, backend, kind, quality, params_json, created_by, None, None,
+    )
+    .await
+}
+
+/// Enqueue a job carrying pre-minted capability refs (submit-time minting):
+/// `download_url` is the source read-cap URL and `outputs_json` is a JSON array
+/// of `{format,url}` write caps. `next_job` relays these instead of minting at
+/// claim. Both `None` reproduces the legacy claim-time path.
+#[allow(clippy::too_many_arguments)]
+pub async fn enqueue_with_refs(
+    pool: &Pool,
+    media_filename: &str,
+    space: Option<&str>,
+    backend: &str,
+    kind: &str,
+    quality: i64,
+    params_json: Option<&str>,
+    created_by: Option<i64>,
+    download_url: Option<&str>,
+    outputs_json: Option<&str>,
+) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, download_url, outputs_json)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -112,6 +140,8 @@ pub async fn enqueue_attributed(
     .bind(params_json)
     .bind(now)
     .bind(created_by)
+    .bind(download_url)
+    .bind(outputs_json)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -522,6 +552,30 @@ mod tests {
             "done jobs no longer count"
         );
         assert_eq!(count_pending_for_user(&pool, BOB).await.unwrap(), 1, "Bob unaffected");
+    }
+
+    #[tokio::test]
+    async fn enqueue_with_refs_persists_and_legacy_is_null() {
+        let pool = init_in_memory().await.unwrap();
+        let id = enqueue_with_refs(
+            &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7),
+            Some("/media-cap/readcap"),
+            Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#),
+        )
+        .await
+        .unwrap();
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.download_url.as_deref(), Some("/media-cap/readcap"));
+        assert_eq!(
+            row.outputs_json.as_deref(),
+            Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#)
+        );
+
+        // The legacy enqueue path leaves the refs NULL (claim-time minting).
+        let id2 = enqueue(&pool, "b.png", None, "local", "avif", 80, None).await.unwrap();
+        let row2 = get(&pool, id2).await.unwrap().unwrap();
+        assert!(row2.download_url.is_none());
+        assert!(row2.outputs_json.is_none());
     }
 
     #[tokio::test]
