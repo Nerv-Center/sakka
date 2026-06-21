@@ -10,6 +10,7 @@ members = [
     "engine/crates/sakka-media",
     "engine/crates/baitai-types",
     "engine/crates/baitai",
+    "engine/crates/baitai-hub",
     "engine/crates/sakka-analytics",
     "engine/crates/sakka-monitor",
     "engine/crates/sakka-security",
