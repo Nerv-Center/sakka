@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "baitai"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "baitai-types",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "baitai-hub"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "axum",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "baitai-types"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "schemars",
  "serde",
@@ -5345,7 +5345,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sakka"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "axum",
@@ -5405,7 +5405,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-analytics"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "proptest",
  "serde",
@@ -5413,7 +5413,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-auth"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "argon2",
  "bs58",
@@ -5429,7 +5429,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-content"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -5454,14 +5454,14 @@ dependencies = [
 
 [[package]]
 name = "sakka-css"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "lightningcss",
 ]
 
 [[package]]
 name = "sakka-db"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5485,7 +5485,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-git"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5498,7 +5498,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-media"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5520,7 +5520,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-monitor"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "sentry",
  "serde",
@@ -5530,7 +5530,7 @@ dependencies = [
 
 [[package]]
 name = "sakka-security"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "chrono",
  "hmac 0.13.0",
