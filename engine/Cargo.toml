@@ -66,7 +66,7 @@ webauthn-rs        = { version = "0.5", features = ["resident-key-support", "con
 uuid               = { version = "1", features = ["v4"], optional = true }
 bs58               = { version = "0.5", optional = true }
 url                = { version = "2", optional = true }
-ureq               = { version = "3", optional = true }
+ureq               = { version = "3", optional = true, features = ["json"] }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 qrcode             = { version = "0.14", optional = true }
 zip                = { version = "2", default-features = false, features = ["deflate"], optional = true }
@@ -83,6 +83,9 @@ proptest         = "1"
 tower            = { version = "0.5", features = ["util"] }
 http-body-util   = "0.1"
 bytes            = "1"
+# Integration tests spin up the real hub router in-process to verify the
+# Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
+baitai-hub       = { path = "crates/baitai-hub" }
 
 [features]
 default = ["serve", "sqlite"]

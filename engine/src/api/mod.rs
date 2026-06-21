@@ -130,6 +130,8 @@ pub mod baitai_handler;
 pub mod baitai_admin_handler;
 pub mod baitai_control_handler;
 pub mod baitai_submit;
+#[cfg(feature = "serve")]
+pub mod baitai_client;
 pub mod media_cap_handler;
 pub mod packages;
 pub mod posts;

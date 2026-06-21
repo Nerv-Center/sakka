@@ -7,25 +7,11 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use baitai_types::{JobKind, JobOutput};
+use baitai_types::HubSubmit;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{submit_auth, KeyId};
 use crate::{HubError, HubState};
-
-/// A job submitted to the hub. The client has already minted the capability
-/// refs (`download_url` + `outputs`); the hub stores them verbatim.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HubSubmit {
-    pub kind: JobKind,
-    pub media_filename: String,
-    pub space: Option<String>,
-    pub backend: String,
-    pub quality: i64,
-    pub params: Option<serde_json::Value>,
-    pub download_url: String,
-    pub outputs: Vec<JobOutput>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmitResponse {

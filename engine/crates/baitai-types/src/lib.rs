@@ -224,6 +224,23 @@ pub struct JobStatusView {
     pub last_error: Option<String>,
 }
 
+/// A job submitted to the standalone hub (`POST {hub}/v1/jobs`). Unlike
+/// `JobSubmit` (the in-tree control plane, which derives refs server-side), the
+/// CLIENT has already minted the capability refs (`download_url` + `outputs`),
+/// so the hub stores them verbatim — it never mints. Shared by Sakka (the
+/// submitter) and the hub (the receiver).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubSubmit {
+    pub kind: JobKind,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub quality: i64,
+    pub params: Option<serde_json::Value>,
+    pub download_url: String,
+    pub outputs: Vec<JobOutput>,
+}
+
 #[cfg(test)]
 mod control_dto_tests {
     use super::*;

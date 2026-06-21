@@ -5349,6 +5349,7 @@ version = "1.0.0-rc.11"
 dependencies = [
  "anyhow",
  "axum",
+ "baitai-hub",
  "baitai-types",
  "brotli",
  "bs58",
