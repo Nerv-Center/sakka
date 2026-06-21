@@ -27,14 +27,14 @@ const LEASE_SECS: i64 = 600;
 /// Attempts before a job is terminally `failed`.
 const MAX_ATTEMPTS: i64 = 3;
 
-/// Query params for `GET /v1/work/next`.
+/// Query params for `GET /v1/baitai/jobs/next`.
 #[derive(Debug, serde::Deserialize, Default)]
 struct NextJobQuery {
     /// Comma-separated job kinds this worker supports. Absent/empty → any kind.
     kinds: Option<String>,
 }
 
-/// `GET /v1/work/next?kinds=a,b` — atomically claim the next job and relay its
+/// `GET /v1/baitai/jobs/next?kinds=a,b` — atomically claim the next job and relay its
 /// stored capability refs.
 async fn next_job(
     State(state): State<Arc<HubState>>,
@@ -132,7 +132,7 @@ async fn claimed(state: &HubState, id: i64, kid: i64) -> Result<(), HubError> {
     Ok(())
 }
 
-/// `POST /v1/work/{id}/progress` — report incremental progress for a claimed job.
+/// `POST /v1/baitai/jobs/{id}/progress` — report incremental progress for a claimed job.
 async fn progress(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
@@ -146,7 +146,7 @@ async fn progress(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /v1/work/{id}/complete` — mark a claimed job done.
+/// `POST /v1/baitai/jobs/{id}/complete` — mark a claimed job done.
 async fn complete(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
@@ -158,7 +158,7 @@ async fn complete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /v1/work/{id}/fail` — record a failure for a claimed job.
+/// `POST /v1/baitai/jobs/{id}/fail` — record a failure for a claimed job.
 async fn fail(
     State(state): State<Arc<HubState>>,
     Extension(KeyId(kid)): Extension<KeyId>,
@@ -188,10 +188,10 @@ async fn fail(
 /// the per-key rate limit).
 pub fn worker_routes(state: Arc<HubState>) -> Router<Arc<HubState>> {
     Router::new()
-        .route("/v1/work/next", get(next_job))
-        .route("/v1/work/{id}/progress", post(progress))
-        .route("/v1/work/{id}/complete", post(complete))
-        .route("/v1/work/{id}/fail", post(fail))
+        .route("/v1/baitai/jobs/next", get(next_job))
+        .route("/v1/baitai/jobs/{id}/progress", post(progress))
+        .route("/v1/baitai/jobs/{id}/complete", post(complete))
+        .route("/v1/baitai/jobs/{id}/fail", post(fail))
         .layer(axum::middleware::from_fn_with_state(state, worker_auth))
 }
 
@@ -240,7 +240,7 @@ mod tests {
         let (st, _) = state_with_key("submit", "skey").await; // only a submit key exists
         // No auth → 401.
         let res = crate::router(st.clone())
-            .oneshot(Request::builder().uri("/v1/work/next").body(Body::empty()).unwrap())
+            .oneshot(Request::builder().uri("/v1/baitai/jobs/next").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
@@ -248,7 +248,7 @@ mod tests {
         let res = crate::router(st)
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/next")
+                    .uri("/v1/baitai/jobs/next")
                     .header("authorization", "Bearer skey")
                     .body(Body::empty())
                     .unwrap(),
@@ -264,7 +264,7 @@ mod tests {
         let res = crate::router(st)
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/next")
+                    .uri("/v1/baitai/jobs/next")
                     .header("authorization", "Bearer wkey")
                     .body(Body::empty())
                     .unwrap(),
@@ -285,7 +285,7 @@ mod tests {
         let res = crate::router(st.clone())
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/next")
+                    .uri("/v1/baitai/jobs/next")
                     .header("authorization", "Bearer wkey")
                     .body(Body::empty())
                     .unwrap(),
@@ -338,7 +338,7 @@ mod tests {
         let res = crate::router(st)
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/next")
+                    .uri("/v1/baitai/jobs/next")
                     .header("authorization", "Bearer wkey")
                     .body(Body::empty())
                     .unwrap(),
@@ -369,7 +369,7 @@ mod tests {
         let res = crate::router(st.clone())
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/next")
+                    .uri("/v1/baitai/jobs/next")
                     .header("authorization", "Bearer wkey")
                     .body(Body::empty())
                     .unwrap(),
@@ -393,7 +393,7 @@ mod tests {
         // Claim.
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/work/next").header("authorization", auth).body(Body::empty()).unwrap(),
+                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap(),
             )
             .await
             .unwrap();
@@ -403,7 +403,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/v1/work/{id}/progress"))
+                    .uri(format!("/v1/baitai/jobs/{id}/progress"))
                     .header("authorization", auth)
                     .header("content-type", "application/json")
                     .body(Body::from(r#"{"percent":50}"#))
@@ -419,7 +419,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/v1/work/{id}/complete"))
+                    .uri(format!("/v1/baitai/jobs/{id}/complete"))
                     .header("authorization", auth)
                     .body(Body::empty())
                     .unwrap(),
@@ -441,7 +441,7 @@ mod tests {
 
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/work/next").header("authorization", auth).body(Body::empty()).unwrap(),
+                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap(),
             )
             .await
             .unwrap();
@@ -450,7 +450,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/v1/work/{id}/fail"))
+                    .uri(format!("/v1/baitai/jobs/{id}/fail"))
                     .header("authorization", auth)
                     .header("content-type", "application/json")
                     .body(Body::from(
@@ -486,7 +486,7 @@ mod tests {
         // Worker A claims it.
         let _ = crate::router(st.clone())
             .oneshot(
-                Request::builder().uri("/v1/work/next").header("authorization", "Bearer wA").body(Body::empty()).unwrap(),
+                Request::builder().uri("/v1/baitai/jobs/next").header("authorization", "Bearer wA").body(Body::empty()).unwrap(),
             )
             .await
             .unwrap();
@@ -496,7 +496,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/v1/work/{id}/complete"))
+                    .uri(format!("/v1/baitai/jobs/{id}/complete"))
                     .header("authorization", "Bearer wB")
                     .body(Body::empty())
                     .unwrap(),
@@ -528,7 +528,7 @@ mod tests {
             let auth = format!("Bearer {bearer}");
             async move {
                 crate::router(st)
-                    .oneshot(Request::builder().uri("/v1/work/next").header("authorization", auth).body(Body::empty()).unwrap())
+                    .oneshot(Request::builder().uri("/v1/baitai/jobs/next").header("authorization", auth).body(Body::empty()).unwrap())
                     .await
                     .unwrap()
             }

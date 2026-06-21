@@ -210,9 +210,17 @@ fn produce(job: &Job, source: &[u8], fmt: &str) -> Result<EncodeOutcome> {
     }
 }
 
-/// Build a full URL from the API base and a server-relative path.
+/// Build a full URL from the API base and a path. An ABSOLUTE path (a hub-mode
+/// capability URL pointing at the media host) is used as-is; a relative path
+/// (the in-tree byte plane) is resolved against `base`. This lets one worker
+/// serve both modes: point `base` at Sakka (in-tree) or the hub (cutover), and
+/// the byte URLs in each job resolve correctly either way.
 fn join(base: &str, path: &str) -> String {
-    format!("{}{}", base.trim_end_matches('/'), path)
+    if path.starts_with("http://") || path.starts_with("https://") {
+        path.to_string()
+    } else {
+        format!("{}{}", base.trim_end_matches('/'), path)
+    }
 }
 
 struct Client {
@@ -458,8 +466,19 @@ mod tests {
 
     #[test]
     fn join_builds_full_urls() {
+        // Relative paths (the in-tree byte plane) resolve against the base.
         assert_eq!(join("http://h/api/", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
         assert_eq!(join("http://h/api", "/v1/baitai/jobs/next"), "http://h/api/v1/baitai/jobs/next");
+        // Absolute paths (hub-mode capability URLs) are used as-is, NOT re-based —
+        // the cap points at the media host, which is not the worker's job base.
+        assert_eq!(
+            join("http://hub/v1", "https://sakka.example/api/media-cap/CAP"),
+            "https://sakka.example/api/media-cap/CAP"
+        );
+        assert_eq!(
+            join("http://hub/v1", "http://sakka.local/api/media-cap/CAP"),
+            "http://sakka.local/api/media-cap/CAP"
+        );
     }
 
     #[test]
