@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_git::AuthMethod;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // --- Types ---
 
@@ -78,9 +78,7 @@ fn validate_codename(name: &str) -> Result<(), ApiError> {
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<GitRemoteInfo>>, ApiError> {
-    require_admin(&auth_user)?;
     let rows = sakka_db::git_remotes::list_with_counts(&state.pool).await?;
 
     let result = rows.into_iter().map(|(row, count)| GitRemoteInfo {
@@ -102,7 +100,6 @@ pub async fn create(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateGitRemote>,
 ) -> Result<Json<GitRemoteInfo>, ApiError> {
-    require_admin(&auth_user)?;
     validate_codename(&payload.codename)?;
     super::git_handler::validate_remote_url(&payload.remote_url)?;
 
@@ -152,8 +149,6 @@ pub async fn update(
     Path(codename): Path<String>,
     Json(payload): Json<UpdateGitRemote>,
 ) -> Result<Json<GitRemoteInfo>, ApiError> {
-    require_admin(&auth_user)?;
-
     let mut row = sakka_db::git_remotes::get(&state.pool, &codename)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
@@ -204,8 +199,6 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path(codename): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
-
     if sakka_db::git_remotes::get(&state.pool, &codename).await?.is_none() {
         return Err(ApiError::not_found(format!("Codename '{}' not found", codename)));
     }
@@ -234,8 +227,6 @@ pub async fn sync(
     Extension(auth_user): Extension<AuthUser>,
     Path(codename): Path<String>,
 ) -> Result<Json<SyncResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     let row = sakka_db::git_remotes::get(&state.pool, &codename)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
@@ -274,9 +265,7 @@ pub async fn sync(
 
 pub async fn status(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<GitRemoteStatus>>, ApiError> {
-    require_admin(&auth_user)?;
     let rows = sakka_db::git_remotes::list(&state.pool).await?;
     let codenames: Vec<String> = rows.iter().map(|r| r.codename.clone()).collect();
 

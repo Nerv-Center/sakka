@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 #[derive(Deserialize)]
 pub struct AuditQuery {
@@ -49,11 +47,8 @@ impl From<sakka_db::audit::AuditRow> for AuditEntry {
 /// Max page size is 200 entries regardless of the `limit` parameter.
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    require_admin(&auth_user)?;
-
     let limit  = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
 
@@ -64,12 +59,9 @@ pub async fn list(
 /// `GET /api/admin/audit/user/:id?limit=50&offset=0`
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(user_id): Path<i64>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    require_admin(&auth_user)?;
-
     let limit  = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
 
@@ -86,11 +78,8 @@ pub struct AuditResourceQuery {
 /// `GET /api/admin/audit/resource?type=post&id=space/category/slug`
 pub async fn list_for_resource(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<AuditResourceQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    require_admin(&auth_user)?;
-
     let rows = sakka_db::audit::list_for_resource(&state.pool, &query.r#type, &query.id).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
 }

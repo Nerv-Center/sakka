@@ -12,7 +12,7 @@ use crate::api::auth::AuthUser;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
-use super::super::{require_admin, ApiError};
+use super::super::ApiError;
 use super::BulkDeleteFailure;
 
 #[derive(Deserialize)]
@@ -174,7 +174,6 @@ pub async fn move_file(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<MoveMediaRequest>,
 ) -> Result<Json<MoveMediaResponse>, ApiError> {
-    require_admin(&auth_user)?;
 
     if body.from == body.to {
         return Err(ApiError::bad_request("Source and destination are the same".to_string()));
@@ -234,10 +233,8 @@ pub async fn move_file(
 /// Moves multiple files to a target space prefix. Requires admin role.
 pub async fn bulk_move(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkMoveRequest>,
 ) -> Result<Json<BulkMoveResponse>, ApiError> {
-    require_admin(&auth_user)?;
 
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
@@ -414,7 +411,6 @@ pub async fn migrate(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<MigrateRequest>,
 ) -> Result<Json<MigrateResponse>, ApiError> {
-    require_admin(&auth_user)?;
 
     if body.source == body.destination {
         return Err(ApiError::bad_request("Source and destination backends must be different"));

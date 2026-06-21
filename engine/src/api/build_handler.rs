@@ -13,7 +13,7 @@ use sakka_content::compiler::typst_compiler::{
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_admin, require_any_space_writer, ApiError};
+use super::{require_any_space_writer, ApiError};
 
 /// Maximum time allowed for a single Typst compilation (preview).
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -23,11 +23,7 @@ const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024;
 
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    // A build recompiles the entire site — every space, every author's content
-    // — so it requires project-wide authority. Admin-only.
-    require_admin(&auth_user)?;
     state.build_queue.build().await?;
     Ok(Json(serde_json::json!({ "status": "ok" })))
 }

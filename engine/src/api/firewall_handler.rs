@@ -5,13 +5,11 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent};
-use crate::api::auth::AuthUser;
-use crate::api::{require_admin, ApiError};
+use crate::api::ApiError;
 use crate::serve::AppState;
 
 #[derive(Serialize)]
@@ -36,9 +34,7 @@ pub struct FirewallStatus {
 /// `GET /api/admin/firewall` — returns firewall status, stats, and recent blocks.
 pub async fn get_status(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<FirewallStatus>, ApiError> {
-    require_admin(&auth_user)?;
     Ok(match &state.ip_reputation {
         Some(checker) => {
             let counters = checker.block_log.counters();
@@ -99,10 +95,8 @@ pub struct ConnectionLogResponse {
 /// `GET /api/admin/firewall/log?page=1&limit=50`
 pub async fn get_connection_log(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     axum::extract::Query(query): axum::extract::Query<LogQuery>,
 ) -> Result<Json<ConnectionLogResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let limit = query.limit.clamp(1, 200);
     let offset = (query.page.max(1) - 1) * limit;
 
@@ -123,10 +117,8 @@ pub async fn get_connection_log(
 /// `POST /api/admin/firewall/move-to-allow` — move a blocked IP to the allowlist.
 pub async fn move_to_allow(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_admin(&auth_user)?;
     let entry = sakka_db::firewall::move_block_to_allow(&state.firewall_pool, &payload.ip)
         .await?;
     Ok((StatusCode::OK, Json(entry)))
@@ -144,19 +136,15 @@ pub struct AddIpPayload {
 /// `GET /api/admin/firewall/allowlist`
 pub async fn list_allowlist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<sakka_db::firewall::AllowEntry>>, ApiError> {
-    require_admin(&auth_user)?;
     Ok(Json(sakka_db::firewall::allow_list(&state.firewall_pool).await?))
 }
 
 /// `POST /api/admin/firewall/allowlist`
 pub async fn add_allowlist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_admin(&auth_user)?;
     let entry = sakka_db::firewall::allow_add(&state.firewall_pool, &payload.ip, &payload.note)
         .await?;
     Ok((StatusCode::CREATED, Json(entry)))
@@ -165,10 +153,8 @@ pub async fn add_allowlist(
 /// `DELETE /api/admin/firewall/allowlist/{ip}`
 pub async fn remove_allowlist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(ip): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
     Ok(Json(serde_json::json!({ "removed": removed })))
 }
@@ -176,19 +162,15 @@ pub async fn remove_allowlist(
 /// `GET /api/admin/firewall/blocklist`
 pub async fn list_blocklist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<sakka_db::firewall::BlockEntry>>, ApiError> {
-    require_admin(&auth_user)?;
     Ok(Json(sakka_db::firewall::block_list(&state.firewall_pool).await?))
 }
 
 /// `POST /api/admin/firewall/blocklist`
 pub async fn add_blocklist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<AddIpPayload>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_admin(&auth_user)?;
     let entry = sakka_db::firewall::block_add(&state.firewall_pool, &payload.ip, &payload.note)
         .await?;
     Ok((StatusCode::CREATED, Json(entry)))
@@ -197,10 +179,8 @@ pub async fn add_blocklist(
 /// `DELETE /api/admin/firewall/blocklist/{ip}`
 pub async fn remove_blocklist(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(ip): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
     Ok(Json(serde_json::json!({ "removed": removed })))
 }
@@ -209,10 +189,6 @@ pub async fn remove_blocklist(
 mod tests {
     use super::*;
     use tempfile::TempDir;
-
-    fn admin() -> Extension<AuthUser> {
-        Extension(AuthUser { id: 1, username: "admin".into(), role: "admin".into() })
-    }
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
@@ -226,7 +202,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(status) = get_status(State(state), admin()).await.unwrap();
+        let Json(status) = get_status(State(state)).await.unwrap();
 
         assert!(!status.enabled);
         assert!(!status.reputation_enabled);
@@ -256,7 +232,7 @@ mod tests {
             page: default_page(),
             limit: default_limit(),
         });
-        let Json(resp) = get_connection_log(State(state), admin(), query).await.unwrap();
+        let Json(resp) = get_connection_log(State(state), query).await.unwrap();
 
         assert!(resp.entries.is_empty());
         assert_eq!(resp.total, 0);
@@ -271,17 +247,17 @@ mod tests {
 
         // Limit above 200 should be clamped
         let query = axum::extract::Query(LogQuery { page: 1, limit: 999 });
-        let Json(resp) = get_connection_log(State(state.clone()), admin(), query).await.unwrap();
+        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
         assert_eq!(resp.limit, 200);
 
         // Limit below 1 should be clamped
         let query = axum::extract::Query(LogQuery { page: 1, limit: 0 });
-        let Json(resp) = get_connection_log(State(state.clone()), admin(), query).await.unwrap();
+        let Json(resp) = get_connection_log(State(state.clone()), query).await.unwrap();
         assert_eq!(resp.limit, 1);
 
         // Page below 1 should be clamped
         let query = axum::extract::Query(LogQuery { page: -5, limit: 50 });
-        let Json(resp) = get_connection_log(State(state), admin(), query).await.unwrap();
+        let Json(resp) = get_connection_log(State(state), query).await.unwrap();
         assert_eq!(resp.page, 1);
     }
 
@@ -292,7 +268,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(list) = list_allowlist(State(state), admin()).await.unwrap();
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
         assert!(list.is_empty());
     }
 
@@ -302,9 +278,9 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let payload = AddIpPayload { ip: "10.0.0.1".to_string(), note: String::new() };
-        add_allowlist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_allowlist(State(state), admin()).await.unwrap();
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].ip, "10.0.0.1");
     }
@@ -315,14 +291,14 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let payload = AddIpPayload { ip: "10.0.0.2".to_string(), note: String::new() };
-        add_allowlist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(result) = remove_allowlist(State(state.clone()), admin(), Path("10.0.0.2".to_string()))
+        let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
             .await
             .unwrap();
         assert_eq!(result["removed"], serde_json::json!(true));
 
-        let Json(list) = list_allowlist(State(state), admin()).await.unwrap();
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
         assert!(list.is_empty());
     }
 
@@ -335,9 +311,9 @@ mod tests {
             ip: "192.168.1.100".to_string(),
             note: "Office gateway".to_string(),
         };
-        add_allowlist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_allowlist(State(state), admin()).await.unwrap();
+        let Json(list) = list_allowlist(State(state)).await.unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].ip, "192.168.1.100");
         assert_eq!(list[0].note, "Office gateway");
@@ -350,7 +326,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(list) = list_blocklist(State(state), admin()).await.unwrap();
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
         assert!(list.is_empty());
     }
 
@@ -360,9 +336,9 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let payload = AddIpPayload { ip: "203.0.113.50".to_string(), note: "Spam source".to_string() };
-        add_blocklist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_blocklist(State(state), admin()).await.unwrap();
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].ip, "203.0.113.50");
         assert_eq!(list[0].reason, "Spam source");
@@ -374,14 +350,14 @@ mod tests {
         let state = make_state(tmp.path()).await;
 
         let payload = AddIpPayload { ip: "203.0.113.51".to_string(), note: String::new() };
-        add_blocklist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(result) = remove_blocklist(State(state.clone()), admin(), Path("203.0.113.51".to_string()))
+        let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
             .await
             .unwrap();
         assert_eq!(result["removed"], serde_json::json!(true));
 
-        let Json(list) = list_blocklist(State(state), admin()).await.unwrap();
+        let Json(list) = list_blocklist(State(state)).await.unwrap();
         assert!(list.is_empty());
     }
 
@@ -394,18 +370,18 @@ mod tests {
 
         // First add to blocklist
         let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: "False positive".to_string() };
-        add_blocklist(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
 
         // Move to allowlist
         let payload = AddIpPayload { ip: "198.51.100.1".to_string(), note: String::new() };
-        move_to_allow(State(state.clone()), admin(), Json(payload)).await.unwrap();
+        move_to_allow(State(state.clone()), Json(payload)).await.unwrap();
 
         // Blocklist should be empty
-        let Json(blocks) = list_blocklist(State(state.clone()), admin()).await.unwrap();
+        let Json(blocks) = list_blocklist(State(state.clone())).await.unwrap();
         assert!(blocks.is_empty());
 
         // Allowlist should contain the moved IP
-        let Json(allows) = list_allowlist(State(state), admin()).await.unwrap();
+        let Json(allows) = list_allowlist(State(state)).await.unwrap();
         assert_eq!(allows.len(), 1);
         assert_eq!(allows[0].ip, "198.51.100.1");
         assert_eq!(allows[0].note, "Moved from blocklist");

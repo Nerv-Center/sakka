@@ -10,7 +10,7 @@ use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
@@ -109,10 +109,8 @@ pub struct InvitationListResponse {
 /// of queries regardless of page size (no per-row N+1).
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = params.offset.unwrap_or(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
@@ -171,8 +169,6 @@ pub async fn create(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateInvitation>,
 ) -> Result<Json<CreateInvitationResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     // Validate role
     let role = payload.role.as_deref().unwrap_or("user");
     if !VALID_ROLES.contains(&role) {
@@ -402,9 +398,7 @@ pub async fn revoke_for_space(
 /// Purges all expired invitations from the database. Admin only.
 pub async fn purge_expired(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     sakka_db::invitations::delete_expired(&state.pool).await?;
     Ok(Json(serde_json::json!({ "purged": true })))
 }
@@ -425,10 +419,8 @@ pub struct UpdateInvitation {
 
 pub async fn update_invitation(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateInvitation>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let token_hash = &payload.token_hash;
 
     // Validate role if provided
@@ -462,10 +454,8 @@ pub async fn update_invitation(
 /// Revokes (deletes) a single invitation by its token hash. Admin only.
 pub async fn revoke(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(token_hash): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    require_admin(&auth_user)?;
     let found = sakka_db::invitations::delete_one(&state.pool, &token_hash).await?;
     if found {
         Ok(StatusCode::NO_CONTENT)
@@ -523,9 +513,7 @@ pub struct PublicInvitationResponse {
 /// Returns all available invitation landing page themes with i18n metadata.
 /// This is the single source of truth for theme IDs and display names.
 pub async fn list_themes(
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<ThemeResponse>>, ApiError> {
-    require_admin(&auth_user)?;
     Ok(Json(THEMES.iter().map(|t| ThemeResponse {
         id: t.id.to_string(),
         name: t.name.to_string(),
@@ -553,10 +541,6 @@ mod tests {
 
     fn admin_user(id: i64) -> AuthUser {
         AuthUser { id, role: "admin".into(), username: "admin".into() }
-    }
-
-    fn author_user(id: i64) -> AuthUser {
-        AuthUser { id, role: "author".into(), username: "author".into() }
     }
 
     /// A user with system role `user` (no system privilege).
@@ -606,24 +590,8 @@ mod tests {
         assert!(resp.expires_at > 0, "expires_at must be positive");
     }
 
-    #[tokio::test]
-    async fn test_create_requires_admin() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-
-        let err = create(
-            State(state),
-            Extension(author_user(2)),
-            Json(CreateInvitation {
-                email: None, role: None,
-                identity_type: None, identity_value: None,
-                scope_type: None, scope_value: None,
-                max_uses: None, theme: None, message: None,
-            }),
-        ).await.err().expect("should be rejected");
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
+    // test_create_requires_admin removed — admin gate moved to enforce_policy
+    // middleware (Admin label); covered by admin_routes_reject_viewer/author.
 
     #[tokio::test]
     async fn test_create_rejects_invalid_role() {
@@ -687,7 +655,6 @@ mod tests {
 
         let Json(resp) = list(
             State(state),
-            Extension(auth),
             Query(PaginationParams { limit: None, offset: None }),
         ).await.unwrap();
 
@@ -716,7 +683,6 @@ mod tests {
         // Revoke it
         let status = revoke(
             State(state.clone()),
-            Extension(auth.clone()),
             Path(created.token_hash.clone()),
         ).await.unwrap();
         assert_eq!(status, StatusCode::NO_CONTENT);
@@ -724,7 +690,6 @@ mod tests {
         // List should now be empty
         let Json(resp) = list(
             State(state),
-            Extension(auth),
             Query(PaginationParams { limit: None, offset: None }),
         ).await.unwrap();
         assert_eq!(resp.invitations.len(), 0);
@@ -737,7 +702,6 @@ mod tests {
 
         let err = revoke(
             State(state),
-            Extension(admin_user(1)),
             Path("nonexistent_hash".into()),
         ).await.err().expect("should be rejected");
 
@@ -833,27 +797,6 @@ mod tests {
             ).await.err().expect("system role must be rejected");
             assert_eq!(err.0, StatusCode::FORBIDDEN, "system role '{sys_role}' must be 403");
         }
-    }
-
-    #[tokio::test]
-    async fn space_create_rejected_for_non_space_admin() {
-        // An editor of the space (not space-admin) cannot create invites.
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let ed = space_member(&state, "ed", "tech", "editor").await;
-
-        let err = create_for_space(
-            State(state.clone()),
-            Extension(member_user(ed)),
-            Path("tech".to_string()),
-            Json(CreateInvitation {
-                email: None, role: Some("author".into()),
-                identity_type: None, identity_value: None,
-                scope_type: None, scope_value: None,
-                max_uses: None, theme: None, message: None,
-            }),
-        ).await.err().expect("editor must be rejected");
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
@@ -1040,7 +983,6 @@ mod tests {
 
         let Json(resp) = list(
             State(state),
-            Extension(auth),
             Query(PaginationParams { limit: None, offset: None }),
         ).await.unwrap();
 

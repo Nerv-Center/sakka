@@ -3,17 +3,16 @@
 //! `GET  /api/admin/baitai/jobs`          — list recent jobs + encoder-online flag.
 //! `POST /api/admin/baitai/jobs/{id}/retry` — reset a terminal `failed` job.
 //!
-//! Both endpoints are instance-admin–gated via `require_admin`.
+//! All endpoints are instance-admin–gated by the `enforce_policy` middleware
+//! (the policy table classifies `/admin/baitai*` routes as `AuthLevel::Admin`).
 
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::response::Json;
-use axum::Extension;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
-use crate::api::{require_admin, ApiError};
+use crate::api::ApiError;
 use crate::serve::AppState;
 
 /// A live baitai worker touches its token on every poll / progress post, so a
@@ -83,10 +82,8 @@ pub struct CancelResponse {
 /// `baitai`-scoped API tokens.
 pub async fn list_jobs(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
     let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
 
@@ -194,7 +191,7 @@ pub async fn list_jobs(
 /// with kind=`"blender"` and a snapshotted `BlenderParams`.
 ///
 /// Validations (enforced before any DB write):
-/// - Caller must be an instance admin (`require_admin`).
+/// - Caller must be an instance admin (enforced by `enforce_policy` middleware).
 /// - `media_filename` must end with `.blend` (allow-list extension check).
 /// - `format` must be `"png"` or `"jpeg"` (exhaustive allow-list; a bad value
 ///   must never reach `params_json` because `next_job` derives the variant URLs
@@ -217,13 +214,9 @@ pub struct RenderResponse {
 
 pub async fn render_job(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(req): Json<RenderRequest>,
 ) -> Result<Json<RenderResponse>, ApiError> {
-    // ── 1. Authz — must be first ──────────────────────────────────────────────
-    require_admin(&auth_user)?;
-
-    // ── 2. Input validation (allow-list; reject before any DB write) ──────────
+    // ── 1. Input validation (allow-list; reject before any DB write) ──────────
     if !req.media_filename.ends_with(".blend") {
         return Err(ApiError::bad_request("media_filename must end with .blend"));
     }
@@ -279,10 +272,8 @@ pub async fn render_job(
 /// failed job with that id exists (guards against double-retry and missing ids).
 pub async fn retry_job(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
-    require_admin(&auth_user)?;
     if sakka_db::baitai_jobs::retry(&state.pool, id).await? {
         Ok(Json(RetryResponse { retried: true }))
     } else {
@@ -303,10 +294,8 @@ pub async fn retry_job(
 /// with that id exists (terminal `done`/`failed`/`canceled` and missing ids).
 pub async fn cancel_job(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
-    require_admin(&auth_user)?;
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
         Ok(Json(CancelResponse { canceled: true }))
     } else {
@@ -758,15 +747,22 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 
-    // ── Regression: require_admin is present in handler source ───────────────
+    // ── Regression: baitai admin endpoints must be admin-only ────────────────
 
+    // Regression: baitai admin endpoints must be admin-only. Enforcement moved to
+    // the enforce_policy middleware; behavioral denial is proven by
+    // admin_routes_reject_viewer/_author. This guards the classification.
     #[test]
     fn baitai_admin_handler_requires_admin() {
-        let src = include_str!("baitai_admin_handler.rs");
-        assert!(
-            src.contains("require_admin"),
-            "baitai_admin_handler.rs must enforce admin role on all handlers"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let routes: Vec<_> = ROUTE_POLICIES
+            .iter()
+            .filter(|p| p.path.starts_with("/admin/baitai"))
+            .collect();
+        assert!(!routes.is_empty(), "no /admin/baitai routes in ROUTE_POLICIES");
+        for p in routes {
+            assert_eq!(p.auth, AuthLevel::Admin, "{} {} must be Admin", p.method, p.path);
+        }
     }
 
     // ── DTO enrichment: params, output_path, error_log ────────────────────────

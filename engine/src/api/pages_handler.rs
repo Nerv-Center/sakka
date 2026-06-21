@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
-use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // ── Page templates ───────────────────────────────────────────────────
 
@@ -70,19 +68,15 @@ async fn validate_slug(pool: &sakka_db::Pool, slug: &str, existing_slug: Option<
 
 pub async fn list(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<sakka_db::pages::PageSummary>>, ApiError> {
-    require_admin(&auth_user)?;
     let pages = sakka_db::pages::list(&state.pool).await.map_err(|e| anyhow::anyhow!(e))?;
     Ok(Json(pages))
 }
 
 pub async fn get_one(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
 ) -> Result<Json<sakka_db::pages::Page>, ApiError> {
-    require_admin(&auth_user)?;
     let page = sakka_db::pages::get_by_slug(&state.pool, &slug)
         .await
         .map_err(|e| anyhow::anyhow!(e))?
@@ -91,9 +85,7 @@ pub async fn get_one(
 }
 
 pub async fn list_templates(
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<&'static [PageTemplate]>, ApiError> {
-    require_admin(&auth_user)?;
     Ok(Json(TEMPLATES))
 }
 
@@ -123,11 +115,8 @@ pub struct CreatePageResponse {
 
 pub async fn create(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<CreatePageRequest>,
 ) -> Result<Json<CreatePageResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     let slug = body.slug.trim().trim_matches('/').to_lowercase();
     validate_slug(&state.pool, &slug, None).await?;
 
@@ -161,12 +150,9 @@ pub async fn create(
 
 pub async fn update(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
     Json(body): Json<UpdatePageRequest>,
 ) -> Result<Json<sakka_db::pages::Page>, ApiError> {
-    require_admin(&auth_user)?;
-
     if body.mode != "block" && body.mode != "code" {
         return Err(ApiError::bad_request("mode must be 'block' or 'code'"));
     }
@@ -212,11 +198,8 @@ pub async fn update(
 
 pub async fn delete(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(slug): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
-
     let deleted = sakka_db::pages::delete(&state.pool, &slug)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;

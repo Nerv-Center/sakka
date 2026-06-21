@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use sakka_content::compiler::typst_compiler::parse_exports;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_slug, ApiError};
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct LibModule {
@@ -98,7 +98,6 @@ pub async fn update(
     Path(name): Path<String>,
     Json(payload): Json<UpdateLibPayload>,
 ) -> Result<Json<LibModuleContent>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     let lib_dir = state.project_dir.join("lib");
@@ -141,7 +140,6 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));

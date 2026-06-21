@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::{require_admin, require_space_write, ApiError};
+use super::{require_space_write, ApiError};
 
 #[derive(Debug, Serialize)]
 pub struct PermissionEntry {
@@ -87,10 +87,8 @@ pub async fn delete(
 /// List all space permissions for a user.
 pub async fn list_for_user(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(user_id): Path<i64>,
 ) -> Result<Json<Vec<PermissionEntry>>, ApiError> {
-    require_admin(&auth_user)?;
     let rows = sakka_db::permissions::list_for_user(&state.pool, user_id).await?;
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
@@ -179,10 +177,6 @@ mod tests {
 
     fn make_auth_user(id: i64) -> AuthUser {
         AuthUser { id, username: "testuser".to_string(), role: "admin".to_string() }
-    }
-
-    fn make_non_admin(id: i64) -> AuthUser {
-        AuthUser { id, username: "regular".to_string(), role: "author".to_string() }
     }
 
     async fn create_user(state: &AppState, username: &str, role: sakka_db::users::Role) -> i64 {
@@ -375,7 +369,7 @@ mod tests {
     async fn test_list_for_user_shows_all_spaces() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
+        let _admin_id = create_user(&state, "admin", sakka_db::users::Role::Admin).await;
         let target_id = create_user(&state, "eve", sakka_db::users::Role::User).await;
 
         let _ = set(
@@ -396,7 +390,6 @@ mod tests {
 
         let list = list_for_user(
             State(state),
-            Extension(make_auth_user(admin_id)),
             Path(target_id),
         )
         .await
@@ -411,29 +404,13 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // 7. Non-admin rejected on list_for_user (handler-level require_admin)
+    // list_for_space / set / delete / list_for_user no longer carry
+    // handler-level gates — the enforce_policy middleware enforces
+    // SpaceAdmin (space routes) and Admin (GET /admin/users/{id}/permissions).
+    // Behavioral rejection lives in the auth_enforcement suite
+    // (space_routes_reject_non_member, admin_routes_reject_viewer/_author)
+    // and the rbac_http_test integration suite.
     // ---------------------------------------------------------------
-    // Note: list_for_space / set / delete no longer carry handler-level
-    // gates — the enforce_policy middleware enforces SpaceAdmin for those
-    // routes. The per-space rejection tests live in the rbac_http_test
-    // integration suite (space_routes_reject_non_member etc.). Only
-    // list_for_user retains a handler-level require_admin call.
-    #[tokio::test]
-    async fn test_non_admin_rejected_list_for_user() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let uid = create_user(&state, "regular", sakka_db::users::Role::User).await;
-
-        let err = list_for_user(
-            State(state),
-            Extension(make_non_admin(uid)),
-            Path(uid),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
 
     // ---------------------------------------------------------------
     // 11–14. Space-admin delegation (M5): a per-space `space-admin` may
@@ -489,18 +466,19 @@ mod tests {
     // scenarios are exercised in the rbac_http_test integration suite.
 
     #[tokio::test]
-    async fn space_admin_cannot_use_cross_space_list_for_user() {
+    async fn list_for_user_returns_all_space_permissions() {
+        // gate-level enforcement moved to enforce_policy middleware
+        // (Admin); direct-call rejection is covered by admin_routes_reject_viewer/author.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        // list_for_user spans all spaces → system-admin only, even for a space-admin.
         let sa = space_member(&state, "sa", "tech", "space-admin").await;
 
-        let err = list_for_user(
+        let list = list_for_user(
             State(state),
-            Extension(member_auth(sa)),
             Path(sa),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
+        ).await.unwrap();
+        // sa has one permission entry in 'tech'.
+        assert_eq!(list.0.len(), 1);
     }
 
     // ---------------------------------------------------------------
@@ -607,20 +585,4 @@ mod tests {
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test]
-    async fn invite_member_non_space_admin_rejected() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        // an editor is a writer but NOT a space-admin → cannot invite
-        let editor = space_member(&state, "ed", "tech", "editor").await;
-        create_user(&state, "newbie", sakka_db::users::Role::User).await;
-
-        let err = invite_member(
-            State(state),
-            Extension(member_auth(editor)),
-            Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "newbie".into(), role: "reader".into() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
 }

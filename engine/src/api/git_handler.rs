@@ -13,7 +13,7 @@ use sakka_git as git;
 use sakka_git::AuthMethod;
 use crate::serve::AppState;
 
-use super::{require_admin, require_owner_or_editor, require_space_write, validate_slug, ApiError};
+use super::{require_owner_or_editor, require_space_write, validate_slug, ApiError};
 
 // --- Response types ---
 
@@ -304,7 +304,6 @@ pub async fn trigger_sync(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<SyncResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
     let git_config = &config.git;
 
@@ -338,9 +337,7 @@ pub async fn trigger_sync(
 
 pub async fn get_config(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let config = SiteConfig::load(&state.project_dir)?;
 
     Ok(Json(GitConfigResponse {
@@ -357,7 +354,6 @@ pub async fn update_config(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateGitConfig>,
 ) -> Result<Json<GitConfigResponse>, ApiError> {
-    require_admin(&auth_user)?;
     let mut config = SiteConfig::load(&state.project_dir)?;
 
     if let Some(enabled) = payload.enabled {

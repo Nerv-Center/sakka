@@ -1362,49 +1362,54 @@ mod tests {
         );
     }
 
-    // Regression: fix(engine) RBAC — firewall endpoints must be admin-only
+    // Regression: firewall endpoints must be admin-only. Enforcement moved from
+    // in-handler require_admin to the enforce_policy middleware (the calls were
+    // removed once the table became the runtime gate). Behavioral denial is proven
+    // by admin_routes_reject_viewer/_author; this guards the classification.
     #[test]
     fn regression_firewall_handlers_require_admin() {
-        let src = include_str!("firewall_handler.rs");
-        assert!(
-            src.contains("require_admin"),
-            "firewall_handler.rs must enforce admin role on all handlers"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let routes: Vec<_> = ROUTE_POLICIES
+            .iter()
+            .filter(|p| p.path.starts_with("/admin/firewall"))
+            .collect();
+        assert!(!routes.is_empty(), "no /admin/firewall routes in ROUTE_POLICIES");
+        for p in routes {
+            assert_eq!(p.auth, AuthLevel::Admin, "{} {} must be Admin", p.method, p.path);
+        }
     }
 
-    // Regression: fix(engine) RBAC — stats endpoint must be admin-only
+    // Regression: stats endpoint must be admin-only (now via the policy table).
     #[test]
     fn regression_stats_handler_requires_admin() {
-        let src = include_str!("stats.rs");
-        assert!(
-            src.contains("require_admin"),
-            "stats.rs get_stats must enforce admin role"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let p = ROUTE_POLICIES
+            .iter()
+            .find(|p| p.path == "/admin/stats" && p.method == axum::http::Method::GET)
+            .expect("GET /admin/stats must be in ROUTE_POLICIES");
+        assert_eq!(p.auth, AuthLevel::Admin, "GET /admin/stats must be Admin");
     }
 
-    // Regression: fix(engine) RBAC — trash list must require a role check
+    // Regression: trash list must be admin-only (now via the policy table).
     #[test]
     fn regression_trash_list_requires_role_check() {
-        let src = include_str!("trash.rs");
-        let list_fn = src.find("pub async fn list").expect("list handler must exist");
-        let next = src[list_fn + 1..].find("pub async fn").map_or(src.len(), |p| p + list_fn + 1);
-        let body = &src[list_fn..next];
-        assert!(
-            body.contains("require_admin"),
-            "trash.rs list handler must enforce a role check"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let p = ROUTE_POLICIES
+            .iter()
+            .find(|p| p.path == "/trash" && p.method == axum::http::Method::GET)
+            .expect("GET /trash must be in ROUTE_POLICIES");
+        assert_eq!(p.auth, AuthLevel::Admin, "GET /trash must be Admin");
     }
 
-    // Regression: fix(engine) RBAC — git config read must be admin-only
+    // Regression: git config read must be admin-only (now via the policy table).
     #[test]
     fn regression_git_config_read_requires_admin() {
-        let src = include_str!("git_handler.rs");
-        let gc = src.find("pub async fn get_config").expect("get_config must exist");
-        let next = src[gc + 1..].find("pub async fn").map_or(src.len(), |p| p + gc + 1);
-        assert!(
-            src[gc..next].contains("require_admin"),
-            "git_handler.rs get_config must enforce admin role"
-        );
+        use crate::api::policy::{AuthLevel, ROUTE_POLICIES};
+        let p = ROUTE_POLICIES
+            .iter()
+            .find(|p| p.path == "/git/config" && p.method == axum::http::Method::GET)
+            .expect("GET /git/config must be in ROUTE_POLICIES");
+        assert_eq!(p.auth, AuthLevel::Admin, "GET /git/config must be Admin");
     }
 
     // Regression: fix(engine) RBAC — post create must reject viewers

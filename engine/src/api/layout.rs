@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::{Extension, Json};
+use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use crate::layout_cascade::{resolve_layout, EffectiveLayout, LayoutSources};
 use crate::serve::AppState;
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 /// `GET /api/layout` response: the effective values (for the default theme),
 /// where each came from, and what each field becomes on reset (the
@@ -61,10 +60,8 @@ pub struct LayoutPatch {
 
 pub async fn update_layout(
     State(state): State<Arc<AppState>>,
-    Extension(user): Extension<AuthUser>,
     Json(body): Json<LayoutPatch>,
 ) -> Result<Json<LayoutState>, ApiError> {
-    require_admin(&user)?;
     use sakka_db::settings as s;
 
     if let Some(v) = body.max_width {
@@ -133,18 +130,6 @@ mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
-    fn admin_user(id: i64) -> AuthUser {
-        AuthUser { id, username: "admin".into(), role: "admin".into() }
-    }
-
-    async fn admin_id(state: &Arc<AppState>) -> i64 {
-        sakka_db::users::create(
-            &state.pool, "admin",
-            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::Admin,
-        ).await.unwrap()
-    }
-
     fn empty_patch() -> LayoutPatch {
         LayoutPatch {
             max_width: None, sticky_nav: None, grid_min_width: None, post_width: None,
@@ -181,10 +166,9 @@ mod tests {
     async fn partial_put_overrides_only_sent_fields() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = admin_id(&state).await;
 
         let Json(st) = update_layout(
-            State(state.clone()), Extension(admin_user(uid)),
+            State(state.clone()),
             Json(LayoutPatch { max_width: Some(72), ..empty_patch() }),
         ).await.unwrap();
         assert_eq!(st.values.max_width, 72);
@@ -196,15 +180,14 @@ mod tests {
     async fn reset_returns_field_to_inheritance() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = admin_id(&state).await;
 
         let _ = update_layout(
-            State(state.clone()), Extension(admin_user(uid)),
+            State(state.clone()),
             Json(LayoutPatch { max_width: Some(72), sticky_nav: Some(true), ..empty_patch() }),
         ).await.unwrap();
 
         let Json(st) = update_layout(
-            State(state.clone()), Extension(admin_user(uid)),
+            State(state.clone()),
             Json(LayoutPatch { reset: vec!["max_width".into()], ..empty_patch() }),
         ).await.unwrap();
         assert_eq!(st.values.max_width, 48, "back to inherited");
@@ -216,22 +199,21 @@ mod tests {
     async fn put_rejects_out_of_range_and_unknown_reset() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
-        let uid = admin_id(&state).await;
 
         let err = update_layout(
-            State(state.clone()), Extension(admin_user(uid)),
+            State(state.clone()),
             Json(LayoutPatch { max_width: Some(20), ..empty_patch() }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
         let err = update_layout(
-            State(state.clone()), Extension(admin_user(uid)),
+            State(state.clone()),
             Json(LayoutPatch { grid_min_width: Some(5), ..empty_patch() }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 
         let err = update_layout(
-            State(state), Extension(admin_user(uid)),
+            State(state),
             Json(LayoutPatch { reset: vec!["bogus".into()], ..empty_patch() }),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);

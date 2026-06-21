@@ -1,17 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::api::auth::AuthUser;
 use sakka_security::crawlers::{self, CrawlerPolicy};
 use crate::serve::AppState;
 
 use sakka_content::config::SiteConfig;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 // ── robots.txt preview ──────────────────────────────────────────────
 
@@ -23,10 +21,7 @@ pub struct RobotsPreviewResponse {
 
 pub async fn robots_preview(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<RobotsPreviewResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     let policy_str = sakka_db::settings::crawler_policy(&state.pool).await;
     let policy = CrawlerPolicy::from_str_lossy(&policy_str);
     let flags = if policy == CrawlerPolicy::Custom {
@@ -72,11 +67,8 @@ pub struct CanaryVerifyResponse {
 
 pub async fn canary_verify(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CanaryVerifyRequest>,
 ) -> Result<Json<CanaryVerifyResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     let extracted = crawlers::extract_canary(&payload.text);
 
     let (found, fingerprint) = match extracted {

@@ -10,7 +10,7 @@ use crate::api::auth::AuthUser;
 use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
-use super::{require_admin, ApiError};
+use super::ApiError;
 
 /// Key prefixes that contain secrets and must never appear in the
 /// unauthenticated `GET /settings` response.
@@ -188,8 +188,6 @@ pub async fn update_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<UpdateSettings>,
 ) -> Result<Json<SettingsResponse>, ApiError> {
-    require_admin(&auth_user)?;
-
     use sakka_db::settings as s;
 
     // --- Mutable site settings → DB ---
@@ -495,10 +493,7 @@ pub struct SettingsExport {
 
 pub async fn export_settings(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<SettingsExport>, ApiError> {
-    require_admin(&auth_user)?;
-
     let all = sakka_db::settings::get_all(&state.pool).await?;
     let now = chrono::Utc::now().to_rfc3339();
 
@@ -525,8 +520,6 @@ pub async fn import_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    require_admin(&auth_user)?;
-
     if payload.version != EXPORT_VERSION {
         return Err(ApiError::bad_request(format!(
             "unsupported export version {} (expected {})",

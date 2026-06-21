@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
-use axum::{Extension, Json};
+use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -20,8 +20,7 @@ use sakka_content::css_slots::{self, scan_placement};
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::sakka_css::{Finding, Severity};
 
-use crate::api::auth::AuthUser;
-use crate::api::{require_admin, ApiError};
+use crate::api::ApiError;
 use crate::serve::AppState;
 
 #[derive(Deserialize)]
@@ -125,9 +124,7 @@ pub struct SlotDto {
 
 /// `GET /api/addon-slots` — the standard slot catalog. Admin (editor surface).
 pub async fn list_slots(
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<SlotDto>>, ApiError> {
-    require_admin(&auth_user)?;
     let slots = css_slots::CATALOG
         .iter()
         .map(|s| SlotDto {
@@ -144,9 +141,7 @@ pub async fn list_slots(
 /// meta). Admin. Drives the add-addon picker and the per-addon param controls.
 pub async fn list_addon_types(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let list: Vec<_> = css_addon::list_installed(&state.project_dir.join("addons"))
         .into_iter()
         .map(|a| {
@@ -211,10 +206,8 @@ fn finding_dto(f: &Finding) -> FindingDto {
 /// security/perf report. Admin.
 pub async fn list_placements(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(q): Query<AddonsCssQuery>,
 ) -> Result<Json<Vec<PlacementDto>>, ApiError> {
-    require_admin(&auth_user)?;
     let placements = sakka_db::addon_placements::list_for_scope(&state.pool, &q.scope)
         .await
         .map_err(|e| ApiError::internal(format!("list placements: {e}")))?;
@@ -278,10 +271,8 @@ pub struct PreviewPlacement {
 /// placements come from the request body rather than the database.
 pub async fn preview_addons(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<PreviewRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let theme = sakka_db::theme_assignments::resolve(&state.pool, &body.scope)
         .await
         .unwrap_or_default();
@@ -323,10 +314,8 @@ pub struct PutPlacement {
 /// `PUT /api/addon-placements` — place / update an addon on a slot. Admin.
 pub async fn put_placement(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<PutPlacement>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     if css_slots::slot(&body.slot_id).is_none() {
         return Err(ApiError::bad_request(format!("unknown slot `{}`", body.slot_id)));
     }
@@ -348,10 +337,8 @@ pub struct RemovePlacement {
 /// placement. Admin.
 pub async fn delete_placement(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(q): Query<RemovePlacement>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     let removed = sakka_db::addon_placements::remove(&state.pool, &q.scope, &q.slot_id, &q.addon_id)
         .await
         .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;

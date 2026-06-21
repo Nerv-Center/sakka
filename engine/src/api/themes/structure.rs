@@ -23,7 +23,7 @@ use axum::{Extension, Json};
 use serde_json::json;
 
 use crate::api::auth::AuthUser;
-use crate::api::{require_admin, validate_slug, ApiError};
+use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::manifest::{ControlKind, ThemeManifest};
 
@@ -88,7 +88,6 @@ pub async fn put_structure(
     Query(q): Query<ScopeQuery>,
     Json(overrides): Json<BTreeMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
