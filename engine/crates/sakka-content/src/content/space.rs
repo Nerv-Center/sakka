@@ -313,7 +313,7 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
                 _ => Ok(()),
             }
         };
-        str_enum("source", &["recent", "picked"])?;
+        str_enum("source", &["recent", "picked", "spaces"])?;
         str_enum("mascot_size", &["sm", "md", "lg", "xl"])?;
         str_enum("mascot_layer", &["behind", "front"])?;
         str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
@@ -774,6 +774,14 @@ columns = 4
         ok.insert("sidebar_bg".to_string(), toml::Value::String("solid".into()));
         let good = vec![Section { section_type: "hero".to_string(), props: ok }];
         assert!(validate_sections(&good).is_ok());
+    }
+
+    #[test]
+    fn validate_sections_accepts_spaces_source() {
+        let mut props = std::collections::HashMap::new();
+        props.insert("source".to_string(), toml::Value::String("spaces".to_string()));
+        let sections = vec![Section { section_type: "hero".to_string(), props }];
+        assert!(validate_sections(&sections).is_ok());
     }
 
 }

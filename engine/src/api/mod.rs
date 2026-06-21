@@ -914,6 +914,10 @@ pub fn router(state: ApiState) -> Router {
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
+    pub fn status(&self) -> StatusCode {
+        self.0
+    }
+
     pub fn not_found(msg: impl std::fmt::Display) -> Self {
         ApiError(StatusCode::NOT_FOUND, msg.to_string())
     }

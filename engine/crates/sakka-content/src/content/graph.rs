@@ -767,6 +767,8 @@ impl ContentGraph {
 /// build a representative content graph without duplicating it.
 #[cfg(test)]
 pub(crate) use tests::build_test_graph;
+#[cfg(test)]
+pub(crate) use tests::build_visibility_test_graph;
 
 #[cfg(test)]
 mod tests {
@@ -942,6 +944,129 @@ mod tests {
 
         // Cross-reference: ep-001 → goku
         graph.add_edge(ep1, goku, EdgeKind::References);
+
+        let mut cg = ContentGraph {
+            graph,
+            site,
+            slug_index: HashMap::new(),
+            space_slug_index: HashMap::new(),
+            structure_by_theme: HashMap::new(),
+        };
+        cg.rebuild_slug_indexes();
+        cg
+    }
+
+    /// A graph for visibility tests: one public blog with a public + a private
+    /// post, one unlisted blog, one private blog (each with a public post). The
+    /// home hero must surface ONLY the public blog and ONLY its public post.
+    pub(crate) fn build_visibility_test_graph() -> ContentGraph {
+        fn space_node(graph: &mut DiGraph<NodeKind, EdgeKind>, slug: &str, vis: &str) -> NodeIndex {
+            graph.add_node(NodeKind::Space(SpaceData {
+                slug: slug.to_string(),
+                config: SpaceConfig {
+                    name: slug.to_string(),
+                    description: Some(format!("{slug} blog")),
+                    theme: None,
+                    space_type: "blog".to_string(),
+                    layout: None,
+                    sections: None,
+                    cover: None,
+                    cover_focal: None,
+                    cover_video: None,
+                    theme_card_default: None,
+                    card_label: None,
+                    accent_color: None,
+                    card_source: None,
+                    card_animation: None,
+                    visibility: vis.to_string(),
+                    default_visibility: None,
+                    default_license: None,
+                    backend_name: None,
+                },
+            }))
+        }
+        fn post_node(graph: &mut DiGraph<NodeKind, EdgeKind>, slug: &str, vis: &str) -> NodeIndex {
+            let mut fm = make_frontmatter(slug, "2026-03-01");
+            fm.visibility = vis.to_string();
+            graph.add_node(NodeKind::Content(ContentData {
+                slug: slug.to_string(),
+                frontmatter: fm,
+                typst_body: String::new(),
+                compiled_html: Some(String::new()),
+            }))
+        }
+        fn cat_node(graph: &mut DiGraph<NodeKind, EdgeKind>, slug: &str) -> NodeIndex {
+            graph.add_node(NodeKind::Category(CategoryData {
+                slug: slug.to_string(),
+                config: CategoryConfig { name: slug.to_string(), description: None, icon: None, color: None },
+            }))
+        }
+
+        let mut graph = DiGraph::new();
+        let config = SiteConfig {
+            title: "Test".to_string(),
+            base_url: "https://example.com".to_string(),
+            description: None,
+            default_theme: None,
+            homepage_theme: None,
+            api_token_hash: None,
+            setup_token_hash: None,
+            instance_host: None,
+            trusted_proxies: Vec::new(),
+            posts_per_page: None,
+            locale: None,
+            date_format: None,
+            headers: Default::default(),
+            git: Default::default(),
+            media: Default::default(),
+            hooks: Default::default(),
+            editor: Default::default(),
+            default_license: None,
+            default_visibility: None,
+            icon: None,
+            oidc: vec![],
+            footer_text: None,
+            admin_bar_style: None,
+            show_license_footer: true,
+            show_license_badge: true,
+            nav_links: vec![],
+            nav_pages: vec![],
+            logo_url: String::new(),
+            logo_position: String::new(),
+            logo_size: String::new(),
+            show_title: true,
+            snippets: vec![],
+            security: Default::default(),
+            monitoring: Default::default(),
+            server: Default::default(),
+        };
+        let site = graph.add_node(NodeKind::Site(SiteData { config }));
+
+        // public blog: one public post (must surface), one private post (must NOT)
+        let pubb = space_node(&mut graph, "openblog", "public");
+        graph.add_edge(site, pubb, EdgeKind::Contains);
+        let cat = cat_node(&mut graph, "main");
+        graph.add_edge(pubb, cat, EdgeKind::Contains);
+        let live = post_node(&mut graph, "live-post", "public");
+        graph.add_edge(cat, live, EdgeKind::Contains);
+        let secret = post_node(&mut graph, "secret-post", "private");
+        graph.add_edge(cat, secret, EdgeKind::Contains);
+
+        // unlisted blog with a public post (blog must NOT surface)
+        let unl = space_node(&mut graph, "unlisted-blog", "unlisted");
+        graph.add_edge(site, unl, EdgeKind::Contains);
+        let ucat = cat_node(&mut graph, "u");
+        graph.add_edge(unl, ucat, EdgeKind::Contains);
+        let up = post_node(&mut graph, "u-post", "public");
+        graph.add_edge(ucat, up, EdgeKind::Contains);
+
+        // private blog with a public post (blog must NOT surface)
+        let prv = space_node(&mut graph, "private-blog", "private");
+        graph.add_edge(site, prv, EdgeKind::Contains);
+        let pcat = cat_node(&mut graph, "p");
+        graph.add_edge(prv, pcat, EdgeKind::Contains);
+        let pp = post_node(&mut graph, "p-post", "public");
+        graph.add_edge(pcat, pp, EdgeKind::Contains);
 
         let mut cg = ContentGraph {
             graph,

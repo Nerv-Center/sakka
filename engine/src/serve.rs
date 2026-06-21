@@ -242,8 +242,9 @@ pub struct AppState {
     /// requests a ticket via POST /api/auth/lsp-ticket, which issues a 60-second
     /// single-use token. The LSP endpoint redeems it and then discards it.
     ///
-    /// Map key: sha256(raw_ticket); value: expiry instant.
-    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    /// Map key: sha256(raw_ticket); value: LspTicket (expiry + the space the
+    /// ticket authorizes — the WS handler scopes tinymist's root to it).
+    pub lsp_tickets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::lsp::LspTicket>>>,
     /// WebAuthn relying-party instance (RP ID + origin derived from `base_url`).
     pub webauthn: Arc<webauthn_rs::prelude::Webauthn>,
     /// In-flight passkey registration ceremonies.
