@@ -241,6 +241,37 @@ pub struct HubSubmit {
     pub outputs: Vec<JobOutput>,
 }
 
+/// One job as the hub's admin plane returns it (`GET {hub}/admin/jobs`). The
+/// JOB-PLANE projection the hub owns — including the raw `params` and per-attempt
+/// `error_log` it stores — but NOT byte-plane derivations like the variant
+/// `output_path` (the proxying client owns the byte plane and layers those on
+/// when mapping to `BaitaiJobView`). Shared by the hub (serializes) and Sakka's
+/// admin proxy (deserializes), so the wire shape can't drift between them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubAdminJob {
+    pub id: i64,
+    pub media_filename: String,
+    pub space: Option<String>,
+    pub backend: String,
+    pub kind: String,
+    pub status: String,
+    pub progress: i64,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub completed_at: Option<i64>,
+    pub claimed_at: Option<i64>,
+    pub params: Option<serde_json::Value>,
+    pub error_log: Option<serde_json::Value>,
+}
+
+/// `GET {hub}/admin/jobs` response: recent jobs + the encoder-online flag.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubAdminJobsResponse {
+    pub jobs: Vec<HubAdminJob>,
+    pub encoder_online: bool,
+}
+
 #[cfg(test)]
 mod control_dto_tests {
     use super::*;

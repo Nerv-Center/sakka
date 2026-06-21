@@ -44,6 +44,31 @@ pub struct CancelResponse {
     pub canceled: bool,
 }
 
+/// Server-derived variant storage path for a job's kind + params, mirroring the
+/// enqueue-time variant scheme. The byte plane stays on Sakka, so this path is
+/// the same whether the queue is in-tree or proxied from the hub. `None` for
+/// kinds whose single path isn't derived here (e.g. blender encodes the frame
+/// in params and is shown without one).
+fn derive_output_path(
+    kind: &str,
+    params: Option<&serde_json::Value>,
+    media_filename: &str,
+) -> Option<String> {
+    match kind {
+        "video" => {
+            let av1 = params
+                .and_then(|p| p.get("av1"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let fmt = if av1 { "av1" } else { "mp4" };
+            Some(sakka_media::convert::video::video_variant_path(media_filename, fmt))
+        }
+        "avif" => Some(sakka_media::convert::image_variant_paths(media_filename).avif),
+        "jxl" => Some(sakka_media::convert::image_variant_paths(media_filename).jxl),
+        _ => None,
+    }
+}
+
 /// `GET /api/admin/baitai/jobs[?limit=N]`
 ///
 /// Returns the most-recent jobs (default 100, capped at 500) and a heuristic
@@ -56,6 +81,18 @@ pub async fn list_jobs(
 ) -> Result<Json<BaitaiJobsResponse>, ApiError> {
     require_admin(&auth_user)?;
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
+
+    // Proxy the standalone hub when configured (hub URL + admin key). Sakka
+    // still owns the byte plane, so it enriches the hub's job-plane rows with
+    // output_path + source_specs before rendering.
+    #[cfg(feature = "serve")]
+    if let (Some(hub_url), Some(admin_key)) =
+        (state.baitai_hub_url.as_deref(), state.baitai_admin_key.as_deref())
+    {
+        return list_jobs_proxied(&state, hub_url, admin_key, limit).await;
+    }
+
+    // In-tree queue (default).
     let rows = sakka_db::baitai_jobs::list_recent(&state.pool, limit).await?;
 
     // Batch-fetch probe_json for video jobs. Collect video filenames, look up
@@ -84,27 +121,7 @@ pub async fn list_jobs(
                 .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
 
             // Derive the variant output path from the job kind and params.
-            let output_path: Option<String> = match r.kind.as_str() {
-                "video" => {
-                    let av1 = params
-                        .as_ref()
-                        .and_then(|p| p.get("av1"))
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
-                    let fmt = if av1 { "av1" } else { "mp4" };
-                    Some(sakka_media::convert::video::video_variant_path(
-                        &r.media_filename,
-                        fmt,
-                    ))
-                }
-                "avif" => Some(
-                    sakka_media::convert::image_variant_paths(&r.media_filename).avif,
-                ),
-                "jxl" => Some(
-                    sakka_media::convert::image_variant_paths(&r.media_filename).jxl,
-                ),
-                _ => None,
-            };
+            let output_path = derive_output_path(&r.kind, params.as_ref(), &r.media_filename);
 
             // Parse the per-attempt error log from its stored JSON string into a
             // structured Value so the frontend gets typed data, not a raw string.
@@ -152,6 +169,76 @@ pub async fn list_jobs(
         jobs,
         encoder_online,
     }))
+}
+
+/// Proxy the hub's admin queue and re-enrich it as Sakka's `BaitaiJobView`.
+///
+/// The hub returns the job-plane fields it owns (incl. parsed params +
+/// error_log) and the encoder-online flag. Sakka layers on the byte-plane
+/// derivations it alone can compute: `output_path` (the variant storage path)
+/// and `source_specs` (video `probe_json` from Sakka's media DB).
+///
+/// NOTE: the hub caps its queue at its 100 most-recent jobs, so in proxy mode a
+/// `limit` above 100 is bounded by that; the default (100) is unaffected.
+#[cfg(feature = "serve")]
+async fn list_jobs_proxied(
+    state: &Arc<AppState>,
+    hub_url: &str,
+    admin_key: &str,
+    limit: i64,
+) -> Result<Json<BaitaiJobsResponse>, ApiError> {
+    let mut hub = crate::api::baitai_client::list_jobs(hub_url, admin_key)
+        .await
+        .map_err(|e| ApiError::internal(format!("baitai-hub list failed: {e}")))?;
+    hub.jobs.truncate(limit.max(0) as usize);
+
+    // source_specs come from Sakka's own media DB (the byte plane stays here).
+    let video_filenames: Vec<String> = hub
+        .jobs
+        .iter()
+        .filter(|j| j.kind == "video")
+        .map(|j| j.media_filename.clone())
+        .collect();
+    let media_map = if video_filenames.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        sakka_db::media::find_many(&state.pool, &video_filenames).await?
+    };
+
+    let jobs = hub
+        .jobs
+        .into_iter()
+        .map(|j| {
+            let output_path = derive_output_path(&j.kind, j.params.as_ref(), &j.media_filename);
+            let source_specs: Option<serde_json::Value> = if j.kind == "video" {
+                media_map
+                    .get(&j.media_filename)
+                    .and_then(|m| m.probe_json.as_deref())
+                    .and_then(|s| serde_json::from_str(s).ok())
+            } else {
+                None
+            };
+            BaitaiJobView {
+                id: j.id,
+                media_filename: j.media_filename,
+                space: j.space,
+                backend: j.backend,
+                kind: j.kind,
+                status: j.status,
+                progress: j.progress,
+                attempts: j.attempts,
+                last_error: j.last_error,
+                created_at: j.created_at,
+                completed_at: j.completed_at,
+                claimed_at: j.claimed_at,
+                params: j.params,
+                output_path,
+                error_log: j.error_log,
+                source_specs,
+            }
+        })
+        .collect();
+    Ok(Json(BaitaiJobsResponse { jobs, encoder_online: hub.encoder_online }))
 }
 
 /// `POST /api/admin/baitai/render`
@@ -269,6 +356,23 @@ pub async fn retry_job(
     Path(id): Path<i64>,
 ) -> Result<Json<RetryResponse>, ApiError> {
     require_admin(&auth_user)?;
+
+    // Proxy to the hub when configured. The hub emits its own state change,
+    // which the SSE relay carries to admins, so we don't emit locally here.
+    #[cfg(feature = "serve")]
+    if let (Some(hub_url), Some(admin_key)) =
+        (state.baitai_hub_url.as_deref(), state.baitai_admin_key.as_deref())
+    {
+        let retried = crate::api::baitai_client::retry(hub_url, admin_key, id)
+            .await
+            .map_err(|e| ApiError::internal(format!("baitai-hub retry failed: {e}")))?;
+        return if retried {
+            Ok(Json(RetryResponse { retried: true }))
+        } else {
+            Err(ApiError::not_found(format!("no failed baitai job with id {id}")))
+        };
+    }
+
     if sakka_db::baitai_jobs::retry(&state.pool, id).await? {
         emit(&state, id, "pending", 0);
         Ok(Json(RetryResponse { retried: true }))
@@ -294,6 +398,23 @@ pub async fn cancel_job(
     Path(id): Path<i64>,
 ) -> Result<Json<CancelResponse>, ApiError> {
     require_admin(&auth_user)?;
+
+    // Proxy to the hub when configured. The hub emits its own state change,
+    // which the SSE relay carries to admins, so we don't emit locally here.
+    #[cfg(feature = "serve")]
+    if let (Some(hub_url), Some(admin_key)) =
+        (state.baitai_hub_url.as_deref(), state.baitai_admin_key.as_deref())
+    {
+        let canceled = crate::api::baitai_client::cancel(hub_url, admin_key, id)
+            .await
+            .map_err(|e| ApiError::internal(format!("baitai-hub cancel failed: {e}")))?;
+        return if canceled {
+            Ok(Json(CancelResponse { canceled: true }))
+        } else {
+            Err(ApiError::not_found("no pending/processing baitai job with that id"))
+        };
+    }
+
     if sakka_db::baitai_jobs::cancel(&state.pool, id).await? {
         emit(&state, id, "canceled", 0);
         Ok(Json(CancelResponse { canceled: true }))
@@ -1330,4 +1451,122 @@ mod tests {
         assert!(job["source_specs"].is_null(), "non-video job must always have null source_specs");
     }
 
+}
+
+/// The admin queue, proxied from a standalone hub. With a hub configured,
+/// `list_jobs`/`cancel_job` act on the HUB's queue (not Sakka's in-tree DB),
+/// and Sakka re-enriches the hub's rows with its byte-plane derivations.
+#[cfg(all(test, feature = "serve"))]
+mod hub_proxy_tests {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tempfile::TempDir;
+    use tower::ServiceExt;
+
+    /// Spawn a real hub with submit + admin keys on an ephemeral port.
+    async fn spawn_hub() -> (String, baitai_hub::db::Pool, String, String) {
+        let pool = baitai_hub::db::init_in_memory().await.unwrap();
+        let st = baitai_hub::HubState::new(pool.clone());
+        let submit = "sub".to_string();
+        baitai_hub::db::keys::create(&pool, &baitai_hub::auth::sha256_hex(&submit), "submit", "s")
+            .await
+            .unwrap();
+        let admin = "adm".to_string();
+        baitai_hub::db::keys::create(&pool, &baitai_hub::auth::sha256_hex(&admin), "admin", "s")
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, baitai_hub::router(st)).await.unwrap();
+        });
+        (format!("http://{addr}"), pool, submit, admin)
+    }
+
+    async fn admin_session(pool: &sakka_db::Pool) -> String {
+        let hash = crate::api::auth::hash_password("pw-123456").unwrap();
+        let id = sakka_db::users::create(pool, "proxy-admin", &hash, sakka_db::users::Role::Admin)
+            .await
+            .unwrap();
+        let token = sakka_auth::generate_token();
+        sakka_db::sessions::create(pool, &token, id, 604_800).await.unwrap();
+        token
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn admin_queue_is_proxied_from_the_hub() {
+        let (hub_url, hub_pool, submit_key, admin_key) = spawn_hub().await;
+
+        // Submit a job straight to the hub (with absolute caps, as Sakka would).
+        let spec = baitai_types::HubSubmit {
+            kind: baitai_types::JobKind::Avif,
+            media_filename: "blog/cat.png".into(),
+            space: Some("blog".into()),
+            backend: "local".into(),
+            quality: 80,
+            params: None,
+            download_url: "https://sakka.example/api/media-cap/READ".into(),
+            outputs: vec![baitai_types::JobOutput {
+                format: "avif".into(),
+                url: "https://sakka.example/api/media-cap/WRITE".into(),
+            }],
+        };
+        let job_id = crate::api::baitai_client::submit(&hub_url, &submit_key, spec).await.unwrap();
+
+        // A Sakka AppState configured to PROXY the hub.
+        let tmp = TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
+        let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        st.api_token_hash = Some(token_hash);
+        st.baitai_hub_url = Some(hub_url.clone());
+        st.baitai_admin_key = Some(admin_key.clone());
+        let state = std::sync::Arc::new(st);
+        let session = admin_session(&pool).await;
+
+        // GET /admin/baitai/jobs proxies the hub's queue, enriched Sakka-side.
+        let resp = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/admin/baitai/jobs")
+                    .header("cookie", format!("sakka_session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let jobs = val["jobs"].as_array().expect("jobs array");
+        assert_eq!(jobs.len(), 1, "the hub's job must be proxied");
+        assert_eq!(jobs[0]["media_filename"], "blog/cat.png");
+        // Sakka layered on the byte-plane output_path the hub never derives.
+        assert!(
+            jobs[0]["output_path"].as_str().unwrap().ends_with(".avif"),
+            "Sakka must enrich the proxied row with the variant output_path"
+        );
+        // The job is NOT in Sakka's in-tree queue — it lives on the hub.
+        assert!(
+            sakka_db::baitai_jobs::list_recent(&pool, 10).await.unwrap().is_empty(),
+            "proxy mode must not touch Sakka's in-tree queue"
+        );
+
+        // Cancel proxies to the hub: the HUB's row becomes canceled.
+        let resp = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/baitai/jobs/{job_id}/cancel"))
+                    .header("cookie", format!("sakka_session={session}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let row = baitai_hub::db::jobs::get(&hub_pool, job_id).await.unwrap().unwrap();
+        assert_eq!(row.status, "canceled", "cancel must act on the hub's row");
+    }
 }

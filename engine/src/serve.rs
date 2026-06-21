@@ -195,6 +195,11 @@ pub struct AppState {
     /// default) → the in-tree queue + relative caps (current behavior, unchanged).
     pub baitai_hub_url: Option<String>,
     pub baitai_submit_key: Option<String>,
+    /// An `admin`-role hub key (env `BAITAI_ADMIN_KEY`). When set together with
+    /// `baitai_hub_url`, Sakka's admin queue endpoints proxy the hub (list /
+    /// retry / cancel / live events) instead of reading the in-tree queue. Held
+    /// server-side only — the hub is never exposed to the browser.
+    pub baitai_admin_key: Option<String>,
     /// Sakka's externally-reachable base URL (from `config.base_url`), used to
     /// mint absolute media-cap URLs when submitting to a remote hub.
     pub public_base_url: String,
@@ -355,6 +360,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         default_backend: "local".to_string(),
         baitai_hub_url: None,
         baitai_submit_key: None,
+        baitai_admin_key: None,
         public_base_url: "http://localhost".to_string(),
         auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
         login_backoff: Arc::new(LoginBackoff::new(
@@ -844,6 +850,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             // Opt-in: when both are set, baitai jobs go to the standalone hub.
             baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
             baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
+            baitai_admin_key: std::env::var("BAITAI_ADMIN_KEY").ok().filter(|s| !s.is_empty()),
             public_base_url: config.base_url.clone(),
             auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
             login_backoff: Arc::new(LoginBackoff::new(

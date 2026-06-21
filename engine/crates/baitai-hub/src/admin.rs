@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use baitai_types::{HubAdminJob, HubAdminJobsResponse};
 use serde::Serialize;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt as _};
@@ -19,39 +20,6 @@ use crate::{HubError, HubState};
 /// intervals with slack); mirrors the in-tree signal. Not exact liveness.
 const ENCODER_ONLINE_WINDOW_SECS: i64 = 120;
 
-/// One job as the admin queue sees it. The hub returns the JOB-PLANE columns it
-/// owns — including the raw `params` and per-attempt `error_log` it stores — but
-/// NOT byte-plane derivations like the variant `output_path` (the proxying
-/// client owns the byte plane and layers those on). A flat projection of
-/// `JobRow`, not the fully-enriched `BaitaiJobView`.
-#[derive(Debug, Serialize)]
-struct AdminJob {
-    id: i64,
-    media_filename: String,
-    space: Option<String>,
-    backend: String,
-    kind: String,
-    status: String,
-    progress: i64,
-    attempts: i64,
-    last_error: Option<String>,
-    created_at: i64,
-    completed_at: Option<i64>,
-    claimed_at: Option<i64>,
-    /// Parsed `params_json` (kind-specific shape; rendered generically). `None`
-    /// for image kinds or when absent/unparseable.
-    params: Option<serde_json::Value>,
-    /// Parsed per-attempt failure log (a JSON array). `None` until a failure.
-    error_log: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Serialize)]
-struct AdminJobsResponse {
-    jobs: Vec<AdminJob>,
-    /// Whether a worker has polled this hub within the liveness window.
-    encoder_online: bool,
-}
-
 #[derive(Serialize)]
 struct RetryResponse {
     retried: bool,
@@ -63,12 +31,14 @@ struct CancelResponse {
 }
 
 /// `GET /admin/jobs` — the most-recent jobs (capped at 100) plus the
-/// encoder-online flag.
-async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<AdminJobsResponse>, HubError> {
+/// encoder-online flag. Returns the shared `HubAdminJob` projection (the
+/// job-plane fields the hub owns); a proxying client layers byte-plane
+/// derivations on top.
+async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<HubAdminJobsResponse>, HubError> {
     let rows = crate::db::jobs::list_recent(&state.pool, 100).await?;
     let jobs = rows
         .into_iter()
-        .map(|r| AdminJob {
+        .map(|r| HubAdminJob {
             id: r.id,
             media_filename: r.media_filename,
             space: r.space,
@@ -89,7 +59,7 @@ async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<AdminJobsR
     let encoder_online = crate::db::keys::latest_worker_used_at(&state.pool)
         .await?
         .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);
-    Ok(Json(AdminJobsResponse { jobs, encoder_online }))
+    Ok(Json(HubAdminJobsResponse { jobs, encoder_online }))
 }
 
 /// `POST /admin/jobs/{id}/retry` — reset a terminally-`failed` job to `pending`.
