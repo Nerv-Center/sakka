@@ -146,6 +146,7 @@ pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
 pub mod user_profile_handler;
+mod policy;
 mod schema_export;
 
 type ApiState = Arc<AppState>;
