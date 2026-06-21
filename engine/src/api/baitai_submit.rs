@@ -108,6 +108,14 @@ pub async fn submit(
     params_json: Option<&str>,
     created_by: Option<i64>,
 ) -> anyhow::Result<i64> {
+    // Defense-in-depth: this is the single chokepoint where a job's signed caps
+    // are minted, so refuse any path that could escape the backend here — even
+    // if a caller forgot to validate. Callers should validate first for a proper
+    // 4xx; this is the backstop.
+    if crate::api::baitai_handler::is_unsafe_media_filename(media_filename) {
+        anyhow::bail!("invalid media filename");
+    }
+
     // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
     // worker can reach Sakka's media-cap endpoint across hosts) and submit the
     // job to the hub over HTTP. Unset (the default) → the in-tree path below,

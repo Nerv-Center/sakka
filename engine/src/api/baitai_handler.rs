@@ -225,13 +225,20 @@ async fn next_job(
 /// or a variant-path builder — even with no upstream Sakka sanitizer in front
 /// (the standalone case, where remote backends lack the local `is_variant_path`
 /// guard).
-fn reject_unsafe_media_filename(name: &str) -> Result<(), ApiError> {
-    let bad = name.is_empty()
+/// True if `name` could escape its backend (empty, absolute, backslash, null, or
+/// an empty/`.`/`..` path component). The single source of truth for media-path
+/// safety; reused by every enqueue path (worker plane, control plane, the cap
+/// mint chokepoint) so the check can't drift.
+pub(crate) fn is_unsafe_media_filename(name: &str) -> bool {
+    name.is_empty()
         || name.starts_with('/')
         || name.contains('\\')
         || name.contains('\0')
-        || name.split('/').any(|c| c.is_empty() || c == "." || c == "..");
-    if bad {
+        || name.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+}
+
+fn reject_unsafe_media_filename(name: &str) -> Result<(), ApiError> {
+    if is_unsafe_media_filename(name) {
         return Err(ApiError::bad_request("invalid media filename"));
     }
     Ok(())

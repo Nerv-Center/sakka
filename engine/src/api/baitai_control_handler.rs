@@ -85,6 +85,17 @@ async fn submit(
     if req.media_filename.is_empty() {
         return Err(ApiError::bad_request("media_filename is required"));
     }
+    // Path safety + existence. A submit key authorizes encoding EXISTING media —
+    // not reading an arbitrary backend path. Without these checks a key holder
+    // could mint a read cap for any path (the cap byte plane has no per-file
+    // authz and bypasses the `is_private` gate), so refuse unsafe paths (400) and
+    // require the file to exist (404), mirroring the admin render path.
+    if crate::api::baitai_handler::is_unsafe_media_filename(&req.media_filename) {
+        return Err(ApiError::bad_request("invalid media filename"));
+    }
+    sakka_db::media::find(&state.pool, &req.media_filename)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such media file"))?;
     let backend = req.backend.as_deref().unwrap_or(&state.default_backend);
     if state.backend(backend).is_none() {
         return Err(ApiError::bad_request("unknown backend"));
@@ -154,6 +165,23 @@ mod tests {
         (state, raw.to_string())
     }
 
+    /// Seed a media DB row so submit's existence check passes.
+    async fn seed_media(pool: &sakka_db::Pool, filename: &str) {
+        sakka_db::media::upsert(pool, &sakka_db::media::MediaRow {
+            filename: filename.to_string(),
+            content_type: "image/png".into(),
+            size: 10,
+            sha256: "abc123".into(),
+            uploaded_at: 1_000_000,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn submit_requires_a_submit_key() {
         let tmp = TempDir::new().unwrap();
@@ -204,9 +232,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn submit_rejects_missing_media() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        // No seed → the referenced media does not exist.
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"ghost/missing.png","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "submit for absent media must be 404");
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_unsafe_filename() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        let res = crate::api::router(state)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"../../etc/passwd","space":null,"backend":null,"params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "a traversal filename must be 400");
+    }
+
+    #[tokio::test]
     async fn submit_enqueues_and_returns_job_id() {
         let tmp = TempDir::new().unwrap();
         let (state, raw) = state_with_submit_key(tmp.path()).await;
+        seed_media(&state.pool, "blog/cat.png").await;
         let res = crate::api::router(state.clone())
             .oneshot(
                 Request::builder()
