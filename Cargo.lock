@@ -427,6 +427,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "baitai-hub"
+version = "1.0.0-rc.11"
+dependencies = [
+ "anyhow",
+ "axum",
+ "baitai-types",
+ "chrono",
+ "clap",
+ "http-body-util",
+ "rand 0.9.4",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "tokio",
+ "tokio-stream",
+ "tower",
+]
+
+[[package]]
 name = "baitai-types"
 version = "1.0.0-rc.11"
 dependencies = [

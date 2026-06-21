@@ -1,6 +1,7 @@
 //! Hub API-key auth: a bearer token is hashed and matched against the hub's own
 //! `baitai_api_keys`, requiring a specific role per plane. The authenticated
-//! key id is injected as `KeyId`.
+//! key id is injected as `KeyId`. The worker plane additionally enforces a
+//! per-key rate limit after authenticating.
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use axum::http::{Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use crate::HubState;
+use crate::{HubState, RETRY_AFTER_SECS};
 
 /// The authenticated key's id, injected by the auth middleware.
 #[derive(Clone, Copy)]
@@ -41,10 +42,28 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
+/// `429 Too Many Requests` with a `Retry-After` header and a JSON body. The
+/// header is the ergonomic half of the rate limit: a client reads it and backs
+/// off the right amount instead of hammering a closed door.
+fn too_many_requests(retry_after_secs: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(axum::http::header::RETRY_AFTER, retry_after_secs.to_string())],
+        serde_json::json!({
+            "error": "baitai API rate limit exceeded for this key",
+            "retry_after_secs": retry_after_secs,
+        })
+        .to_string(),
+    )
+        .into_response()
+}
+
 /// Authenticate the bearer against the hub's keys, requiring `role`. On success
-/// touches `last_used_at` and injects `KeyId`.
+/// touches `last_used_at`, injects `KeyId`, and (when `rate_limited`) enforces
+/// the worker-plane per-key budget before running the rest of the stack.
 async fn auth_role(
     role: &'static str,
+    rate_limited: bool,
     state: Arc<HubState>,
     mut req: Request<axum::body::Body>,
     next: Next,
@@ -55,8 +74,13 @@ async fn auth_role(
     let hash = sha256_hex(&token);
     match crate::db::keys::find_by_hash(&state.pool, &hash).await {
         Ok(Some(k)) if k.role == role => {
-            let pool = state.pool.clone();
             let id = k.id;
+            // Worker plane: enforce the per-key rate limit in one place so every
+            // worker route is covered. Over budget → 429 + Retry-After.
+            if rate_limited && !state.limiter.check(id) {
+                return too_many_requests(RETRY_AFTER_SECS);
+            }
+            let pool = state.pool.clone();
             tokio::spawn(async move {
                 let _ = crate::db::keys::touch_last_used(&pool, id).await;
             });
@@ -69,15 +93,16 @@ async fn auth_role(
 
 /// Require a `submit`-role key (control plane).
 pub async fn submit_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
-    auth_role("submit", s, req, next).await
+    auth_role("submit", false, s, req, next).await
 }
 
-/// Require a `worker`-role key (worker plane).
+/// Require a `worker`-role key (worker plane), then enforce the per-key rate
+/// limit so every worker route (claim, progress, complete, fail) is covered.
 pub async fn worker_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
-    auth_role("worker", s, req, next).await
+    auth_role("worker", true, s, req, next).await
 }
 
 /// Require an `admin`-role key (admin plane).
 pub async fn admin_auth(State(s): State<Arc<HubState>>, req: Request<axum::body::Body>, next: Next) -> Response {
-    auth_role("admin", s, req, next).await
+    auth_role("admin", false, s, req, next).await
 }

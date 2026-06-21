@@ -1,0 +1,313 @@
+//! The hub's admin plane: an `admin`-role key lists the queue, retries/cancels
+//! jobs, and subscribes to a live SSE stream of job-state changes.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Serialize;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt as _};
+
+use crate::auth::admin_auth;
+use crate::{HubError, HubState};
+
+/// One job as the admin queue sees it. The hub returns the raw queue columns
+/// (it never derives variant paths — it doesn't own the byte plane), so this is
+/// a flat projection of `JobRow` rather than the enriched `BaitaiJobView`.
+#[derive(Debug, Serialize)]
+struct AdminJob {
+    id: i64,
+    media_filename: String,
+    space: Option<String>,
+    backend: String,
+    kind: String,
+    status: String,
+    progress: i64,
+    attempts: i64,
+    last_error: Option<String>,
+    created_at: i64,
+    completed_at: Option<i64>,
+    claimed_at: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+struct AdminJobsResponse {
+    jobs: Vec<AdminJob>,
+}
+
+#[derive(Serialize)]
+struct RetryResponse {
+    retried: bool,
+}
+
+#[derive(Serialize)]
+struct CancelResponse {
+    canceled: bool,
+}
+
+/// `GET /admin/jobs` — the most-recent jobs (capped at 100).
+async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<AdminJobsResponse>, HubError> {
+    let rows = crate::db::jobs::list_recent(&state.pool, 100).await?;
+    let jobs = rows
+        .into_iter()
+        .map(|r| AdminJob {
+            id: r.id,
+            media_filename: r.media_filename,
+            space: r.space,
+            backend: r.backend,
+            kind: r.kind,
+            status: r.status,
+            progress: r.progress,
+            attempts: r.attempts,
+            last_error: r.last_error,
+            created_at: r.created_at,
+            completed_at: r.completed_at,
+            claimed_at: r.claimed_at,
+        })
+        .collect();
+    Ok(Json(AdminJobsResponse { jobs }))
+}
+
+/// `POST /admin/jobs/{id}/retry` — reset a terminally-`failed` job to `pending`.
+async fn retry_job(
+    State(state): State<Arc<HubState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<RetryResponse>, HubError> {
+    let retried = crate::db::jobs::retry(&state.pool, id).await?;
+    if retried {
+        state.emit(id, "pending", 0);
+    }
+    Ok(Json(RetryResponse { retried }))
+}
+
+/// `POST /admin/jobs/{id}/cancel` — soft-cancel a pending/processing job.
+async fn cancel_job(
+    State(state): State<Arc<HubState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<CancelResponse>, HubError> {
+    let canceled = crate::db::jobs::cancel(&state.pool, id).await?;
+    if canceled {
+        state.emit(id, "canceled", 0);
+    }
+    Ok(Json(CancelResponse { canceled }))
+}
+
+/// `GET /admin/events` — Server-Sent Events stream of job-state changes. Each
+/// message is a JSON `BaitaiEvent`. Lagged events (a very slow client) are
+/// dropped; the next reconcile fills the gap.
+async fn events(
+    State(state): State<Arc<HubState>>,
+) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
+    let stream = BroadcastStream::new(state.events.subscribe())
+        .filter_map(|res| res.ok().map(|ev| Ok(Event::default().json_data(ev).unwrap_or_default())));
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// Admin-plane routes, gated by the admin-key middleware.
+pub fn admin_routes(state: Arc<HubState>) -> Router<Arc<HubState>> {
+    Router::new()
+        .route("/admin/jobs", get(list_jobs))
+        .route("/admin/jobs/{id}/retry", post(retry_job))
+        .route("/admin/jobs/{id}/cancel", post(cancel_job))
+        .route("/admin/events", get(events))
+        .layer(axum::middleware::from_fn_with_state(state, admin_auth))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    async fn state_with_admin() -> Arc<HubState> {
+        let pool = crate::db::init_in_memory().await.unwrap();
+        let st = HubState::new(pool);
+        crate::db::keys::create(&st.pool, &crate::auth::sha256_hex("akey"), "admin", "t")
+            .await
+            .unwrap();
+        st
+    }
+
+    /// Enqueue an avif job attributed to a worker key (for claimed_by FK), then
+    /// drive it to terminal `failed` so retry can act on it.
+    async fn enqueue_failed(st: &HubState) -> i64 {
+        let wkid = crate::db::keys::create(&st.pool, "wh", "worker", "w").await.unwrap();
+        let id = crate::db::jobs::enqueue(
+            &st.pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(wkid),
+            Some("/r"), Some(r#"[{"format":"avif","url":"/w"}]"#),
+        )
+        .await
+        .unwrap();
+        crate::db::jobs::claim_next(&st.pool, wkid, 600, &[]).await.unwrap();
+        crate::db::jobs::mark_failed(&st.pool, id, "boom", 1).await.unwrap(); // max=1 → terminal
+        id
+    }
+
+    #[tokio::test]
+    async fn list_jobs_requires_an_admin_key() {
+        let st = state_with_admin().await;
+        // No auth → 401.
+        let res = crate::router(st.clone())
+            .oneshot(Request::builder().uri("/admin/jobs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn list_jobs_returns_recent() {
+        let st = state_with_admin().await;
+        let _ = enqueue_failed(&st).await;
+        let res = crate::router(st)
+            .oneshot(
+                Request::builder().uri("/admin/jobs").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let jobs = val.get("jobs").and_then(|j| j.as_array()).expect("jobs array");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0]["status"], "failed");
+        assert_eq!(jobs[0]["media_filename"], "blog/cat.png");
+    }
+
+    #[tokio::test]
+    async fn retry_failed_job_resets_to_pending() {
+        let st = state_with_admin().await;
+        let id = enqueue_failed(&st).await;
+        let res = crate::router(st.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/jobs/{id}/retry"))
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["retried"], true);
+        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().status, "pending");
+
+        // A second retry on the now-pending job returns false.
+        let res = crate::router(st)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/jobs/{id}/retry"))
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["retried"], false, "non-failed job → retried:false");
+    }
+
+    #[tokio::test]
+    async fn cancel_pending_job() {
+        let st = state_with_admin().await;
+        let id = crate::db::jobs::enqueue(
+            &st.pool, "x.mp4", None, "local", "video", 0, None, None, None, None,
+        )
+        .await
+        .unwrap();
+        let res = crate::router(st.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/jobs/{id}/cancel"))
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["canceled"], true);
+        assert_eq!(crate::db::jobs::get(&st.pool, id).await.unwrap().unwrap().status, "canceled");
+
+        // A second cancel returns false.
+        let res = crate::router(st)
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/jobs/{id}/cancel"))
+                    .header("authorization", "Bearer akey")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["canceled"], false, "already-canceled job → canceled:false");
+    }
+
+    /// SSE smoke: subscribe to the broadcast channel, emit a state change, and
+    /// assert the subscriber receives exactly that event. (Drives the same
+    /// channel the `/admin/events` handler streams, without parsing chunked SSE.)
+    #[tokio::test]
+    async fn events_channel_delivers_emitted_state() {
+        let st = state_with_admin().await;
+        let mut rx = st.events.subscribe();
+        st.emit(42, "done", 100);
+        let ev = rx.recv().await.expect("subscriber receives the broadcast");
+        assert_eq!(ev.job_id, 42);
+        assert_eq!(ev.status, "done");
+        assert_eq!(ev.progress, 100);
+    }
+
+    /// SSE end-to-end: hit `/admin/events`, then emit; the first streamed chunk
+    /// must carry the JSON event as an SSE `data:` line.
+    #[tokio::test]
+    async fn events_endpoint_streams_an_sse_data_frame() {
+        use http_body_util::BodyExt;
+
+        let st = state_with_admin().await;
+        let res = crate::router(st.clone())
+            .oneshot(
+                Request::builder().uri("/admin/events").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get(axum::http::header::CONTENT_TYPE).unwrap(),
+            "text/event-stream",
+        );
+
+        // Emit after the subscription is live, then read the first body frame.
+        let mut body = res.into_body();
+        st.emit(7, "processing", 33);
+        let frame = body.frame().await.expect("a frame").unwrap();
+        let chunk = frame.into_data().expect("data frame");
+        let text = String::from_utf8_lossy(&chunk);
+        assert!(text.contains("data:"), "must be an SSE data frame, got: {text}");
+        assert!(text.contains("\"job_id\":7"), "must carry the event JSON, got: {text}");
+        assert!(text.contains("\"progress\":33"), "must carry the progress, got: {text}");
+    }
+
+    #[tokio::test]
+    async fn events_requires_an_admin_key() {
+        let st = state_with_admin().await;
+        let res = crate::router(st)
+            .oneshot(Request::builder().uri("/admin/events").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+}

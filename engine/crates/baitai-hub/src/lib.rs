@@ -9,9 +9,12 @@
 //! Structured as a library (router + DB) wrapped by a thin binary, so tests
 //! drive the router in-process.
 
+pub mod admin;
 pub mod auth;
 pub mod control;
 pub mod db;
+pub mod ratelimit;
+pub mod worker;
 
 use std::sync::Arc;
 
@@ -21,17 +24,36 @@ use axum::Router;
 use baitai_types::BaitaiEvent;
 use tokio::sync::broadcast;
 
-/// Shared hub state: the DB pool + an SSE broadcast channel for job-state
-/// changes (the admin plane subscribes; control/worker handlers `emit`).
+use crate::ratelimit::TokenBucket;
+
+/// Worker-plane per-key rate limit: maximum burst. Generous enough for a small
+/// worker fleet sharing one key and polling steadily; a tight-loop abuser
+/// settles to the refill rate.
+const WORKER_BURST: u32 = 30;
+/// Worker-plane sustained refill, tokens/second.
+const WORKER_REFILL_PER_SEC: f64 = 5.0;
+/// Seconds advertised in `Retry-After` on a 429 — roughly the time to regenerate
+/// one token at the refill rate, so a client backs off correctly.
+pub(crate) const RETRY_AFTER_SECS: u64 = 1;
+
+/// Shared hub state: the DB pool, an SSE broadcast channel for job-state changes
+/// (the admin plane subscribes; control/worker handlers `emit`), and the
+/// worker-plane per-key rate limiter.
 pub struct HubState {
     pub pool: db::Pool,
     pub events: broadcast::Sender<BaitaiEvent>,
+    pub limiter: TokenBucket,
 }
 
 impl HubState {
     pub fn new(pool: db::Pool) -> Arc<Self> {
+        Self::new_with_limiter(pool, TokenBucket::new(WORKER_BURST, WORKER_REFILL_PER_SEC))
+    }
+
+    /// Build state with an explicit limiter (tests inject a deterministic bucket).
+    pub fn new_with_limiter(pool: db::Pool, limiter: TokenBucket) -> Arc<Self> {
         let (events, _rx) = broadcast::channel(256);
-        Arc::new(Self { pool, events })
+        Arc::new(Self { pool, events, limiter })
     }
 
     /// Broadcast a job-state change to admin SSE subscribers. No-op when there
@@ -72,9 +94,12 @@ impl From<anyhow::Error> for HubError {
     }
 }
 
-/// Build the hub's HTTP router. (Worker + admin planes are merged in later tasks.)
+/// Build the hub's HTTP router: control + worker + admin planes, each gated by
+/// its own role-scoped middleware.
 pub fn router(state: Arc<HubState>) -> Router {
     Router::new()
         .merge(control::control_routes(state.clone()))
+        .merge(worker::worker_routes(state.clone()))
+        .merge(admin::admin_routes(state.clone()))
         .with_state(state)
 }
