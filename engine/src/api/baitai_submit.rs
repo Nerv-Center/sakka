@@ -68,8 +68,13 @@ pub(crate) fn derive_outputs(
 
 /// Mint a source read cap + a write cap per output, valid for `ttl_secs`.
 /// Returns `(download_url, outputs)` as `/media-cap/{cap}` refs.
+/// `base` prefixes every cap URL: `""` for the in-tree byte plane (relative
+/// `/media-cap/{cap}`, resolved against the worker's own base) or an absolute
+/// origin like `https://sakka.example/api` when a remote worker must reach
+/// Sakka's media-cap endpoint across hosts.
 pub(crate) fn mint_job_refs(
     secret: &[u8],
+    base: &str,
     backend: &str,
     media_filename: &str,
     kind: JobKind,
@@ -78,12 +83,12 @@ pub(crate) fn mint_job_refs(
 ) -> (String, Vec<JobOutput>) {
     let expiry = (chrono::Utc::now().timestamp() + ttl_secs).max(0) as u64;
     let read_cap = create_media_cap(secret, backend, media_filename, CapOp::Read, expiry);
-    let download_url = format!("/media-cap/{read_cap}");
+    let download_url = format!("{base}/media-cap/{read_cap}");
     let outputs = derive_outputs(kind, media_filename, params_json)
         .into_iter()
         .map(|(format, path)| {
             let write_cap = create_media_cap(secret, backend, &path, CapOp::Write, expiry);
-            JobOutput { format, url: format!("/media-cap/{write_cap}") }
+            JobOutput { format, url: format!("{base}/media-cap/{write_cap}") }
         })
         .collect();
     (download_url, outputs)
@@ -103,8 +108,41 @@ pub async fn submit(
     params_json: Option<&str>,
     created_by: Option<i64>,
 ) -> anyhow::Result<i64> {
+    // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
+    // worker can reach Sakka's media-cap endpoint across hosts) and submit the
+    // job to the hub over HTTP. Unset (the default) → the in-tree path below,
+    // unchanged.
+    #[cfg(feature = "serve")]
+    if let (Some(hub_url), Some(submit_key)) =
+        (state.baitai_hub_url.as_deref(), state.baitai_submit_key.as_deref())
+    {
+        let base = format!("{}/api", state.public_base_url.trim_end_matches('/'));
+        let (download_url, outputs) = mint_job_refs(
+            state.share_secret.as_bytes(),
+            &base,
+            backend,
+            media_filename,
+            kind,
+            params_json,
+            SUBMIT_CAP_TTL_SECS,
+        );
+        let spec = baitai_types::HubSubmit {
+            kind,
+            media_filename: media_filename.to_string(),
+            space: space.map(|s| s.to_string()),
+            backend: backend.to_string(),
+            quality,
+            params: params_json.and_then(|s| serde_json::from_str(s).ok()),
+            download_url,
+            outputs,
+        };
+        return crate::api::baitai_client::submit(hub_url, submit_key, spec).await;
+    }
+
+    // Default: in-tree queue + relative caps (current behavior, unchanged).
     let (download_url, outputs) = mint_job_refs(
         state.share_secret.as_bytes(),
+        "",
         backend,
         media_filename,
         kind,
@@ -159,5 +197,68 @@ mod tests {
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].0, "png");
         assert!(o[0].1.contains("f0003"), "blender path must encode the frame, got {}", o[0].1);
+    }
+
+    #[test]
+    fn mint_job_refs_applies_the_base_prefix() {
+        let secret = b"test-secret-bytes-for-mint-refs!";
+        // In-tree: empty base → relative caps.
+        let (dl, outs) = mint_job_refs(secret, "", "local", "blog/cat.png", JobKind::Avif, None, 3600);
+        assert!(dl.starts_with("/media-cap/"), "relative download cap, got {dl}");
+        assert!(outs[0].url.starts_with("/media-cap/"));
+        // Hub: absolute origin → absolute caps the cross-host worker can reach.
+        let (dl, outs) =
+            mint_job_refs(secret, "https://sakka.example/api", "local", "blog/cat.png", JobKind::Avif, None, 3600);
+        assert!(dl.starts_with("https://sakka.example/api/media-cap/"), "absolute download cap, got {dl}");
+        assert!(outs[0].url.starts_with("https://sakka.example/api/media-cap/"));
+    }
+}
+
+#[cfg(all(test, feature = "serve"))]
+mod hub_cutover_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// With a hub configured, `submit()` routes the job to the HUB (over HTTP)
+    /// with ABSOLUTE caps — not into Sakka's in-tree queue.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn submit_routes_to_the_hub_when_configured() {
+        // Spawn a real hub on an ephemeral port with a submit key.
+        let hub_pool = baitai_hub::db::init_in_memory().await.unwrap();
+        let hub_state = baitai_hub::HubState::new(hub_pool.clone());
+        let raw = "sub-key";
+        baitai_hub::db::keys::create(&hub_pool, &baitai_hub::auth::sha256_hex(raw), "submit", "sakka")
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, baitai_hub::router(hub_state)).await.unwrap();
+        });
+
+        // A Sakka AppState configured to use the hub.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
+        st.baitai_hub_url = Some(format!("http://{addr}"));
+        st.baitai_submit_key = Some(raw.to_string());
+        st.public_base_url = "https://sakka.example".to_string();
+        let state = Arc::new(st);
+
+        let job_id = submit(&state, "blog/cat.png", Some("blog"), "local", JobKind::Avif, 80, None, None)
+            .await
+            .unwrap();
+
+        // The job landed in the HUB's DB with absolute caps...
+        let row = baitai_hub::db::jobs::get(&hub_pool, job_id).await.unwrap().unwrap();
+        assert_eq!(row.media_filename, "blog/cat.png");
+        assert!(
+            row.download_url.as_deref().unwrap().starts_with("https://sakka.example/api/media-cap/"),
+            "absolute cap expected, got {:?}",
+            row.download_url
+        );
+        // ...and NOT in Sakka's in-tree queue.
+        let sakka_jobs = sakka_db::baitai_jobs::list_recent(&pool, 10).await.unwrap();
+        assert!(sakka_jobs.is_empty(), "job must not be enqueued in Sakka's in-tree queue");
     }
 }

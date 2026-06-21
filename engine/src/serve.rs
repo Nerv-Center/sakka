@@ -189,6 +189,15 @@ pub struct AppState {
     pub is_https: bool,
     pub media_backends: HashMap<String, Arc<dyn MediaBackend>>,
     pub default_backend: String,
+    /// When BOTH are set (env `BAITAI_HUB_URL` + `BAITAI_SUBMIT_KEY`), baitai
+    /// jobs are submitted to the standalone hub over HTTP instead of the in-tree
+    /// queue, and caps are minted ABSOLUTE against `public_base_url`. Unset (the
+    /// default) → the in-tree queue + relative caps (current behavior, unchanged).
+    pub baitai_hub_url: Option<String>,
+    pub baitai_submit_key: Option<String>,
+    /// Sakka's externally-reachable base URL (from `config.base_url`), used to
+    /// mint absolute media-cap URLs when submitting to a remote hub.
+    pub public_base_url: String,
     /// Inner CPU-exhaustion guard for the API-token verify path.
     /// Per-IP, 10 attempts / 15 min. Kept as a programmatic check (not a
     /// middleware layer) because the limit only applies inside the
@@ -344,6 +353,9 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         is_https: false,
         media_backends,
         default_backend: "local".to_string(),
+        baitai_hub_url: None,
+        baitai_submit_key: None,
+        public_base_url: "http://localhost".to_string(),
         auth_rate_limiter: RateLimiter::new(100, Duration::from_secs(60)),
         login_backoff: Arc::new(LoginBackoff::new(
             Duration::from_secs(60),
@@ -829,6 +841,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             is_https: config.base_url.starts_with("https://"),
             media_backends,
             default_backend,
+            // Opt-in: when both are set, baitai jobs go to the standalone hub.
+            baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
+            baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
+            public_base_url: config.base_url.clone(),
             auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
             login_backoff: Arc::new(LoginBackoff::new(
                 std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),

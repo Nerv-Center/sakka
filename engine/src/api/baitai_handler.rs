@@ -195,6 +195,7 @@ async fn next_job(
         }
         _ => crate::api::baitai_submit::mint_job_refs(
             state.share_secret.as_bytes(),
+            "", // in-tree fallback: relative caps (resolved against the worker's base)
             &r.backend,
             &r.media_filename,
             kind,
