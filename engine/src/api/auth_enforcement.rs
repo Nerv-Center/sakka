@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use super::policy::{AuthLevel, RoutePolicy, ROUTE_POLICIES};
-use AuthLevel::{Admin, Auth, HandlerGated, Public, SpaceAdmin, SpaceRead, SpaceWrite};
+use super::policy::{AuthLevel, ROUTE_POLICIES};
+use AuthLevel::{SpaceAdmin, SpaceRead, SpaceWrite};
 
 
 // ── Helpers ──────────────────────────────────────────────────────────
