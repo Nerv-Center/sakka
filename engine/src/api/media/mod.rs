@@ -17,7 +17,7 @@ use sakka_media as media;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
-use super::{require_admin, require_content_creator, require_owner_or_editor, require_space_write, ApiError};
+use super::{require_content_creator, require_owner_or_editor, require_space_write, ApiError};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -325,10 +325,8 @@ pub struct AdminMediaQuery {
 /// this returns richer metadata including uploader, sha256, url, and uploader name.
 pub async fn list_admin(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Query(query): Query<AdminMediaQuery>,
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
-    require_admin(&auth_user)?;
 
     let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
     let offset = query.offset.unwrap_or(0);
@@ -785,7 +783,6 @@ pub async fn bulk_delete(
     Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkDeleteRequest>,
 ) -> Result<Json<BulkDeleteResponse>, ApiError> {
-    require_admin(&auth_user)?;
 
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
@@ -851,10 +848,8 @@ pub async fn bulk_delete(
 /// Requires admin role. Maximum 100 files per request.
 pub async fn download_zip(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Json(body): Json<BulkDownloadRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_admin(&auth_user)?;
 
     if body.filenames.is_empty() {
         return Err(ApiError::bad_request("No filenames provided".to_string()));
@@ -946,10 +941,8 @@ pub struct MediaUsageEntry {
 /// catches all Typst helpers (`#media`, `#web-img`, `#carousel`, `#compare`).
 pub async fn usage(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<Vec<MediaUsageEntry>>, ApiError> {
-    require_admin(&auth_user)?;
 
     let content_dir = state.project_dir.join("content");
     if !content_dir.exists() {
