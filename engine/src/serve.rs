@@ -899,6 +899,21 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             baitai_events: tokio::sync::broadcast::channel(256).0,
         });
 
+        // When a standalone hub is configured for the admin queue, relay its live
+        // job-state SSE into this instance's event channel so the admin UI shows
+        // hub progress in real time (the browser never talks to the hub directly).
+        #[cfg(feature = "serve")]
+        if let (Some(hub_url), Some(admin_key)) =
+            (state.baitai_hub_url.clone(), state.baitai_admin_key.clone())
+        {
+            crate::api::baitai_client::spawn_admin_event_relay(
+                hub_url,
+                admin_key,
+                state.baitai_events.clone(),
+            );
+            tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
+        }
+
         // Load initial crawler cache from DB
         {
             let cache = CrawlerCache::load(&pool).await;
