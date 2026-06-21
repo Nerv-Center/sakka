@@ -56,6 +56,21 @@ pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The most-recent `last_used_at` across all non-revoked `worker`-role keys, or
+/// `None` if no worker key has ever polled. A worker touches its key on every
+/// claim/progress/complete, so a recent value means an encoder is connected —
+/// the hub's "is a worker online?" signal, which the admin plane surfaces.
+pub async fn latest_worker_used_at(pool: &Pool) -> Result<Option<i64>> {
+    let ts = sqlx::query_scalar::<_, Option<i64>>(&q(
+        "SELECT MAX(last_used_at) FROM baitai_api_keys WHERE role = $1 AND revoked = $2",
+    ))
+    .bind("worker")
+    .bind(false)
+    .fetch_one(pool)
+    .await?;
+    Ok(ts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +99,26 @@ mod tests {
         touch_last_used(&pool, id).await.unwrap();
         let k = find_by_hash(&pool, "h-w").await.unwrap().unwrap();
         assert!(k.last_used_at.unwrap() >= before);
+    }
+
+    #[tokio::test]
+    async fn latest_worker_used_at_tracks_worker_keys_only() {
+        let pool = init_in_memory().await.unwrap();
+        // No worker has polled yet → None.
+        assert!(latest_worker_used_at(&pool).await.unwrap().is_none());
+
+        // An admin key touching its key must NOT register as an encoder.
+        let admin = create(&pool, "h-a", "admin", "a1").await.unwrap();
+        touch_last_used(&pool, admin).await.unwrap();
+        assert!(
+            latest_worker_used_at(&pool).await.unwrap().is_none(),
+            "only worker-role keys count toward encoder-online"
+        );
+
+        // A worker poll registers.
+        let worker = create(&pool, "h-w", "worker", "w1").await.unwrap();
+        let before = chrono::Utc::now().timestamp();
+        touch_last_used(&pool, worker).await.unwrap();
+        assert!(latest_worker_used_at(&pool).await.unwrap().unwrap() >= before);
     }
 }

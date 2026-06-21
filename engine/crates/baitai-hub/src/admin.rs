@@ -14,9 +14,16 @@ use tokio_stream::{Stream, StreamExt as _};
 use crate::auth::admin_auth;
 use crate::{HubError, HubState};
 
-/// One job as the admin queue sees it. The hub returns the raw queue columns
-/// (it never derives variant paths — it doesn't own the byte plane), so this is
-/// a flat projection of `JobRow` rather than the enriched `BaitaiJobView`.
+/// A worker touches its key on every poll, so a recent `last_used_at` across
+/// worker keys means an encoder is connected. Heuristic window (covers slow poll
+/// intervals with slack); mirrors the in-tree signal. Not exact liveness.
+const ENCODER_ONLINE_WINDOW_SECS: i64 = 120;
+
+/// One job as the admin queue sees it. The hub returns the JOB-PLANE columns it
+/// owns — including the raw `params` and per-attempt `error_log` it stores — but
+/// NOT byte-plane derivations like the variant `output_path` (the proxying
+/// client owns the byte plane and layers those on). A flat projection of
+/// `JobRow`, not the fully-enriched `BaitaiJobView`.
 #[derive(Debug, Serialize)]
 struct AdminJob {
     id: i64,
@@ -31,11 +38,18 @@ struct AdminJob {
     created_at: i64,
     completed_at: Option<i64>,
     claimed_at: Option<i64>,
+    /// Parsed `params_json` (kind-specific shape; rendered generically). `None`
+    /// for image kinds or when absent/unparseable.
+    params: Option<serde_json::Value>,
+    /// Parsed per-attempt failure log (a JSON array). `None` until a failure.
+    error_log: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
 struct AdminJobsResponse {
     jobs: Vec<AdminJob>,
+    /// Whether a worker has polled this hub within the liveness window.
+    encoder_online: bool,
 }
 
 #[derive(Serialize)]
@@ -48,7 +62,8 @@ struct CancelResponse {
     canceled: bool,
 }
 
-/// `GET /admin/jobs` — the most-recent jobs (capped at 100).
+/// `GET /admin/jobs` — the most-recent jobs (capped at 100) plus the
+/// encoder-online flag.
 async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<AdminJobsResponse>, HubError> {
     let rows = crate::db::jobs::list_recent(&state.pool, 100).await?;
     let jobs = rows
@@ -66,9 +81,15 @@ async fn list_jobs(State(state): State<Arc<HubState>>) -> Result<Json<AdminJobsR
             created_at: r.created_at,
             completed_at: r.completed_at,
             claimed_at: r.claimed_at,
+            params: r.params_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+            error_log: r.error_log.as_deref().and_then(|s| serde_json::from_str(s).ok()),
         })
         .collect();
-    Ok(Json(AdminJobsResponse { jobs }))
+    let now = chrono::Utc::now().timestamp();
+    let encoder_online = crate::db::keys::latest_worker_used_at(&state.pool)
+        .await?
+        .is_some_and(|ts| now - ts <= ENCODER_ONLINE_WINDOW_SECS);
+    Ok(Json(AdminJobsResponse { jobs, encoder_online }))
 }
 
 /// `POST /admin/jobs/{id}/retry` — reset a terminally-`failed` job to `pending`.
@@ -175,6 +196,32 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0]["status"], "failed");
         assert_eq!(jobs[0]["media_filename"], "blog/cat.png");
+        // Job-plane enrichment: the hub surfaces the raw params + per-attempt
+        // error log it owns. An avif job has no params; the failed attempt left
+        // an error_log array.
+        assert!(jobs[0]["params"].is_null(), "avif job has no params");
+        let log = jobs[0]["error_log"].as_array().expect("error_log array on a failed job");
+        assert_eq!(log.last().unwrap()["summary"], "boom");
+        // The job was claimed via the DB directly (no HTTP poll), so no worker key
+        // registered activity → encoder offline.
+        assert_eq!(val["encoder_online"], false);
+    }
+
+    #[tokio::test]
+    async fn list_jobs_reports_encoder_online_from_worker_activity() {
+        let st = state_with_admin().await;
+        // A worker key that has polled (touched) → encoder online.
+        let wkid = crate::db::keys::create(&st.pool, "wh-online", "worker", "w").await.unwrap();
+        crate::db::keys::touch_last_used(&st.pool, wkid).await.unwrap();
+        let res = crate::router(st)
+            .oneshot(
+                Request::builder().uri("/admin/jobs").header("authorization", "Bearer akey").body(Body::empty()).unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["encoder_online"], true, "a recently-polled worker key means an encoder is online");
     }
 
     #[tokio::test]
