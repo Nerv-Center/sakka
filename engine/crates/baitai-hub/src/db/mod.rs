@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
+pub mod jobs;
 pub mod keys;
 
 /// The hub's connection pool (sqlite).
