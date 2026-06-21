@@ -836,27 +836,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn space_create_rejected_for_non_space_admin() {
-        // An editor of the space (not space-admin) cannot create invites.
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let ed = space_member(&state, "ed", "tech", "editor").await;
-
-        let err = create_for_space(
-            State(state.clone()),
-            Extension(member_user(ed)),
-            Path("tech".to_string()),
-            Json(CreateInvitation {
-                email: None, role: Some("author".into()),
-                identity_type: None, identity_value: None,
-                scope_type: None, scope_value: None,
-                max_uses: None, theme: None, message: None,
-            }),
-        ).await.err().expect("editor must be rejected");
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
     async fn space_create_rejects_role_above_default_ceiling() {
         // SECURITY §12.2 — default ceiling is editor; space-admin invite is rejected.
         let tmp = TempDir::new().unwrap();

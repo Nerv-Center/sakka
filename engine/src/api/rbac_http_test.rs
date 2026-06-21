@@ -4356,6 +4356,10 @@ mod enforce_policy_tests {
             .route("/home-sections/preview", post(ok))
             // SpaceAdmin-level: PUT /spaces/{space}/settings
             .route("/spaces/{space}/settings", put(ok))
+            // SpaceAdmin-level: POST /spaces/{space}/invitations
+            .route("/spaces/{space}/invitations", post(ok))
+            // SpaceAdmin-level: POST /spaces/{space}/members
+            .route("/spaces/{space}/members", post(ok))
             // SpaceWrite-level: POST /spaces/{space}/categories
             .route("/spaces/{space}/categories", post(ok))
             // SpaceRead-level: GET /spaces/{space}/posts/light
@@ -4520,6 +4524,118 @@ mod enforce_policy_tests {
         assert_eq!(
             resp.status(), StatusCode::OK,
             "space reader on private space must pass SpaceRead route to dummy handler",
+        );
+    }
+
+    // ── Insufficient-role insider tests ───────────────────────────────────────
+    // These four tests verify that the middleware rejects members who ARE in a
+    // space but hold a role below the required SpaceAdmin tier.  The non-member
+    // variants above only prove outsiders are denied; these prove the role
+    // threshold is enforced for insiders too.
+
+    /// An editor (member, NOT space-admin) of the space is denied POST
+    /// /spaces/{space}/invitations → 403.
+    #[tokio::test]
+    async fn space_invitations_create_editor_member_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "tech", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "editor_inv", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "tech", "editor").await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/spaces/tech/invitations",
+            Some(&token),
+            serde_json::json!({ "role": "author" }),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "editor (below space-admin) must be denied the invitations create route",
+        );
+    }
+
+    /// An editor (member, NOT space-admin) of the space is denied POST
+    /// /spaces/{space}/members → 403.
+    #[tokio::test]
+    async fn space_members_invite_editor_member_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "tech2", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "editor_mem", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "tech2", "editor").await;
+        // Create the target user so the request is otherwise valid.
+        create_test_user(&state.pool, "newbie", sakka_db::users::Role::User).await;
+        let app = enforce_app(state).await;
+
+        let req = post_request(
+            "/api/spaces/tech2/members",
+            Some(&token),
+            serde_json::json!({ "username": "newbie", "role": "reader" }),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "editor (below space-admin) must be denied the members invite route",
+        );
+    }
+
+    /// A reader (member, below space-admin) of a space is denied PUT
+    /// /spaces/{space}/settings → 403.
+    #[tokio::test]
+    async fn space_settings_reader_member_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "myspace2", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "reader_settings", sakka_db::users::Role::User,
+        ).await;
+        grant_space_role(&state.pool, uid, "myspace2", "reader").await;
+        let app = enforce_app(state).await;
+
+        let req = put_request(
+            "/api/spaces/myspace2/settings",
+            Some(&token),
+            serde_json::json!({ "name": "Hacked" }),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "reader (below space-admin) must be denied the settings update route",
+        );
+    }
+
+    /// A user who is space-admin of space A is denied PUT /spaces/{B}/settings
+    /// → 403.  The middleware must not let a space-admin of one space act on
+    /// another space.
+    #[tokio::test]
+    async fn space_settings_cross_space_admin_gets_403() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        seed_space(&state.pool, tmp.path(), "space-a", "public").await;
+        seed_space(&state.pool, tmp.path(), "space-b", "public").await;
+        let (uid, token) = create_test_user(
+            &state.pool, "sa_cross", sakka_db::users::Role::User,
+        ).await;
+        // Grant space-admin only for space-a.
+        grant_space_role(&state.pool, uid, "space-a", "space-admin").await;
+        let app = enforce_app(state).await;
+
+        // Attempt to update space-b — a different space.
+        let req = put_request(
+            "/api/spaces/space-b/settings",
+            Some(&token),
+            serde_json::json!({ "name": "Trespass" }),
+        );
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(), StatusCode::FORBIDDEN,
+            "space-admin of space-a must not be able to modify space-b settings",
         );
     }
 }

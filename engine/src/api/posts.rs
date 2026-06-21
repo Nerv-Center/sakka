@@ -2886,28 +2886,6 @@ pub(crate) mod tests {
             "other user must not see author's draft: {slugs:?}");
     }
 
-    /// rbac_light_2: User without per-space role on a private space → 404.
-    #[tokio::test]
-    async fn rbac_light_private_space_no_role_returns_404() {
-        let tmp = TempDir::new().unwrap();
-        create_minimal_site_config(tmp.path());
-        let state = make_state(tmp.path()).await;
-        create_space_in_db(&state.pool, "secret", "private").await;
-        create_note_with_date(tmp.path(), "secret", "gen", "post1", "Post 1", "2026-01-01");
-
-        let user_id = make_user(&state.pool, "outsider").await;
-        let user = AuthUser { id: user_id, username: "outsider".into(), role: "author".into() };
-
-        let err = list_lightweight(
-            State(state),
-            Extension(user),
-            Path("secret".into()),
-            Query(ListLightParams { limit: None }),
-        ).await.expect_err("private space without role must return 404");
-        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
-            "private space with no role must 404, got {}", err.0);
-    }
-
     /// rbac_light_3: User with `reader` role on a private space → succeeds,
     /// sees published posts but NOT other users' drafts.
     #[tokio::test]
@@ -3021,30 +2999,6 @@ pub(crate) mod tests {
             "user with explicit share must see the draft: {slugs:?}");
     }
 
-    /// rbac_light_7: System admin without per-space role on a private space → 404.
-    /// System admin role does NOT auto-grant space access.
-    #[tokio::test]
-    async fn rbac_light_system_admin_no_space_role_gets_404_on_private() {
-        let tmp = TempDir::new().unwrap();
-        create_minimal_site_config(tmp.path());
-        let state = make_state(tmp.path()).await;
-        create_space_in_db(&state.pool, "admin-private", "private").await;
-        create_note_with_date(tmp.path(), "admin-private", "gen", "post1", "Post 1", "2026-01-01");
-
-        let admin_id = make_user(&state.pool, "sysadmin").await;
-        // Note: NOT granting any space_permissions row for admin.
-        let admin = AuthUser { id: admin_id, username: "sysadmin".into(), role: "admin".into() };
-
-        let err = list_lightweight(
-            State(state),
-            Extension(admin),
-            Path("admin-private".into()),
-            Query(ListLightParams { limit: None }),
-        ).await.expect_err("system admin without space role must 404 on private space");
-        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
-            "system admin with no space role must 404, not bypass private gate: {}", err.0);
-    }
-
     /// rbac_light_8: System admin WITH reader per-space role → succeeds,
     /// but sees only their own drafts (NOT other users' drafts).
     #[tokio::test]
@@ -3076,27 +3030,6 @@ pub(crate) mod tests {
     // -----------------------------------------------------------------------
     // RBAC enforcement tests — list_backlinks
     // -----------------------------------------------------------------------
-
-    /// rbac_backlinks_1: Private space + no role → 404 before any content is seen.
-    #[tokio::test]
-    async fn rbac_backlinks_private_space_no_role_returns_404() {
-        let tmp = TempDir::new().unwrap();
-        create_minimal_site_config(tmp.path());
-        let state = make_state(tmp.path()).await;
-        create_space_in_db(&state.pool, "bl-private", "private").await;
-        // Target note exists on disk, but caller has no space role.
-        create_note_on_disk(tmp.path(), "bl-private", "gen", "target", "Target", "Content.");
-
-        let user_id = make_user(&state.pool, "outsider").await;
-        let user = AuthUser { id: user_id, username: "outsider".into(), role: "author".into() };
-        let err = list_backlinks(
-            State(state),
-            Extension(user),
-            Path(("bl-private".into(), "target".into())),
-        ).await.expect_err("private space with no role must 404");
-        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND,
-            "private space with no role must 404: {}", err.0);
-    }
 
     /// rbac_backlinks_2: Public space, draft linker is author's own → author sees it.
     #[tokio::test]

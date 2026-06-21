@@ -1085,64 +1085,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn per_space_reader_cannot_update_settings() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
-        let space_slug = create_space_as_admin(&state, admin_id, "myspace2").await;
-
-        // Grant only reader role — below space-admin
-        let reader_id = create_user(&state, "reader", sakka_db::users::Role::User).await;
-        sakka_db::permissions::set(&state.pool, reader_id, &space_slug, "reader")
-            .await
-            .unwrap();
-
-        let err = update_settings(
-            State(state.clone()),
-            Extension(user_auth(reader_id)),
-            Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                name: Some("Hacked".to_string()),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn space_admin_cannot_update_other_space_settings() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
-        let space_a = create_space_as_admin(&state, admin_id, "space-a").await;
-        let space_b = create_space_as_admin(&state, admin_id, "space-b").await;
-
-        // Grant space-admin only for space A
-        let sa_id = create_user(&state, "sa", sakka_db::users::Role::User).await;
-        sakka_db::permissions::set(&state.pool, sa_id, &space_a, "space-admin")
-            .await
-            .unwrap();
-
-        // Attempt to update space B (a different space) → must fail
-        let err = update_settings(
-            State(state.clone()),
-            Extension(user_auth(sa_id)),
-            Path(space_b.clone()),
-            Json(SpaceSettingsUpdate {
-                name: Some("Trespass".to_string()),
-                ..Default::default()
-            }),
-        )
-        .await
-        .unwrap_err();
-
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
     async fn system_admin_can_update_space_settings() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;

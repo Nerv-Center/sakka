@@ -587,20 +587,4 @@ mod tests {
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 
-    #[tokio::test]
-    async fn invite_member_non_space_admin_rejected() {
-        let tmp = TempDir::new().unwrap();
-        let state = make_state(tmp.path()).await;
-        // an editor is a writer but NOT a space-admin → cannot invite
-        let editor = space_member(&state, "ed", "tech", "editor").await;
-        create_user(&state, "newbie", sakka_db::users::Role::User).await;
-
-        let err = invite_member(
-            State(state),
-            Extension(member_auth(editor)),
-            Path("tech".to_string()),
-            Json(InviteMemberRequest { username: "newbie".into(), role: "reader".into() }),
-        ).await.unwrap_err();
-        assert_eq!(err.0, StatusCode::FORBIDDEN);
-    }
 }
