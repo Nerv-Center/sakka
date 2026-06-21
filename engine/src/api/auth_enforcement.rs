@@ -439,47 +439,54 @@ async fn baitai_scoped_token_is_rejected_on_user_routes() {
 
 // ── Route coverage ───────────────────────────────────────────────────
 
-/// Extract all route path strings from the router function source.
-///
-/// Handles both single-line and multi-line `.route()` calls:
-///   .route("/health", get(handler))           // single-line
-///   .route(                                    // multi-line
-///       "/spaces/{space}/categories",
-///       get(handler),
-///   )
-fn extract_route_paths(source: &str) -> BTreeSet<String> {
-    // Scope to the router function only — stop before test code.
-    let fn_start = source
-        .find("pub fn router(")
-        .expect("pub fn router must exist in mod.rs");
+/// Extract (METHOD, path) pairs from every `.route("...", <methodrouter>)` in
+/// `fn router()`. A path can register multiple methods via chaining
+/// (`get(h).post(h2)`); each becomes its own pair. Quote-aware paren-matching
+/// bounds each `.route(...)` so a later route's method isn't misattributed.
+fn extract_route_methods(source: &str) -> BTreeSet<(String, String)> {
+    let fn_start = source.find("pub fn router(").expect("pub fn router must exist in mod.rs");
     let rest = &source[fn_start..];
-    // The router function ends before the next top-level item.
-    let fn_end = rest
-        .find("\n#[")               // #[derive], #[cfg(test)], etc.
-        .or_else(|| rest.find("\npub struct "))
-        .unwrap_or(rest.len());
+    let fn_end = rest.find("\n#[").or_else(|| rest.find("\npub struct ")).unwrap_or(rest.len());
     let fn_source = &rest[..fn_end];
+    let bytes = fn_source.as_bytes();
 
-    let mut paths = BTreeSet::new();
-    let mut search_from = 0;
-    while let Some(pos) = fn_source[search_from..].find(".route(") {
-        let after_route = search_from + pos + 7; // skip .route(
-        // Find the first quoted string after .route(.
-        if let Some(q1) = fn_source[after_route..].find('"') {
-            let path_start = after_route + q1 + 1;
-            if let Some(q2) = fn_source[path_start..].find('"') {
-                let path = &fn_source[path_start..path_start + q2];
+    let mut out = BTreeSet::new();
+    let mut i = 0usize;
+    while let Some(pos) = fn_source[i..].find(".route(") {
+        let open = i + pos + ".route(".len() - 1; // index of the '('
+        // Quote-aware paren-match to this .route(...)'s closing ')'.
+        let (mut depth, mut j, mut in_str, mut esc, mut close) = (0i32, open, false, false, open);
+        while j < bytes.len() {
+            let c = bytes[j] as char;
+            if in_str {
+                if esc { esc = false; } else if c == '\\' { esc = true; } else if c == '"' { in_str = false; }
+            } else {
+                match c {
+                    '"' => in_str = true,
+                    '(' => depth += 1,
+                    ')' => { depth -= 1; if depth == 0 { close = j; break; } }
+                    _ => {}
+                }
+            }
+            j += 1;
+        }
+        let seg = &fn_source[open..=close]; // ("path", <methodrouter>)
+        if let Some(q1) = seg.find('"') {
+            if let Some(q2) = seg[q1 + 1..].find('"') {
+                let path = &seg[q1 + 1..q1 + 1 + q2];
                 if path.starts_with('/') {
-                    paths.insert(path.to_string());
+                    for (tok, m) in [("get(", "GET"), ("post(", "POST"), ("put(", "PUT"), ("delete(", "DELETE"), ("patch(", "PATCH")] {
+                        if seg.contains(tok) { out.insert((m.to_string(), path.to_string())); }
+                    }
                 }
             }
         }
-        search_from = after_route;
+        i = close + 1;
     }
-    paths
+    out
 }
 
-/// Every `.route("...", ...)` path in the router must have a matching
+/// Every `.route("...", ...)` path+method in the router must have a matching
 /// entry in ROUTE_POLICIES.
 ///
 /// If this test fails, you added a new route to `fn router()` in
@@ -488,21 +495,12 @@ fn extract_route_paths(source: &str) -> BTreeSet<String> {
 #[test]
 fn all_routes_covered() {
     let source = include_str!("mod.rs");
-    let registered = extract_route_paths(source);
-
-    let policy_paths: BTreeSet<String> =
-        ROUTE_POLICIES.iter().map(|p| p.path.to_string()).collect();
-
-    let missing: Vec<&String> = registered
-        .difference(&policy_paths)
-        .collect();
-
-    assert!(
-        missing.is_empty(),
-        "Routes registered in router() but missing from ROUTE_POLICIES:\n  {}\n\n\
-         Add an entry for each missing route with the appropriate AuthLevel.",
-        missing.iter().map(|p| format!("\"{}\"", p)).collect::<Vec<_>>().join("\n  ")
-    );
+    let registered = extract_route_methods(source);
+    let policy: BTreeSet<(String, String)> =
+        ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
+    let missing: Vec<_> = registered.difference(&policy).collect();
+    assert!(missing.is_empty(),
+        "Router (method, path) missing from ROUTE_POLICIES (would fail-closed 403 at runtime):\n  {missing:?}");
 }
 
 /// No phantom entries in ROUTE_POLICIES that don't match a real route.
@@ -511,20 +509,12 @@ fn all_routes_covered() {
 #[test]
 fn no_phantom_policies() {
     let source = include_str!("mod.rs");
-    let registered = extract_route_paths(source);
-
-    let phantoms: Vec<&str> = ROUTE_POLICIES
-        .iter()
-        .map(|p| p.path)
-        .filter(|path| !registered.contains(*path))
-        .collect();
-
-    assert!(
-        phantoms.is_empty(),
-        "ROUTE_POLICIES entries with no matching route in router():\n  {}\n\n\
-         Remove stale entries or fix the path to match the current router.",
-        phantoms.iter().map(|p| format!("\"{}\"", p)).collect::<Vec<_>>().join("\n  ")
-    );
+    let registered = extract_route_methods(source);
+    let policy: BTreeSet<(String, String)> =
+        ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
+    let phantoms: Vec<_> = policy.difference(&registered).collect();
+    assert!(phantoms.is_empty(),
+        "ROUTE_POLICIES (method, path) with no matching route in router():\n  {phantoms:?}");
 }
 
 /// Every entry in ROUTE_POLICIES must be resolvable by `policy::lookup` both
