@@ -12,7 +12,7 @@ use crate::serve::AppState;
 use sakka_content::content::space::{validate_sections, Section};
 use sakka_db::spaces::SpaceRow;
 
-use super::{require_admin, require_space_admin, validate_media_filename, validate_slug, ApiError};
+use super::{require_admin, validate_media_filename, validate_slug, ApiError};
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceInfo {
@@ -502,7 +502,6 @@ pub async fn update_settings(
     Path(space): Path<String>,
     Json(payload): Json<SpaceSettingsUpdate>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
-    require_space_admin(&state.pool, &auth_user, &space).await?;
     validate_slug(&space)?;
 
     let mut row = sakka_db::spaces::get(&state.pool, &space)

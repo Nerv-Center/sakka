@@ -11,7 +11,6 @@ use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::api::access::require_space_read;
 use crate::api::auth::AuthUser;
 use sakka_content::config::SiteConfig;
 use sakka_media as media;
@@ -438,10 +437,8 @@ pub struct SpaceMediaEntry {
 /// `space=` filter narrows the index.
 pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
-    require_space_read(&state, Some(&auth_user), &space).await?;
 
     let config = SiteConfig::load(&state.project_dir)?;
     let prefix = format!("{}/", space);
