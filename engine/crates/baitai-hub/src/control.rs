@@ -13,6 +13,16 @@ use serde::{Deserialize, Serialize};
 use crate::auth::{submit_auth, KeyId};
 use crate::{HubError, HubState};
 
+/// Per-submit-key cap on in-flight (`pending` + `processing`) jobs. Bounds queue
+/// and disk growth from a single key — e.g. a leaked submit key driven in a tight
+/// loop — without throttling legitimate bursts (a key that drains its queue keeps
+/// submitting). Generous; legitimate use won't approach it.
+const MAX_PENDING_PER_KEY: i64 = 1000;
+
+/// Max accepted length for a media path or capability-URL field. Bounds per-row
+/// storage so a single submit can't inflate a row toward the body limit.
+const MAX_FIELD_LEN: usize = 2048;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmitResponse {
     pub job_id: i64,
@@ -35,6 +45,23 @@ async fn submit(
 ) -> Result<Json<SubmitResponse>, HubError> {
     if req.media_filename.is_empty() {
         return Err(HubError::bad_request("media_filename is required"));
+    }
+    // Bound per-field sizes so a row can't be inflated toward the request body
+    // limit (defense against storage amplification).
+    if req.media_filename.len() > MAX_FIELD_LEN
+        || req.download_url.len() > MAX_FIELD_LEN
+        || req.backend.len() > MAX_FIELD_LEN
+        || req.space.as_deref().is_some_and(|s| s.len() > MAX_FIELD_LEN)
+        || req.outputs.iter().any(|o| o.url.len() > MAX_FIELD_LEN || o.format.len() > 64)
+    {
+        return Err(HubError::bad_request("a media path or capability URL is too long"));
+    }
+    // Per-key queue quota: cap in-flight jobs so a single (possibly leaked) submit
+    // key can't fill the queue/disk. The key drains its quota as jobs complete.
+    if crate::db::jobs::count_pending_for_creator(&state.pool, kid).await? >= MAX_PENDING_PER_KEY {
+        return Err(HubError::too_many(
+            "submit quota exceeded: too many in-flight jobs for this key",
+        ));
     }
     let params = req.params.as_ref().map(|v| v.to_string());
     let outputs_json = serde_json::to_string(&req.outputs).ok();
@@ -131,6 +158,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn submit_rejects_an_oversized_field() {
+        let st = state_with_key("submit", "skey").await;
+        let long = "a".repeat(3000); // exceeds MAX_FIELD_LEN
+        let body = serde_json::json!({
+            "kind": "avif", "media_filename": long, "space": "blog",
+            "backend": "local", "quality": 80, "params": null,
+            "download_url": "/media-cap/r",
+            "outputs": [{"format": "avif", "url": "/media-cap/w"}]
+        }).to_string();
+        let res = crate::router(st)
+            .oneshot(
+                Request::builder().method("POST").uri("/v1/jobs")
+                    .header("authorization", "Bearer skey")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body)).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "oversized field must be rejected");
     }
 
     #[tokio::test]

@@ -83,6 +83,19 @@ pub async fn enqueue(
     Ok(id)
 }
 
+/// Count a key's in-flight (`pending` + `processing`) jobs — the basis for the
+/// per-submit-key queue quota. `created_by` is the submitting key's id. Backed
+/// by the `(created_by, status)` index.
+pub async fn count_pending_for_creator(pool: &Pool, created_by: i64) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(&q(
+        "SELECT COUNT(*) FROM baitai_jobs WHERE created_by = $1 AND status IN ('pending', 'processing')",
+    ))
+    .bind(created_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
+}
+
 /// Atomically claim the oldest claimable job for `key_id` (a worker key). A job
 /// is claimable if `pending`, or `processing` with an expired lease
 /// (`claimed_at < now - lease_secs`). `kinds` filters by kind (empty = any).
@@ -103,8 +116,15 @@ pub async fn claim_next(
         format!(" AND kind IN ({})", ph.join(", "))
     };
 
-    // sqlite serializes writers (WAL + busy_timeout), so the subquery-claim is
-    // race-free without FOR UPDATE.
+    // The outer UPDATE re-asserts the claimable predicate (not just the
+    // subquery), so the claim is self-guarding: if two concurrent statements
+    // pick the same id, the second's UPDATE matches zero rows and returns no
+    // job. This makes claim_next idempotent under ANY isolation level rather than
+    // relying on a specific engine's locking — no double-dispatch. The outer
+    // cutoff gets its own placeholder (after the kind filters) and is bound
+    // again; that is correct under both the sqlite `q()` $N→? rewrite (positional)
+    // and Postgres (by-number) binding.
+    let outer_cutoff = kinds.len() + 4;
     let sql = format!(
         "UPDATE baitai_jobs
             SET status='processing', claimed_by=$1, claimed_at=$2
@@ -114,8 +134,10 @@ pub async fn claim_next(
                   OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < $3)){}
                ORDER BY created_at, id
                LIMIT 1)
+            AND (status='pending'
+              OR (status='processing' AND claimed_at IS NOT NULL AND claimed_at < ${}))
           RETURNING *",
-        kind_clause,
+        kind_clause, outer_cutoff,
     );
     let sql = q(&sql); // rewrite $N → ? (bound to a variable so the &str outlives the query)
 
@@ -123,6 +145,7 @@ pub async fn claim_next(
     for k in kinds {
         query = query.bind(k);
     }
+    query = query.bind(cutoff); // outer-WHERE re-assertion of the claimable predicate
     let row = query.fetch_optional(pool).await?;
     Ok(row)
 }
@@ -307,6 +330,33 @@ mod tests {
         assert_eq!(row.status, "pending");
         assert_eq!(row.download_url.as_deref(), Some("/media-cap/r"));
         assert!(row.outputs_json.as_deref().unwrap().contains("avif"));
+    }
+
+    #[tokio::test]
+    async fn count_pending_for_creator_counts_in_flight_only() {
+        let pool = init_in_memory().await.unwrap();
+        let kid = make_key(&pool, "c").await;
+        for _ in 0..2 {
+            enqueue(&pool, "blog/p.png", Some("blog"), "local", "avif", 80, None, Some(kid),
+                Some("/media-cap/r"), Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#))
+                .await.unwrap();
+        }
+        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2);
+
+        // Another key's job must not count toward this key's quota.
+        let other = make_key(&pool, "other").await;
+        enqueue(&pool, "x.png", None, "local", "avif", 80, None, Some(other), Some("/r"), None)
+            .await.unwrap();
+        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2,
+            "another key's job must not count");
+
+        // A claimed job stays in-flight (processing); a done job leaves the count.
+        let claimed = claim_next(&pool, kid, LEASE, &[]).await.unwrap().unwrap();
+        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 2,
+            "processing still counts as in-flight");
+        mark_done(&pool, claimed.id).await.unwrap();
+        assert_eq!(count_pending_for_creator(&pool, kid).await.unwrap(), 1,
+            "a done job leaves the in-flight count");
     }
 
     #[tokio::test]

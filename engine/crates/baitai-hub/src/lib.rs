@@ -80,6 +80,9 @@ impl HubError {
     pub fn internal(m: impl std::fmt::Display) -> Self {
         Self(StatusCode::INTERNAL_SERVER_ERROR, m.to_string())
     }
+    pub fn too_many(m: impl std::fmt::Display) -> Self {
+        Self(StatusCode::TOO_MANY_REQUESTS, m.to_string())
+    }
 }
 
 impl IntoResponse for HubError {
@@ -90,7 +93,12 @@ impl IntoResponse for HubError {
 
 impl From<anyhow::Error> for HubError {
     fn from(e: anyhow::Error) -> Self {
-        Self::internal(e)
+        // Log the full chain server-side, but return a GENERIC message: a raw
+        // sqlx/anyhow string can leak schema names, SQL fragments, or paths to
+        // the client. Explicit `internal(msg)` callers choose their own
+        // (non-sensitive) message; this blanket `?` conversion must not.
+        eprintln!("baitai-hub internal error: {e:#}");
+        Self(StatusCode::INTERNAL_SERVER_ERROR, "internal error".to_string())
     }
 }
 
