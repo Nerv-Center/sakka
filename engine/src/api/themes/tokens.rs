@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::api::auth::AuthUser;
-use crate::api::{require_admin, validate_slug, ApiError};
+use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::{manifest, tokens as token_emit};
 
@@ -171,7 +171,6 @@ pub async fn put_tokens(
     Query(q): Query<ScopeQuery>,
     Json(body): Json<TokenOverridesBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
@@ -238,10 +237,8 @@ pub async fn scope_tokens_css(
 /// drift in one read.
 pub async fn get_overrides(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     if !themes_dir.join(&name).exists() {

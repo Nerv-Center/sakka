@@ -18,7 +18,7 @@ use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_style_key, validate_slug, ApiError};
+use super::{validate_style_key, validate_slug, ApiError};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
 pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
@@ -135,11 +135,9 @@ pub struct CardWrite {
 /// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
 pub async fn put_card(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -221,10 +219,8 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
 /// blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_card(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -279,11 +275,9 @@ pub struct CardPreviewRequest {
 /// styles/fonts and the inline cover).
 pub async fn card_preview(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
     Json(body): Json<CardPreviewRequest>,
 ) -> Result<Response, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
     let themes_dir = state.project_dir.join("themes");
@@ -454,11 +448,9 @@ pub struct SectionWrite {
 /// structure (`[sections.<key>]`) + CSS (`.section--<key>`) as marker blocks.
 pub async fn put_section(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -508,10 +500,8 @@ pub async fn put_section(
 /// style's blocks from both files. No-op on a key that has no marker blocks.
 pub async fn delete_section(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((name, key)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -561,11 +551,9 @@ pub struct SectionPreviewRequest {
 /// as the card-preview keeps the returned page inert.
 pub async fn section_preview(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
     Json(body): Json<SectionPreviewRequest>,
 ) -> Result<Response, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
     validate_style_key(&body.key)?;
     let themes_dir = state.project_dir.join("themes");
@@ -628,7 +616,6 @@ pub async fn create(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateTheme>,
 ) -> Result<Json<ThemeInfo>, ApiError> {
-    require_admin(&auth_user)?;
     let slug = slug::slugify(&payload.name);
     validate_slug(&slug)?;
 
@@ -675,7 +662,6 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -777,7 +763,6 @@ pub async fn update_file(
     Path((name, file_path)): Path<(String, String)>,
     Json(payload): Json<UpdateFilePayload>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {

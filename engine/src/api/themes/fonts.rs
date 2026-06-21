@@ -2,14 +2,12 @@ use std::path::Path as StdPath;
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, State};
-use axum::Extension;
 use axum::Json;
 use serde::Serialize;
 
-use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
-use super::super::{require_admin, validate_slug, ApiError};
+use super::super::{validate_slug, ApiError};
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -288,11 +286,9 @@ pub async fn list_fonts(
 
 pub async fn upload_font(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
     mut multipart: Multipart,
 ) -> Result<Json<Vec<FontFamily>>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -377,10 +373,8 @@ pub async fn upload_font(
 
 pub async fn delete_font(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((name, filename)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {

@@ -40,7 +40,7 @@ use axum::{Extension, Json};
 use sakka_content::render::manifest::ThemeManifest;
 
 use crate::api::auth::AuthUser;
-use crate::api::{require_admin, validate_slug, ApiError};
+use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 
 use super::ThemeInfo;
@@ -402,7 +402,6 @@ pub async fn export(
     Extension(auth_user): Extension<AuthUser>,
     AxumPath(name): AxumPath<String>,
 ) -> Result<impl IntoResponse, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&name)?;
 
     let theme_dir = state.project_dir.join("themes").join(&name);
@@ -448,8 +447,6 @@ pub async fn import(
     Extension(auth_user): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<ThemeInfo>, ApiError> {
-    require_admin(&auth_user)?;
-
     // Pull the first file field. We accept any field name but require a filename
     // (that's what carries the slug).
     let mut zip_bytes: Option<Vec<u8>> = None;

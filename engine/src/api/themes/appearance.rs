@@ -15,7 +15,7 @@ use axum::{Extension, Json};
 use serde_json::{json, Value};
 
 use crate::api::auth::AuthUser;
-use crate::api::{require_admin, validate_slug, ApiError};
+use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::render::tokens::is_safe_css_value;
@@ -111,7 +111,6 @@ async fn put_appearance(
     key: &str,
     body: Value,
 ) -> Result<Json<Value>, ApiError> {
-    require_admin(auth)?;
     validate_slug(name)?;
     validate_scope(scope)?;
     let themes_dir = state.project_dir.join("themes");
