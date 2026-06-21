@@ -12,7 +12,7 @@ use crate::serve::AppState;
 use sakka_content::content::space::{validate_sections, Section};
 use sakka_db::spaces::SpaceRow;
 
-use super::{require_admin, validate_media_filename, validate_slug, ApiError};
+use super::{validate_media_filename, validate_slug, ApiError};
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceInfo {
@@ -211,7 +211,6 @@ pub async fn create(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<CreateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
-    require_admin(&auth_user)?;
     let slug = slug::slugify(&payload.name);
     if slug.is_empty() {
         return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
@@ -340,7 +339,6 @@ pub async fn update(
     Path(space): Path<String>,
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&space)?;
 
     let mut row = sakka_db::spaces::get(&state.pool, &space)

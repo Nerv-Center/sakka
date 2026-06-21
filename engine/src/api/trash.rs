@@ -9,7 +9,7 @@ use crate::api::auth::AuthUser;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
 
-use super::{require_admin, validate_slug, ApiError};
+use super::{validate_slug, ApiError};
 
 #[derive(Serialize)]
 pub struct TrashedPost {
@@ -33,7 +33,6 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
 ) -> Result<Json<Vec<TrashedPost>>, ApiError> {
-    require_admin(&auth_user)?;
     let trash_dir = state.project_dir.join(".trash");
     let mut entries = Vec::new();
 
@@ -129,10 +128,8 @@ pub async fn list(
 /// Restore a trashed post back to content/.
 pub async fn restore(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<TrashedPost>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
@@ -215,10 +212,8 @@ pub async fn restore(
 /// Permanently delete a trashed post.
 pub async fn destroy(
     State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_admin(&auth_user)?;
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;

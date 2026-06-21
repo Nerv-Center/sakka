@@ -3783,7 +3783,6 @@ pub(crate) mod tests {
         // Step 2: hard-delete parent from trash. This must orphan the child.
         let _ = super::super::trash::destroy(
             State(state.clone()),
-            Extension(auth_user),
             Path(("docs".into(), "general".into(), "parent_post".into())),
         ).await.expect("hard purge must succeed");
 
@@ -3867,7 +3866,6 @@ pub(crate) mod tests {
         // DB row from the on-disk frontmatter, bringing the subtree back.
         let _ = super::super::trash::restore(
             State(state.clone()),
-            Extension(auth_user),
             Path(("docs".into(), "general".into(), "parent_post".into())),
         ).await.expect("restore must succeed");
 
