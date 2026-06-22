@@ -1021,6 +1021,8 @@ pub fn router(state: ApiState) -> Router {
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
+    /// Status-code accessor — used only by tests to assert error responses.
+    #[cfg(test)]
     pub fn status(&self) -> StatusCode {
         self.0
     }

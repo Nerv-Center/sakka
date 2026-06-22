@@ -172,7 +172,6 @@ fn parse_sse_data_line(line: &str) -> Option<BaitaiEvent> {
 /// bytes — a hostile peer must not be able to OOM us with a newline-less stream.
 /// Returns bytes read (0 = EOF); errors if `cap` is exceeded before a newline.
 fn read_capped_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>, cap: usize) -> Result<usize> {
-    use std::io::Read;
     let mut byte = [0u8; 1];
     loop {
         match r.read(&mut byte) {
