@@ -86,8 +86,15 @@ pub const CARD_SOURCES: &[&str] = &["auto", "og", "video", "animation"];
 /// theme's card-animations.css.
 pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 
-/// The small, curated set of grid card styles a container picks from. The style
-/// drives the *look* (CSS), never the structure — every card has the same anatomy.
+/// The legacy curated list of grid card style names. **Not a render gate.** The
+/// per-theme `[cards.*]` catalog (`render::pages::build_card_catalog`) is the
+/// single source of truth for which styles render: `home_spaces.html` resolves a
+/// section's `card_style` against that catalog and clamps an unknown key to the
+/// theme default. Do NOT re-introduce a `CARD_STYLES.contains(...)` filter on any
+/// render path — it silently drops catalog styles this list never enumerated
+/// (e.g. `glass`, `dominant`), the exact bug such a filter once caused. Retained
+/// only as a record of the legacy names the template still aliases
+/// (`gallery` -> `glass`, `standard` -> default).
 pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal", "custom"];
 
 /// The resolved card-identity visual a card style renders. og:card is the floor.
