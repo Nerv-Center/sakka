@@ -70,6 +70,56 @@ const ACCENT_UTIL_RE = /-(indigo|blue|sky)-(50|100|200|300|400|500|600|700|800|9
 const GRAY_UTIL_RE = /-gray-(50|100|200|300|400|500|600|700|800|900)\b/g
 const SOLID_WHITE_RE = /\bbg-white\b(?!\/)/g
 
+// Rule 4: a raw neutral-gray hex, or a solid white background, inside a <style>
+// block — the hex form of Rule 3 (gray utilities). The Appearance/portal chrome
+// regressed in dark mode by hand-rolling <style> with Tailwind grays
+// (`color: #6b7280`, `background: #fff`, `border: 1px solid #e5e7eb`) instead of
+// the admin tokens. Rule 1 only catches the EXACT light value of a token, so raw
+// Tailwind/near-pure grays slipped straight through. The Tailwind neutral ramps
+// (slate/gray/zinc/neutral/stone, all shades) are an exact set; near-pure grays
+// not on a ramp are caught by low channel spread. White/black stay legitimate
+// as text/border (per Rule 1's GENERIC policy); only a SOLID white *background*
+// is flagged, mirroring Rule 3's solid bg-white.
+const TAILWIND_NEUTRALS = new Set([
+  // slate
+  '#f8fafc', '#f1f5f9', '#e2e8f0', '#cbd5e1', '#94a3b8', '#64748b', '#475569', '#334155', '#1e293b', '#0f172a', '#020617',
+  // gray
+  '#f9fafb', '#f3f4f6', '#e5e7eb', '#d1d5db', '#9ca3af', '#6b7280', '#4b5563', '#374151', '#1f2937', '#111827', '#030712',
+  // zinc
+  '#fafafa', '#f4f4f5', '#e4e4e7', '#d4d4d8', '#a1a1aa', '#71717a', '#52525b', '#3f3f46', '#27272a', '#18181b', '#09090b',
+  // neutral
+  '#f5f5f5', '#e5e5e5', '#d4d4d4', '#a3a3a3', '#737373', '#525252', '#404040', '#262626', '#171717', '#0a0a0a',
+  // stone
+  '#fafaf9', '#f5f5f4', '#e7e5e4', '#d6d3d1', '#a8a29e', '#78716c', '#57534e', '#44403c', '#292524', '#1c1917', '#0c0a09',
+])
+// Max per-channel spread for an off-ramp hex to still count as a "near-pure"
+// gray (e.g. #1a1a1a, #222, #eee). Kept tight so faint *tints* — danger pinks
+// (#fef2f2), accent lilacs (#faf5ff) — are NOT miscalled gray; those are a
+// different concern (no neutral token fits them). The Tailwind cool-grays carry
+// more blue tint than this, which is why they need the exact set above.
+const NEUTRAL_SPREAD = 6
+const ALL_HEX_RE = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g
+// Solid white as a background only (text/border white stay fine). Non-global so
+// .test() is stateless.
+const STYLE_WHITE_BG_RE = /background(-color)?\s*:\s*#(?:fff|ffffff)\b/i
+
+/** True if `hex` is a neutral gray that should be an --admin-* token: an exact
+ *  Tailwind neutral-ramp value, or an off-ramp near-pure gray (low channel
+ *  spread). Pure white/black are excluded — they're handled by GENERIC policy
+ *  (and, for solid white backgrounds, by STYLE_WHITE_BG_RE). */
+export function isNeutralGrayHex(hex) {
+  const h = hex.toLowerCase()
+  if (GENERIC.has(h)) return false
+  if (TAILWIND_NEUTRALS.has(h)) return true
+  let s = h.slice(1)
+  if (s.length === 3) s = s.split('').map((c) => c + c).join('')
+  if (s.length !== 6) return false
+  const r = parseInt(s.slice(0, 2), 16)
+  const g = parseInt(s.slice(2, 4), 16)
+  const b = parseInt(s.slice(4, 6), 16)
+  return Math.max(r, g, b) - Math.min(r, g, b) <= NEUTRAL_SPREAD
+}
+
 /**
  * Build the map of forbidden literal -> [token names] from admin-tokens.css.
  * A literal is forbidden when it is the LIGHT value of a token whose value
@@ -178,6 +228,48 @@ export function scanGrayUtilities(text, file = '<input>') {
   return out
 }
 
+/**
+ * Rule 4. Scan one .vue file's <style> block(s) for raw neutral-gray hexes and
+ * solid white backgrounds. Whole-file allowlist via the palette-file marker;
+ * per-line via the allow marker on the line or the line directly above;
+ * `var(--token, #hex)` fallbacks are allowed.
+ * Returns an array of { kind:'gray-style-hex', file, line, matches, text }.
+ */
+export function scanStyleGrayHexes(text, file = '<input>') {
+  if (text.includes(ALLOW_FILE)) return []
+  const out = []
+  const lines = text.split('\n')
+  let inStyle = false
+  lines.forEach((line, i) => {
+    if (/<style[\s>]/.test(line)) inStyle = true
+    if (inStyle) {
+      const prev = i > 0 ? lines[i - 1] : ''
+      if (!(line.includes(ALLOW_LINE) || prev.includes(ALLOW_LINE))) {
+        const matches = []
+        ALL_HEX_RE.lastIndex = 0
+        let m
+        while ((m = ALL_HEX_RE.exec(line))) {
+          const hex = m[0].toLowerCase()
+          if (!isNeutralGrayHex(hex)) continue
+          // `var(--token, #hex)` is fine — the token wins, the literal is only a
+          // defensive fallback. (This trusts any var, admin or public-theme: a
+          // public component like AuthShell legitimately uses `var(--bg, #hex)`.)
+          if (new RegExp(`var\\(\\s*--[\\w-]+\\s*,\\s*${hex}\\b`, 'i').test(line)) continue
+          matches.push(hex)
+        }
+        if (STYLE_WHITE_BG_RE.test(line) && !/var\(\s*--[\w-]+\s*,\s*#(?:fff|ffffff)/i.test(line)) {
+          matches.push('#fff (background)')
+        }
+        if (matches.length) {
+          out.push({ kind: 'gray-style-hex', file, line: i + 1, matches: [...new Set(matches)], text: line.trim() })
+        }
+      }
+    }
+    if (line.includes('</style>')) inStyle = false
+  })
+  return out
+}
+
 function vueFiles(dir) {
   const out = []
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -198,6 +290,7 @@ export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE }
     violations.push(...scanFileText(text, forbidden, rel))
     violations.push(...scanAccentUtilities(text, rel))
     violations.push(...scanGrayUtilities(text, rel))
+    violations.push(...scanStyleGrayHexes(text, rel))
   }
   return { forbidden, violations }
 }
@@ -217,6 +310,7 @@ function main() {
   const inlined = violations.filter((v) => v.kind === 'inlined-token')
   const utils = violations.filter((v) => v.kind === 'accent-utility')
   const grays = violations.filter((v) => v.kind === 'gray-utility')
+  const styleGrays = violations.filter((v) => v.kind === 'gray-style-hex')
 
   if (inlined.length) {
     console.error(
@@ -263,6 +357,22 @@ function main() {
     console.error('\n  Literal preview / swatch / data-visual (chart fill, status dot, font sample)?')
     console.error(`  Mark the line with a /* ${ALLOW_LINE}: <reason> */ comment (or the line`)
     console.error(`  above), or — for a whole preview/palette component — add /* ${ALLOW_FILE}: <reason> */.\n`)
+  }
+
+  if (styleGrays.length) {
+    console.error(`\n✖ ${styleGrays.length} raw neutral-gray hex / solid white background in <style> block(s).\n`)
+    console.error('  These hand-roll chrome with a literal gray (or white surface) instead of the')
+    console.error('  admin tokens, so they ignore the theme and render fixed-gray (or light-on-light)')
+    console.error('  in dark mode. Use the admin tokens (color: var(--admin-fg) / var(--admin-muted),')
+    console.error('  background: var(--admin-surface) / var(--admin-bg), border-color: var(--admin-border)):\n')
+    for (const v of styleGrays) {
+      console.error(`  ${v.file}:${v.line}`)
+      console.error(`    ${v.matches.join(', ')}`)
+      console.error(`    | ${v.text}`)
+    }
+    console.error('\n  Genuine literal (always-dark surface, gradient stop, SVG/chart fill, colour swatch)?')
+    console.error(`  Mark the line with a /* ${ALLOW_LINE}: <reason> */ comment (or the line above),`)
+    console.error(`  or — for a whole preview/palette component — add /* ${ALLOW_FILE}: <reason> */.\n`)
   }
 
   if (violations.length) process.exit(1)

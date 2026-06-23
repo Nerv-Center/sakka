@@ -287,7 +287,7 @@ const {
   transition: height 0.12s ease;
   border-radius: 10px;
   box-shadow: 0 2px 12px rgba(16, 18, 29, 0.16);
-  background: #fff;
+  background: var(--admin-bg);
   overflow: hidden;
 }
 .card-iframe {
@@ -295,7 +295,7 @@ const {
   height: 100%;
   border: none;
   border-radius: 10px;
-  background: #fff;
+  background: var(--admin-bg);
 }
 .card-placeholder {
   width: 100%;

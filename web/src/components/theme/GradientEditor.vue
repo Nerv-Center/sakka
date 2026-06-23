@@ -272,7 +272,7 @@ function updateStopPosition(index: number, position: number) {
 .ge-preview {
   height: 2.5rem;
   border-radius: 6px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
 }
 
 /* ── Gradient bar with draggable stops ── */
@@ -284,7 +284,7 @@ function updateStopPosition(index: number, position: number) {
   position: relative;
   height: 16px;
   border-radius: 4px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   cursor: crosshair;
 }
 
@@ -331,7 +331,7 @@ function updateStopPosition(index: number, position: number) {
 .ge-color-input {
   width: 24px;
   height: 24px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   padding: 0;
   cursor: pointer;
@@ -342,10 +342,10 @@ function updateStopPosition(index: number, position: number) {
   padding: 0.25rem 0.4rem;
   font-size: 0.7rem;
   font-family: monospace;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .ge-hex-input:focus { border-color: #a5b4fc; }
 
@@ -354,10 +354,10 @@ function updateStopPosition(index: number, position: number) {
   padding: 0.25rem 0.3rem;
   font-size: 0.7rem;
   text-align: center;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
   -moz-appearance: textfield;
 }
 .ge-pos-input::-webkit-inner-spin-button,
@@ -369,11 +369,11 @@ function updateStopPosition(index: number, position: number) {
 
 .ge-pos-unit {
   font-size: 0.6rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
 }
 
 .ge-remove {
-  color: #d1d5db;
+  color: var(--admin-border);
   background: none;
   border: none;
   cursor: pointer;
@@ -393,7 +393,7 @@ function updateStopPosition(index: number, position: number) {
 
 .ge-label {
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   white-space: nowrap;
 }
 
@@ -401,10 +401,10 @@ function updateStopPosition(index: number, position: number) {
   flex: 1;
   padding: 0.25rem 0.4rem;
   font-size: 0.7rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .ge-select:focus { border-color: #a5b4fc; }
 
@@ -435,9 +435,9 @@ function updateStopPosition(index: number, position: number) {
   gap: 0.25rem;
   padding: 0.3rem 0.6rem;
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   background: none;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;

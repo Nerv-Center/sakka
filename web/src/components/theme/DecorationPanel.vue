@@ -488,9 +488,9 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 }
 
 .deco-layer {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--admin-surface);
   overflow: hidden;
   transition: border-color 0.15s;
 }
@@ -505,15 +505,15 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   gap: 0.4rem;
   padding: 0.4rem 0.5rem;
   cursor: pointer;
-  background: #fafbfc;
+  background: var(--admin-surface);
   border-bottom: 1px solid transparent;
 }
 .deco-layer-selected .deco-layer-header {
-  border-bottom-color: #f3f4f6;
+  border-bottom-color: var(--admin-bg);
 }
 
 .deco-drag {
-  color: #d1d5db;
+  color: var(--admin-border);
   font-size: 0.7rem;
   cursor: grab;
   flex-shrink: 0;
@@ -525,7 +525,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   height: 28px;
   border-radius: 4px;
   object-fit: cover;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   flex-shrink: 0;
 }
 
@@ -537,7 +537,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 .deco-layer-name {
   font-size: 0.65rem;
   font-weight: 500;
-  color: #374151;
+  color: var(--admin-fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -560,8 +560,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 }
 .deco-badge-wall { background: #dbeafe; color: #1d4ed8; }
 .deco-badge-float { background: #fce7f3; color: #be185d; }
-.deco-badge-grain { background: #f3f4f6; color: #4b5563; }
-.deco-thumb-grain { display: flex; align-items: center; justify-content: center; background: #1a1a1a; }
+.deco-badge-grain { background: var(--admin-bg); color: var(--admin-muted); }
+.deco-thumb-grain { display: flex; align-items: center; justify-content: center; background: #1a1a1a; } /* theme-token-allow: grain effect preview thumbnail */
 
 .deco-vis-pill {
   display: inline-flex;
@@ -570,8 +570,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   font-size: 0.5rem;
   padding: 0.1rem 0.35rem;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  color: #6b7280;
+  border: 1px solid var(--admin-border);
+  color: var(--admin-muted);
 }
 
 .deco-vis-dot {
@@ -595,13 +595,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   border: none;
   background: none;
   cursor: pointer;
-  color: #d1d5db;
+  color: var(--admin-border);
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 3px;
 }
-.deco-action-btn:hover { color: #6b7280; background: #f3f4f6; }
+.deco-action-btn:hover { color: var(--admin-muted); background: var(--admin-bg); }
 
 /* ── Expanded controls ── */
 .deco-controls {
@@ -610,13 +610,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 
 .deco-sublabel {
   font-size: 0.62rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   display: block;
   margin-bottom: 0.2rem;
 }
 
 .deco-val {
-  color: #6b7280;
+  color: var(--admin-muted);
   margin-left: 0.25rem;
 }
 
@@ -629,7 +629,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 
 .deco-segmented {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -640,13 +640,13 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   font-size: 0.6rem;
   border: none;
   cursor: pointer;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   text-align: center;
   text-transform: capitalize;
   transition: all 0.15s;
 }
-.deco-seg-btn:hover { background: #f9fafb; color: #6b7280; }
+.deco-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .deco-seg-active {
   background: #eef2ff;
   color: #6366f1;
@@ -657,10 +657,10 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   width: 100%;
   padding: 0.3rem 0.5rem;
   font-size: 0.7rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .deco-select:focus { border-color: #a5b4fc; }
 
@@ -682,8 +682,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   width: 22px;
   height: 22px;
   border-radius: 4px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--admin-border);
+  background: var(--admin-surface);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -713,12 +713,12 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 .deco-add-btn {
   width: 100%;
   padding: 0.5rem;
-  border: 1px dashed #d1d5db;
+  border: 1px dashed var(--admin-border);
   border-radius: 6px;
   background: none;
   cursor: pointer;
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   display: flex;
   align-items: center;
   justify-content: center;

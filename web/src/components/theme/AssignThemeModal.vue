@@ -136,11 +136,11 @@ async function toggle(scope: string) {
   transition: all 0.15s;
   border: 1px solid transparent;
 }
-.assign-row:hover { background: #f9fafb; }
+.assign-row:hover { background: var(--admin-bg); }
 .assign-row-active { background: #eef2ff; border-color: #c7d2fe; }
 .assign-current {
   font-size: 0.625rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   font-family: ui-monospace, monospace;
   white-space: nowrap;
 }

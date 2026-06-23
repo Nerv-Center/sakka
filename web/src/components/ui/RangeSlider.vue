@@ -207,7 +207,7 @@ const refBars = computed(() => {
 .rs-label {
   font-size: 0.65rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   flex-shrink: 0;
@@ -226,11 +226,11 @@ const refBars = computed(() => {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
-  color: #1f2937;
+  background: var(--admin-surface);
+  color: var(--admin-fg);
   -moz-appearance: textfield;
 }
 .rs-number::-webkit-inner-spin-button,
@@ -242,7 +242,7 @@ const refBars = computed(() => {
 
 .rs-unit {
   font-size: 0.6rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   font-weight: 400;
   min-width: 0.8rem;
 }
@@ -251,7 +251,7 @@ const refBars = computed(() => {
 .rs-reset {
   width: 18px; height: 18px;
   border: none; background: none; cursor: pointer;
-  color: #d1d5db; border-radius: 3px;
+  color: var(--admin-border); border-radius: 3px;
   display: flex; align-items: center; justify-content: center;
   font-size: 0.7rem; transition: all 0.1s;
   flex-shrink: 0; padding: 0;
@@ -272,7 +272,7 @@ const refBars = computed(() => {
   height: 4px;
   -webkit-appearance: none;
   appearance: none;
-  background: #e5e7eb;
+  background: var(--admin-border);
   border-radius: 2px;
   outline: none;
   position: relative;
@@ -299,7 +299,7 @@ const refBars = computed(() => {
   position: absolute;
   width: 2px;
   height: 8px;
-  background: #d1d5db;
+  background: var(--admin-border);
   border-radius: 1px;
   top: 50%;
   transform: translate(-50%, -50%);
@@ -346,13 +346,13 @@ const refBars = computed(() => {
 .rs-ref-overflow .rs-ref-bar { background: #fbbf24; }
 .rs-ref-label {
   font-size: 0.55rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   width: 3.5rem;
   text-align: right;
 }
 .rs-ref-pct {
   font-size: 0.55rem;
-  color: #6b7280;
+  color: var(--admin-muted);
   font-variant-numeric: tabular-nums;
   width: 2rem;
   text-align: right;
@@ -364,9 +364,9 @@ const refBars = computed(() => {
 .rs-compact .rs-number { width: 2.5rem; font-size: 0.7rem; padding: 0.1rem 0.2rem; }
 
 /* ── Disabled state ── */
-.rs-disabled .rs-label { color: #9ca3af; }
+.rs-disabled .rs-label { color: var(--admin-muted); }
 .rs-disabled .rs-number {
-  background: #f9fafb; color: #9ca3af; border-color: #f3f4f6;
+  background: var(--admin-bg); color: var(--admin-muted); border-color: var(--admin-border);
 }
 .rs-disabled .rs-slider { opacity: 0.4; pointer-events: none; }
 .rs-disabled .rs-reset { display: none; }

@@ -4,6 +4,8 @@ import {
   scanFileText,
   scanAccentUtilities,
   scanGrayUtilities,
+  isNeutralGrayHex,
+  scanStyleGrayHexes,
   collectViolations,
 } from './check-theme-tokens.mjs'
 
@@ -167,6 +169,85 @@ describe('scanGrayUtilities', () => {
 
   it('does not match colour words in prose (needs a utility prefix)', () => {
     expect(scanGrayUtilities(`<!-- a gray 600 surface -->\n`, 'X.vue')).toHaveLength(0)
+  })
+})
+
+describe('isNeutralGrayHex', () => {
+  it('flags exact Tailwind neutral-ramp values (any ramp)', () => {
+    // gray-500, gray-200, gray-700, slate-700, zinc-700, neutral-700, stone-700
+    for (const h of ['#6b7280', '#e5e7eb', '#374151', '#334155', '#3f3f46', '#404040', '#44403c']) {
+      expect(isNeutralGrayHex(h), h).toBe(true)
+    }
+  })
+
+  it('flags off-ramp near-pure grays (low channel spread), incl. 3-digit', () => {
+    for (const h of ['#1a1a1a', '#888', '#222', '#eee', '#fafbfc']) {
+      expect(isNeutralGrayHex(h), h).toBe(true)
+    }
+  })
+
+  it('does NOT flag pure white/black (handled by GENERIC policy)', () => {
+    for (const h of ['#fff', '#ffffff', '#000', '#000000']) {
+      expect(isNeutralGrayHex(h), h).toBe(false)
+    }
+  })
+
+  it('does NOT flag saturated brand/status colours', () => {
+    for (const h of ['#1e3d6f', '#a04848', '#4338ca', '#6366f1']) {
+      expect(isNeutralGrayHex(h), h).toBe(false)
+    }
+  })
+
+  it('does NOT flag faint tints (danger pink, accent lilac) — not neutral', () => {
+    for (const h of ['#fef2f2', '#faf5ff', '#f5f3ff']) {
+      expect(isNeutralGrayHex(h), h).toBe(false)
+    }
+  })
+})
+
+describe('scanStyleGrayHexes', () => {
+  it('flags a raw gray hex inside a <style> block', () => {
+    const vue = `<style scoped>\n.x { color: #6b7280; }\n</style>\n`
+    const v = scanStyleGrayHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0]).toMatchObject({ kind: 'gray-style-hex', line: 2, matches: ['#6b7280'] })
+  })
+
+  it('flags a SOLID white background but NOT white as text colour', () => {
+    expect(scanStyleGrayHexes(`<style>\n.x { background: #fff; }\n</style>\n`, 'X.vue')).toHaveLength(1)
+    expect(scanStyleGrayHexes(`<style>\n.x { color: #fff; }\n</style>\n`, 'X.vue')).toHaveLength(0)
+  })
+
+  it('ignores gray hex OUTSIDE a <style> block (template/script)', () => {
+    const vue = `<template><div style="color:#6b7280"/></template>\n<script>const c='#e5e7eb'</script>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('allows var(--token, #hex) gray fallbacks', () => {
+    const vue = `<style>\n.x { color: var(--admin-muted, #6b7280); }\n</style>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('does NOT flag saturated colours or faint tints in <style>', () => {
+    const vue = `<style>\n.x { color: #1e3d6f; background: #fef2f2; border-color: #a04848; }\n</style>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('reports each distinct match once, incl. the white background', () => {
+    const vue = `<style>\n.x { background: #fff; color: #6b7280; border: 1px solid #e5e7eb; }\n</style>\n`
+    const v = scanStyleGrayHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches).toEqual(['#6b7280', '#e5e7eb', '#fff (background)'])
+  })
+
+  it('honours theme-token-allow on the same line and the line above', () => {
+    expect(scanStyleGrayHexes(`<style>\n.x { color: #6b7280; /* theme-token-allow: x */ }\n</style>\n`, 'X.vue')).toHaveLength(0)
+    expect(scanStyleGrayHexes(`<style>\n/* theme-token-allow: x */\n.x { color: #6b7280; }\n</style>\n`, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours the per-file theme-palette-file marker', () => {
+    const vue = `<style>\n/* theme-palette-file: swatches */\n.x { color: #6b7280; background: #fff; }\n</style>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
   })
 })
 

@@ -397,16 +397,16 @@ function setHighlight(setting: string | null) {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #374151;
+  color: var(--admin-fg);
 }
 
 .field-select {
   font-size: 0.8rem;
   padding: 0.35rem 0.5rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
-  background: #fff;
-  color: #374151;
+  background: var(--admin-surface);
+  color: var(--admin-fg);
   outline: none;
 }
 .field-select:focus { border-color: #a5b4fc; }
@@ -414,7 +414,7 @@ function setHighlight(setting: string | null) {
 .field-hint {
   margin: 0;
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
 }
 
 .toggle-field {
@@ -425,7 +425,7 @@ function setHighlight(setting: string | null) {
 
 .toggle-label {
   font-size: 0.8rem;
-  color: #374151;
+  color: var(--admin-fg);
 }
 
 /* ── Cascade chips ── */
