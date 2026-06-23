@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
 import type { DecorationLayer } from '@/types/decoration'
 import { createWallpaperLayer, createFloatingLayer } from '@/types/decoration'
+import FixturePreview from './FixturePreview.vue'
 
 /**
  * Replicates the decoFingerprint logic from FixturePreview.
@@ -97,5 +99,50 @@ describe('FixturePreview double-buffer', () => {
     it('empty array has empty fingerprint', () => {
       expect(decoFingerprint([])).toBe('')
     })
+  })
+})
+
+// The preview posts its built document to /api/preview/html; capture that body
+// to assert the fixture markup. Other fetches (home-spaces fragment) return an
+// empty html payload so onMounted resolves cleanly.
+describe('FixturePreview in-preview theme toggle', () => {
+  let bodies: string[]
+
+  beforeEach(() => {
+    bodies = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (typeof url === 'string' && url.includes('/api/preview/html')) {
+        if (init?.body) {
+          try { bodies.push(JSON.parse(init.body as string).html ?? '') } catch { /* ignore */ }
+        }
+        return new Response(JSON.stringify({ token: 't' }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ html: '' }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  async function settle() {
+    await flushPromises()
+    await new Promise(r => setTimeout(r, 0))
+    await flushPromises()
+  }
+
+  it('gives the header theme toggle an id so theme.js (getElementById) binds it', async () => {
+    const w = mount(FixturePreview, { props: { theme: 'vanilla-base' } })
+    await settle()
+    expect(bodies.at(-1)).toContain('id="theme-toggle"')
+    w.unmount()
+  })
+
+  it('omits the in-preview toggle when the consumer owns mode (modeControlled)', async () => {
+    const w = mount(FixturePreview, { props: { theme: 'vanilla-base', modeControlled: true } })
+    await settle()
+    expect(bodies.at(-1)).not.toContain('theme-toggle')
+    w.unmount()
   })
 })
