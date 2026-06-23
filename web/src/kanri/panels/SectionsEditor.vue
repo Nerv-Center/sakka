@@ -49,6 +49,9 @@ const props = withDefaults(defineProps<{
   /** hero_style key -> resolved mode ("carousel" | "focus"). */
   heroModes?: Record<string, string>
   theme: string
+  /** Admin light/dark mode. The preview renders in this mode (the editor's
+   *  working mode); the in-preview theme toggle can still flip it for a look. */
+  mode?: 'light' | 'dark'
   /** Focus side-head label: the space name or the site title. */
   brand: string
   /** Instance chrome HTML wrapped around the sections (home only). */
@@ -183,10 +186,21 @@ const frame = usePreviewFrame({ a: iframeA, b: iframeB })
 const { frontIs: frameFrontIs } = frame
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => props.modelValue, () => {
-  clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => renderPreview(), 200)
-}, { deep: true })
+// Re-render whenever ANY input that shapes the preview changes — not just the
+// section list. The header/footer chrome, theme, light/dark mode, and feed data
+// all feed the rendered document, so each must trigger a fresh (debounced) render.
+// Watching only modelValue left chrome/mode edits stale until a section changed.
+watch(
+  () => [
+    props.modelValue, props.previewHeader, props.previewFooter,
+    props.theme, props.mode, props.posts, props.spaces, props.heroModes, props.brand,
+  ],
+  () => {
+    clearTimeout(previewTimer)
+    previewTimer = setTimeout(() => renderPreview(), 200)
+  },
+  { deep: true },
+)
 
 /** Client mirror of section_post_demand: posts each section consumes. */
 function demand(sec: SpaceSection): number | null {
@@ -449,6 +463,8 @@ function buildPreviewHtml(): PreviewDoc {
     title: `${title} preview`,
     body,
     bodyClass: '',
+    // Render the preview in the admin's working light/dark mode.
+    mode: props.mode,
     // Pass raw slug — buildPreviewDoc escapes attribute values via bodyAttrs.
     bodyAttrs: {
       'data-scope': props.scope ? `space.${props.scope.slug}` : 'home',
@@ -500,7 +516,7 @@ onMounted(() => {
                 v-else
                 v-show="f.name !== 'sticky_height' || !!sec['sticky']"
                 class="field"
-                :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' }"
+                :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' || f.field_type === 'preset' }"
               >
                 <span v-if="f.field_type !== 'boolean'" class="field-label">{{ f.label }}</span>
                 <FieldRenderer
@@ -628,6 +644,6 @@ onMounted(() => {
   border-bottom: 1px solid var(--admin-border);
 }
 .preview-theme { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.preview-frame { flex: 1; width: 100%; border: none; background: #fff; }
+.preview-frame { flex: 1; width: 100%; border: none; background: var(--admin-bg); }
 .preview-frame-hidden { position: absolute; visibility: hidden; pointer-events: none; }
 </style>

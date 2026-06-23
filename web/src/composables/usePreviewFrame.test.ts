@@ -34,6 +34,25 @@ describe('buildPreviewDoc', () => {
     expect(html).toContain('&lt;/title&gt;')
   })
 
+  // mode: authoritative light/dark seed (preview follows the admin's mode)
+  it('without mode, the preview seeds data-theme from localStorage (unchanged default)', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '' })
+    expect(html).toContain("localStorage.getItem('theme')")
+    // No authoritative override embedded.
+    expect(html).toMatch(/var m\s*=\s*null/)
+  })
+  it('mode:"dark" forces the preview to render dark (authoritative, beats localStorage)', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '', mode: 'dark' })
+    expect(html).toMatch(/var m\s*=\s*"dark"/)
+    expect(html).toContain("setAttribute('data-theme'")
+    // localStorage stays as the fallback path but the forced mode is what wins.
+    expect(html).toContain("localStorage.getItem('theme')")
+  })
+  it('mode:"light" forces the preview to render light', () => {
+    const html = buildPreviewDoc({ theme: 't', body: '', mode: 'light' })
+    expect(html).toMatch(/var m\s*=\s*"light"/)
+  })
+
   // bodyClass escaping
   it('escapes a bodyClass containing a " that would break out of the attribute', () => {
     const html = buildPreviewDoc({ theme: 't', body: '', bodyClass: 'a" onload="x' })
