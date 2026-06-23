@@ -262,6 +262,11 @@ pub async fn render_home_endpoint(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     use sakka_content::render::pages::PreviewChrome;
 
+    // Same guard as the write paths: cap the section count and reject bad types
+    // before rendering, so this per-edit endpoint can't be driven into an
+    // unbounded synchronous render with an arbitrarily long sections list.
+    validate_sections(&body.sections)?;
+
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {e}")))?;
     let header = &body.header;
@@ -301,8 +306,13 @@ pub async fn render_home_endpoint(
         let content_dir = project_dir.join("content");
         let themes_dir = project_dir.join("themes");
         let graph = ContentGraph::load(&content_dir, config, false, None)?;
-        let names: Vec<&str> = graph.unique_themes().into_iter().collect();
-        let templates = TemplateEngine::load(&themes_dir, &names)?;
+        // The home render only touches one theme (home.html + its inherited
+        // base); card data and the catalog read manifests directly, not the
+        // engine. Use the cached engine so per-keystroke previews reuse the
+        // parsed templates while they're unchanged — the gallery-preview
+        // endpoints use load_cached for the same reason.
+        let theme = graph.config().home_theme().to_string();
+        let templates = TemplateEngine::load_cached(&themes_dir, &theme)?;
         pages::render_home_preview(&templates, &graph, &themes_dir, &sections_json, &chrome, &mode)
     })
     .await
@@ -582,5 +592,32 @@ mod tests {
             html.contains(r#"data-scope="homepage""#),
             "preview must be the production homepage render",
         );
+    }
+
+    /// The render-to-token preview endpoint enforces the same section cap as the
+    /// write paths: validate_sections runs before any rendering. Regression —
+    /// the endpoint skipped validation, so an admin could drive an unbounded
+    /// synchronous render with an arbitrarily long sections list. The cap is
+    /// checked before the project loads, so this needs no scaffold.
+    #[tokio::test]
+    async fn render_endpoint_rejects_too_many_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sections: Vec<serde_json::Value> =
+            (0..21).map(|_| serde_json::json!({ "type": "spaces" })).collect();
+        let err = render_home_endpoint(
+            State(state),
+            Json(RenderHome {
+                sections,
+                nav_links: vec![],
+                header: serde_json::Value::Null,
+                footer: serde_json::Value::Null,
+                theme: String::new(),
+                mode: "light".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 }
