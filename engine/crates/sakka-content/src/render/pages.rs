@@ -1776,9 +1776,15 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: spaces_list.to_vec(),
+                    // Pass the chosen style straight through: the [cards.*]
+                    // catalog is the single source of truth, and home_spaces.html
+                    // resolves card_style against it — applying the gallery->glass
+                    // legacy alias and clamping an unknown key (or junk) to the
+                    // theme default. Pre-filtering here against a hardcoded list
+                    // only drops catalog styles the list never enumerated (glass,
+                    // dominant) before the template can resolve them.
                     card_style: sec.get("card_style")
                         .and_then(|v| v.as_str())
-                        .filter(|s| crate::content::space::CARD_STYLES.contains(s))
                         .unwrap_or("standard")
                         .to_string(),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
@@ -3931,6 +3937,15 @@ mod scope_threading_tests {
         assert!(
             render(r#"[{"type":"spaces","card_style":"chapter"}]"#).contains("space-grid--chapter"),
             "a catalog key renders directly",
+        );
+        // A catalog key the legacy CARD_STYLES list never enumerated (glass) must
+        // ALSO render directly: the [cards.*] catalog is the single source of
+        // truth, not the hardcoded constant. Regression — the home grid
+        // pre-filtered card_style through CARD_STYLES, silently dropping glass to
+        // the default before the template could resolve it from the catalog.
+        assert!(
+            render(r#"[{"type":"spaces","card_style":"glass"}]"#).contains("space-grid--glass"),
+            "a catalog key outside the legacy CARD_STYLES list still renders",
         );
         // Legacy alias: the old `gallery` value maps to the glass catalog entry.
         let g = render(r#"[{"type":"spaces","card_style":"gallery"}]"#);
