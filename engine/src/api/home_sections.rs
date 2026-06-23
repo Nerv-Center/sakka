@@ -309,13 +309,10 @@ pub async fn render_home_endpoint(
     .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
     .map_err(|e| ApiError::internal(format!("Preview render failed: {e}")))?;
 
-    // Store under a preview token (same store + TTL as preview_handler).
-    let raw = crate::api::auth::generate_token();
-    let hash = crate::api::auth::sha256_hex(&raw);
-    {
-        let mut store = state.preview_store.lock().await;
-        store.insert(hash, (html, std::time::Instant::now()));
-    }
+    // Store under a preview token — uses the shared helper so TTL sweep and
+    // MAX_ENTRIES eviction apply here too (this endpoint fires on every editor
+    // edit; without the sweep the store would grow unbounded within the TTL).
+    let raw = crate::api::preview_handler::store_preview_html(&state, html).await;
     Ok(Json(serde_json::json!({ "token": raw })))
 }
 
