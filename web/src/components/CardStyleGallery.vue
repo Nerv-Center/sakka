@@ -62,7 +62,32 @@ function previewSrc(key: string) {
 // theme's LIGHT card — a wall of white tiles in admin dark mode. Seed each tile
 // to the admin's working mode (shared with the hero/section pickers).
 const root = ref<HTMLElement | null>(null)
-const { onPreviewLoad } = usePreviewThemeMode(root)
+const { onPreviewLoad: applyPreviewMode } = usePreviewThemeMode(root)
+
+/**
+ * Scale the iframe content down so the whole card fits inside the fixed-aspect
+ * frame without clipping. If the card's rendered height exceeds the frame height,
+ * apply a proportional scale transform and widen the iframe's logical width to
+ * compensate, so it still fills horizontally.
+ */
+function scaleToFit(frame: HTMLIFrameElement) {
+  try {
+    const ch = frame.contentDocument?.documentElement.scrollHeight ?? 0
+    const fh = frame.clientHeight || frame.getBoundingClientRect().height
+    if (ch > fh && fh > 0) {
+      const s = fh / ch
+      frame.style.transformOrigin = 'top left'
+      frame.style.transform = `scale(${s})`
+      frame.style.width = `${100 / s}%`
+      frame.style.height = `${ch}px`
+    }
+  } catch { /* contentDocument not ready (cross-origin or not loaded) */ }
+}
+
+function onPreviewLoad(event: Event) {
+  applyPreviewMode(event)
+  scaleToFit(event.target as HTMLIFrameElement)
+}
 </script>
 
 <template>

@@ -97,4 +97,17 @@ describe('CardStyleGallery preview mode follows admin light/dark', () => {
     expect(doc.documentElement.getAttribute('data-theme')).toBe('light')
     wrapper.unmount()
   })
+
+  it('scales an over-tall card so the whole card fits the frame (no clip)', async () => {
+    const wrapper = mount(CardStyleGallery, { props: { modelValue: '', theme: 'vanilla-base' } })
+    await flushPromises()
+    const frame = wrapper.find('iframe.csg-preview')
+    const doc = stubFrameDoc(frame.element as HTMLIFrameElement)
+    Object.defineProperty(doc.documentElement, 'scrollHeight', { configurable: true, value: 400 })
+    // frame height stub:
+    Object.defineProperty(frame.element, 'clientHeight', { configurable: true, value: 200 })
+    await frame.trigger('load')
+    expect((frame.element as HTMLElement).style.transform).toMatch(/scale\(0\.5\)/)
+    wrapper.unmount()
+  })
 })
