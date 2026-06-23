@@ -298,6 +298,16 @@ function save() {
           :brand="'Homepage'"
           :preview-header="previewHeaderHtml"
           :preview-footer="previewFooterHtml"
+          :home-chrome="{
+            nav_links: validNavLinks,
+            header: {
+              logo_url: logoUrl,
+              logo_position: logoPosition,
+              logo_size: logoSize,
+              show_title: showTitle ? 'true' : 'false',
+            },
+            footer: { text: footerText },
+          }"
         />
       </div>
 

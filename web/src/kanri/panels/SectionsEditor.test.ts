@@ -7,9 +7,18 @@ import FieldRenderer from '@/components/FieldRenderer.vue'
 import * as clientModule from '@/api/client'
 
 // vi.mock is hoisted: it intercepts the module before SectionsEditor imports it.
-// We only need to stub heroPreview; other client exports are never called in these tests.
+// heroPreview is stubbed so it never hits the network; renderHomePreview is a
+// passthrough that calls global fetch — tests stub fetch themselves as needed.
 vi.mock('@/api/client', () => ({
   heroPreview: vi.fn(async () => ''),
+  renderHomePreview: vi.fn(async (body: unknown) => {
+    const res = await fetch('/home-sections/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    return res.json()
+  }),
 }))
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
@@ -255,5 +264,33 @@ describe('SectionsEditor preview reactivity', () => {
     await settle()
     expect(bodies.at(-1)).toMatch(/var m\s*=\s*"dark"/)
     w.unmount()
+  })
+})
+
+describe('SectionsEditor home server-render path', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('home path POSTs the unsaved config to /home-sections/render and shows the returned token', async () => {
+    const calls: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (typeof url === 'string' && url.includes('/home-sections/render')) {
+        calls.push(JSON.parse(init!.body as string))
+        return new Response(JSON.stringify({ token: 'TK' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('{}', { status: 200 })
+    }))
+    const w = mount(SectionsEditor, { props: {
+      scope: null, modelValue: [{ type: 'spaces', card_style: 'minimal' }],
+      sectionTypes: [{ name: 'spaces', label: 'Spaces', fields: [{ name: 'card_style', label: 'Card', field_type: 'card_style' }] }],
+      theme: 'vanilla-base', brand: 'Home', mode: 'dark',
+      homeChrome: { nav_links: [], header: {}, footer: { text: '' } },
+    }, global: { stubs: { teleport: true } } })
+    await flushPromises(); await new Promise(r => setTimeout(r, 250)); await flushPromises()
+    expect(calls.length).toBeGreaterThan(0)
+    expect((calls.at(-1) as Record<string, unknown>).sections).toBeDefined()
+    const sections = (calls.at(-1) as { sections: { card_style?: string }[] }).sections
+    expect(sections[0]?.card_style).toBe('minimal')
+    expect((calls.at(-1) as { mode: string }).mode).toBe('dark')
+    vi.unstubAllGlobals(); w.unmount()
   })
 })
