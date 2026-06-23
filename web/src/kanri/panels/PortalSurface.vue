@@ -25,6 +25,7 @@ import {
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, SpaceWithSections, PostEntry } from '@/api/types'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
+import { useAdminTheme } from '@/composables/useAdminTheme'
 import { escHtml } from '@/kanri/portal/esc'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
@@ -32,6 +33,8 @@ import SectionsEditor from './SectionsEditor.vue'
 
 const props = defineProps<{ scope: SpaceInfo }>()
 const { t } = useI18n()
+// The preview renders in the admin's working light/dark mode.
+const { resolvedMode } = useAdminTheme()
 
 const isBlog = computed(() => props.scope.space_type === 'blog')
 
@@ -161,6 +164,7 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
       :posts="posts"
       :hero-modes="heroModes"
       :theme="themeSlug"
+      :mode="resolvedMode"
       :brand="scope.name"
       :preview-header="previewHeader"
       :presets="blogLayoutPresets"
@@ -192,7 +196,7 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
 .crumb .sep { opacity: .4; margin: 0 5px; }
 .title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 6px 0 4px; color: var(--admin-fg); }
 .muted { color: var(--admin-muted); font-size: 13px; }
-.error { color: #b91c1c; font-size: 13px; margin: 0 28px 8px; }
+.error { color: var(--admin-danger); font-size: 13px; margin: 0 28px 8px; }
 .save-status { font-size: 12px; color: var(--admin-muted); }
 .btn-save {
   padding: 6px 16px; border-radius: 6px; border: none; cursor: pointer;

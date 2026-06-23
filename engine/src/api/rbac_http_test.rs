@@ -4639,3 +4639,100 @@ mod enforce_policy_tests {
         );
     }
 }
+
+// ── POST /home-sections/render ─────────────────────────────────────────────────
+
+/// Recursively copy a directory tree (src → dst). Used to seed the themes
+/// directory from the scaffold fixture without an external crate dependency.
+#[cfg(test)]
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &dst.join(entry.file_name()))?;
+        } else {
+            std::fs::copy(entry.path(), dst.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Anonymous caller → 401 on POST /home-sections/render.
+#[tokio::test]
+async fn render_home_endpoint_anonymous_gets_401() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let app = router(state);
+    let resp = app
+        .oneshot(post_request(
+            "/home-sections/render",
+            None,
+            serde_json::json!({"sections":[],"nav_links":[],"header":{},"footer":{"text":""},"theme":"vanilla-base","mode":"light"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Authenticated non-admin user → 403 on POST /home-sections/render.
+#[tokio::test]
+async fn render_home_endpoint_non_admin_gets_403() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(&state.pool, "render-nonadmin", sakka_db::users::Role::User).await;
+    let app = router(state);
+    let resp = app
+        .oneshot(post_request(
+            "/home-sections/render",
+            Some(&token),
+            serde_json::json!({"sections":[],"nav_links":[],"header":{},"footer":{"text":""},"theme":"vanilla-base","mode":"light"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+/// Admin → 200 with a `{ "token": "..." }` response from POST /home-sections/render.
+///
+/// Seeds the themes directory from the scaffold fixture so `render_home_preview`
+/// can load the vanilla-base templates required by the handler.
+#[tokio::test]
+async fn render_home_endpoint_admin_returns_token() {
+    let tmp = TempDir::new().unwrap();
+
+    // Seed the scaffold themes so TemplateEngine::load can find vanilla-base.
+    let scaffold_themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("scaffold/themes");
+    copy_dir_recursive(&scaffold_themes, &tmp.path().join("themes"))
+        .expect("copy scaffold themes");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) = create_test_user(&state.pool, "render-admin", sakka_db::users::Role::Admin).await;
+    let app = router(state);
+
+    let resp = app
+        .oneshot(post_request(
+            "/home-sections/render",
+            Some(&token),
+            serde_json::json!({
+                "sections": [{"type": "spaces", "card_style": "minimal"}],
+                "nav_links": [],
+                "header": {},
+                "footer": {"text": ""},
+                "theme": "vanilla-base",
+                "mode": "dark"
+            }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_bytes(resp).await;
+    let v: serde_json::Value = serde_json::from_slice(&body).expect("valid JSON");
+    assert!(
+        v["token"].as_str().is_some(),
+        "admin must receive a preview token; got: {v}",
+    );
+}

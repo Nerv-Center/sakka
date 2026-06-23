@@ -631,7 +631,7 @@ async function handleRemoveBlock(ip: string) {
 /* ── Source toggle ── */
 .source-toggle {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -641,11 +641,11 @@ async function handleRemoveBlock(ip: string) {
   font-weight: 500;
   border: none;
   cursor: pointer;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   transition: all 0.15s;
 }
-.source-btn:hover { background: #f9fafb; color: #6b7280; }
+.source-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .source-btn-active {
   background: #eef2ff;
   color: #6366f1;

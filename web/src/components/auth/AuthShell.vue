@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-body, 'Inter', ui-sans-serif, system-ui, sans-serif);
 }
 /* Dark base under the effect canvas (effects are painted on dark). */
-.auth-page--effect { background: #0a0a0a; }
+.auth-page--effect { background: #0a0a0a; } /* theme-token-allow: always-dark auth backdrop */
 
 .auth-bg {
   position: fixed;

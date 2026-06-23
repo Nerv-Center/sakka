@@ -518,7 +518,7 @@ const MODES = computed(() =>
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -533,10 +533,10 @@ const MODES = computed(() =>
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
-  background: #fafafa;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   font-size: 10px;
   cursor: pointer;
   transition: all 0.15s;
@@ -555,10 +555,10 @@ const MODES = computed(() =>
   font-size: 0.6rem;
   font-weight: 500;
   transition: all 0.15s;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
 }
-.bg-mode-btn:hover { background: #f9fafb; color: #6b7280; }
+.bg-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-mode-active {
   background: #eef2ff;
   color: #6366f1;
@@ -592,20 +592,20 @@ const MODES = computed(() =>
 .bg-label {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .bg-sublabel {
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   display: block;
   margin-bottom: 0.2rem;
 }
 
 .bg-reset {
-  color: #d1d5db;
+  color: var(--admin-border);
   background: none;
   border: none;
   cursor: pointer;
@@ -621,16 +621,16 @@ const MODES = computed(() =>
   width: 100%;
   padding: 0.35rem 0.5rem;
   font-size: 0.75rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .bg-select:focus { border-color: #a5b4fc; }
 
 .bg-segmented {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -642,11 +642,11 @@ const MODES = computed(() =>
   border: none;
   cursor: pointer;
   transition: all 0.15s;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   text-transform: capitalize;
 }
-.bg-seg-btn:hover { background: #f9fafb; color: #6b7280; }
+.bg-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-seg-active {
   background: #eef2ff;
   color: #6366f1;
@@ -665,13 +665,13 @@ const MODES = computed(() =>
 }
 .bg-btn:hover { background: #4f46e5; }
 .bg-btn-muted {
-  background: #f3f4f6;
-  color: #6b7280;
+  background: var(--admin-bg);
+  color: var(--admin-muted);
 }
-.bg-btn-muted:hover { background: #e5e7eb; }
+.bg-btn-muted:hover { background: var(--admin-border); }
 
 .bg-image-preview {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
   max-height: 120px;
@@ -684,7 +684,7 @@ const MODES = computed(() =>
 }
 
 .bg-image-empty {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   height: 80px;
   display: flex;
@@ -692,7 +692,7 @@ const MODES = computed(() =>
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  background: #fafbfc;
+  background: var(--admin-surface);
 }
 
 /* ── Position grid (9-point) ── */
@@ -713,8 +713,8 @@ const MODES = computed(() =>
   width: 22px;
   height: 22px;
   border-radius: 4px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
+  border: 1px solid var(--admin-border);
+  background: var(--admin-surface);
   cursor: pointer;
   display: flex;
   align-items: center;

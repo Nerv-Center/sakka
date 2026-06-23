@@ -285,7 +285,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: rgba(255,255,255,.08); color: #fff;
   display: flex; align-items: center; justify-content: center;
 }
-.kanri-rail-mark.on { background: #fff; color: #0d2240; }
+.kanri-rail-mark.on { background: #fff; color: #0d2240; } /* theme-token-allow: active marker on always-dark rail */
 .kanri-rail-div { width: 24px; height: 1px; background: rgba(255,255,255,.14); margin: 2px 0 4px; }
 .kanri-rail-space {
   position: relative;
@@ -296,10 +296,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   transition: background .14s, border-radius .14s;
 }
 .kanri-rail-space:hover { background: rgba(255,255,255,.16); border-radius: 13px; }
-.kanri-rail-space.on { background: #fff; color: var(--admin-accent); }
+.kanri-rail-space.on { background: #fff; color: var(--admin-accent); } /* theme-token-allow: active marker on always-dark rail */
 .kanri-rail-ind {
   position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 22px; border-radius: 2px; background: #fff;
+  width: 3px; height: 22px; border-radius: 2px; background: #fff; /* theme-token-allow: active marker on always-dark rail */
 }
 .kanri-rail-add {
   width: 42px; height: 42px; border-radius: 11px; margin-top: 2px; cursor: pointer;
@@ -313,7 +313,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: transparent; color: rgba(255,255,255,.7); font-size: 15px;
   display: flex; align-items: center; justify-content: center;
 }
-.kanri-rail-gear.on { background: #fff; color: #0d2240; }
+.kanri-rail-gear.on { background: #fff; color: #0d2240; } /* theme-token-allow: active marker on always-dark rail */
 .kanri-rail-acct {
   width: 32px; height: 32px; border-radius: 50%;
   background: var(--admin-accent); color: #fff;

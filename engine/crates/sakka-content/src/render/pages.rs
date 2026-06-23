@@ -1776,9 +1776,15 @@ fn resolve_home_sections(
                     body: None,
                     posts: vec![],
                     spaces: spaces_list.to_vec(),
+                    // Pass the chosen style straight through: the [cards.*]
+                    // catalog is the single source of truth, and home_spaces.html
+                    // resolves card_style against it — applying the gallery->glass
+                    // legacy alias and clamping an unknown key (or junk) to the
+                    // theme default. Pre-filtering here against a hardcoded list
+                    // only drops catalog styles the list never enumerated (glass,
+                    // dominant) before the template can resolve them.
                     card_style: sec.get("card_style")
                         .and_then(|v| v.as_str())
-                        .filter(|s| crate::content::space::CARD_STYLES.contains(s))
                         .unwrap_or("standard")
                         .to_string(),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
@@ -1804,6 +1810,67 @@ fn resolve_home_sections(
             }
         })
         .collect()
+}
+
+/// Chrome fields from the home portal editor that the user has not yet saved.
+/// Passed to [`render_home_preview`] to override the saved site settings for
+/// the duration of a single preview render.
+#[derive(serde::Deserialize, Default)]
+pub struct PreviewChrome {
+    pub nav_links: Vec<crate::config::NavLink>,
+    pub footer_text: String,
+    pub logo_url: String,
+    pub logo_position: String,
+    pub logo_size: String,
+    pub show_title: bool,
+}
+
+/// Render the full home page from unsaved sections + chrome, forced into `mode`
+/// ("light"|"dark"). Mirrors `render_home` but overrides the `site` chrome
+/// fields and appends a script that forces `data-theme` after theme-init.
+pub fn render_home_preview(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    sections_json: &str,
+    chrome: &PreviewChrome,
+    mode: &str,
+) -> Result<String> {
+    let theme = graph.config().home_theme();
+    let mut ctx = Context::new();
+    insert_site_scoped(&mut ctx, graph, theme, "homepage");
+    // Override the chrome fields with the editor's UNSAVED values (the rest of
+    // SiteView — title/base_url/license — stays as the saved site identity).
+    let mut site = SiteView::from_graph(graph);
+    site.nav_links = chrome.nav_links.clone();
+    site.footer_text = chrome.footer_text.clone();
+    site.logo_url = chrome.logo_url.clone();
+    site.logo_position = chrome.logo_position.clone();
+    site.logo_size = chrome.logo_size.clone();
+    site.show_title = chrome.show_title;
+    ctx.insert("site", &site);
+    insert_nav(&mut ctx, graph);
+
+    let all_posts = all_public_posts(graph);
+    let spaces_list = build_spaces_list(graph);
+    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme, &all_posts, &spaces_list);
+    ctx.insert("sections", &sections);
+    ctx.insert("spaces", &spaces_list);
+    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
+    ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
+    ctx.insert("categories", &Vec::<serde_json::Value>::new());
+
+    let html = engine.render(theme, "home.html", &ctx)?;
+    // Force the admin's mode: append a script (runs after the theme's theme-init,
+    // so it wins over any stored visitor preference) right before </body>.
+    let m = if mode == "dark" { "dark" } else { "light" };
+    let force = format!(
+        "<script>document.documentElement.setAttribute('data-theme',{:?})</script>",
+        m
+    );
+    Ok(html.replacen("</body>", &format!("{force}</body>"), 1))
 }
 
 /// Render the homepage. Always the production `home.html` template — the
@@ -3871,6 +3938,15 @@ mod scope_threading_tests {
             render(r#"[{"type":"spaces","card_style":"chapter"}]"#).contains("space-grid--chapter"),
             "a catalog key renders directly",
         );
+        // A catalog key the legacy CARD_STYLES list never enumerated (glass) must
+        // ALSO render directly: the [cards.*] catalog is the single source of
+        // truth, not the hardcoded constant. Regression — the home grid
+        // pre-filtered card_style through CARD_STYLES, silently dropping glass to
+        // the default before the template could resolve it from the catalog.
+        assert!(
+            render(r#"[{"type":"spaces","card_style":"glass"}]"#).contains("space-grid--glass"),
+            "a catalog key outside the legacy CARD_STYLES list still renders",
+        );
         // Legacy alias: the old `gallery` value maps to the glass catalog entry.
         let g = render(r#"[{"type":"spaces","card_style":"gallery"}]"#);
         assert!(g.contains("space-grid--glass"), "legacy gallery aliases to glass");
@@ -4180,5 +4256,27 @@ mod scope_threading_tests {
         assert!(html.contains("hero--focus"));
         assert!(html.contains("hero-deco--rune"), "carries the section's decorator");
         assert!(!html.contains("<!DOCTYPE"), "fragment only — no page wrapper");
+    }
+
+    #[test]
+    fn render_home_preview_reflects_card_style_chrome_and_mode() {
+        let dir = scaffold_themes_dir();
+        let graph = build_test_graph();
+        let engine = TemplateEngine::load(&dir, &["vanilla-base"])
+            .expect("load vanilla-base scaffold theme");
+
+        // Use the correct JSON key ("type") that resolve_home_sections expects.
+        let sections = r#"[{"type":"spaces","card_style":"minimal"}]"#;
+        let chrome = PreviewChrome { footer_text: "MY FOOTER".into(), show_title: true, ..Default::default() };
+
+        let html = render_home_preview(&engine, &graph, &dir, sections, &chrome, "dark").unwrap();
+
+        assert!(html.contains("space-card--minimal"), "spaces section must render the chosen card_style");
+        assert!(html.contains("MY FOOTER"), "footer must reflect the unsaved chrome, not saved settings");
+        assert!(
+            html.contains(r#"setAttribute('data-theme',"dark")"#)
+                || html.contains(r#"data-theme="dark""#),
+            "mode must be forced to dark"
+        );
     }
 }

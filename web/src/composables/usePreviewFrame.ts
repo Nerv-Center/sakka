@@ -11,6 +11,12 @@ export interface PreviewDoc {
   headExtra?: string    // extra <style>/<link> the surface injects
   themeJs?: boolean      // append theme.js (default true)
   title?: string
+  /** Force the previewed page into light/dark, authoritatively (beats the
+   *  visitor's stored `theme`). Used by the portal editor so the preview
+   *  follows the admin's working mode; omit to fall back to localStorage
+   *  (a fresh-visitor default). The in-preview theme toggle still flips it
+   *  live; the forced value re-asserts on the next render. */
+  mode?: 'light' | 'dark'
 }
 
 // Module-stable cache-bust: the (large) theme stylesheet is fetched once per
@@ -27,10 +33,14 @@ function escapeHtml(s: string): string {
 }
 
 export function buildPreviewDoc(doc: PreviewDoc): string {
-  const { theme, body, bodyClass = '', bodyAttrs, headExtra = '', themeJs = true, title = 'Preview' } = doc
+  const { theme, body, bodyClass = '', bodyAttrs, headExtra = '', themeJs = true, title = 'Preview', mode } = doc
   const extraAttrs = bodyAttrs
     ? Object.entries(bodyAttrs).map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join('')
     : ''
+  // Forced mode (trusted code-literal enum) wins; otherwise fall back to the
+  // visitor's stored `theme`. JSON.stringify yields a safe "dark"/"light"/null.
+  const forced = mode === 'light' || mode === 'dark' ? mode : null
+  const themeInit = `(()=>{var a=document.documentElement;var m=${JSON.stringify(forced)};var b=m||localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()`
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,7 +48,7 @@ export function buildPreviewDoc(doc: PreviewDoc): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <link rel="stylesheet" href="/static/themes/${theme}/style.css?v=${previewVersion}">
-  <script>(()=>{var a=document.documentElement;var b=localStorage.getItem('theme');b&&a.setAttribute('data-theme',b)})()</` + `script>
+  <script>${themeInit}</` + `script>
   ${headExtra}
 </head>
 <body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}${extraAttrs}>
@@ -53,6 +63,7 @@ ${themeJs ? `<script src="/static/themes/${theme}/theme.js?v=${previewVersion}" 
  *  Mirrors FixturePreview's proven flow; blob fallback when the backend is down. */
 export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref<HTMLIFrameElement | null> }): {
   render(doc: PreviewDoc): Promise<void>
+  renderToken(token: string): Promise<void>
   frontIframe: ComputedRef<HTMLIFrameElement | null>
   frontIs: Ref<'A' | 'B'>
 } {
@@ -93,5 +104,13 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     await swapped
   }
 
-  return { render, frontIframe, frontIs }
+  async function renderToken(token: string): Promise<void> {
+    const back = backIframe.value
+    if (!back) return
+    const swapped = swapOnLoad(back)
+    back.src = `/api/preview/html/${token}`
+    await swapped
+  }
+
+  return { render, renderToken, frontIframe, frontIs }
 }

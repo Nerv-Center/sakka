@@ -7,9 +7,18 @@ import FieldRenderer from '@/components/FieldRenderer.vue'
 import * as clientModule from '@/api/client'
 
 // vi.mock is hoisted: it intercepts the module before SectionsEditor imports it.
-// We only need to stub heroPreview; other client exports are never called in these tests.
+// heroPreview is stubbed so it never hits the network; renderHomePreview is a
+// passthrough that calls global fetch — tests stub fetch themselves as needed.
 vi.mock('@/api/client', () => ({
   heroPreview: vi.fn(async () => ''),
+  renderHomePreview: vi.fn(async (body: unknown) => {
+    const res = await fetch('/home-sections/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    return res.json()
+  }),
 }))
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
@@ -72,6 +81,21 @@ describe('SectionsEditor', () => {
     emitted = w.emitted('update:modelValue')!
     sections = emitted.at(-1)![0] as Record<string, unknown>[]
     expect(Object.prototype.hasOwnProperty.call(sections[0], 'count')).toBe(false)
+  })
+
+  it('renders a preset (layout) field full-width like the other style pickers', () => {
+    // The layout picker is field_type 'preset'; it must get the full-width
+    // `field-style` treatment (own row, multi-column grid) like section_style/
+    // card_style/hero_*, not the narrow inline `.field` that collapses it to a
+    // single column.
+    const w = mountEditor({
+      scope: null,
+      modelValue: [{ type: 'spaces', layout: 'cards' }],
+      sectionTypes: [
+        { name: 'spaces', label: 'Spaces', fields: [{ name: 'layout', label: 'Layout', field_type: 'preset' }] },
+      ],
+    })
+    expect(w.findAll('.field-style')).toHaveLength(1)
   })
 
   it('coerces slugs field: newline-separated string → array of strings', async () => {
@@ -178,5 +202,95 @@ describe('SectionsEditor', () => {
 
       w.unmount()
     })
+  })
+})
+
+describe('SectionsEditor preview reactivity', () => {
+  let bodies: string[]
+
+  beforeEach(() => {
+    bodies = []
+    const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+      if (typeof url === 'string' && url.includes('/api/preview/html')) {
+        if (init?.body) {
+          try { bodies.push(JSON.parse(init.body as string).html ?? '') } catch { /* ignore */ }
+        }
+        return new Response(JSON.stringify({ token: 't' }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  // onMounted render (setTimeout 0) + the watch debounce (200ms) + a margin.
+  async function settle() {
+    await flushPromises()
+    await new Promise(r => setTimeout(r, 250))
+    await flushPromises()
+  }
+
+  function mountHome(extra = {}) {
+    return mount(SectionsEditor, {
+      props: {
+        scope: null,
+        modelValue: [{ type: 'text', title: 'Hi' }],
+        sectionTypes: [{ name: 'text', label: 'Text', fields: [] }],
+        theme: 'vanilla-base', brand: 'Home', ...extra,
+      },
+      global: { stubs: { teleport: true } },
+    })
+  }
+
+  it('re-renders the preview when previewHeader changes, not only when sections change', async () => {
+    const w = mountHome({ previewHeader: '<header>OLD-HEADER</header>' })
+    await settle()
+    const countAfterMount = bodies.length
+    expect(countAfterMount).toBeGreaterThan(0)
+    expect(bodies.at(-1)).toContain('OLD-HEADER')
+
+    await w.setProps({ previewHeader: '<header>NEW-HEADER</header>' })
+    await settle()
+
+    expect(bodies.length).toBeGreaterThan(countAfterMount)   // a fresh render fired
+    expect(bodies.at(-1)).toContain('NEW-HEADER')
+    w.unmount()
+  })
+
+  it('seeds the preview document with the admin mode so the preview follows light/dark', async () => {
+    const w = mountHome({ mode: 'dark' })
+    await settle()
+    expect(bodies.at(-1)).toMatch(/var m\s*=\s*"dark"/)
+    w.unmount()
+  })
+})
+
+describe('SectionsEditor home server-render path', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('home path POSTs the unsaved config to /home-sections/render and shows the returned token', async () => {
+    const calls: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (typeof url === 'string' && url.includes('/home-sections/render')) {
+        calls.push(JSON.parse(init!.body as string))
+        return new Response(JSON.stringify({ token: 'TK' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('{}', { status: 200 })
+    }))
+    const w = mount(SectionsEditor, { props: {
+      scope: null, modelValue: [{ type: 'spaces', card_style: 'minimal' }],
+      sectionTypes: [{ name: 'spaces', label: 'Spaces', fields: [{ name: 'card_style', label: 'Card', field_type: 'card_style' }] }],
+      theme: 'vanilla-base', brand: 'Home', mode: 'dark',
+      homeChrome: { nav_links: [], header: {}, footer: { text: '' } },
+    }, global: { stubs: { teleport: true } } })
+    await flushPromises(); await new Promise(r => setTimeout(r, 250)); await flushPromises()
+    expect(calls.length).toBeGreaterThan(0)
+    expect((calls.at(-1) as Record<string, unknown>).sections).toBeDefined()
+    const sections = (calls.at(-1) as { sections: { card_style?: string }[] }).sections
+    expect(sections[0]?.card_style).toBe('minimal')
+    expect((calls.at(-1) as { mode: string }).mode).toBe('dark')
+    vi.unstubAllGlobals(); w.unmount()
   })
 })

@@ -337,14 +337,14 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 .bgfx-label {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .bgfx-sublabel {
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   display: block;
   margin-bottom: 0.2rem;
 }
@@ -353,16 +353,16 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
   width: 100%;
   padding: 0.35rem 0.5rem;
   font-size: 0.75rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .bgfx-select:focus { border-color: #a5b4fc; }
 
 .bgfx-segmented {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -374,11 +374,11 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
   border: none;
   cursor: pointer;
   transition: all 0.15s;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   text-transform: capitalize;
 }
-.bgfx-seg-btn:hover { background: #f9fafb; color: #6b7280; }
+.bgfx-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bgfx-seg-active {
   background: #eef2ff;
   color: #6366f1;

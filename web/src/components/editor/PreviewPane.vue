@@ -94,14 +94,14 @@ const baseStyles = `
     </filter>
   </svg>
   <style>
-    :host { display: block; height: 100%; overflow: auto; background: #fff; }
+    :host { display: block; height: 100%; overflow: auto; background: var(--admin-bg); }
     body, .preview-root {
       font-family: system-ui, -apple-system, sans-serif;
       padding: 1.5rem;
       max-width: none;
       margin: 0;
       line-height: 1.6;
-      color: #374151;
+      color: var(--admin-fg);
     }
     img { max-width: 100%; }
     /* Edit mode styles */

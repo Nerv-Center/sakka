@@ -856,6 +856,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/layout", axum::routing::put(layout::update_layout))
         .route("/home-sections", axum::routing::put(home_sections::update_home_sections))
         .route("/home-sections/preview", post(home_sections::preview_home))
+        .route("/home-sections/render", post(home_sections::render_home_endpoint))
         .route("/portal/config", axum::routing::put(home_sections::update_portal_config))
         .route("/theme-assignments", axum::routing::put(theme_assignments_handler::set_assignment))
         .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))

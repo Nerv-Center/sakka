@@ -239,6 +239,93 @@ pub async fn preview_home(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+// ── Render-to-token endpoint ───────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct RenderHome {
+    pub sections: Vec<serde_json::Value>,
+    #[serde(default)] pub nav_links: Vec<serde_json::Value>,
+    #[serde(default)] pub header: serde_json::Value,
+    #[serde(default)] pub footer: serde_json::Value,
+    #[allow(dead_code)]
+    #[serde(default)] pub theme: String,
+    #[serde(default = "default_mode")] pub mode: String,
+}
+
+fn default_mode() -> String { "light".into() }
+
+/// `POST /api/home-sections/render` — render the home 1:1 from unsaved config,
+/// store under a preview token, return `{ token }`.
+pub async fn render_home_endpoint(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<RenderHome>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use sakka_content::render::pages::PreviewChrome;
+
+    // Same guard as the write paths: cap the section count and reject bad types
+    // before rendering, so this per-edit endpoint can't be driven into an
+    // unbounded synchronous render with an arbitrarily long sections list.
+    validate_sections(&body.sections)?;
+
+    let sections_json = serde_json::to_string(&body.sections)
+        .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {e}")))?;
+    let header = &body.header;
+    let chrome = PreviewChrome {
+        nav_links: serde_json::from_value(serde_json::Value::Array(body.nav_links.clone()))
+            .unwrap_or_default(),
+        footer_text: body.footer.get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        logo_url: header.get("logo_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        logo_position: header.get("logo_position")
+            .and_then(|v| v.as_str())
+            .unwrap_or("left")
+            .to_string(),
+        logo_size: header.get("logo_size")
+            .and_then(|v| v.as_str())
+            .unwrap_or("medium")
+            .to_string(),
+        show_title: header.get("show_title")
+            .map(|v| v.as_str() != Some("false"))
+            .unwrap_or(true),
+    };
+    let mode = if body.mode == "dark" { "dark" } else { "light" }.to_string();
+    let project_dir = state.project_dir.clone();
+
+    let html = tokio::task::spawn_blocking(move || {
+        use sakka_content::config::SiteConfig;
+        use sakka_content::content::graph::ContentGraph;
+        use sakka_content::render::pages;
+        use sakka_content::render::templates::TemplateEngine;
+
+        let config = SiteConfig::load(&project_dir)?;
+        let content_dir = project_dir.join("content");
+        let themes_dir = project_dir.join("themes");
+        let graph = ContentGraph::load(&content_dir, config, false, None)?;
+        // The home render only touches one theme (home.html + its inherited
+        // base); card data and the catalog read manifests directly, not the
+        // engine. Use the cached engine so per-keystroke previews reuse the
+        // parsed templates while they're unchanged — the gallery-preview
+        // endpoints use load_cached for the same reason.
+        let theme = graph.config().home_theme().to_string();
+        let templates = TemplateEngine::load_cached(&themes_dir, &theme)?;
+        pages::render_home_preview(&templates, &graph, &themes_dir, &sections_json, &chrome, &mode)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
+    .map_err(|e| ApiError::internal(format!("Preview render failed: {e}")))?;
+
+    // Store under a preview token — uses the shared helper so TTL sweep and
+    // MAX_ENTRIES eviction apply here too (this endpoint fires on every editor
+    // edit; without the sweep the store would grow unbounded within the TTL).
+    let raw = crate::api::preview_handler::store_preview_html(&state, html).await;
+    Ok(Json(serde_json::json!({ "token": raw })))
+}
+
 // ── Portal config API ──────────────────────────────────────────────────────
 
 /// Full portal config (sections + header + nav + footer).
@@ -505,5 +592,32 @@ mod tests {
             html.contains(r#"data-scope="homepage""#),
             "preview must be the production homepage render",
         );
+    }
+
+    /// The render-to-token preview endpoint enforces the same section cap as the
+    /// write paths: validate_sections runs before any rendering. Regression —
+    /// the endpoint skipped validation, so an admin could drive an unbounded
+    /// synchronous render with an arbitrarily long sections list. The cap is
+    /// checked before the project loads, so this needs no scaffold.
+    #[tokio::test]
+    async fn render_endpoint_rejects_too_many_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sections: Vec<serde_json::Value> =
+            (0..21).map(|_| serde_json::json!({ "type": "spaces" })).collect();
+        let err = render_home_endpoint(
+            State(state),
+            Json(RenderHome {
+                sections,
+                nav_links: vec![],
+                header: serde_json::Value::Null,
+                footer: serde_json::Value::Null,
+                theme: String::new(),
+                mode: "light".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 }

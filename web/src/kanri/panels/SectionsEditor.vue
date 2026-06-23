@@ -25,7 +25,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
-import { heroPreview } from '@/api/client'
+import { heroPreview, renderHomePreview } from '@/api/client'
 import { escHtml } from '@/kanri/portal/esc'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import FieldRenderer from '@/components/FieldRenderer.vue'
@@ -49,6 +49,9 @@ const props = withDefaults(defineProps<{
   /** hero_style key -> resolved mode ("carousel" | "focus"). */
   heroModes?: Record<string, string>
   theme: string
+  /** Admin light/dark mode. The preview renders in this mode (the editor's
+   *  working mode); the in-preview theme toggle can still flip it for a look. */
+  mode?: 'light' | 'dark'
   /** Focus side-head label: the space name or the site title. */
   brand: string
   /** Instance chrome HTML wrapped around the sections (home only). */
@@ -59,6 +62,14 @@ const props = withDefaults(defineProps<{
   /** Scope-specific preset expansion; the shell provides it (space → its
    *  expandPreset, home → omit). Keeps preset logic out of this component. */
   expandPreset?: (slug: string) => SpaceSection[]
+  /** Home-path chrome data (nav, header, footer). When present AND scope===null,
+   *  the preview uses the server path (/home-sections/render) instead of the
+   *  client mirror, so card styles etc. match the real visitor view exactly. */
+  homeChrome?: {
+    nav_links: { label: string; url: string; icon?: string }[]
+    header: Record<string, unknown>
+    footer: { text: string }
+  }
 }>(), {
   layoutFields: () => [],
   posts: () => [],
@@ -89,12 +100,14 @@ function addSection(typeName: string) {
   for (const f of fields) {
     if (f.default !== undefined) sec[f.name] = JSON.parse(JSON.stringify(f.default))
   }
+  pendingImmediate.value = true
   commit([...props.modelValue, sec])
 }
 
 function removeSection(i: number) {
   const next = props.modelValue.slice()
   next.splice(i, 1)
+  pendingImmediate.value = true
   commit(next)
 }
 
@@ -103,6 +116,7 @@ function move(i: number, dir: -1 | 1) {
   if (j < 0 || j >= props.modelValue.length) return
   const next = props.modelValue.slice()
   ;[next[i], next[j]] = [next[j]!, next[i]!]
+  pendingImmediate.value = true
   commit(next)
 }
 
@@ -149,8 +163,19 @@ function setSlugsField(i: number, raw: string) {
 }
 
 /** Route a FieldRenderer `@update` (raw value) to the right setter, doing the
- *  numeric / slug coercion here — FieldRenderer emits the raw string. */
+ *  numeric / slug coercion here — FieldRenderer emits the raw string.
+ *  Discrete picker types (card_style, section_style, hero_*, boolean, preset)
+ *  set pendingImmediate so the watcher skips the debounce and renders right away. */
 function onFieldUpdate(i: number, f: FieldDef, value: string | number | boolean) {
+  const discrete = (
+    f.field_type === 'section_style' ||
+    f.field_type === 'hero_style' ||
+    f.field_type === 'hero_decorator' ||
+    f.field_type === 'card_style' ||
+    f.field_type === 'preset' ||
+    f.field_type === 'boolean'
+  )
+  if (discrete) pendingImmediate.value = true
   switch (f.field_type) {
     case 'number':
       setNumberField(i, f.name, String(value))
@@ -171,6 +196,7 @@ const hasPicker = computed(() => !!props.presets?.length && !!props.expandPreset
 const presetPick = ref('')
 watch(presetPick, slug => {
   if (!slug || !props.expandPreset) return
+  pendingImmediate.value = true
   commit(props.expandPreset(slug))
   presetPick.value = ''
 })
@@ -183,10 +209,31 @@ const frame = usePreviewFrame({ a: iframeA, b: iframeB })
 const { frontIs: frameFrontIs } = frame
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => props.modelValue, () => {
-  clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => renderPreview(), 200)
-}, { deep: true })
+// Set to true by discrete-pick mutators (card_style, section_style, hero_*,
+// boolean, add/remove/move) before they commit(); the watcher reads and clears
+// it to decide whether to render immediately or wait for the debounce.
+const pendingImmediate = ref(false)
+// Re-render whenever ANY input that shapes the preview changes — not just the
+// section list. The header/footer chrome, theme, light/dark mode, and feed data
+// all feed the rendered document, so each must trigger a fresh (debounced) render.
+// Watching only modelValue left chrome/mode edits stale until a section changed.
+// homeChrome is also included so chrome edits (nav/branding/footer) trigger re-renders.
+watch(
+  () => [
+    props.modelValue, props.previewHeader, props.previewFooter,
+    props.theme, props.mode, props.homeChrome, props.posts, props.spaces, props.heroModes, props.brand,
+  ],
+  () => {
+    clearTimeout(previewTimer)
+    if (pendingImmediate.value) {
+      pendingImmediate.value = false
+      renderPreview()
+    } else {
+      previewTimer = setTimeout(() => renderPreview(), 250)
+    }
+  },
+  { deep: true },
+)
 
 /** Client mirror of section_post_demand: posts each section consumes. */
 function demand(sec: SpaceSection): number | null {
@@ -449,6 +496,8 @@ function buildPreviewHtml(): PreviewDoc {
     title: `${title} preview`,
     body,
     bodyClass: '',
+    // Render the preview in the admin's working light/dark mode.
+    mode: props.mode,
     // Pass raw slug — buildPreviewDoc escapes attribute values via bodyAttrs.
     bodyAttrs: {
       'data-scope': props.scope ? `space.${props.scope.slug}` : 'home',
@@ -458,6 +507,22 @@ function buildPreviewHtml(): PreviewDoc {
 }
 
 async function renderPreview() {
+  if (props.scope === null && props.homeChrome) {
+    // Server path: let the backend render the full home page 1:1 so card
+    // styles, theme tokens, and chrome all match exactly what visitors see.
+    const { token } = await renderHomePreview({
+      sections: props.modelValue,
+      nav_links: props.homeChrome.nav_links,
+      header: props.homeChrome.header,
+      footer: props.homeChrome.footer,
+      theme: props.theme,
+      mode: props.mode ?? 'light',
+    })
+    await frame.renderToken(token)
+    return
+  }
+  // Client path: used for the space portal and for the home when no homeChrome
+  // has been provided (e.g. in tests that only care about the client mirror).
   await ensureHeroFragments()
   await frame.render(buildPreviewHtml())
 }
@@ -500,7 +565,7 @@ onMounted(() => {
                 v-else
                 v-show="f.name !== 'sticky_height' || !!sec['sticky']"
                 class="field"
-                :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' }"
+                :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' || f.field_type === 'preset' }"
               >
                 <span v-if="f.field_type !== 'boolean'" class="field-label">{{ f.label }}</span>
                 <FieldRenderer
@@ -628,6 +693,6 @@ onMounted(() => {
   border-bottom: 1px solid var(--admin-border);
 }
 .preview-theme { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.preview-frame { flex: 1; width: 100%; border: none; background: #fff; }
+.preview-frame { flex: 1; width: 100%; border: none; background: var(--admin-bg); }
 .preview-frame-hidden { position: absolute; visibility: hidden; pointer-events: none; }
 </style>

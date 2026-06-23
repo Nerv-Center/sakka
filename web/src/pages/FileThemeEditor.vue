@@ -592,6 +592,7 @@ function resetAll() {
           :card-style="ps.cardStyle.value"
           :deco-layers="ps.decoLayers.value"
           :bg-image="tv.previewBgImage.value"
+          mode-controlled
           class="flex-1"
           @loaded="onPreviewLoaded"
         />

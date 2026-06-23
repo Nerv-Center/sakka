@@ -53,22 +53,22 @@ defineProps<{
   align-items: stretch;
   gap: 0.375rem;
   padding: 0.5rem;
-  border: 2px solid var(--c-border, #e5e7eb);
+  border: 2px solid var(--admin-border);
   border-radius: 0.5rem;
-  background: var(--c-bg, #fff);
+  background: var(--admin-surface);
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.preset-card:hover { border-color: #a5b4fc; }
+.preset-card:hover { border-color: var(--admin-accent); }
 .preset-card.selected {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 1px #6366f1;
+  border-color: var(--admin-accent);
+  box-shadow: 0 0 0 1px var(--admin-accent);
 }
 
 /* Wireframe container */
 .wireframe {
   aspect-ratio: 4 / 3;
-  background: #f9fafb;
+  background: var(--admin-bg);
   border-radius: 0.25rem;
   padding: 0.375rem;
   display: flex;
@@ -79,7 +79,7 @@ defineProps<{
 
 /* Shared wireframe primitives — inherited by diagram components */
 .wireframe :deep(.wf-block) {
-  background: #d1d5db;
+  background: var(--admin-border);
   border-radius: 2px;
   min-height: 0;
   flex: 1;
@@ -88,7 +88,7 @@ defineProps<{
 .selected .wireframe :deep(.wf-bar),
 .selected .wireframe :deep(.wf-masthead),
 .selected .wireframe :deep(.wf-col-line) {
-  background: #a5b4fc;
+  background: var(--admin-accent);
 }
 
 /* Grid */
@@ -138,7 +138,7 @@ defineProps<{
 }
 .wireframe :deep(.wf-bar) {
   height: 0.35rem;
-  background: #d1d5db;
+  background: var(--admin-border);
   border-radius: 1px;
   width: 85%;
 }
@@ -150,7 +150,7 @@ defineProps<{
 /* Broadsheet */
 .wireframe :deep(.wf-masthead) {
   height: 0.4rem;
-  background: #d1d5db;
+  background: var(--admin-border);
   border-radius: 1px;
   flex-shrink: 0;
 }
@@ -162,7 +162,7 @@ defineProps<{
 }
 .wireframe :deep(.wf-col-line) {
   flex: 1;
-  background: #d1d5db;
+  background: var(--admin-border);
   border-radius: 1px;
 }
 
@@ -177,12 +177,12 @@ defineProps<{
 .preset-name {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
 }
-.selected .preset-name { color: #4338ca; }
+.selected .preset-name { color: var(--admin-accent); }
 .preset-desc {
   font-size: 0.625rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   line-height: 1.2;
 }
 </style>

@@ -9,6 +9,7 @@
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getCardStyles, getComponentConfig, type CardStyleInfo } from '@/api/client'
+import { usePreviewThemeMode } from '@/composables/usePreviewThemeMode'
 
 const props = defineProps<{
   /** The section's stored card_style. '' (or a non-catalog value) = inherit the default. */
@@ -56,10 +57,41 @@ function reset() { emit('update:modelValue', '') }
 function previewSrc(key: string) {
   return `/api/themes/${encodeURIComponent(props.theme)}/card-styles/${encodeURIComponent(key)}/preview`
 }
+
+// The server-rendered card preview carries no data-theme, so it defaults to the
+// theme's LIGHT card — a wall of white tiles in admin dark mode. Seed each tile
+// to the admin's working mode (shared with the hero/section pickers).
+const root = ref<HTMLElement | null>(null)
+const { onPreviewLoad: applyPreviewMode } = usePreviewThemeMode(root)
+
+/**
+ * Scale the iframe content down so the whole card fits inside the fixed-aspect
+ * frame without clipping. If the card's rendered height exceeds the frame height,
+ * apply a proportional scale transform and widen the iframe's logical width to
+ * compensate, so it still fills horizontally.
+ */
+function scaleToFit(frame: HTMLIFrameElement) {
+  try {
+    const ch = frame.contentDocument?.documentElement.scrollHeight ?? 0
+    const fh = frame.clientHeight || frame.getBoundingClientRect().height
+    if (ch > fh && fh > 0) {
+      const s = fh / ch
+      frame.style.transformOrigin = 'top left'
+      frame.style.transform = `scale(${s})`
+      frame.style.width = `${100 / s}%`
+      frame.style.height = `${ch}px`
+    }
+  } catch { /* contentDocument not ready (cross-origin or not loaded) */ }
+}
+
+function onPreviewLoad(event: Event) {
+  applyPreviewMode(event)
+  scaleToFit(event.target as HTMLIFrameElement)
+}
 </script>
 
 <template>
-  <div class="csg" data-testid="card-style-gallery">
+  <div ref="root" class="csg" data-testid="card-style-gallery">
     <div v-if="styles.length" class="csg-cascade">
       <span>{{ t('components.cardStyleGallery.themeDefault') }}: <b>{{ themeDefault }}</b></span>
       <button v-if="overridden" type="button" class="csg-reset" data-testid="card-style-reset" @click="reset">
@@ -86,6 +118,7 @@ function previewSrc(key: string) {
             scrolling="no"
             sandbox="allow-same-origin"
             :title="t('components.cardStyleGallery.previewTitle', { key: s.key })"
+            @load="onPreviewLoad"
           ></iframe>
         </span>
         <span class="csg-label">
@@ -110,7 +143,10 @@ function previewSrc(key: string) {
   margin-left: auto; background: none; border: none; cursor: pointer; padding: 0;
   color: var(--admin-accent); font-size: 0.72rem; text-decoration: underline;
 }
-.csg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
+/* One per row: each card style renders full-width so the actual style (cover,
+ * nameplate, framing) is legible — at 2 columns the cards were too small to tell
+ * apart. Comparison is by scroll rather than side-by-side. */
+.csg-grid { display: grid; grid-template-columns: 1fr; gap: 0.6rem; }
 .csg-tile {
   display: flex; flex-direction: column; padding: 0; cursor: pointer;
   border: 2px solid var(--admin-border); border-radius: 0.55rem; background: var(--admin-surface);

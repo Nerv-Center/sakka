@@ -41,6 +41,11 @@ const props = withDefaults(defineProps<{
   decoLayers?: DecorationLayer[]
   /** Background image properties for live preview */
   bgImage?: BgImageProps | null
+  /** When true, the consumer drives light/dark externally (e.g. the theme
+   *  editor's Light/Dark toggle via syncPreviewMode), so the in-preview header
+   *  theme toggle is omitted — a second control would desync from the injected
+   *  mode vars. Default false: the toggle is shown and functional. */
+  modeControlled?: boolean
 }>(), {
   theme: 'vanilla-base',
   customCss: '',
@@ -49,6 +54,7 @@ const props = withDefaults(defineProps<{
   allowedTabs: null,
   decoLayers: () => [],
   bgImage: null,
+  modeControlled: false,
 })
 
 const emit = defineEmits<{
@@ -269,10 +275,10 @@ ${buildCardScript()}`
             <li><a href="#">Blog <span class="nav-type">blog</span></a></li>
             <li><a href="#">Knowledge Base <span class="nav-type">wiki</span></a></li>
         </ul>
-        <button class="theme-toggle" aria-label="Toggle dark mode">
+        ${props.modeControlled ? '' : `<button id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">
             <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
             <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
+        </button>`}
         <button class="search-trigger" aria-label="Search">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             <kbd>Ctrl K</kbd>
@@ -907,8 +913,8 @@ const FIXTURE_INVITE = `
 .preview-toolbar {
   display: flex;
   align-items: center;
-  background: #f9fafb;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--admin-bg);
+  border-bottom: 1px solid var(--admin-border);
   flex-shrink: 0;
 }
 .preview-tabs {
@@ -931,16 +937,16 @@ const FIXTURE_INVITE = `
   border: none;
   border-radius: 4px;
   background: none;
-  color: #d1d5db;
+  color: var(--admin-border);
   cursor: pointer;
   transition: all 0.15s;
 }
-.preview-toggle:hover { color: #6b7280; background: #f3f4f6; }
+.preview-toggle:hover { color: var(--admin-muted); background: var(--admin-bg); }
 .preview-toggle-active { color: #6366f1; }
 .preview-toggle-sep {
   width: 1px;
   height: 16px;
-  background: #e5e7eb;
+  background: var(--admin-border);
   margin: 0 2px;
 }
 .preview-tab {
@@ -949,12 +955,12 @@ const FIXTURE_INVITE = `
   padding: 0.5rem 0.75rem;
   border: none;
   background: none;
-  color: #6b7280;
+  color: var(--admin-muted);
   cursor: pointer;
   border-bottom: 2px solid transparent;
   transition: all 0.15s;
 }
-.preview-tab:hover { color: #374151; }
+.preview-tab:hover { color: var(--admin-fg); }
 .preview-tab-active {
   color: #6366f1;
   border-bottom-color: #6366f1;
@@ -963,7 +969,7 @@ const FIXTURE_INVITE = `
   flex: 1;
   width: 100%;
   border: none;
-  background: #fff;
+  background: var(--admin-bg);
 }
 .preview-frame-hidden {
   position: absolute;

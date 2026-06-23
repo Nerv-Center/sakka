@@ -28,13 +28,12 @@ use crate::serve::AppState;
 const MAX_ENTRIES: usize = 50;
 const TTL: Duration = Duration::from_secs(60);
 
-/// `POST /api/preview/html` — store preview HTML, return a short-lived token.
+/// Insert `html` into the preview store with TTL sweep and MAX_ENTRIES eviction.
 ///
-/// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
-pub async fn store_preview(
-    State(state): State<Arc<AppState>>,
-    Json(payload): Json<StorePayload>,
-) -> impl IntoResponse {
+/// Returns the raw (unhashed) token the caller should hand to the client.
+/// The corresponding hash is what's keyed in the store; the client presents
+/// the raw token to `GET /api/preview/html/{token}`, which re-hashes it.
+pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> String {
     let raw = generate_token();
     let hash = sha256_hex(&raw);
     let now = Instant::now();
@@ -53,9 +52,20 @@ pub async fn store_preview(
                 store.remove(&oldest);
             }
         }
-        store.insert(hash, (payload.html, now));
+        store.insert(hash, (html, now));
     }
 
+    raw
+}
+
+/// `POST /api/preview/html` — store preview HTML, return a short-lived token.
+///
+/// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
+pub async fn store_preview(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<StorePayload>,
+) -> impl IntoResponse {
+    let raw = store_preview_html(&state, payload.html).await;
     Json(serde_json::json!({ "token": raw }))
 }
 

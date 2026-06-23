@@ -10,6 +10,7 @@
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getSectionStyles } from '@/api/client'
+import { usePreviewThemeMode } from '@/composables/usePreviewThemeMode'
 
 const props = defineProps<{
   /** The section's stored section_style (a catalog key). */
@@ -31,10 +32,15 @@ watch(() => props.theme, load, { immediate: true })
 function previewSrc(key: string) {
   return `/api/themes/${encodeURIComponent(props.theme)}/section-styles/${encodeURIComponent(key)}/preview`
 }
+
+// Render the preview tiles in the admin's light/dark mode (server renders light
+// by default → white tiles in dark mode without this).
+const root = ref<HTMLElement | null>(null)
+const { onPreviewLoad } = usePreviewThemeMode(root)
 </script>
 
 <template>
-  <div class="ssg" data-testid="section-style-gallery">
+  <div ref="root" class="ssg" data-testid="section-style-gallery">
     <div class="ssg-grid">
       <button
         v-for="key in styles"
@@ -55,6 +61,7 @@ function previewSrc(key: string) {
             scrolling="no"
             sandbox="allow-same-origin"
             :title="t('components.sectionStyleGallery.previewTitle', { key })"
+            @load="onPreviewLoad"
           ></iframe>
         </span>
         <span class="ssg-label">

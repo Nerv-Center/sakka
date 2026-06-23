@@ -720,7 +720,7 @@ async function handleDeleteCategory(
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 4px;
-  border: 1px dashed #e5e7eb;
+  border: 1px dashed var(--admin-border);
   cursor: pointer;
   flex-shrink: 0;
   display: flex;
@@ -767,7 +767,7 @@ async function handleDeleteCategory(
   width: 1.25rem;
   height: 1.25rem;
   border-radius: 50%;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--admin-border);
   cursor: pointer;
   flex-shrink: 0;
   transition: border-color 0.15s;

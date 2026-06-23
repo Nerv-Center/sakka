@@ -200,7 +200,7 @@ const DENSITY_HINT = computed<Record<DensityKey, string>>(() => ({
 }
 .ar-box {
   margin: 0 auto 7px;
-  background: linear-gradient(135deg, var(--admin-accent), color-mix(in srgb, var(--admin-accent) 55%, #888));
+  background: linear-gradient(135deg, var(--admin-accent), color-mix(in srgb, var(--admin-accent) 55%, #888)); /* theme-token-allow: decorative gradient stop */
   border-radius: 4px;
 }
 .ar-box-custom {

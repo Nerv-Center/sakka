@@ -318,14 +318,14 @@ function reset() {
 .bp-label {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .bp-hint {
   font-size: 0.6rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   line-height: 1.4;
   margin-bottom: 0.15rem;
 }
@@ -335,7 +335,7 @@ function reset() {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: #374151;
+  color: var(--admin-fg);
   cursor: pointer;
 }
 
@@ -343,7 +343,7 @@ function reset() {
   width: 2rem;
   height: 2rem;
   border-radius: 6px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   padding: 0;
   shrink: 0;
 }
@@ -353,16 +353,16 @@ function reset() {
   padding: 0.3rem 0.5rem;
   font-size: 0.7rem;
   font-family: monospace;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
 }
 .bp-hex:focus { border-color: #a5b4fc; }
-.bp-hex:disabled { background: #f9fafb; color: #9ca3af; }
+.bp-hex:disabled { background: var(--admin-bg); color: var(--admin-muted); }
 
 .bp-reset {
-  color: #d1d5db;
+  color: var(--admin-border);
   background: none;
   border: none;
   cursor: pointer;
@@ -385,14 +385,14 @@ function reset() {
   align-items: flex-start;
   gap: 0.1rem;
   padding: 0.4rem 0.5rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--admin-surface);
   cursor: pointer;
   transition: all 0.15s;
   text-align: left;
 }
-.bp-card-option:hover { border-color: #a5b4fc; background: #fafbff; }
+.bp-card-option:hover { border-color: #a5b4fc; background: var(--admin-accent-soft); }
 .bp-card-option:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .bp-card-active {
@@ -403,13 +403,13 @@ function reset() {
 .bp-card-name {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
 }
 .bp-card-active .bp-card-name { color: #4338ca; }
 
 .bp-card-base {
   font-size: 0.55rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -423,7 +423,7 @@ function reset() {
 /* ── Mode toggle ── */
 .bp-mode-toggle {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 6px;
   overflow: hidden;
   margin-bottom: 0.5rem;
@@ -435,12 +435,12 @@ function reset() {
   font-weight: 500;
   border: none;
   cursor: pointer;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   text-align: center;
   transition: all 0.15s;
 }
-.bp-mode-btn:hover { background: #f9fafb; color: #6b7280; }
+.bp-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bp-mode-active { background: #eef2ff; color: #6366f1; font-weight: 600; }
 
 /* ── Preset grid ── */
@@ -451,12 +451,12 @@ function reset() {
 }
 
 .bp-preset {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.15s;
   overflow: hidden;
-  background: #fff;
+  background: var(--admin-surface);
   text-align: left;
   padding: 0;
 }
@@ -486,12 +486,12 @@ function reset() {
 .bp-preset-name {
   font-size: 0.62rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   display: block;
 }
 .bp-preset-desc {
   font-size: 0.48rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   line-height: 1.3;
 }
 
@@ -521,7 +521,7 @@ function reset() {
 /* ── Custom mode controls ── */
 .bp-sublabel {
   font-size: 0.62rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   display: block;
   margin-bottom: 0.25rem;
   margin-top: 0.35rem;
@@ -531,10 +531,10 @@ function reset() {
   width: 100%;
   padding: 0.35rem 0.5rem;
   font-size: 0.7rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 4px;
   outline: none;
-  background: #fff;
+  background: var(--admin-surface);
   margin-bottom: 0.35rem;
 }
 .bp-select:focus { border-color: #a5b4fc; }

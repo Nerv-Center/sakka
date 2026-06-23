@@ -300,7 +300,7 @@ function handleSeedChange(hex: string) {
   border-radius: 3px;
 }
 .bg-swatch-auto {
-  background: linear-gradient(135deg, #f7f7f9 0%, #f9f7f7 50%, #f7f9f7 100%);
+  background: linear-gradient(135deg, #f7f7f9 0%, #f9f7f7 50%, #f7f9f7 100%); /* theme-token-allow: decorative near-white gradient */
   display: flex;
   align-items: center;
   justify-content: center;

@@ -6,11 +6,14 @@ import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPort
 import type { SpaceInfo, PostEntry, SpaceSection, SpaceSectionTypeDef } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
+import { useAdminTheme } from '@/composables/useAdminTheme'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SectionsEditor from '@/kanri/panels/SectionsEditor.vue'
 
 const { t } = useI18n()
 const route = useRoute()
+// The preview renders in the admin's working light/dark mode.
+const { resolvedMode } = useAdminTheme()
 // Mounted two ways: inside a theme workspace (/admin/themes/:slug/portal) or
 // as the top-level nav entry (/admin/portal) — the latter edits the default
 // theme's portal.
@@ -151,7 +154,7 @@ const previewHeaderHtml = computed((): string => {
         <ul>
             ${navLinksHtml}
         </ul>
-        <button class="theme-toggle" aria-label="Toggle dark mode">
+        <button id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">
             <svg id="theme-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
             <svg id="theme-icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
@@ -291,9 +294,20 @@ function save() {
           :spaces="spacesData"
           :hero-modes="heroModes"
           :theme="themeSlug"
+          :mode="resolvedMode"
           :brand="'Homepage'"
           :preview-header="previewHeaderHtml"
           :preview-footer="previewFooterHtml"
+          :home-chrome="{
+            nav_links: validNavLinks,
+            header: {
+              logo_url: logoUrl,
+              logo_position: logoPosition,
+              logo_size: logoSize,
+              show_title: showTitle ? 'true' : 'false',
+            },
+            footer: { text: footerText },
+          }"
         />
       </div>
 
@@ -435,11 +449,11 @@ function save() {
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0 0 4px;
-  color: #1a1a1a;
+  color: var(--admin-fg);
 }
 .portal-subtitle {
   font-size: 0.72rem;
-  color: #6b7280;
+  color: var(--admin-muted);
   margin: 0;
 }
 .head-actions {
@@ -449,23 +463,23 @@ function save() {
 }
 .save-status {
   font-size: 0.72rem;
-  color: #6b7280;
+  color: var(--admin-muted);
 }
 
 .portal-error {
   margin: 0 28px 8px;
   padding: 0.5rem 0.75rem;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-danger);
   border-radius: 0.375rem;
-  color: #b91c1c;
+  color: var(--admin-danger);
   font-size: 0.78rem;
 }
 
 .portal-loading {
   text-align: center;
   padding: 3rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   font-size: 0.875rem;
 }
 
@@ -474,10 +488,10 @@ function save() {
   display: flex;
   gap: 0;
   margin: 0 28px 0;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 0.5rem;
   overflow: hidden;
-  background: #fff;
+  background: var(--admin-surface);
   flex-shrink: 0;
 }
 .editor-tab {
@@ -485,19 +499,19 @@ function save() {
   padding: 0.4rem 0;
   font-size: 0.72rem;
   font-weight: 500;
-  color: #6b7280;
-  background: #fff;
+  color: var(--admin-muted);
+  background: var(--admin-surface);
   border: none;
   cursor: pointer;
   transition: all 0.15s;
 }
-.editor-tab:not(:last-child) { border-right: 1px solid #e5e7eb; }
+.editor-tab:not(:last-child) { border-right: 1px solid var(--admin-border); }
 .editor-tab--active {
-  color: #4338ca;
-  background: #eef2ff;
+  color: var(--admin-accent);
+  background: var(--admin-accent-soft);
   font-weight: 600;
 }
-.editor-tab:hover:not(.editor-tab--active) { background: #f9fafb; }
+.editor-tab:hover:not(.editor-tab--active) { background: var(--admin-bg); }
 
 /* ── Content tab: SectionsEditor fills remaining height ────────── */
 .content-fill {
@@ -519,7 +533,7 @@ function save() {
 .tab-section { margin-bottom: 1rem; }
 .tab-hint {
   font-size: 0.72rem;
-  color: #6b7280;
+  color: var(--admin-muted);
   margin: 0 0 0.75rem;
   line-height: 1.4;
 }
@@ -535,22 +549,23 @@ function save() {
   align-items: flex-start;
   gap: 0.4rem;
   padding: 0.5rem;
-  background: #fff;
-  border: 1px solid #e5e7eb;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
   border-radius: 0.375rem;
 }
 .nav-link-icon {
   width: 2.2rem;
   padding: 0.3rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 0.25rem;
   font-size: 0.85rem;
   text-align: center;
-  background: #fff;
+  background: var(--admin-surface);
+  color: var(--admin-fg);
   outline: none;
   flex-shrink: 0;
 }
-.nav-link-icon:focus { border-color: #6366f1; }
+.nav-link-icon:focus { border-color: var(--admin-accent); }
 .nav-link-fields {
   flex: 1;
   display: flex;
@@ -560,14 +575,15 @@ function save() {
 .nav-link-input {
   width: 100%;
   padding: 0.3rem 0.45rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 0.25rem;
   font-size: 0.78rem;
-  background: #fff;
+  background: var(--admin-surface);
+  color: var(--admin-fg);
   outline: none;
   box-sizing: border-box;
 }
-.nav-link-input:focus { border-color: #6366f1; }
+.nav-link-input:focus { border-color: var(--admin-accent); }
 .nav-link-url { font-family: monospace; font-size: 0.7rem; }
 .nav-link-controls {
   display: flex;
@@ -578,19 +594,19 @@ function save() {
 .add-nav-link {
   margin-top: 0.5rem;
   font-size: 0.72rem;
-  color: #6366f1;
+  color: var(--admin-accent);
   background: none;
   border: none;
   cursor: pointer;
   padding: 0;
 }
-.add-nav-link:hover { color: #4338ca; }
+.add-nav-link:hover { color: var(--admin-accent); text-decoration: underline; }
 
 /* ── Branding / logo ─────────────────────────────────────────── */
 .tab-section-title {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-fg);
   margin: 0 0 0.5rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -609,7 +625,7 @@ function save() {
   display: block;
   font-size: 0.62rem;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--admin-muted);
   margin-bottom: 0.2rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -626,13 +642,13 @@ function save() {
   width: 32px;
   height: 32px;
   object-fit: contain;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 0.25rem;
-  background: #f9fafb;
+  background: var(--admin-bg);
 }
 .segmented {
   display: flex;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 0.375rem;
   overflow: hidden;
 }
@@ -642,29 +658,29 @@ function save() {
   font-size: 0.68rem;
   font-weight: 500;
   border: none;
-  background: #fff;
-  color: #6b7280;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   cursor: pointer;
   text-transform: capitalize;
   transition: all 0.15s;
 }
 .segmented-btn:not(:last-child) {
-  border-right: 1px solid #e5e7eb;
+  border-right: 1px solid var(--admin-border);
 }
 .segmented-btn--active {
-  background: #eef2ff;
-  color: #4338ca;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
   font-weight: 600;
 }
 .segmented-btn:hover:not(.segmented-btn--active) {
-  background: #f9fafb;
+  background: var(--admin-bg);
 }
 .toggle-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: #374151;
+  color: var(--admin-fg);
 }
 
 /* ── Footer editor ────────────────────────────────────────────── */
@@ -672,7 +688,7 @@ function save() {
   display: block;
   font-size: 0.62rem;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--admin-muted);
   margin-bottom: 0.25rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -680,19 +696,20 @@ function save() {
 .footer-textarea {
   width: 100%;
   padding: 0.45rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--admin-border);
   border-radius: 0.375rem;
   font-size: 0.8rem;
   font-family: inherit;
-  background: #fff;
+  background: var(--admin-surface);
+  color: var(--admin-fg);
   outline: none;
   resize: vertical;
   box-sizing: border-box;
 }
-.footer-textarea:focus { border-color: #6366f1; }
+.footer-textarea:focus { border-color: var(--admin-accent); }
 .footer-note {
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--admin-muted);
   margin: 0.35rem 0 0;
 }
 
@@ -701,23 +718,23 @@ function save() {
   font-size: 0.62rem;
   font-weight: 500;
   padding: 0.15rem 0.4rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-border);
   border-radius: 0.25rem;
-  background: #fff;
-  color: #9ca3af;
+  background: var(--admin-surface);
+  color: var(--admin-muted);
   cursor: pointer;
   transition: all 0.15s;
 }
 .preview-toggle.active {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-  color: #4338ca;
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent);
+  color: var(--admin-accent);
 }
-.preview-toggle:hover { border-color: #a5b4fc; }
+.preview-toggle:hover { border-color: var(--admin-accent); }
 .preview-action {
   background: none;
   border: none;
-  color: #9ca3af;
+  color: var(--admin-muted);
   cursor: pointer;
   padding: 0.25rem;
   border-radius: 0.25rem;
@@ -726,7 +743,7 @@ function save() {
   justify-content: center;
   transition: all 0.15s;
 }
-.preview-action:hover { color: #6366f1; background: #eef2ff; }
+.preview-action:hover { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .preview-action:disabled { opacity: 0.5; cursor: default; }
 
 /* ── Nav controls ──────────────────────────────────────────────── */
@@ -736,13 +753,13 @@ function save() {
   border-radius: 0.25rem;
   padding: 0.15rem;
   cursor: pointer;
-  color: #6b7280;
+  color: var(--admin-muted);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 0.9rem;
 }
-.ctrl-btn:hover:not(:disabled) { background: #f3f4f6; color: #111; }
+.ctrl-btn:hover:not(:disabled) { background: var(--admin-bg); color: var(--admin-fg); }
 .ctrl-btn:disabled { opacity: 0.3; cursor: default; }
-.ctrl-btn--danger:hover:not(:disabled) { background: #fef2f2; color: #b91c1c; }
+.ctrl-btn--danger:hover:not(:disabled) { background: var(--admin-bg); color: var(--admin-danger); }
 </style>
