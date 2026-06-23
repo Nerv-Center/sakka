@@ -42,6 +42,7 @@ import type {
   UpdateRemixRequest,
   RemixUsage,
   BaitaiJobsResponse,
+  SpaceSection,
 } from './types'
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
@@ -1720,6 +1721,20 @@ export function previewHomeSections(sections: Record<string, unknown>[], theme?:
   return request(`/home-sections/preview${q}`, {
     method: 'POST',
     body: JSON.stringify({ sections }),
+  })
+}
+
+export function renderHomePreview(body: {
+  sections: SpaceSection[]
+  nav_links: { label: string; url: string; icon?: string }[]
+  header: Record<string, unknown>
+  footer: { text: string }
+  theme: string
+  mode: 'light' | 'dark'
+}): Promise<{ token: string }> {
+  return request('/home-sections/render', {
+    method: 'POST',
+    body: JSON.stringify(body),
   })
 }
 

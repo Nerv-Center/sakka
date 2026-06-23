@@ -63,6 +63,7 @@ ${themeJs ? `<script src="/static/themes/${theme}/theme.js?v=${previewVersion}" 
  *  Mirrors FixturePreview's proven flow; blob fallback when the backend is down. */
 export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref<HTMLIFrameElement | null> }): {
   render(doc: PreviewDoc): Promise<void>
+  renderToken(token: string): Promise<void>
   frontIframe: ComputedRef<HTMLIFrameElement | null>
   frontIs: Ref<'A' | 'B'>
 } {
@@ -103,5 +104,13 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
     await swapped
   }
 
-  return { render, frontIframe, frontIs }
+  async function renderToken(token: string): Promise<void> {
+    const back = backIframe.value
+    if (!back) return
+    const swapped = swapOnLoad(back)
+    back.src = `/api/preview/html/${token}`
+    await swapped
+  }
+
+  return { render, renderToken, frontIframe, frontIs }
 }

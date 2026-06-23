@@ -116,4 +116,16 @@ describe('usePreviewFrame', () => {
     b.value!.onload!(new Event('load'))
     await p
   })
+
+  it('renderToken points the back iframe at the token URL and swaps on load', async () => {
+    const a = ref(document.createElement('iframe'))
+    const b = ref(document.createElement('iframe'))
+    const { renderToken, frontIs } = usePreviewFrame({ a, b })
+    const p = renderToken('TK')
+    await new Promise<void>(r => setTimeout(r, 0))
+    expect(b.value!.src).toContain('/api/preview/html/TK')
+    b.value!.onload!(new Event('load'))
+    await p
+    expect(frontIs.value).toBe('B')
+  })
 })
