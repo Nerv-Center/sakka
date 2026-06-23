@@ -205,6 +205,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/layout",                           auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/home-sections",                    auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/home-sections/preview",            auth: Admin },
+    RoutePolicy { method: Method::POST,   path: "/home-sections/render",             auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/portal/config",                    auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/theme-assignments",                auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Admin },

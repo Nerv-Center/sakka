@@ -239,6 +239,86 @@ pub async fn preview_home(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+// ── Render-to-token endpoint ───────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct RenderHome {
+    pub sections: Vec<serde_json::Value>,
+    #[serde(default)] pub nav_links: Vec<serde_json::Value>,
+    #[serde(default)] pub header: serde_json::Value,
+    #[serde(default)] pub footer: serde_json::Value,
+    #[allow(dead_code)]
+    #[serde(default)] pub theme: String,
+    #[serde(default = "default_mode")] pub mode: String,
+}
+
+fn default_mode() -> String { "light".into() }
+
+/// `POST /api/home-sections/render` — render the home 1:1 from unsaved config,
+/// store under a preview token, return `{ token }`.
+pub async fn render_home_endpoint(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<RenderHome>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use sakka_content::render::pages::PreviewChrome;
+
+    let sections_json = serde_json::to_string(&body.sections)
+        .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {e}")))?;
+    let header = &body.header;
+    let chrome = PreviewChrome {
+        nav_links: serde_json::from_value(serde_json::Value::Array(body.nav_links.clone()))
+            .unwrap_or_default(),
+        footer_text: body.footer.get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        logo_url: header.get("logo_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        logo_position: header.get("logo_position")
+            .and_then(|v| v.as_str())
+            .unwrap_or("left")
+            .to_string(),
+        logo_size: header.get("logo_size")
+            .and_then(|v| v.as_str())
+            .unwrap_or("medium")
+            .to_string(),
+        show_title: header.get("show_title")
+            .map(|v| v.as_str() != Some("false"))
+            .unwrap_or(true),
+    };
+    let mode = if body.mode == "dark" { "dark" } else { "light" }.to_string();
+    let project_dir = state.project_dir.clone();
+
+    let html = tokio::task::spawn_blocking(move || {
+        use sakka_content::config::SiteConfig;
+        use sakka_content::content::graph::ContentGraph;
+        use sakka_content::render::pages;
+        use sakka_content::render::templates::TemplateEngine;
+
+        let config = SiteConfig::load(&project_dir)?;
+        let content_dir = project_dir.join("content");
+        let themes_dir = project_dir.join("themes");
+        let graph = ContentGraph::load(&content_dir, config, false, None)?;
+        let names: Vec<&str> = graph.unique_themes().into_iter().collect();
+        let templates = TemplateEngine::load(&themes_dir, &names)?;
+        pages::render_home_preview(&templates, &graph, &themes_dir, &sections_json, &chrome, &mode)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Preview task failed: {e}")))?
+    .map_err(|e| ApiError::internal(format!("Preview render failed: {e}")))?;
+
+    // Store under a preview token (same store + TTL as preview_handler).
+    let raw = crate::api::auth::generate_token();
+    let hash = crate::api::auth::sha256_hex(&raw);
+    {
+        let mut store = state.preview_store.lock().await;
+        store.insert(hash, (html, std::time::Instant::now()));
+    }
+    Ok(Json(serde_json::json!({ "token": raw })))
+}
+
 // ── Portal config API ──────────────────────────────────────────────────────
 
 /// Full portal config (sections + header + nav + footer).
