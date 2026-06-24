@@ -1845,66 +1845,38 @@ pub struct PreviewChrome {
     pub show_title: bool,
 }
 
-/// Render the full home page from unsaved sections + chrome, forced into `mode`
-/// ("light"|"dark"). Mirrors `render_home` but overrides the `site` chrome
-/// fields and appends a script that forces `data-theme` after theme-init.
-pub fn render_home_preview(
+/// Shared body for [`render_home`] and [`render_home_preview`].
+///
+/// When `chrome` is `Some`, the six editable site-chrome fields are overridden
+/// with the editor's unsaved values (the rest of `SiteView` — title, base_url,
+/// license — stays as the saved site identity).
+///
+/// When `mode` is `Some`, a `data-theme`-forcing `<script>` is appended before
+/// `</body>` so the admin's chosen light/dark preference wins over any stored
+/// visitor preference.
+fn render_home_inner(
     engine: &TemplateEngine,
     graph: &ContentGraph,
     themes_dir: &Path,
     sections_json: &str,
-    chrome: &PreviewChrome,
-    mode: &str,
+    chrome: Option<&PreviewChrome>,
+    mode: Option<&str>,
 ) -> Result<String> {
     let theme = graph.config().home_theme();
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, "homepage");
     // Override the chrome fields with the editor's UNSAVED values (the rest of
     // SiteView — title/base_url/license — stays as the saved site identity).
-    let mut site = SiteView::from_graph(graph);
-    site.nav_links = chrome.nav_links.clone();
-    site.footer_text = chrome.footer_text.clone();
-    site.logo_url = chrome.logo_url.clone();
-    site.logo_position = chrome.logo_position.clone();
-    site.logo_size = chrome.logo_size.clone();
-    site.show_title = chrome.show_title;
-    ctx.insert("site", &site);
-    insert_nav(&mut ctx, graph);
-
-    let all_posts = all_public_posts(graph);
-    let spaces_list = build_spaces_list(graph);
-    let sections = resolve_home_sections(graph, sections_json, themes_dir, theme, &all_posts, &spaces_list);
-    ctx.insert("sections", &sections);
-    ctx.insert("spaces", &spaces_list);
-    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
-    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
-    ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
-    ctx.insert("categories", &Vec::<serde_json::Value>::new());
-
-    let html = engine.render(theme, "home.html", &ctx)?;
-    // Force the admin's mode: append a script (runs after the theme's theme-init,
-    // so it wins over any stored visitor preference) right before </body>.
-    let m = if mode == "dark" { "dark" } else { "light" };
-    let force = format!(
-        "<script>document.documentElement.setAttribute('data-theme',{:?})</script>",
-        m
-    );
-    Ok(html.replacen("</body>", &format!("{force}</body>"), 1))
-}
-
-/// Render the homepage. Always the production `home.html` template — the
-/// server-side Portal preview renders this same entry point so a preview is
-/// exactly what visitors see.
-pub fn render_home(
-    engine: &TemplateEngine,
-    graph: &ContentGraph,
-    themes_dir: &Path,
-    sections_json: &str,
-) -> Result<String> {
-    let theme = graph.config().home_theme();
-    let mut ctx = Context::new();
-    insert_site_scoped(&mut ctx, graph, theme, "homepage");
+    if let Some(chrome) = chrome {
+        let mut site = SiteView::from_graph(graph);
+        site.nav_links = chrome.nav_links.clone();
+        site.footer_text = chrome.footer_text.clone();
+        site.logo_url = chrome.logo_url.clone();
+        site.logo_position = chrome.logo_position.clone();
+        site.logo_size = chrome.logo_size.clone();
+        site.show_title = chrome.show_title;
+        ctx.insert("site", &site);
+    }
     insert_nav(&mut ctx, graph);
 
     // Compute the public-post + public-space lists ONCE, then thread them through
@@ -1929,7 +1901,46 @@ pub fn render_home(
     // The home has neither, so provide the site as the brand and no category nav.
     ctx.insert("space", &serde_json::json!({ "name": graph.config().title, "base_path": "" }));
     ctx.insert("categories", &Vec::<serde_json::Value>::new());
-    engine.render(theme, "home.html", &ctx)
+
+    let html = engine.render(theme, "home.html", &ctx)?;
+    // Force the admin's mode: append a script (runs after the theme's theme-init,
+    // so it wins over any stored visitor preference) right before </body>.
+    if let Some(mode) = mode {
+        let m = if mode == "dark" { "dark" } else { "light" };
+        let force = format!(
+            "<script>document.documentElement.setAttribute('data-theme',{:?})</script>",
+            m
+        );
+        Ok(html.replacen("</body>", &format!("{force}</body>"), 1))
+    } else {
+        Ok(html)
+    }
+}
+
+/// Render the full home page from unsaved sections + chrome, forced into `mode`
+/// ("light"|"dark"). Mirrors `render_home` but overrides the `site` chrome
+/// fields and appends a script that forces `data-theme` after theme-init.
+pub fn render_home_preview(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    sections_json: &str,
+    chrome: &PreviewChrome,
+    mode: &str,
+) -> Result<String> {
+    render_home_inner(engine, graph, themes_dir, sections_json, Some(chrome), Some(mode))
+}
+
+/// Render the homepage. Always the production `home.html` template — the
+/// server-side Portal preview renders this same entry point so a preview is
+/// exactly what visitors see.
+pub fn render_home(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    sections_json: &str,
+) -> Result<String> {
+    render_home_inner(engine, graph, themes_dir, sections_json, None, None)
 }
 
 pub fn render_space_index(
