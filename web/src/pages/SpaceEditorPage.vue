@@ -726,7 +726,7 @@ async function handleDeleteCategory(
   display: flex;
   align-items: center;
   justify-content: center;
-  background: white;
+  background: var(--admin-surface);
   padding: 0;
   overflow: hidden;
   transition: border-color 0.15s;

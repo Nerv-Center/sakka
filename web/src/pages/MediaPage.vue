@@ -1485,7 +1485,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: white;
+  background: var(--admin-surface);
   cursor: pointer;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
@@ -1493,7 +1493,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: white;
+  background: var(--admin-surface);
   cursor: pointer;
   border: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);

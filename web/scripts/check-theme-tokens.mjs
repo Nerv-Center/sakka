@@ -100,8 +100,29 @@ const TAILWIND_NEUTRALS = new Set([
 const NEUTRAL_SPREAD = 6
 const ALL_HEX_RE = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g
 // Solid white as a background only (text/border white stay fine). Non-global so
-// .test() is stateless.
-const STYLE_WHITE_BG_RE = /background(-color)?\s*:\s*#(?:fff|ffffff)\b/i
+// .test() is stateless. Matches both the hex form (#fff / #ffffff) and the CSS
+// keyword `white` — both are mode-ignoring light surfaces.
+const STYLE_WHITE_BG_RE = /background(-color)?\s*:\s*(?:#(?:fff|ffffff)|white)\b/i
+
+// Rule 5: raw admin-accent-ramp hexes inside a <style> block. These are the
+// Indigo/Violet values that the admin UI historically used before the
+// --admin-accent / --admin-accent-soft tokens existed. Using them literally
+// hard-codes the OLD indigo accent and ignores any user-selected accent seed or
+// future dark-mode accent flip. Map: hex (lowercase) -> suggested token name.
+const ACCENT_HEX_TOKENS = new Map([
+  ['#6366f1', '--admin-accent'],
+  ['#eef2ff', '--admin-accent-soft'],
+  ['#4338ca', '--admin-accent'],
+  ['#a5b4fc', '--admin-accent'],
+  ['#4f46e5', '--admin-accent'],
+  ['#c7d2fe', '--admin-accent-soft'],
+])
+
+/** True if `hex` (lowercase 6-digit) is an admin-accent ramp value that has a
+ *  CSS token equivalent. */
+export function isAccentHex(hex) {
+  return ACCENT_HEX_TOKENS.has(hex.toLowerCase())
+}
 
 /** True if `hex` is a neutral gray that should be an --admin-* token: an exact
  *  Tailwind neutral-ramp value, or an off-ramp near-pure gray (low channel
@@ -257,11 +278,54 @@ export function scanStyleGrayHexes(text, file = '<input>') {
           if (new RegExp(`var\\(\\s*--[\\w-]+\\s*,\\s*${hex}\\b`, 'i').test(line)) continue
           matches.push(hex)
         }
-        if (STYLE_WHITE_BG_RE.test(line) && !/var\(\s*--[\w-]+\s*,\s*#(?:fff|ffffff)/i.test(line)) {
+        if (STYLE_WHITE_BG_RE.test(line) && !/var\(\s*--[\w-]+\s*,\s*(?:#(?:fff|ffffff)|white)\b/i.test(line)) {
           matches.push('#fff (background)')
         }
         if (matches.length) {
           out.push({ kind: 'gray-style-hex', file, line: i + 1, matches: [...new Set(matches)], text: line.trim() })
+        }
+      }
+    }
+    if (line.includes('</style>')) inStyle = false
+  })
+  return out
+}
+
+/**
+ * Rule 5. Scan one .vue file's <style> block(s) for raw admin-accent-ramp hexes
+ * (indigo values that have --admin-accent / --admin-accent-soft equivalents).
+ * Using them literally hard-codes the old indigo accent and ignores any
+ * user-selected accent seed or future dark-mode accent flip.
+ * Whole-file allowlist via the palette-file marker; per-line via the allow
+ * marker on the line or the line directly above; `var(--token, #hex)` fallbacks
+ * are allowed.
+ * Returns an array of { kind:'accent-style-hex', file, line, matches, text }
+ * where each entry in `matches` is a string like "#6366f1 -> var(--admin-accent)".
+ */
+export function scanStyleAccentHexes(text, file = '<input>') {
+  if (text.includes(ALLOW_FILE)) return []
+  const out = []
+  const lines = text.split('\n')
+  let inStyle = false
+  lines.forEach((line, i) => {
+    if (/<style[\s>]/.test(line)) inStyle = true
+    if (inStyle) {
+      const prev = i > 0 ? lines[i - 1] : ''
+      if (!(line.includes(ALLOW_LINE) || prev.includes(ALLOW_LINE))) {
+        const matches = []
+        ALL_HEX_RE.lastIndex = 0
+        let m
+        while ((m = ALL_HEX_RE.exec(line))) {
+          const hex = m[0].toLowerCase()
+          if (!ACCENT_HEX_TOKENS.has(hex)) continue
+          const token = ACCENT_HEX_TOKENS.get(hex)
+          // `var(--token, #hex)` is fine — the token wins, the literal is only a
+          // defensive fallback.
+          if (new RegExp(`var\\(\\s*--[\\w-]+\\s*,\\s*${hex}\\b`, 'i').test(line)) continue
+          matches.push(`${hex} -> var(${token})`)
+        }
+        if (matches.length) {
+          out.push({ kind: 'accent-style-hex', file, line: i + 1, matches: [...new Set(matches)], text: line.trim() })
         }
       }
     }
