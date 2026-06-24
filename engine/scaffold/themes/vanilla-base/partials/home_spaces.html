@@ -13,7 +13,7 @@
     {% elif raw == "gallery" %}{% set cs = "glass" %}
     {% else %}{% set cs = raw %}{% endif %}
     {% if not (catalog[cs] is defined) %}{% set cs = default_style %}{% endif %}
-    <div class="space-grid space-grid--{{ cs }}">
+    <div class="space-grid space-grid--{{ cs }}" data-layout="{{ section.layout | default(value='cards') }}">
     {% set_global first_cover = true %}
     {% for sb in section.spaces %}
         {% if sb.theme and card_specs[sb.theme] %}

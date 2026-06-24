@@ -252,6 +252,10 @@ struct HomeSectionView {
     // Card display style for the spaces section ("standard", "editorial", "gallery", "chapter", "minimal")
     #[serde(skip_serializing_if = "String::is_empty")]
     card_style: String,
+    // Section arrangement ("cards"|"magazine"|"masonry"|"list"|"broadsheet") for
+    // spaces/recent_posts/featured_posts. Empty for hero/text (no layout control).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    layout: String,
     // Catalog hero (style/mode/items/props feed the shared partials/hero.html)
     #[serde(skip_serializing_if = "Option::is_none")]
     style: Option<String>,
@@ -1646,6 +1650,17 @@ pub fn render_home_spaces_preview(themes_dir: &Path, theme: &str) -> Result<Stri
     engine.render(theme, "partials/home_spaces.html", &ctx)
 }
 
+/// Validate a home section's `layout` against the fixed preset set. Unknown or
+/// absent → "cards" (the default grid), so a junk value can never leak into the
+/// `data-layout` attribute or change an existing homepage.
+fn resolve_home_layout(sec: &serde_json::Value) -> String {
+    sec.get("layout")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "cards" | "magazine" | "masonry" | "list" | "broadsheet"))
+        .unwrap_or("cards")
+        .to_string()
+}
+
 fn resolve_home_sections(
     graph: &ContentGraph,
     sections_json: &str,
@@ -1687,6 +1702,7 @@ fn resolve_home_sections(
                         bg_image: None, bg_color, full_bleed, sticky,
                         sticky_height: sticky_height.clone(),
                         body: None, posts: vec![], spaces: vec![], card_style: String::new(),
+                        layout: String::new(),
                         style, mode, props, items,
                     })
                 }
@@ -1728,6 +1744,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        layout: resolve_home_layout(&sec),
                         style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
@@ -1759,6 +1776,7 @@ fn resolve_home_sections(
                         posts,
                         spaces: vec![],
                         card_style: String::new(),
+                        layout: resolve_home_layout(&sec),
                         style: None, mode: None, props: HashMap::new(), items: vec![],
                     })
                 }
@@ -1787,6 +1805,7 @@ fn resolve_home_sections(
                         .and_then(|v| v.as_str())
                         .unwrap_or("standard")
                         .to_string(),
+                    layout: resolve_home_layout(&sec),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 "text" => Some(HomeSectionView {
@@ -1804,6 +1823,7 @@ fn resolve_home_sections(
                     posts: vec![],
                     spaces: vec![],
                     card_style: String::new(),
+                    layout: String::new(),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
                 }),
                 _ => None,
@@ -3955,6 +3975,32 @@ mod scope_threading_tests {
         let u = render(r#"[{"type":"spaces","card_style":"nope"}]"#);
         assert!(u.contains("space-grid--dominant"), "unknown style falls back to the default");
         assert!(!u.contains("space-grid--nope"), "the unknown class is not emitted");
+    }
+
+    #[test]
+    fn home_sections_emit_data_layout() {
+        let graph = build_test_graph();
+        let render = |sections: &str| {
+            render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+                .expect("home renders")
+        };
+        // Spaces: each preset reaches the container as data-layout.
+        for l in ["cards", "magazine", "masonry", "list", "broadsheet"] {
+            let s = format!(r#"[{{"type":"spaces","layout":"{l}"}}]"#);
+            assert!(render(&s).contains(&format!(r#"data-layout="{l}""#)),
+                "spaces layout {l} must reach the container");
+        }
+        // Absent layout → cards (unchanged homepages).
+        assert!(render(r#"[{"type":"spaces"}]"#).contains(r#"data-layout="cards""#),
+            "absent layout defaults to cards");
+        // Unknown layout → cards (clamped, never leaks).
+        assert!(render(r#"[{"type":"spaces","layout":"bogus"}]"#).contains(r#"data-layout="cards""#),
+            "unknown layout clamps to cards");
+        // Posts sections carry it too.
+        assert!(render(r#"[{"type":"recent_posts","layout":"masonry"}]"#).contains(r#"data-layout="masonry""#),
+            "recent_posts layout reaches the container");
+        assert!(render(r#"[{"type":"featured_posts","layout":"list"}]"#).contains(r#"data-layout="list""#),
+            "featured_posts layout reaches the container");
     }
 
     #[test]
