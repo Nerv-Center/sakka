@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -8,6 +9,8 @@ import Badge from '@/components/ui/Badge.vue'
 import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
 import { retryBaitaiJob, cancelBaitaiJob } from '@/api/client'
 import type { BaitaiJobView, BaitaiErrorLogEntry } from '@/api/types'
+
+const { t } = useI18n()
 
 // ── Live queue composable ──────────────────────────────────────────────────
 
@@ -152,7 +155,7 @@ async function handleRetry(job: BaitaiJobView) {
       selectedJob.value = updated ?? null
     }
   } catch (e: unknown) {
-    retryError.value = e instanceof Error ? e.message : 'Retry failed'
+    retryError.value = e instanceof Error ? e.message : t('pages.baitaiPage.retryFailed')
   } finally {
     retrying.value = false
   }
@@ -174,9 +177,31 @@ async function handleCancel(job: BaitaiJobView) {
       selectedJob.value = updated ?? null
     }
   } catch (e: unknown) {
-    cancelError.value = e instanceof Error ? e.message : 'Cancel failed'
+    cancelError.value = e instanceof Error ? e.message : t('pages.baitaiPage.cancelFailed')
   } finally {
     canceling.value = false
+  }
+}
+
+// ── Value-driven label helpers (static keys for type-checker) ─────────────────
+
+function statusFilterLabel(s: StatusFilter): string {
+  switch (s) {
+    case 'all':        return t('pages.baitaiPage.statusFilter.all')
+    case 'pending':    return t('pages.baitaiPage.statusFilter.pending')
+    case 'processing': return t('pages.baitaiPage.statusFilter.processing')
+    case 'done':       return t('pages.baitaiPage.statusFilter.done')
+    case 'failed':     return t('pages.baitaiPage.statusFilter.failed')
+    case 'canceled':   return t('pages.baitaiPage.statusFilter.canceled')
+  }
+}
+
+function kindFilterLabel(k: KindFilter): string {
+  switch (k) {
+    case 'all':     return t('pages.baitaiPage.kindFilter.all')
+    case 'image':   return t('pages.baitaiPage.kindFilter.image')
+    case 'video':   return t('pages.baitaiPage.kindFilter.video')
+    case 'blender': return t('pages.baitaiPage.kindFilter.blender')
   }
 }
 
@@ -185,13 +210,13 @@ async function handleCancel(job: BaitaiJobView) {
 function relativeTime(unixSecs: number): string {
   const diffMs = Date.now() - unixSecs * 1000
   const diffSec = Math.floor(diffMs / 1000)
-  if (diffSec < 60) return `${diffSec}s ago`
+  if (diffSec < 60) return t('pages.baitaiPage.secondsAgo', { n: diffSec })
   const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}m ago`
+  if (diffMin < 60) return t('pages.baitaiPage.minutesAgo', { n: diffMin })
   const diffH = Math.floor(diffMin / 60)
-  if (diffH < 24) return `${diffH}h ago`
+  if (diffH < 24) return t('pages.baitaiPage.hoursAgo', { n: diffH })
   const diffD = Math.floor(diffH / 24)
-  return `${diffD}d ago`
+  return t('pages.baitaiPage.daysAgo', { n: diffD })
 }
 
 function formatTs(unixSecs: number | null): string {
@@ -242,7 +267,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
 </script>
 
 <template>
-  <PageHeader title="Media encoder queue">
+  <PageHeader :title="t('pages.baitaiPage.title')">
     <template #actions>
       <!-- Live indicator: pulsing when the SSE channel is connected, static when reconnecting -->
       <span
@@ -250,13 +275,13 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
         :class="polling
           ? 'border-admin-accent/40 bg-admin-accent-soft text-admin-accent'
           : 'border-admin-border bg-admin-surface text-admin-muted'"
-        :title="polling ? 'Live updates connected' : 'Live updates reconnecting…'"
+        :title="polling ? t('pages.baitaiPage.liveConnected') : t('pages.baitaiPage.liveReconnecting')"
       >
         <span
           class="w-2 h-2 rounded-full flex-none"
           :class="polling ? 'bg-admin-accent animate-pulse' : 'bg-admin-muted'"
         />
-        <template v-if="polling">live · {{ syncedAgoLabel }}</template>
+        <template v-if="polling">{{ t('pages.baitaiPage.liveSynced', { ago: syncedAgoLabel }) }}</template>
         <template v-else>{{ syncedAgoLabel }}</template>
       </span>
 
@@ -270,16 +295,16 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
           class="w-2 h-2 rounded-full flex-none"
           :class="encoderOnline ? 'bg-emerald-500' : 'bg-admin-muted'"
         />
-        {{ encoderOnline ? 'Encoder online' : 'Encoder offline' }}
+        {{ encoderOnline ? t('pages.baitaiPage.encoderOnline') : t('pages.baitaiPage.encoderOffline') }}
       </span>
 
       <button
         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-admin-border bg-admin-surface text-admin-fg text-sm font-medium hover:bg-admin-hover transition-colors"
-        title="Refresh"
+        :title="t('pages.baitaiPage.refresh')"
         @click="handleRefresh"
       >
         <span class="i-carbon-renew text-base" />
-        Refresh
+        {{ t('pages.baitaiPage.refresh') }}
       </button>
     </template>
   </PageHeader>
@@ -288,7 +313,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
   <div class="flex-1 overflow-y-auto flex flex-col min-h-0">
     <div class="px-8 py-5 flex-1 flex flex-col min-h-0 gap-4">
 
-      <LoadingPlaceholder v-if="loading" text="Loading encoder queue..." />
+      <LoadingPlaceholder v-if="loading" :text="t('pages.baitaiPage.loadingQueue')" />
       <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
       <template v-else>
@@ -298,7 +323,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
           <div
             class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5 shadow-sm"
             role="group"
-            aria-label="Filter by status"
+            :aria-label="t('pages.baitaiPage.ariaFilterByStatus')"
           >
             <button
               v-for="s in (['all', 'pending', 'processing', 'done', 'failed', 'canceled'] as const)"
@@ -310,7 +335,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
               :aria-pressed="statusFilter === s"
               @click="statusFilter = s"
             >
-              {{ s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1) }}
+              {{ statusFilterLabel(s) }}
               <span class="text-[10px] tabular-nums opacity-70">{{ counts[s] }}</span>
             </button>
           </div>
@@ -320,7 +345,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
             <div
               class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5 shadow-sm"
               role="group"
-              aria-label="Filter by kind"
+              :aria-label="t('pages.baitaiPage.ariaFilterByKind')"
             >
               <button
                 v-for="k in (['all', 'image', 'video', 'blender'] as const)"
@@ -332,17 +357,17 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                 :aria-pressed="kindFilter === k"
                 @click="kindFilter = k"
               >
-                {{ k === 'all' ? 'All' : k.charAt(0).toUpperCase() + k.slice(1) }}
+                {{ kindFilterLabel(k) }}
               </button>
             </div>
 
             <!-- Dock position toggle -->
             <div class="flex items-center gap-2">
-              <span class="text-[11.5px] text-admin-muted">Panel</span>
+              <span class="text-[11.5px] text-admin-muted">{{ t('pages.baitaiPage.panel') }}</span>
               <div
                 class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5"
                 role="group"
-                aria-label="Detail panel position"
+                :aria-label="t('pages.baitaiPage.ariaDetailPanelPosition')"
               >
                 <button
                   class="px-2 py-1 rounded-md text-sm transition-colors"
@@ -350,7 +375,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     ? 'bg-admin-accent-soft text-admin-accent'
                     : 'text-admin-muted hover:text-admin-fg'"
                   :aria-pressed="dockPosition === 'right'"
-                  title="Dock right"
+                  :title="t('pages.baitaiPage.dockRight')"
                   @click="setDock('right')"
                 >&#x25A5;</button>
                 <button
@@ -359,7 +384,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     ? 'bg-admin-accent-soft text-admin-accent'
                     : 'text-admin-muted hover:text-admin-fg'"
                   :aria-pressed="dockPosition === 'bottom'"
-                  title="Dock bottom"
+                  :title="t('pages.baitaiPage.dockBottom')"
                   @click="setDock('bottom')"
                 >&#x2BD3;</button>
               </div>
@@ -384,12 +409,12 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
             <table class="w-full border-collapse">
               <thead>
                 <tr>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">File</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">Kind</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">Status</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">Progress</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">Attempts</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">Created</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colFile') }}</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colKind') }}</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colStatus') }}</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colProgress') }}</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colAttempts') }}</th>
+                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colCreated') }}</th>
                   <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap"></th>
                 </tr>
               </thead>
@@ -449,7 +474,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                       :disabled="retrying"
                       @click.stop="handleRetry(job)"
                     >
-                      Retry
+                      {{ t('pages.baitaiPage.retry') }}
                     </button>
                     <button
                       v-else-if="job.status === 'pending' || job.status === 'processing'"
@@ -457,14 +482,14 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                       :disabled="canceling"
                       @click.stop="handleCancel(job)"
                     >
-                      Cancel
+                      {{ t('pages.baitaiPage.cancel') }}
                     </button>
                   </td>
                 </tr>
                 <tr v-if="filteredJobs.length === 0">
                   <td colspan="7">
                     <EmptyState icon="i-carbon-media-library" compact>
-                      No jobs match the current filter.
+                      {{ t('pages.baitaiPage.noJobsMatch') }}
                     </EmptyState>
                   </td>
                 </tr>
@@ -481,16 +506,16 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
             <!-- Panel header -->
             <div class="flex items-center justify-between px-4 py-2.5 border-b border-admin-border">
               <span class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-admin-muted">
-                Job detail
+                {{ t('pages.baitaiPage.jobDetail') }}
                 <Badge :variant="statusVariant(selectedJob.status)" size="xs">{{ selectedJob.status }}</Badge>
-                <span class="text-admin-muted font-normal normal-case tracking-normal">job #{{ selectedJob.id }}</span>
+                <span class="text-admin-muted font-normal normal-case tracking-normal">{{ t('pages.baitaiPage.jobNumber', { id: selectedJob.id }) }}</span>
               </span>
               <div class="flex items-center gap-2">
                 <!-- Preview toggle -->
                 <button
                   class="inline-flex items-center justify-center w-6 h-6 text-admin-muted hover:text-admin-fg text-base transition-colors rounded"
                   :class="showPreview ? 'text-admin-accent' : ''"
-                  :title="showPreview ? 'Hide preview' : 'Show preview'"
+                  :title="showPreview ? t('pages.baitaiPage.hidePreview') : t('pages.baitaiPage.showPreview')"
                   :aria-pressed="showPreview"
                   @click="togglePreview"
                 >
@@ -498,7 +523,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                 </button>
                 <button
                   class="text-admin-muted hover:text-admin-fg text-xs"
-                  aria-label="Close detail panel"
+                  :aria-label="t('pages.baitaiPage.ariaCloseDetailPanel')"
                   @click="selectedJob = null"
                 >&#x2715;</button>
               </div>
@@ -519,7 +544,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                   <!-- Preview hidden state -->
                   <template v-if="!showPreview">
                     <span class="i-carbon-view-off text-white/30 text-2xl" />
-                    <span class="absolute bottom-2 text-white/40 text-[11px]">preview hidden</span>
+                    <span class="absolute bottom-2 text-white/40 text-[11px]">{{ t('pages.baitaiPage.previewHidden') }}</span>
                   </template>
 
                   <!-- Image preview (avif / jxl) -->
@@ -538,7 +563,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                   <!-- Blender jobs: no in-browser preview available -->
                   <template v-else-if="selectedJob.kind === 'blender'">
                     <span class="i-carbon-cube text-white/30 text-2xl" />
-                    <span class="absolute bottom-2 text-white/40 text-[11px]">no preview</span>
+                    <span class="absolute bottom-2 text-white/40 text-[11px]">{{ t('pages.baitaiPage.noPreview') }}</span>
                   </template>
 
                   <!-- Video preview -->
@@ -549,14 +574,14 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                       <img
                         :src="videoPosterUrl(selectedJob)"
                         class="absolute inset-0 w-full h-full object-cover"
-                        :alt="`Poster for ${selectedJob.media_filename}`"
+                        :alt="t('pages.baitaiPage.posterAlt', { name: selectedJob.media_filename })"
                         loading="lazy"
                         @error="handlePreviewError"
                       >
                       <!-- Play button overlay -->
                       <button
                         class="relative z-10 w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center transition-colors"
-                        title="Load and play video"
+                        :title="t('pages.baitaiPage.loadAndPlayVideo')"
                         @click="videoExpanded = true"
                       >
                         <span class="i-carbon-play-filled text-white text-lg ml-0.5" />
@@ -579,28 +604,28 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                   <div class="font-mono text-[13px] font-semibold text-admin-fg break-all">{{ selectedJob.media_filename }}</div>
                   <div class="text-xs text-admin-muted mt-0.5">
                     {{ [selectedJob.space, kindLabel(selectedJob.kind)].filter(Boolean).join(' · ') }}
-                    {{ selectedJob.kind === 'video' ? 'transcode' : selectedJob.kind === 'blender' ? 'render' : 'encode' }}
+                    {{ selectedJob.kind === 'video' ? t('pages.baitaiPage.jobTypeTranscode') : selectedJob.kind === 'blender' ? t('pages.baitaiPage.jobTypeRender') : t('pages.baitaiPage.jobTypeEncode') }}
                   </div>
                 </div>
 
                 <dl class="grid text-xs gap-x-2 gap-y-1" style="grid-template-columns: 72px 1fr">
                   <template v-if="selectedJob.kind === 'video' && selectedJob.source_specs">
-                    <dt class="text-admin-muted">Source</dt>
+                    <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailSource') }}</dt>
                     <dd class="text-admin-fg m-0 font-mono text-[11px]">{{ sourceSpecsLine(selectedJob) }}</dd>
                   </template>
-                  <dt class="text-admin-muted">Backend</dt>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailBackend') }}</dt>
                   <dd class="text-admin-fg m-0">{{ selectedJob.backend }}</dd>
-                  <dt class="text-admin-muted">Output</dt>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailOutput') }}</dt>
                   <dd class="font-mono text-[11px] text-admin-muted m-0 break-all">{{ selectedJob.output_path ?? '—' }}</dd>
-                  <dt class="text-admin-muted">Created</dt>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailCreated') }}</dt>
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.created_at) }}</dd>
-                  <dt class="text-admin-muted">Started</dt>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailStarted') }}</dt>
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.claimed_at) }}</dd>
-                  <dt class="text-admin-muted">Completed</dt>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailCompleted') }}</dt>
                   <dd class="text-admin-fg m-0">{{ formatTs(selectedJob.completed_at) }}</dd>
                   <!-- Live elapsed for the selected job when processing -->
                   <template v-if="selectedJob.status === 'processing' && elapsedByJobId.get(selectedJob.id)">
-                    <dt class="text-admin-muted">Elapsed</dt>
+                    <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailElapsed') }}</dt>
                     <dd class="text-admin-accent font-mono m-0 tabular-nums">{{ elapsedByJobId.get(selectedJob.id) }}</dd>
                   </template>
                 </dl>
@@ -614,7 +639,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                      blender → {frame, format, engine}
                      Image kinds (avif/jxl) carry no params and show a note instead. -->
                 <div v-if="selectedJob.params && Object.keys(selectedJob.params).length > 0">
-                  <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">Encode settings</div>
+                  <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">{{ t('pages.baitaiPage.encodeSettings') }}</div>
                   <div class="flex flex-wrap gap-1.5">
                     <span
                       v-for="[key, val] in Object.entries(selectedJob.params)"
@@ -624,13 +649,13 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     >{{ key }}: {{ val === null ? '—' : String(val) }}</span>
                   </div>
                 </div>
-                <div v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'" class="text-xs text-admin-muted italic">Image encode — no configurable parameters.</div>
+                <div v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'" class="text-xs text-admin-muted italic">{{ t('pages.baitaiPage.imageEncodeNoParams') }}</div>
 
                 <!-- Attempt timeline -->
                 <div v-if="selectedJob.error_log && selectedJob.error_log.length > 0">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">
-                    Attempts · {{ selectedJob.attempts }} of {{ selectedJob.attempts }}
-                    <span v-if="selectedJob.status === 'failed'">(exhausted)</span>
+                    {{ t('pages.baitaiPage.attemptsOf', { n: selectedJob.attempts }) }}
+                    <span v-if="selectedJob.status === 'failed'">{{ t('pages.baitaiPage.exhausted') }}</span>
                   </div>
                   <div class="flex flex-col">
                     <div
@@ -640,7 +665,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     >
                       <span class="w-4 h-4 rounded-full flex-none bg-red-500 flex items-center justify-center text-white text-[9px] mt-0.5">&#x2715;</span>
                       <div>
-                        <span class="font-medium text-admin-fg">Attempt {{ entry.attempt }}</span>
+                        <span class="font-medium text-admin-fg">{{ t('pages.baitaiPage.attemptN', { n: entry.attempt }) }}</span>
                         <span class="text-admin-muted"> · {{ entry.summary }}</span>
                         <div class="text-admin-muted mt-0.5">{{ relativeTime(entry.at) }} · {{ formatTs(entry.at) }}</div>
                       </div>
@@ -654,10 +679,10 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                 <template v-if="selectedJob.status === 'failed'">
                   <div>
                     <div class="flex items-center gap-2 mb-1.5">
-                      <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted">Why it failed</div>
+                      <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted">{{ t('pages.baitaiPage.whyItFailed') }}</div>
                       <template v-if="lastErrorEntry(selectedJob)">
                         <span class="text-[11px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
-                          exit {{ lastErrorEntry(selectedJob)!.exit_code ?? '?' }} · stage: {{ lastErrorEntry(selectedJob)!.stage }}
+                          {{ t('pages.baitaiPage.exitCodeStage', { code: lastErrorEntry(selectedJob)!.exit_code ?? '?', stage: lastErrorEntry(selectedJob)!.stage }) }}
                         </span>
                       </template>
                     </div>
@@ -671,32 +696,32 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
 
                   <!-- Full log block -->
                   <div v-if="lastErrorEntry(selectedJob)?.log">
-                    <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-1.5">Full log (latest attempt)</div>
+                    <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-1.5">{{ t('pages.baitaiPage.fullLog') }}</div>
                     <pre class="bg-slate-900 text-slate-300 rounded-lg px-3 py-2.5 font-mono text-[11px] leading-relaxed max-h-48 overflow-auto whitespace-pre-wrap break-all">{{ lastErrorEntry(selectedJob)!.log }}</pre>
                   </div>
 
                   <div class="flex items-center justify-between mt-1">
-                    <span class="text-xs text-admin-muted">{{ selectedJob.attempts }} attempt(s) exhausted</span>
+                    <span class="text-xs text-admin-muted">{{ t('pages.baitaiPage.attemptsExhausted', { n: selectedJob.attempts }) }}</span>
                     <button
                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-admin-accent text-white text-sm font-medium hover:bg-admin-accent/90 transition-colors disabled:opacity-50"
                       :disabled="retrying"
                       @click="handleRetry(selectedJob)"
                     >
                       <span class="i-carbon-renew text-base" :class="retrying ? 'animate-spin' : ''" />
-                      {{ retrying ? 'Retrying…' : '↻ Retry job' }}
+                      {{ retrying ? t('pages.baitaiPage.retrying') : t('pages.baitaiPage.retryJob') }}
                     </button>
                   </div>
                 </template>
 
                 <template v-else-if="selectedJob.status === 'canceled'">
-                  <div class="text-xs text-admin-muted italic py-2">Job was canceled.</div>
+                  <div class="text-xs text-admin-muted italic py-2">{{ t('pages.baitaiPage.jobCanceled') }}</div>
                 </template>
 
                 <template v-else>
                   <div class="text-xs text-admin-muted italic py-2">
-                    <template v-if="selectedJob.status === 'done'">Job completed successfully.</template>
-                    <template v-else-if="selectedJob.status === 'processing'">Job is currently being processed.</template>
-                    <template v-else>Job is queued and waiting for a worker.</template>
+                    <template v-if="selectedJob.status === 'done'">{{ t('pages.baitaiPage.jobDone') }}</template>
+                    <template v-else-if="selectedJob.status === 'processing'">{{ t('pages.baitaiPage.jobProcessing') }}</template>
+                    <template v-else>{{ t('pages.baitaiPage.jobQueued') }}</template>
                   </div>
 
                   <!-- Cancel action for pending / processing jobs -->
@@ -710,7 +735,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                       @click="handleCancel(selectedJob)"
                     >
                       <span class="i-carbon-close text-base" />
-                      {{ canceling ? 'Canceling…' : 'Cancel job' }}
+                      {{ canceling ? t('pages.baitaiPage.canceling') : t('pages.baitaiPage.cancelJob') }}
                     </button>
                   </div>
                 </template>
