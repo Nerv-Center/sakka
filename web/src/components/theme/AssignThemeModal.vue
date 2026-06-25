@@ -137,7 +137,7 @@ async function toggle(scope: string) {
   border: 1px solid transparent;
 }
 .assign-row:hover { background: var(--admin-bg); }
-.assign-row-active { background: #eef2ff; border-color: #c7d2fe; }
+.assign-row-active { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
 .assign-current {
   font-size: 0.625rem;
   color: var(--admin-muted);

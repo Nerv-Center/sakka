@@ -435,6 +435,119 @@ main {
     gap: 0.6rem;
 }
 
+/* ── Home section layout arrangements (data-layout) ───────────────────────────
+   The section's `layout` owns the card's outer frame; the card_style owns the
+   inner look. `cards` (default) + the `magazine` feature slot keep full
+   card-style expression; `list`/`masonry`/`broadsheet` normalize every style to
+   one consistent size (overriding the per-style internals that otherwise run
+   unruly — e.g. glass's absolute body, chapter's tall cover). */
+
+/* magazine — first card featured (2x2), the rest fill the auto grid */
+.space-grid[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(var(--grid-min-width), 1fr)); }
+.space-grid[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
+@media (width <= 48rem) {
+    .space-grid[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; }
+}
+
+/* masonry — CSS columns; bound the cover so no style dominates the column */
+.space-grid[data-layout="masonry"] { display: block; column-count: 3; column-gap: 1rem; grid-template-columns: none; }
+.space-grid[data-layout="masonry"] > * { break-inside: avoid; margin-bottom: 1rem; display: block; }
+.space-grid[data-layout="masonry"] .space-card--glass { min-height: 14rem; position: relative; }
+.space-grid[data-layout="masonry"] .space-card .card-body { max-height: 14rem; }
+@media (width <= 64rem) { .space-grid[data-layout="masonry"] { column-count: 2; } }
+@media (width <= 40rem) { .space-grid[data-layout="masonry"] { column-count: 1; } }
+
+/* list + broadsheet rows — collapse ANY card_style into a uniform horizontal
+   row: a fixed media thumb + the text fields beside it. This overrides the
+   per-style grid/positioning so every style is the same height. */
+.space-grid[data-layout="list"],
+.space-grid[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 0.75rem; grid-template-columns: none; }
+
+.space-grid[data-layout="list"] .space-card,
+.space-grid[data-layout="broadsheet"] .space-card {
+    display: grid; grid-template-columns: 7rem 1fr; align-items: center;
+    gap: 0 1rem; padding: 0.75rem 1rem; min-height: 0;
+    /* hard ceiling: no style (e.g. custom's full-bleed cover) may exceed the row;
+       8rem leaves room for title + one-line desc + the meta footer. */
+    max-height: 8rem; overflow: hidden;
+}
+.space-grid[data-layout="masonry"] .space-card { overflow: hidden; max-height: 18rem; }
+.space-grid[data-layout="list"] .space-card .card-body,
+.space-grid[data-layout="broadsheet"] .space-card .card-body {
+    position: relative; grid-column: 1; grid-row: 1 / -1;
+    width: 7rem; height: 5rem; border-radius: var(--radius); overflow: hidden; margin: 0;
+}
+/* pin the media into the thumbnail — styles that position it absolute (glass,
+   custom) would otherwise escape to full page height once card-body is no longer
+   their positioned ancestor. */
+.space-grid[data-layout="list"] .space-card .card-media,
+.space-grid[data-layout="broadsheet"] .space-card .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.space-grid[data-layout="list"] .space-card .card-eyebrow,
+.space-grid[data-layout="list"] .space-card .card-title,
+.space-grid[data-layout="list"] .space-card .card-desc,
+.space-grid[data-layout="list"] .space-card .card-footer,
+.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-footer { grid-column: 2; padding: 0; margin: 0; }
+.space-grid[data-layout="list"] .space-card .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-desc {
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* cover-less cards keep the name in the nameplate and hide the separate title;
+   in a row, drop the nameplate and surface the title/eyebrow/desc in column 2 so
+   the name shows beside the thumbnail instead of clipped inside it. */
+.space-grid[data-layout="list"] .space-card .card-nameplate,
+.space-grid[data-layout="broadsheet"] .space-card .card-nameplate { display: none !important; }
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-title,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-desc,
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-footer,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; grid-column: 2; }
+/* cover-less thumbnail (no media, nameplate now hidden) → a subtle placeholder */
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"],
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] { background: var(--border); }
+
+/* Aggressively flatten ANY poster/overlay style into a plain row: drop the card
+   aspect-ratio (custom is a 3:4 poster), pull absolutely-positioned title/desc/
+   footer into the column-2 flow, recolor overlay text onto the card surface, and
+   hide decorative gradient overlays. Makes custom + glass read like the others. */
+.space-grid[data-layout="list"] .space-card,
+.space-grid[data-layout="broadsheet"] .space-card { aspect-ratio: auto !important; }
+.space-grid[data-layout="list"] .space-card .card-title,
+.space-grid[data-layout="list"] .space-card .card-eyebrow,
+.space-grid[data-layout="list"] .space-card .card-desc,
+.space-grid[data-layout="list"] .space-card .card-footer,
+.space-grid[data-layout="broadsheet"] .space-card .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-footer {
+    position: static !important; inset: auto !important; grid-column: 2;
+    color: var(--fg); background: none; text-shadow: none;
+}
+.space-grid[data-layout="list"] .space-card .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-title { font-weight: 700; font-size: 1rem; }
+.space-grid[data-layout="list"] .space-card .card-footer,
+.space-grid[data-layout="broadsheet"] .space-card .card-footer { font-size: 0.78rem; color: var(--muted); }
+.space-grid[data-layout="list"] .space-card::after,
+.space-grid[data-layout="list"] .space-card::before,
+.space-grid[data-layout="broadsheet"] .space-card::after,
+.space-grid[data-layout="broadsheet"] .space-card::before { display: none !important; }
+
+/* broadsheet — emphasize the lead row */
+.space-grid[data-layout="broadsheet"] > :first-child { grid-template-columns: 11rem 1fr; padding: 1rem 1.25rem; max-height: 11rem; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-body { width: 11rem; height: 7rem; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-desc { -webkit-line-clamp: 2; }
+@media (width <= 40rem) {
+    .space-grid[data-layout="list"] .space-card,
+    .space-grid[data-layout="broadsheet"] .space-card { grid-template-columns: 4.5rem 1fr; }
+    .space-grid[data-layout="list"] .space-card .card-body,
+    .space-grid[data-layout="broadsheet"] .space-card .card-body { width: 4.5rem; height: 3.5rem; }
+}
+
 .space-card {
     display: flex;
     flex-direction: column;
@@ -1304,6 +1417,32 @@ pre:hover .code-copy { opacity: 100%; }
     color: var(--muted);
     font-size: 0.8rem;
     margin-bottom: 0.5rem;
+}
+
+/* ── Home POST-section layout arrangements (data-layout on .post-cards) ──────── */
+.post-cards[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
+.post-cards[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
+.post-cards[data-layout="magazine"] > :first-child .post-card-cover img { height: 16rem; }
+@media (width <= 48rem) { .post-cards[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; } }
+
+.post-cards[data-layout="masonry"] { display: block; column-count: 3; column-gap: 1.5rem; }
+.post-cards[data-layout="masonry"] > * { break-inside: avoid; margin-bottom: 1.5rem; display: block; }
+@media (width <= 64rem) { .post-cards[data-layout="masonry"] { column-count: 2; } }
+@media (width <= 40rem) { .post-cards[data-layout="masonry"] { column-count: 1; } }
+
+.post-cards[data-layout="list"],
+.post-cards[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 0.75rem; }
+.post-cards[data-layout="list"] .post-card,
+.post-cards[data-layout="broadsheet"] .post-card { display: grid; grid-template-columns: 8rem 1fr; align-items: stretch; }
+.post-cards[data-layout="list"] .post-card-cover img,
+.post-cards[data-layout="broadsheet"] .post-card-cover img { height: 100%; min-height: 5rem; }
+.post-cards[data-layout="list"] .post-card:not(:has(.post-card-cover)),
+.post-cards[data-layout="broadsheet"] .post-card:not(:has(.post-card-cover)) { grid-template-columns: 1fr; }
+.post-cards[data-layout="broadsheet"] > :first-child { grid-template-columns: 1fr; }
+.post-cards[data-layout="broadsheet"] > :first-child .post-card-cover img { height: 14rem; }
+@media (width <= 40rem) {
+    .post-cards[data-layout="list"] .post-card,
+    .post-cards[data-layout="broadsheet"] .post-card { grid-template-columns: 5rem 1fr; }
 }
 
 /* >>> sakka-section:editorial */

@@ -358,7 +358,7 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
   outline: none;
   background: var(--admin-surface);
 }
-.bgfx-select:focus { border-color: #a5b4fc; }
+.bgfx-select:focus { border-color: var(--admin-accent); }
 
 .bgfx-segmented {
   display: flex;
@@ -380,8 +380,8 @@ const needsWebgl = computed(() => WEBGL_EFFECTS.includes(props.bgEffect.effect))
 }
 .bgfx-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bgfx-seg-active {
-  background: #eef2ff;
-  color: #6366f1;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
   font-weight: 500;
 }
 </style>

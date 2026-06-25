@@ -124,7 +124,7 @@ const baseStyles = `
     }
     .drop-indicator {
       height: 3px;
-      background: #4f46e5;
+      background: var(--admin-accent, #4f46e5);
       border-radius: 2px;
       margin: 4px 0;
       pointer-events: none;

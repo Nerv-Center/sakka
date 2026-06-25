@@ -358,7 +358,7 @@ function reset() {
   outline: none;
   background: var(--admin-surface);
 }
-.bp-hex:focus { border-color: #a5b4fc; }
+.bp-hex:focus { border-color: var(--admin-accent); }
 .bp-hex:disabled { background: var(--admin-bg); color: var(--admin-muted); }
 
 .bp-reset {
@@ -371,7 +371,7 @@ function reset() {
   display: flex;
   align-items: center;
 }
-.bp-reset:hover { color: #6366f1; }
+.bp-reset:hover { color: var(--admin-accent); }
 
 .bp-card-grid {
   display: grid;
@@ -392,12 +392,12 @@ function reset() {
   transition: all 0.15s;
   text-align: left;
 }
-.bp-card-option:hover { border-color: #a5b4fc; background: var(--admin-accent-soft); }
+.bp-card-option:hover { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 .bp-card-option:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .bp-card-active {
-  border-color: #6366f1;
-  background: #eef2ff;
+  border-color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 
 .bp-card-name {
@@ -405,7 +405,7 @@ function reset() {
   font-weight: 600;
   color: var(--admin-fg);
 }
-.bp-card-active .bp-card-name { color: #4338ca; }
+.bp-card-active .bp-card-name { color: var(--admin-accent); }
 
 .bp-card-base {
   font-size: 0.55rem;
@@ -441,7 +441,7 @@ function reset() {
   transition: all 0.15s;
 }
 .bp-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
-.bp-mode-active { background: #eef2ff; color: #6366f1; font-weight: 600; }
+.bp-mode-active { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
 
 /* ── Preset grid ── */
 .bp-preset-grid {
@@ -460,9 +460,9 @@ function reset() {
   text-align: left;
   padding: 0;
 }
-.bp-preset:hover { border-color: #c7d2fe; transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.bp-preset:hover { border-color: var(--admin-accent); transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 .bp-preset:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
-.bp-preset-active { border-color: #6366f1; background: #faf5ff; }
+.bp-preset-active { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 
 .bp-preset-preview {
   height: 52px;
@@ -537,5 +537,5 @@ function reset() {
   background: var(--admin-surface);
   margin-bottom: 0.35rem;
 }
-.bp-select:focus { border-color: #a5b4fc; }
+.bp-select:focus { border-color: var(--admin-accent); }
 </style>

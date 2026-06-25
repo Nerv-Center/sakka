@@ -397,12 +397,12 @@ function isDarkTheme(slug: string): boolean {
   transition: all 0.15s;
 }
 .theme-card:hover {
-  border-color: #c7d2fe;
+  border-color: var(--admin-accent);
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
 .theme-card-default {
-  border-color: #a5b4fc;
-  box-shadow: 0 0 0 1px #eef2ff;
+  border-color: var(--admin-accent);
+  box-shadow: 0 0 0 1px var(--admin-accent-soft);
 }
 
 /* ── Preview thumbnail ───────────────────────────────────────── */
@@ -443,7 +443,7 @@ function isDarkTheme(slug: string): boolean {
 
 .mini-dark .mini-nav-brand { background: #e2e8f0; } /* theme-token-allow: theme light/dark preview mockup */
 .mini-dark .mini-nav-link { background: #475569; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-dark .mini-hero { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+.mini-dark .mini-hero { background: linear-gradient(135deg, #6366f1, #8b5cf6); } /* theme-token-allow: theme preview thumbnail — fixed indigo/violet decorative gradient */
 .mini-dark .mini-card { background: #334155; } /* theme-token-allow: theme light/dark preview mockup */
 .mini-dark .mini-line { background: #334155; } /* theme-token-allow: theme light/dark preview mockup */
 
@@ -462,7 +462,7 @@ function isDarkTheme(slug: string): boolean {
   border-radius: 99px;
 }
 .badge-builtin { background: var(--admin-bg); color: var(--admin-muted); }
-.badge-default { background: #eef2ff; color: #6366f1; }
+.badge-default { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .badge-homepage { background: #ecfdf5; color: #059669; }
 .badge-inuse { background: #fef3c7; color: #d97706; }
 

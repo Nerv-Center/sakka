@@ -1,6 +1,6 @@
 <section class="home-recent-posts">
     <h2>Recent Posts</h2>
-    <div class="post-cards">
+    <div class="post-cards" data-layout="{{ section.layout | default(value='cards') }}">
     {% for p in section.posts %}
         <article class="post-card">
             {% if p.cover %}

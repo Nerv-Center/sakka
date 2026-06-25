@@ -1,6 +1,6 @@
 <section class="home-featured-posts">
     {% if section.title %}<h2>{{ section.title }}</h2>{% else %}<h2>Featured</h2>{% endif %}
-    <div class="post-cards">
+    <div class="post-cards" data-layout="{{ section.layout | default(value='cards') }}">
     {% for p in section.posts %}
         <article class="post-card post-card--featured">
             {% if p.cover %}

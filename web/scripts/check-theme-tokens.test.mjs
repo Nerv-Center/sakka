@@ -6,6 +6,7 @@ import {
   scanGrayUtilities,
   isNeutralGrayHex,
   scanStyleGrayHexes,
+  scanStyleAccentHexes,
   collectViolations,
 } from './check-theme-tokens.mjs'
 
@@ -248,6 +249,87 @@ describe('scanStyleGrayHexes', () => {
   it('honours the per-file theme-palette-file marker', () => {
     const vue = `<style>\n/* theme-palette-file: swatches */\n.x { color: #6b7280; background: #fff; }\n</style>\n`
     expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  // M6: `white` keyword as a background value
+  it('flags background: white keyword in a scoped <style> block', () => {
+    const vue = `<style scoped>\n.x { background: white; }\n</style>\n`
+    const v = scanStyleGrayHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0]).toMatchObject({ kind: 'gray-style-hex', line: 2 })
+    expect(v[0].matches).toContain('#fff (background)')
+  })
+
+  it('flags background-color: white keyword in a scoped <style> block', () => {
+    const vue = `<style scoped>\n.x { background-color: white; }\n</style>\n`
+    const v = scanStyleGrayHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches).toContain('#fff (background)')
+  })
+
+  it('does NOT flag background: white when suppressed by theme-token-allow', () => {
+    const vue = `<style>\n.x { background: white; /* theme-token-allow: preview */ }\n</style>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('does NOT flag background: white when using a var() fallback', () => {
+    const vue = `<style>\n.x { background: var(--admin-surface, white); }\n</style>\n`
+    expect(scanStyleGrayHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+})
+
+describe('scanStyleAccentHexes', () => {
+  // M5: raw accent-ramp hexes inside <style> blocks
+  it('flags a raw #6366f1 in a scoped <style> block with suggested token', () => {
+    const vue = `<style scoped>\n.x { color: #6366f1; }\n</style>\n`
+    const v = scanStyleAccentHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0]).toMatchObject({ kind: 'accent-style-hex', file: 'X.vue', line: 2 })
+    expect(v[0].matches[0]).toMatch(/--admin-accent/)
+  })
+
+  it('flags #eef2ff and reports --admin-accent-soft as suggested token', () => {
+    const vue = `<style>\n.x { background: #eef2ff; }\n</style>\n`
+    const v = scanStyleAccentHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches[0]).toMatch(/--admin-accent-soft/)
+  })
+
+  it('flags #4338ca and #a5b4fc in the same line', () => {
+    const vue = `<style>\n.x { color: #4338ca; border-color: #a5b4fc; }\n</style>\n`
+    const v = scanStyleAccentHexes(vue, 'X.vue')
+    expect(v).toHaveLength(1)
+    expect(v[0].matches).toHaveLength(2)
+  })
+
+  it('does NOT flag accent hexes outside a <style> block', () => {
+    const vue = `<template><div style="color:#6366f1" /></template>\n<script>const c='#eef2ff'</script>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('allows var(--token, #hex) fallbacks', () => {
+    const vue = `<style>\n.x { background: var(--admin-accent-soft, #eef2ff); }\n</style>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours theme-token-allow on the same line', () => {
+    const vue = `<style>\n.x { color: #6366f1; /* theme-token-allow: gradient stop */ }\n</style>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours theme-token-allow on the line directly above', () => {
+    const vue = `<style>\n/* theme-token-allow: visualisation indicator */\n.x { color: #6366f1; }\n</style>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('honours the per-file theme-palette-file marker', () => {
+    const vue = `<style>\n/* theme-palette-file: palette */\n.x { color: #6366f1; background: #eef2ff; }\n</style>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
+  })
+
+  it('does NOT flag unrelated saturated colours (e.g. red, green, orange)', () => {
+    const vue = `<style>\n.x { color: #ef4444; background: #22c55e; border-color: #f59e0b; }\n</style>\n`
+    expect(scanStyleAccentHexes(vue, 'X.vue')).toHaveLength(0)
   })
 })
 

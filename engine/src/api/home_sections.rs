@@ -153,6 +153,17 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
                 format!("Unknown section type '{}' at index {}", sec_type, i)
             ));
         }
+        if let Some(bg) = sec.get("bg_color").and_then(|v| v.as_str()) {
+            let ok = bg.is_empty()
+                || (bg.starts_with('#') && bg.len() >= 4 && bg.len() <= 9
+                    && bg[1..].chars().all(|c| c.is_ascii_hexdigit()))
+                || bg.chars().all(|c| c.is_ascii_alphabetic());
+            if !ok {
+                return Err(ApiError::bad_request(format!(
+                    "Section {i}: 'bg_color' must be a hex color or a CSS color name"
+                )));
+            }
+        }
         if sec_type == "hero" {
             let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
                 match sec.get(key).and_then(|v| v.as_str()) {
@@ -592,6 +603,16 @@ mod tests {
             html.contains(r#"data-scope="homepage""#),
             "preview must be the production homepage render",
         );
+    }
+
+    #[test]
+    fn validate_rejects_malformed_bg_color() {
+        let bad = vec![serde_json::json!({"type":"spaces","bg_color":"red;position:fixed"})];
+        assert!(validate_sections(&bad).is_err(), "CSS-injection bg_color must be rejected");
+        let hex = vec![serde_json::json!({"type":"spaces","bg_color":"#1a2b3c"})];
+        assert!(validate_sections(&hex).is_ok(), "a hex color is allowed");
+        let named = vec![serde_json::json!({"type":"text","bg_color":"rebeccapurple"})];
+        assert!(validate_sections(&named).is_ok(), "a CSS named color is allowed");
     }
 
     /// The render-to-token preview endpoint enforces the same section cap as the
