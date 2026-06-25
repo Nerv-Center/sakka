@@ -304,7 +304,7 @@ function updateStopPosition(index: number, position: number) {
   transition: box-shadow 0.1s;
 }
 .ge-stop:hover {
-  box-shadow: 0 0 0 1px rgba(var(--admin-accent-rgb, 99 102 241) / 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--admin-accent) 50%, transparent), 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 .ge-stop-selected {
   box-shadow: 0 0 0 2px var(--admin-accent), 0 1px 4px rgba(0, 0, 0, 0.3);
