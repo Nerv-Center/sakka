@@ -942,7 +942,7 @@ const FIXTURE_INVITE = `
   transition: all 0.15s;
 }
 .preview-toggle:hover { color: var(--admin-muted); background: var(--admin-bg); }
-.preview-toggle-active { color: #6366f1; }
+.preview-toggle-active { color: var(--admin-accent); }
 .preview-toggle-sep {
   width: 1px;
   height: 16px;
@@ -962,8 +962,8 @@ const FIXTURE_INVITE = `
 }
 .preview-tab:hover { color: var(--admin-fg); }
 .preview-tab-active {
-  color: #6366f1;
-  border-bottom-color: #6366f1;
+  color: var(--admin-accent);
+  border-bottom-color: var(--admin-accent);
 }
 .preview-frame {
   flex: 1;

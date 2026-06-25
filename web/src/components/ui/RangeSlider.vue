@@ -238,7 +238,7 @@ const refBars = computed(() => {
   -webkit-appearance: none;
   margin: 0;
 }
-.rs-number:focus { border-color: #a5b4fc; }
+.rs-number:focus { border-color: var(--admin-accent); }
 
 .rs-unit {
   font-size: 0.6rem;
@@ -256,8 +256,8 @@ const refBars = computed(() => {
   font-size: 0.7rem; transition: all 0.1s;
   flex-shrink: 0; padding: 0;
 }
-.rs-reset:hover { color: #6366f1; background: #f5f3ff; }
-.rs-reset-visible { color: #a5b4fc; }
+.rs-reset:hover { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.rs-reset-visible { color: var(--admin-accent); }
 .rs-reset-hidden { visibility: hidden; }
 
 /* ── Slider track ── */
@@ -277,12 +277,12 @@ const refBars = computed(() => {
   outline: none;
   position: relative;
   z-index: 1;
-  accent-color: #6366f1;
+  accent-color: var(--admin-accent);
 }
 .rs-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 14px; height: 14px;
-  background: #6366f1; border-radius: 50%; cursor: pointer;
+  background: var(--admin-accent); border-radius: 50%; cursor: pointer;
   border: 2px solid #fff;
   box-shadow: 0 1px 3px rgba(0,0,0,0.15);
 }
@@ -314,13 +314,13 @@ const refBars = computed(() => {
 .rs-snap-label {
   position: absolute;
   font-size: 0.5rem;
-  color: #c7d2fe;
+  color: var(--admin-accent);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transform: translateX(-50%);
   transition: color 0.1s;
 }
-.rs-snap-label:hover { color: #6366f1; }
+.rs-snap-label:hover { color: var(--admin-accent); filter: brightness(0.8); }
 
 /* ── Reference bars ── */
 .rs-refs {
@@ -339,7 +339,7 @@ const refBars = computed(() => {
 .rs-ref-bar {
   height: 4px;
   border-radius: 2px;
-  background: #c7d2fe;
+  background: var(--admin-accent-soft);
   min-width: 2px;
   transition: width 0.15s ease;
 }

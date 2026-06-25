@@ -336,7 +336,7 @@ async function doDelete() {
 .mono { font-family: ui-monospace, monospace; }
 .crumb { font-size: 0.78rem; color: var(--admin-muted); margin-bottom: 0.9rem; display: flex; align-items: center; gap: 0.45rem; }
 .crumb a { color: var(--admin-muted); text-decoration: none; }
-.crumb a:hover { color: #4338ca; }
+.crumb a:hover { color: var(--admin-accent); }
 .crumb .sep { color: var(--admin-border); }
 .crumb .here { color: var(--admin-fg); font-weight: 600; }
 
@@ -353,9 +353,9 @@ async function doDelete() {
 .ident-main { flex: 1; min-width: 0; }
 .ident-name { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.55rem; }
 .badge { font-size: 0.58rem; font-weight: 600; padding: 0.12rem 0.45rem; border-radius: 10px; }
-.badge.token { color: #4338ca; background: #eef2ff; }
+.badge.token { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .badge.builtin { color: var(--admin-muted); background: var(--admin-bg); }
-.badge.default { color: #6366f1; background: #eef2ff; }
+.badge.default { color: var(--admin-accent); background: var(--admin-accent-soft); }
 .ident-sub { font-size: 0.74rem; color: var(--admin-muted); margin-top: 0.2rem; }
 .palette { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.7rem; }
 .palette .lab { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--admin-muted); font-weight: 700; }
@@ -370,7 +370,7 @@ async function doDelete() {
 .sec-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.4rem 0.2rem; }
 .sec-title { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--admin-muted); font-weight: 700; }
 .sec-title .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: #c0c5ce; margin-left: 0.4rem; }
-.assign-btn { font-size: 0.7rem; font-weight: 600; color: #4338ca; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.assign-btn { font-size: 0.7rem; font-weight: 600; color: var(--admin-accent); background: var(--admin-accent-soft); border: 1px solid var(--admin-accent); border-radius: 7px; padding: 0.32rem 0.7rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .assign-btn:hover { background: #e0e7ff; }
 
 .row { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.4rem; border-top: 1px solid var(--admin-border); }
@@ -378,7 +378,7 @@ async function doDelete() {
 .row.base { background: var(--admin-accent-soft); }
 .row-id { width: 210px; min-width: 210px; display: flex; align-items: center; gap: 0.65rem; }
 .ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; }
-.ico.site { background: #eef2ff; color: #6366f1; }
+.ico.site { background: var(--admin-accent-soft); color: var(--admin-accent); }
 .ico.homepage { background: #ecfeff; color: #0891b2; }
 .ico.space { background: var(--admin-bg); color: var(--admin-muted); }
 .row-nm { font-size: 0.85rem; font-weight: 600; color: var(--admin-fg); }
@@ -413,9 +413,9 @@ async function doDelete() {
 .inherits .ar2 { color: #22c55e; font-style: normal; }
 
 .row-actions { display: flex; align-items: center; gap: 0.4rem; }
-.count { font-size: 0.62rem; font-weight: 700; color: #4338ca; background: #eef2ff; border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
+.count { font-size: 0.62rem; font-weight: 700; color: var(--admin-accent); background: var(--admin-accent-soft); border-radius: 10px; padding: 0.1rem 0.45rem; min-width: 18px; text-align: center; }
 .count.zero { color: var(--admin-muted); background: var(--admin-bg); }
-.edit { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; border: none; background: #6366f1; color: #fff; display: inline-flex; align-items: center; gap: 0.3rem; }
+.edit { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; border: none; background: var(--admin-accent); color: #fff; display: inline-flex; align-items: center; gap: 0.3rem; }
 .ghost { font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.32rem 0.7rem; cursor: pointer; background: var(--admin-surface); border: 1px solid var(--admin-border); color: var(--admin-muted); }
 .ghost:hover { border-color: var(--admin-border); color: var(--admin-fg); }
 .ghost:disabled { opacity: 0.5; cursor: default; }

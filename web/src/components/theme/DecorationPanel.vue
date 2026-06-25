@@ -494,8 +494,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   overflow: hidden;
   transition: border-color 0.15s;
 }
-.deco-layer:hover { border-color: #c7d2fe; }
-.deco-layer-selected { border-color: #6366f1; }
+.deco-layer:hover { border-color: var(--admin-accent); }
+.deco-layer-selected { border-color: var(--admin-accent); }
 .deco-layer-hidden { opacity: 0.5; }
 
 /* ── Layer header ── */
@@ -580,8 +580,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   border-radius: 50%;
 }
 .deco-vis-light { background: #fbbf24; }
-.deco-vis-dark { background: #6366f1; }
-.deco-vis-both { background: linear-gradient(135deg, #fbbf24 50%, #6366f1 50%); }
+.deco-vis-dark { background: #6366f1; } /* theme-token-allow: semantic colour — indigo dot encodes "dark-mode only" visibility state */
+.deco-vis-both { background: linear-gradient(135deg, #fbbf24 50%, #6366f1 50%); } /* theme-token-allow: half-amber/half-indigo encodes the "both modes" visibility state */
 
 .deco-layer-actions {
   display: flex;
@@ -648,8 +648,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
 }
 .deco-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .deco-seg-active {
-  background: #eef2ff;
-  color: #6366f1;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
   font-weight: 500;
 }
 
@@ -662,7 +662,7 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   outline: none;
   background: var(--admin-surface);
 }
-.deco-select:focus { border-color: #a5b4fc; }
+.deco-select:focus { border-color: var(--admin-accent); }
 
 /* ── Position grid ── */
 .deco-pos-row {
@@ -691,14 +691,14 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   transition: all 0.1s;
   padding: 0;
 }
-.deco-pos-dot:hover { border-color: #a5b4fc; background: #f5f3ff; }
-.deco-pos-active { border-color: #6366f1; background: #eef2ff; }
+.deco-pos-dot:hover { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
+.deco-pos-active { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 .deco-pos-active::after {
   content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #6366f1;
+  background: var(--admin-accent);
 }
 
 /* ── Empty state ── */
@@ -726,8 +726,8 @@ function isGrain(l: DecorationLayer): l is GrainLayer {
   transition: all 0.15s;
 }
 .deco-add-btn:hover {
-  border-color: #a5b4fc;
-  color: #6366f1;
-  background: #faf5ff;
+  border-color: var(--admin-accent);
+  color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 </style>

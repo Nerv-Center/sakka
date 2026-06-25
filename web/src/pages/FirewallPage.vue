@@ -647,7 +647,7 @@ async function handleRemoveBlock(ip: string) {
 }
 .source-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .source-btn-active {
-  background: #eef2ff;
-  color: #6366f1;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
 }
 </style>

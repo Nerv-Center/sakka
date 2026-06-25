@@ -732,7 +732,7 @@ async function handleDeleteCategory(
   transition: border-color 0.15s;
 }
 .cat-icon-btn:hover {
-  border-color: #6366f1;
+  border-color: var(--admin-accent);
   border-style: solid;
 }
 .cat-icon-preview {
@@ -773,6 +773,6 @@ async function handleDeleteCategory(
   transition: border-color 0.15s;
 }
 .cat-color-swatch:hover {
-  border-color: #6366f1;
+  border-color: var(--admin-accent);
 }
 </style>

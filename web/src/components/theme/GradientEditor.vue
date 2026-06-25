@@ -304,15 +304,15 @@ function updateStopPosition(index: number, position: number) {
   transition: box-shadow 0.1s;
 }
 .ge-stop:hover {
-  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 1px rgba(var(--admin-accent-rgb, 99 102 241) / 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 .ge-stop-selected {
-  box-shadow: 0 0 0 2px #6366f1, 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 2px var(--admin-accent), 0 1px 4px rgba(0, 0, 0, 0.3);
   z-index: 2;
 }
 .ge-stop-dragging {
   cursor: grabbing;
-  box-shadow: 0 0 0 2px #6366f1, 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 2px var(--admin-accent), 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 /* ── Selected stop detail row ── */
@@ -347,7 +347,7 @@ function updateStopPosition(index: number, position: number) {
   outline: none;
   background: var(--admin-surface);
 }
-.ge-hex-input:focus { border-color: #a5b4fc; }
+.ge-hex-input:focus { border-color: var(--admin-accent); }
 
 .ge-pos-input {
   width: 2.8rem;
@@ -365,7 +365,7 @@ function updateStopPosition(index: number, position: number) {
   -webkit-appearance: none;
   margin: 0;
 }
-.ge-pos-input:focus { border-color: #a5b4fc; }
+.ge-pos-input:focus { border-color: var(--admin-accent); }
 
 .ge-pos-unit {
   font-size: 0.6rem;
@@ -406,7 +406,7 @@ function updateStopPosition(index: number, position: number) {
   outline: none;
   background: var(--admin-surface);
 }
-.ge-select:focus { border-color: #a5b4fc; }
+.ge-select:focus { border-color: var(--admin-accent); }
 
 /* ── Actions ── */
 .ge-actions {
@@ -421,12 +421,12 @@ function updateStopPosition(index: number, position: number) {
   font-weight: 500;
   border: none;
   border-radius: 4px;
-  background: #6366f1;
+  background: var(--admin-accent);
   color: #fff;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: filter 0.15s;
 }
-.ge-apply:hover { background: #4f46e5; }
+.ge-apply:hover { filter: brightness(0.9); }
 .ge-apply:disabled { opacity: 0.5; cursor: default; }
 
 .ge-reset {
@@ -442,5 +442,5 @@ function updateStopPosition(index: number, position: number) {
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;
 }
-.ge-reset:hover { color: #6366f1; border-color: #a5b4fc; }
+.ge-reset:hover { color: var(--admin-accent); border-color: var(--admin-accent); }
 </style>

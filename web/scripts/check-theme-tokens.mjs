@@ -355,6 +355,7 @@ export function collectViolations({ srcDir = SRC_DIR, tokensFile = TOKENS_FILE }
     violations.push(...scanAccentUtilities(text, rel))
     violations.push(...scanGrayUtilities(text, rel))
     violations.push(...scanStyleGrayHexes(text, rel))
+    violations.push(...scanStyleAccentHexes(text, rel))
   }
   return { forbidden, violations }
 }
@@ -375,6 +376,7 @@ function main() {
   const utils = violations.filter((v) => v.kind === 'accent-utility')
   const grays = violations.filter((v) => v.kind === 'gray-utility')
   const styleGrays = violations.filter((v) => v.kind === 'gray-style-hex')
+  const accentHexes = violations.filter((v) => v.kind === 'accent-style-hex')
 
   if (inlined.length) {
     console.error(
@@ -437,6 +439,20 @@ function main() {
     console.error('\n  Genuine literal (always-dark surface, gradient stop, SVG/chart fill, colour swatch)?')
     console.error(`  Mark the line with a /* ${ALLOW_LINE}: <reason> */ comment (or the line above),`)
     console.error(`  or — for a whole preview/palette component — add /* ${ALLOW_FILE}: <reason> */.\n`)
+  }
+
+  if (accentHexes.length) {
+    console.error(`\n✖ ${accentHexes.length} raw admin-accent-ramp hex(es) in <style> block(s).\n`)
+    console.error('  These hard-code the old indigo accent and ignore --admin-accent / --admin-accent-soft.')
+    console.error('  Replace with the CSS variable (it follows any user-selected accent seed):\n')
+    for (const v of accentHexes) {
+      console.error(`  ${v.file}:${v.line}`)
+      console.error(`    ${v.matches.join(', ')}`)
+      console.error(`    | ${v.text}`)
+    }
+    console.error('\n  Intentional decorative literal (gradient stop, preview thumbnail)?')
+    console.error(`  Mark the line with a /* ${ALLOW_LINE}: <reason> */ comment (or the line above),`)
+    console.error(`  or — for a whole palette/preview component — add /* ${ALLOW_FILE}: <reason> */.\n`)
   }
 
   if (violations.length) process.exit(1)

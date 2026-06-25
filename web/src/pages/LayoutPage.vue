@@ -409,7 +409,7 @@ function setHighlight(setting: string | null) {
   color: var(--admin-fg);
   outline: none;
 }
-.field-select:focus { border-color: #a5b4fc; }
+.field-select:focus { border-color: var(--admin-accent); }
 
 .field-hint {
   margin: 0;

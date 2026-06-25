@@ -541,8 +541,8 @@ const MODES = computed(() =>
   cursor: pointer;
   transition: all 0.15s;
 }
-.bg-toolbar-btn:hover { border-color: #a5b4fc; color: #6366f1; }
-.bg-toolbar-active { background: #eef2ff; border-color: #a5b4fc; color: #4f46e5; }
+.bg-toolbar-btn:hover { border-color: var(--admin-accent); color: var(--admin-accent); }
+.bg-toolbar-active { background: var(--admin-accent-soft); border-color: var(--admin-accent); color: var(--admin-accent); }
 
 .bg-mode-btn {
   display: flex;
@@ -560,8 +560,8 @@ const MODES = computed(() =>
 }
 .bg-mode-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-mode-active {
-  background: #eef2ff;
-  color: #6366f1;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
 }
 
 .bg-mode-icon-wrap {
@@ -614,7 +614,7 @@ const MODES = computed(() =>
   display: flex;
   align-items: center;
 }
-.bg-reset:hover { color: #6366f1; }
+.bg-reset:hover { color: var(--admin-accent); }
 
 /* ── Shared controls ── */
 .bg-select {
@@ -626,7 +626,7 @@ const MODES = computed(() =>
   outline: none;
   background: var(--admin-surface);
 }
-.bg-select:focus { border-color: #a5b4fc; }
+.bg-select:focus { border-color: var(--admin-accent); }
 
 .bg-segmented {
   display: flex;
@@ -648,8 +648,8 @@ const MODES = computed(() =>
 }
 .bg-seg-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
 .bg-seg-active {
-  background: #eef2ff;
-  color: #6366f1;
+  background: var(--admin-accent-soft);
+  color: var(--admin-accent);
   font-weight: 500;
 }
 
@@ -658,12 +658,12 @@ const MODES = computed(() =>
   font-size: 0.7rem;
   border: none;
   border-radius: 4px;
-  background: #6366f1;
+  background: var(--admin-accent);
   color: #fff;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: filter 0.15s;
 }
-.bg-btn:hover { background: #4f46e5; }
+.bg-btn:hover { filter: brightness(0.9); }
 .bg-btn-muted {
   background: var(--admin-bg);
   color: var(--admin-muted);
@@ -722,16 +722,16 @@ const MODES = computed(() =>
   transition: all 0.1s;
   padding: 0;
 }
-.bg-pos-dot:hover { border-color: #a5b4fc; background: #f5f3ff; }
+.bg-pos-dot:hover { border-color: var(--admin-accent); background: var(--admin-accent-soft); }
 .bg-pos-active {
-  border-color: #6366f1;
-  background: #eef2ff;
+  border-color: var(--admin-accent);
+  background: var(--admin-accent-soft);
 }
 .bg-pos-active::after {
   content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #6366f1;
+  background: var(--admin-accent);
 }
 </style>
