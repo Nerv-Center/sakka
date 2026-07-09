@@ -2,10 +2,14 @@
 #
 # Cross-platform: works on Windows (PowerShell) and Linux/macOS (sh).
 # Heavy logic lives in scripts/_*.py — keeps recipes readable.
+# Shared cog / python / meta recipes come from the vendored library
+# (canonical: monodev/just/common.just; refresh with deploy.py).
 
 set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
+import? 'just/common.just'
 
-python := if os_family() == "windows" { "python" } else { "python3" }
+# Plain X.Y.Z annotated tags (no `v` prefix). Stored literally; cog expands {{version}}.
+tag_template := "{{version}}"
 
 # Default backend port. Override per-invocation: `just dev port=8080`
 # (or for podman: `just port=8080 podman`).
@@ -43,14 +47,6 @@ kill target="all":
 # Run test suites.
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
-
-# Run the Python helper unit + smoke tests (fast).
-test-scripts:
-    {{python}} -m unittest discover -s scripts -p "test_*.py"
-
-# Strict type-check the Python helpers with basedpyright (via uvx, no install).
-typecheck:
-    uvx basedpyright
 
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 
@@ -100,35 +96,6 @@ prod-serve *args:
 # Numbers are lower bounds (the load generator shares the box with the server).
 loadtest *args:
     {{python}} scripts/_loadtest.py --port {{port}} {{args}}
-
-# ─── cocogitto ──────────────────────────────────────────────────────────
-# Sakka uses plain X.Y.Z tags (no `v` prefix); the quadrupled braces in
-# recipes are just-syntax for emitting literal `{{` and `}}`.
-# All bump recipes accept extra args, e.g. `just bump --dry-run`.
-
-# Verify commit messages on the current branch.
-cog-check:
-    cog check
-
-# Generate CHANGELOG.md from conventional commits.
-changelog:
-    cog changelog
-
-# Auto-detect bump type from conventional commits; create annotated tag.
-bump *args:
-    cog bump --auto -A "{{{{version}}}}" {{args}}
-
-# Explicit major bump.
-bump-major *args:
-    cog bump --major -A "{{{{version}}}}" {{args}}
-
-# Explicit minor bump.
-bump-minor *args:
-    cog bump --minor -A "{{{{version}}}}" {{args}}
-
-# Explicit patch bump.
-bump-patch *args:
-    cog bump --patch -A "{{{{version}}}}" {{args}}
 
 # ─── publish ────────────────────────────────────────────────────────────
 # `origin` is fetch-only (its push URL is disabled), so `codeberg` is the real
