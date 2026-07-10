@@ -3828,13 +3828,15 @@ table.sortable th:hover { background: var(--border); }
 /* LAYER */
 .m-behind { z-index: 0; }
 .m-front  { z-index: 3; }
-/* ANCHOR */
-.m-anchor-br { right: 6px; bottom: -34px; }
-.m-anchor-bl { left: 6px; bottom: -34px; }
-.m-anchor-r  { right: 6px; bottom: 0; }
-.m-anchor-bc { left: 50%; bottom: -34px; transform: translateX(-50%); }
-/* FLIP */
-.m-flip { transform: scaleX(-1); }
+/* ANCHOR — class suffixes are the schema's mascot_anchor values verbatim
+   (the partial emits m-anchor-{{ mascot_anchor }}) */
+.m-anchor-bottom-right  { right: 6px; bottom: -34px; }
+.m-anchor-bottom-left   { left: 6px; bottom: -34px; }
+.m-anchor-right         { right: 6px; bottom: 0; }
+.m-anchor-bottom-center { left: 50%; bottom: -34px; transform: translateX(-50%); }
+/* FLIP — mirror the photo, not the wrapper: the wrapper's transform is how
+   bottom-center anchors, and a second transform would clobber it. */
+.m-flip .mascot-photo { transform: scaleX(-1); }
 /* <<< sakka-hero-deco:rune */
 
 /* >>> sakka-hero:focus */

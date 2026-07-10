@@ -3,7 +3,9 @@
    Context: section.{style,mode,slots,items,props}, space, categories, site. #}
 {%- set p = section.props %}
 {%- set deco = p.decorator | default(value="") %}
-{%- set img = p.hero_image | default(value="") %}
+{#- The mascot src renders as /media/{img}, so img must be media-relative;
+    tolerate a legacy "media/…"-prefixed stored value by stripping it. #}
+{%- set img = p.hero_image | default(value="") | trim_start_matches(pat="media/") %}
 <div class="hero-stage">
   <div class="hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
     {%- if p.top_bar %}

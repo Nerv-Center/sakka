@@ -66,8 +66,10 @@ describe('FieldRenderer', () => {
     expect(picker.exists()).toBe(true)
     picker.vm.$emit('select', '/media/mascot.png')
     await w.vm.$nextTick()
-    // Stored values stay project-relative, like the old hand-typed "media/…".
-    expect(w.emitted('update')?.[0]).toEqual(['media/mascot.png'])
+    // The hero template renders src="/media/{value}", so the stored value must
+    // be the media-relative path - storing "media/mascot.png" double-prefixed
+    // the src into /media/media/... and the mascot 404'd invisibly.
+    expect(w.emitted('update')?.[0]).toEqual(['mascot.png'])
   })
 
   it('image field with a value shows the thumbnail and clear emits empty', async () => {

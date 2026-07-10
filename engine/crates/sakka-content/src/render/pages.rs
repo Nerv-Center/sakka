@@ -4315,6 +4315,35 @@ mod scope_threading_tests {
         assert!(!html.contains("<!DOCTYPE"), "fragment only — no page wrapper");
     }
 
+    /// The mascot src renders as `/media/{hero_image}`, so the stored value is
+    /// the media-relative path — and a legacy "media/…"-prefixed value (the old
+    /// hand-typed placeholder suggested it; the first media-picker wiring stored
+    /// it) must normalize to the same src instead of the 404ing
+    /// `/media/media/…` double prefix that made mascots invisibly break.
+    #[test]
+    fn hero_mascot_src_tolerates_media_prefixed_values() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        for stored in ["test-mascot.png", "media/test-mascot.png"] {
+            let props = serde_json::json!({
+                "hero_style": "focus", "decorator": "rune", "hero_image": stored,
+            });
+            let html = render_hero_fragment(&themes, "vanilla-base", &props).unwrap();
+            assert!(
+                html.contains("/media/test-mascot.png"),
+                "stored {stored:?} must render the media-relative src; got: {}",
+                html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(120)]).unwrap_or("<no mascot>"),
+            );
+            assert!(
+                !html.contains("/media/media"),
+                "stored {stored:?} must not double the /media prefix"
+            );
+        }
+    }
+
     #[test]
     fn render_home_preview_reflects_card_style_chrome_and_mode() {
         let dir = scaffold_themes_dir();

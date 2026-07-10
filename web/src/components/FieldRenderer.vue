@@ -34,8 +34,9 @@ const str = (fallback = '') =>
 // Image fields pick from the media library instead of taking a raw path.
 const showMediaPicker = ref(false)
 function onMediaSelect(url: string) {
-  // Stored values are project-relative ("media/…"); the picker hands back a URL.
-  emit('update', url.replace(/^\//, ''))
+  // Store the media-relative path: consumers (the hero template) render
+  // src="/media/{value}", so keeping the /media/ prefix would double it.
+  emit('update', url.replace(/^\/?media\//, ''))
   showMediaPicker.value = false
 }
 </script>
