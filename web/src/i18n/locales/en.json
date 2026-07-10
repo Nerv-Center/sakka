@@ -2587,7 +2587,10 @@
       "moveAndDelete": "Move & Delete"
     },
     "fieldRenderer": {
-      "slugsPlaceholder": "space/category/post (one per line)"
+      "slugsPlaceholder": "space/category/post (one per line)",
+      "browseMedia": "Browse media",
+      "removeImage": "Remove image",
+      "noImage": "none"
     },
     "heroDecoratorGallery": {
       "previewTitle": "{key} hero decorator preview",

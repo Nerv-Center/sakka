@@ -39,6 +39,77 @@ function mountEditor(extra = {}) {
   })
 }
 
+const GROUPED_TYPES = [
+  {
+    name: 'hero', label: 'Hero',
+    fields: [
+      { name: 'source', label: 'What the hero features', field_type: 'select', options: ['spaces', 'recent'], group: 'Content' },
+      { name: 'top_bar', label: 'Site nav rides inside the band', field_type: 'boolean', group: 'Band',
+        hint: 'The nav rides inside the hero.' },
+      { name: 'sticky', label: 'Pin while scrolling', field_type: 'boolean', group: 'Band' },
+      { name: 'sticky_height', label: 'Scroll distance', field_type: 'text', group: 'Band',
+        show_when: { field: 'sticky', eq: true } },
+      { name: 'hero_image', label: 'Image', field_type: 'image', group: 'Mascot', collapsible: true },
+      { name: 'mascot_size', label: 'Size', field_type: 'select', options: ['sm', 'lg'], default: 'lg', group: 'Mascot',
+        collapsible: true, control: 'segmented' },
+    ],
+  },
+]
+
+describe('SectionsEditor field groups', () => {
+  function mountGrouped(section: Record<string, unknown>) {
+    return mount(SectionsEditor, {
+      props: {
+        scope: { slug: 'x', name: 'X', space_type: 'blog' } as never,
+        modelValue: [section as never],
+        sectionTypes: GROUPED_TYPES as never, theme: 'vanilla-base', brand: 'X',
+      },
+      global: { stubs: { teleport: true } },
+    })
+  }
+
+  it('renders schema groups as titled sections and keeps ungrouped fields flat', () => {
+    const w = mountGrouped({ type: 'hero' })
+    const groups = w.findAll('.field-group')
+    expect(groups.map(g => g.attributes('data-group'))).toEqual(['Content', 'Band', 'Mascot'])
+    expect(w.text()).toContain('The nav rides inside the hero.')
+    w.unmount()
+  })
+
+  it('show_when hides a field until its condition holds', async () => {
+    const w = mountGrouped({ type: 'hero' })
+    expect(w.text()).not.toContain('Scroll distance')
+    await w.setProps({ modelValue: [{ type: 'hero', sticky: true } as never] })
+    expect(w.text()).toContain('Scroll distance')
+    w.unmount()
+  })
+
+  it('a collapsible group starts closed when empty and open when a field is set', () => {
+    const empty = mountGrouped({ type: 'hero' })
+    const mascotClosed = empty.findAll('.field-group').at(2)!
+    expect(mascotClosed.text()).not.toContain('Size')
+
+    // Adding a section seeds schema defaults - those must NOT count as "set".
+    const seeded = mountGrouped({ type: 'hero', mascot_size: 'lg' })
+    const mascotSeeded = seeded.findAll('.field-group').at(2)!
+    expect(mascotSeeded.text()).not.toContain('Image')
+
+    const filled = mountGrouped({ type: 'hero', hero_image: 'media/mascot.png' })
+    const mascotOpen = filled.findAll('.field-group').at(2)!
+    expect(mascotOpen.text()).toContain('Size')
+    empty.unmount()
+    seeded.unmount()
+    filled.unmount()
+  })
+
+  it('a segmented field renders as a segmented control inside its group', () => {
+    const w = mountGrouped({ type: 'hero', hero_image: 'media/mascot.png' })
+    const mascot = w.findAll('.field-group').at(2)!
+    expect(mascot.find('.seg').exists()).toBe(true)
+    w.unmount()
+  })
+})
+
 describe('SectionsEditor', () => {
   it('renders a row per section with an add chip per type', () => {
     const w = mountEditor()

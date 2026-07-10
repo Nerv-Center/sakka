@@ -8,7 +8,7 @@ import HeroStyleGallery from './HeroStyleGallery.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import NumberStepper from './ui/NumberStepper.vue'
 
-interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
+interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[]; control?: string }
 
 function mountField(field: FieldDef, value: unknown = '') {
   return mount(FieldRenderer, { props: { field, value, theme: 'vanilla-base' } })
@@ -43,6 +43,40 @@ describe('FieldRenderer', () => {
     expect(stepper.props('placeholder')).toBe(6)
     expect(stepper.props('modelValue')).toBeNull()
   })
+  it('select with control=segmented renders a segmented control and emits picks', async () => {
+    const w = mountField(
+      { name: 'sidebar_bg', label: 'Sidebar backdrop', field_type: 'select', options: ['transparent', 'solid'], control: 'segmented' },
+      'transparent',
+    )
+    expect(w.find('.seg').exists()).toBe(true)
+    expect(w.find('select').exists()).toBe(false)
+    await w.findAll('.seg button').at(1)!.trigger('click')
+    expect(w.emitted('update')?.[0]).toEqual(['solid'])
+  })
+
+  it('image field browses the media library and emits the project-relative path', async () => {
+    const stub = { name: 'MediaPickerModal', template: '<div data-testid="media-picker-stub" />', emits: ['select', 'close'] }
+    const w = mount(FieldRenderer, {
+      props: { field: { name: 'hero_image', label: 'Image', field_type: 'image' }, value: '', theme: 'vanilla-base' },
+      global: { stubs: { MediaPickerModal: stub } },
+    })
+    expect(w.find('[data-testid="media-picker-stub"]').exists()).toBe(false)
+    await w.find('[data-testid="image-field-browse"]').trigger('click')
+    const picker = w.findComponent({ name: 'MediaPickerModal' })
+    expect(picker.exists()).toBe(true)
+    picker.vm.$emit('select', '/media/mascot.png')
+    await w.vm.$nextTick()
+    // Stored values stay project-relative, like the old hand-typed "media/…".
+    expect(w.emitted('update')?.[0]).toEqual(['media/mascot.png'])
+  })
+
+  it('image field with a value shows the thumbnail and clear emits empty', async () => {
+    const w = mountField({ name: 'hero_image', label: 'Image', field_type: 'image' }, 'media/mascot.png')
+    expect(w.find('[data-testid="image-field-thumb"] img').attributes('src')).toBe('/media/mascot.png')
+    await w.find('[data-testid="image-field-clear"]').trigger('click')
+    expect(w.emitted('update')?.[0]).toEqual([''])
+  })
+
   it('number emits the stepped value, and empty string when reset to inherit', () => {
     // '' routes through setNumberField's delete branch — the override is removed
     // and the engine default applies again.
