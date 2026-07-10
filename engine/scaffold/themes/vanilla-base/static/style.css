@@ -457,14 +457,12 @@ main {
 @media (width <= 64rem) { .space-grid[data-layout="masonry"] { column-count: 2; } }
 @media (width <= 40rem) { .space-grid[data-layout="masonry"] { column-count: 1; } }
 
-/* list + broadsheet rows — collapse ANY card_style into a uniform horizontal
-   row: a fixed media thumb + the text fields beside it. This overrides the
-   per-style grid/positioning so every style is the same height. */
-.space-grid[data-layout="list"],
-.space-grid[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 0.75rem; grid-template-columns: none; }
+/* list rows — collapse ANY card_style into a uniform horizontal row: a fixed
+   media thumb + the text fields beside it. This overrides the per-style
+   grid/positioning so every style is the same height. */
+.space-grid[data-layout="list"] { display: flex; flex-direction: column; gap: 0.75rem; grid-template-columns: none; }
 
-.space-grid[data-layout="list"] .space-card,
-.space-grid[data-layout="broadsheet"] .space-card {
+.space-grid[data-layout="list"] .space-card {
     display: grid; grid-template-columns: 7rem 1fr; align-items: center;
     gap: 0 1rem; padding: 0.75rem 1rem; min-height: 0;
     /* hard ceiling: no style (e.g. goo's full-bleed cover) may exceed the row;
@@ -472,80 +470,158 @@ main {
     max-height: 8rem; overflow: hidden;
 }
 .space-grid[data-layout="masonry"] .space-card { overflow: hidden; max-height: 18rem; }
-.space-grid[data-layout="list"] .space-card .card-body,
-.space-grid[data-layout="broadsheet"] .space-card .card-body {
+.space-grid[data-layout="list"] .space-card .card-body {
     position: relative; grid-column: 1; grid-row: 1 / -1;
     width: 7rem; height: 5rem; border-radius: var(--radius); overflow: hidden; margin: 0;
 }
 /* pin the media into the thumbnail — styles that position it absolute (glass,
    goo) would otherwise escape to full page height once card-body is no longer
    their positioned ancestor. */
-.space-grid[data-layout="list"] .space-card .card-media,
-.space-grid[data-layout="broadsheet"] .space-card .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.space-grid[data-layout="list"] .space-card .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .space-grid[data-layout="list"] .space-card .card-eyebrow,
 .space-grid[data-layout="list"] .space-card .card-title,
 .space-grid[data-layout="list"] .space-card .card-desc,
-.space-grid[data-layout="list"] .space-card .card-footer,
-.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
-.space-grid[data-layout="broadsheet"] .space-card .card-title,
-.space-grid[data-layout="broadsheet"] .space-card .card-desc,
-.space-grid[data-layout="broadsheet"] .space-card .card-footer { grid-column: 2; padding: 0; margin: 0; }
-.space-grid[data-layout="list"] .space-card .card-desc,
-.space-grid[data-layout="broadsheet"] .space-card .card-desc {
+.space-grid[data-layout="list"] .space-card .card-footer { grid-column: 2; padding: 0; margin: 0; }
+.space-grid[data-layout="list"] .space-card .card-desc {
     display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
 }
 /* cover-less cards keep the name in the nameplate and hide the separate title;
    in a row, drop the nameplate and surface the title/eyebrow/desc in column 2 so
    the name shows beside the thumbnail instead of clipped inside it. */
-.space-grid[data-layout="list"] .space-card .card-nameplate,
-.space-grid[data-layout="broadsheet"] .space-card .card-nameplate { display: none !important; }
+.space-grid[data-layout="list"] .space-card .card-nameplate { display: none !important; }
 .space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
 .space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-title,
 .space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-desc,
-.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-footer,
-.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
-.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-title,
-.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-desc,
-.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; grid-column: 2; }
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; grid-column: 2; }
 /* cover-less thumbnail (no media, nameplate now hidden) → a subtle placeholder */
-.space-grid[data-layout="list"] .space-card .card-body[data-face="none"],
-.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] { background: var(--border); }
+.space-grid[data-layout="list"] .space-card .card-body[data-face="none"] { background: var(--border); }
 
 /* Aggressively flatten ANY poster/overlay style into a plain row: drop the card
    aspect-ratio (goo is a 3:4 poster), pull absolutely-positioned title/desc/
    footer into the column-2 flow, recolor overlay text onto the card surface, and
    hide decorative gradient overlays. Makes goo + glass read like the others. */
-.space-grid[data-layout="list"] .space-card,
-.space-grid[data-layout="broadsheet"] .space-card { aspect-ratio: auto !important; }
+.space-grid[data-layout="list"] .space-card { aspect-ratio: auto !important; }
 .space-grid[data-layout="list"] .space-card .card-title,
 .space-grid[data-layout="list"] .space-card .card-eyebrow,
 .space-grid[data-layout="list"] .space-card .card-desc,
-.space-grid[data-layout="list"] .space-card .card-footer,
-.space-grid[data-layout="broadsheet"] .space-card .card-title,
-.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
-.space-grid[data-layout="broadsheet"] .space-card .card-desc,
-.space-grid[data-layout="broadsheet"] .space-card .card-footer {
+.space-grid[data-layout="list"] .space-card .card-footer {
     position: static !important; inset: auto !important; grid-column: 2;
     color: var(--fg); background: none; text-shadow: none;
 }
-.space-grid[data-layout="list"] .space-card .card-title,
-.space-grid[data-layout="broadsheet"] .space-card .card-title { font-weight: 700; font-size: 1rem; }
-.space-grid[data-layout="list"] .space-card .card-footer,
-.space-grid[data-layout="broadsheet"] .space-card .card-footer { font-size: 0.78rem; color: var(--muted); }
+.space-grid[data-layout="list"] .space-card .card-title { font-weight: 700; font-size: 1rem; }
+/* slot effects flatten too: the goo pill (.card-fx-goo, white boxes + SVG
+   filter) reads as a glaring blob inside a normalized row - plain text here */
+.space-grid[data-layout="list"] .space-card .card-fx-goo {
+    color: inherit; background: none; padding: 0; filter: none;
+    -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+.space-grid[data-layout="list"] .space-card .card-footer { font-size: 0.78rem; color: var(--muted); }
 .space-grid[data-layout="list"] .space-card::after,
-.space-grid[data-layout="list"] .space-card::before,
-.space-grid[data-layout="broadsheet"] .space-card::after,
-.space-grid[data-layout="broadsheet"] .space-card::before { display: none !important; }
-
-/* broadsheet — emphasize the lead row */
-.space-grid[data-layout="broadsheet"] > :first-child { grid-template-columns: 11rem 1fr; padding: 1rem 1.25rem; max-height: 11rem; }
-.space-grid[data-layout="broadsheet"] > :first-child .card-body { width: 11rem; height: 7rem; }
-.space-grid[data-layout="broadsheet"] > :first-child .card-desc { -webkit-line-clamp: 2; }
+.space-grid[data-layout="list"] .space-card::before { display: none !important; }
 @media (width <= 40rem) {
-    .space-grid[data-layout="list"] .space-card,
-    .space-grid[data-layout="broadsheet"] .space-card { grid-template-columns: 4.5rem 1fr; }
-    .space-grid[data-layout="list"] .space-card .card-body,
-    .space-grid[data-layout="broadsheet"] .space-card .card-body { width: 4.5rem; height: 3.5rem; }
+    .space-grid[data-layout="list"] .space-card { grid-template-columns: 4.5rem 1fr; }
+    .space-grid[data-layout="list"] .space-card .card-body { width: 4.5rem; height: 3.5rem; }
+}
+
+/* broadsheet — a newspaper front page. A double masthead rule up top; the
+   first space is the lead story (cover + display-face headline), the next two
+   form the right rail, and everything after runs as ruled text columns. Same
+   contract as list: EVERY card_style is flattened into its tier's frame
+   (chrome stripped, positioning reset), so the arrangement — not the card
+   style — owns the page. */
+.space-grid[data-layout="broadsheet"] {
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    gap: 1.5rem 1.75rem; grid-template-rows: auto;
+    border-top: 4px double var(--border); padding-top: 1.5rem;
+}
+/* every tier: print-flat — strip card chrome and per-style internals */
+.space-grid[data-layout="broadsheet"] .space-card {
+    display: block; padding: 0; background: none; border: 0; border-radius: 0;
+    box-shadow: none; aspect-ratio: auto !important; min-height: 0; overflow: hidden;
+}
+.space-grid[data-layout="broadsheet"] .space-card:hover { transform: none; box-shadow: none; border-color: transparent; }
+.space-grid[data-layout="broadsheet"] .space-card:hover .card-title { text-decoration: underline; text-underline-offset: 3px; }
+.space-grid[data-layout="broadsheet"] .space-card .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-footer {
+    position: static !important; inset: auto !important;
+    padding: 0; margin: 0; color: var(--fg); background: none; text-shadow: none;
+}
+.space-grid[data-layout="broadsheet"] .space-card .card-nameplate { display: none !important; }
+.space-grid[data-layout="broadsheet"] .space-card .card-fx-goo {
+    color: inherit; background: none; padding: 0; filter: none;
+    -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+.space-grid[data-layout="broadsheet"] .space-card::before,
+.space-grid[data-layout="broadsheet"] .space-card::after { display: none !important; }
+.space-grid[data-layout="broadsheet"] .space-card .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.space-grid[data-layout="broadsheet"] .space-card .card-desc { color: var(--muted); font-size: 0.88rem; }
+.space-grid[data-layout="broadsheet"] .space-card .card-footer { color: var(--muted); font-size: 0.75rem; margin-top: 0.35rem; }
+/* cover-less cards surface their text fields (the nameplate is gone) */
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-eyebrow,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-title,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-desc,
+.space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] ~ .card-footer { display: block !important; }
+
+/* the lead story — cover on top, display-face headline */
+.space-grid[data-layout="broadsheet"] > :first-child { grid-column: span 4; grid-row: span 2; }
+.space-grid[data-layout="broadsheet"] > :first-child:last-child { grid-column: span 6; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-body {
+    position: relative; display: block; width: 100%; height: 15rem;
+    margin: 0 0 0.9rem; border-radius: 0; overflow: hidden;
+}
+.space-grid[data-layout="broadsheet"] > :first-child .card-body[data-face="none"] { display: none; }
+.space-grid[data-layout="broadsheet"] > :first-child .card-title {
+    font-family: var(--font-display, inherit); font-weight: var(--display-weight, 700);
+    font-size: 1.65rem; line-height: 1.15; letter-spacing: var(--display-tracking, 0);
+}
+.space-grid[data-layout="broadsheet"] > :first-child .card-desc {
+    font-size: 0.95rem; margin-top: 0.4rem;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* the right rail — two text-first briefs beside the lead */
+.space-grid[data-layout="broadsheet"] > :nth-child(2),
+.space-grid[data-layout="broadsheet"] > :nth-child(3) {
+    grid-column: span 2;
+    border-left: 1px solid var(--border); padding-left: 1.25rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-body,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-body { display: none; }
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-title,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-title { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
+.space-grid[data-layout="broadsheet"] > :nth-child(2) .card-desc,
+.space-grid[data-layout="broadsheet"] > :nth-child(3) .card-desc {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* the columns — everything after the front page runs as ruled briefs */
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) {
+    grid-column: span 2;
+    border-top: 1px solid var(--border); padding-top: 1rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4):not(:nth-child(3n+1)) {
+    border-left: 1px solid var(--border); padding-left: 1.25rem;
+}
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-body { display: none; }
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-title { font-size: 0.95rem; font-weight: 700; }
+.space-grid[data-layout="broadsheet"] > :nth-child(n+4) .card-desc {
+    font-size: 0.82rem;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+@media (width <= 48rem) {
+    .space-grid[data-layout="broadsheet"] { display: flex; flex-direction: column; gap: 1.1rem; }
+    .space-grid[data-layout="broadsheet"] > :first-child .card-body { height: 11rem; }
+    .space-grid[data-layout="broadsheet"] > :nth-child(2),
+    .space-grid[data-layout="broadsheet"] > :nth-child(3),
+    .space-grid[data-layout="broadsheet"] > :nth-child(n+4) {
+        border-left: 0; padding-left: 0;
+        border-top: 1px solid var(--border); padding-top: 1rem;
+    }
 }
 
 .space-card {
