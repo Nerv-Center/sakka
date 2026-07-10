@@ -2959,6 +2959,13 @@ async fn card_preview_admin_renders_inprogress_spec_and_css() {
     assert!(csp.contains("default-src 'none'"), "card-preview must set a restrictive CSP; got {csp:?}");
     assert!(!csp.contains("script-src 'self' 'unsafe-inline'"), "no script allowance in the preview CSP");
 
+    // The ad-hoc preview reflects UNSAVED editor state — it must never carry the
+    // catalog tiles' Cache-Control, or a stale render could mask live edits.
+    assert!(
+        resp.headers().get(axum::http::header::CACHE_CONTROL).is_none(),
+        "ad-hoc card-preview must not be cacheable"
+    );
+
     let html = String::from_utf8(body_bytes(resp).await.to_vec()).expect("utf8 body");
     assert!(
         html.contains("space-card--wip"),
@@ -3004,6 +3011,49 @@ async fn card_preview_viewer_denied() {
         "non-admin must not get a 2xx from card-preview; got {}",
         resp.status()
     );
+}
+
+/// The saved-catalog preview tiles (GET card/section/hero/decorator previews)
+/// must be browser-cacheable: the style pickers mount several iframes of the
+/// same documents on every open (list minis + stage) and again on each reopen,
+/// so without a Cache-Control every open refetches every render — a visible lag
+/// on debug builds. A short private max-age lets all repeat mounts hit the
+/// browser cache; theme edits go stale for at most that window (the editors'
+/// live previews use the ad-hoc POST paths, which stay uncached — asserted in
+/// `card_preview_admin_renders_inprogress_spec_and_css`).
+#[tokio::test]
+async fn catalog_preview_tiles_are_browser_cacheable() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::restore_default_theme(tmp.path()).expect("restore vanilla-base");
+
+    let state = make_state(tmp.path()).await;
+    let (_, token) =
+        create_test_user(&state.pool, "admin-tile-cache", sakka_db::users::Role::Admin).await;
+
+    let tiles = [
+        "/themes/vanilla-base/card-styles/dominant/preview",
+        "/themes/vanilla-base/section-styles/grid/preview",
+        "/themes/vanilla-base/hero-styles/focus/preview",
+        "/themes/vanilla-base/hero-decorators/rune/preview",
+    ];
+    for uri in tiles {
+        let resp = router(state.clone())
+            .oneshot(get_request(uri, Some(&token)))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{uri} must render");
+
+        let cache = resp
+            .headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            cache.contains("max-age=60") && cache.contains("private"),
+            "{uri} must be briefly browser-cacheable (private, max-age=60); got {cache:?}"
+        );
+    }
 }
 
 // ── Tests: GET /themes/{name}/sections/{key} ─────────────────────────────────

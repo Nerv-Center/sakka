@@ -69,14 +69,7 @@ pub async fn card_style_preview(
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_card_style_preview(&themes_dir, &name, &style)
         .map_err(|e| ApiError::not_found(format!("card style preview unavailable: {e}")))?;
-    let mut resp = Html(html).into_response();
-    resp.headers_mut().insert(
-        axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static(
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
-        ),
-    );
-    Ok(resp)
+    Ok(inert_preview_response(html, true))
 }
 
 #[derive(Serialize)]
@@ -285,14 +278,7 @@ pub async fn card_preview(
         &themes_dir, &name, &body.key, &body.spec, &body.css,
     )
     .map_err(|e| ApiError::not_found(format!("card preview unavailable: {e}")))?;
-    let mut resp = Html(html).into_response();
-    resp.headers_mut().insert(
-        axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static(
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
-        ),
-    );
-    Ok(resp)
+    Ok(inert_preview_response(html, false))
 }
 
 // ── Section style API (the post-section analogue of the card API above) ──────
@@ -323,14 +309,7 @@ pub async fn section_style_preview(
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_section_style_preview(&themes_dir, &name, &style)
         .map_err(|e| ApiError::not_found(format!("section style preview unavailable: {e}")))?;
-    let mut resp = Html(html).into_response();
-    resp.headers_mut().insert(
-        axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static(
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
-        ),
-    );
-    Ok(resp)
+    Ok(inert_preview_response(html, true))
 }
 
 // ── Hero catalog API (the section-catalog analogue for hero sections) ──────────
@@ -366,7 +345,7 @@ pub async fn hero_style_preview(
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_hero_style_preview(&themes_dir, &name, &style)
         .map_err(|e| ApiError::not_found(format!("hero style preview unavailable: {e}")))?;
-    Ok(hero_preview_response(html))
+    Ok(inert_preview_response(html, true))
 }
 
 /// `GET /api/themes/{name}/hero-decorators/{key}/preview` — a self-contained HTML
@@ -380,7 +359,7 @@ pub async fn hero_decorator_preview(
     let html =
         sakka_content::render::pages::render_hero_decorator_preview(&themes_dir, &name, &key)
             .map_err(|e| ApiError::not_found(format!("hero decorator preview unavailable: {e}")))?;
-    Ok(hero_preview_response(html))
+    Ok(inert_preview_response(html, true))
 }
 
 #[derive(serde::Deserialize)]
@@ -401,10 +380,18 @@ pub async fn hero_preview(
     Ok(Json(serde_json::json!({ "html": html })))
 }
 
-/// Shared response builder for hero preview tiles. Identical CSP to the
-/// section/card tile: inert (no `script-src`), so the carousel's first slide
-/// renders via CSS without needing JS.
-fn hero_preview_response(html: String) -> Response {
+/// Shared response builder for the self-contained preview pages the admin app
+/// loads in iframes (card/section/hero tiles and the editors' ad-hoc previews).
+/// The restrictive CSP keeps them inert (no `script-src`), so e.g. a carousel's
+/// first slide renders via CSS without needing JS.
+///
+/// Saved-catalog GET tiles are briefly browser-cacheable: the style pickers
+/// mount several iframes of the same documents per open (list minis + stage,
+/// again on reopen), and each render re-reads the catalog + theme CSS from
+/// disk — a visible lag on debug builds. Theme edits go stale for at most the
+/// max-age window. The editors' ad-hoc POST previews must always reflect the
+/// just-POSTed spec, so they are never marked cacheable.
+fn inert_preview_response(html: String, cacheable: bool) -> Response {
     let mut resp = Html(html).into_response();
     resp.headers_mut().insert(
         axum::http::header::CONTENT_SECURITY_POLICY,
@@ -412,6 +399,12 @@ fn hero_preview_response(html: String) -> Response {
             "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
         ),
     );
+    if cacheable {
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("private, max-age=60"),
+        );
+    }
     resp
 }
 
@@ -561,14 +554,7 @@ pub async fn section_preview(
         &themes_dir, &name, &body.key, &body.spec, &body.css,
     )
     .map_err(|e| ApiError::not_found(format!("section preview unavailable: {e}")))?;
-    let mut resp = Html(html).into_response();
-    resp.headers_mut().insert(
-        axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static(
-            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'",
-        ),
-    );
-    Ok(resp)
+    Ok(inert_preview_response(html, false))
 }
 
 #[derive(Serialize)]
