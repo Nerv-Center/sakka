@@ -12,6 +12,7 @@ import ColorScopeOverview from '@/components/ui/ColorScopeOverview.vue'
 import type { ColorGroup } from '@/components/ui/ColorScopeOverview.vue'
 import ColorScopeDetail from '@/components/ui/ColorScopeDetail.vue'
 import { colorToHex, varLabel } from '@/utils/css-vars'
+import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { tokensToCss, cssVarsToTokenPaths, fullOverrideSet } from '@/utils/tokens-to-css'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
@@ -744,28 +745,16 @@ function resetAll() {
               <h3 class="text-[10px] font-semibold text-admin-muted uppercase tracking-wider mb-2">{{ t('pages.fileThemeEditor.seedHeading') }}</h3>
               <p class="text-[10px] text-admin-muted mb-2">{{ t('pages.fileThemeEditor.seedHint') }}</p>
               <div class="flex items-center gap-2 mb-3">
-                <button
-                  class="w-7 h-7 rounded-md border border-admin-border cursor-pointer shrink-0 p-0"
-                  :style="{ background: tv.seedColor.value }"
-                  @click="tv.showSeedPicker.value = !tv.showSeedPicker.value"
-                ></button>
-                <input
-                  type="text"
-                  v-model="tv.seedColor.value"
-                  class="w-20 px-1.5 py-1 text-xs font-mono rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
-                >
+                <ColorSeedInput
+                  :model-value="tv.seedColor.value"
+                  @update:model-value="tv.seedColor.value = $event"
+                />
                 <button
                   class="px-2 py-1 text-xs rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 border-none cursor-pointer transition-opacity whitespace-nowrap"
                   @click="tv.applySeed"
                 >
                   {{ t('pages.fileThemeEditor.generate') }}
                 </button>
-              </div>
-              <div v-if="tv.showSeedPicker.value" class="mb-3">
-                <ChromePicker
-                  :model-value="tv.seedColor.value"
-                  @update:model-value="(c: any) => tv.seedColor.value = colorToHex(typeof c === 'string' ? c : c.hex)"
-                />
               </div>
             </template>
 

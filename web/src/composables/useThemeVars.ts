@@ -147,7 +147,6 @@ export function useThemeVars(
 
   // --- Seed palette ---
   const seedColor = ref('#2563eb')
-  const showSeedPicker = ref(false)
 
   function initSeedFromAccent() {
     const accent = cssVarsLight.value.find(v => v.name === 'accent')
@@ -285,7 +284,6 @@ export function useThemeVars(
     resolveVarRef,
 
     seedColor,
-    showSeedPicker,
     initSeedFromAccent,
     applySeed,
     resetAll,
