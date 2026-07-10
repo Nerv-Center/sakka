@@ -130,20 +130,29 @@ function onListMiniLoad(event: Event) {
   fitMini(event, modalObservers)
 }
 
-// Stage: the card renders whole at the shell's width; scale DOWN (never up)
-// when taller than the stage, so every style fits without scrolling where
-// possible (a floor keeps tiny screens usable — then the stage scrolls).
+// Stage: ALL styles' frames mount once per modal open, stacked in the same
+// grid cell; picking a style only toggles visibility — no iframe teardown, no
+// refetch, so switching is instant (a :key="selected" swap used to destroy and
+// refetch the stage on every click, ~100ms+ each on a debug backend). Hidden
+// shells keep layout (visibility, not display), so they stay measurable and
+// their fits track cover/aspect settling while hidden. Each card renders whole
+// at the shell's width and scales DOWN (never up) when taller than the stage
+// (a floor keeps tiny screens usable — then the stage scrolls).
 const stageEl = ref<HTMLElement | null>(null)
-let stageFit: (() => void) | null = null
+const stageLoaded = ref(new Set<string>())
+const stageFits = new Map<string, () => void>()
 function onStageLoad(event: Event) {
-  applyModalMode(event)
   const iframe = event.target as HTMLIFrameElement
+  const key = iframe.dataset.styleKey ?? ''
+  // Mark loaded first: the spinner must clear even if the doc is unreadable.
+  stageLoaded.value = new Set(stageLoaded.value).add(key)
+  applyModalMode(event)
   const doc = iframe.contentDocument
   if (!doc) return
   neutralizeWrapper(doc)
   const card = doc.querySelector<HTMLElement>('[class*="space-card"]')
   if (!card) return
-  stageFit = () => {
+  const fit = () => {
     const stage = stageEl.value
     const shell = iframe.parentElement
     if (!stage || !shell) return
@@ -154,26 +163,28 @@ function onStageLoad(event: Event) {
     iframe.style.transform = `scale(${scale})`
     shell.style.height = `${Math.ceil(h * scale)}px`
   }
-  observeCard(card, modalObservers, stageFit)
+  stageFits.set(key, fit)
+  observeCard(card, modalObservers, fit)
 }
 
-// Re-fit the stage when its box resizes (window resize, dialog reflow).
+// Re-fit every stage frame when the stage box resizes (window resize, reflow).
 let stageRo: ResizeObserver | null = null
 watch(stageEl, el => {
   stageRo?.disconnect()
   stageRo = null
   if (!el) return
   try {
-    stageRo = new ResizeObserver(() => stageFit?.())
+    stageRo = new ResizeObserver(() => stageFits.forEach(fit => fit()))
     stageRo.observe(el)
-  } catch { /* initial fit stands */ }
+  } catch { /* initial fits stand */ }
 })
 
 watch(open, isOpen => {
   if (isOpen) return
   modalObservers.forEach(o => o.disconnect())
   modalObservers.length = 0
-  stageFit = null
+  stageFits.clear()
+  stageLoaded.value = new Set()
 })
 onUnmounted(() => {
   triggerObservers.forEach(o => o.disconnect())
@@ -266,17 +277,25 @@ onUnmounted(() => {
           </button>
         </div>
         <div ref="stageEl" class="csp-stage">
-          <div class="csp-shell">
+          <div
+            v-for="s in styles"
+            :key="s.key"
+            class="csp-shell"
+            :class="{ 'is-active': s.key === selected }"
+          >
             <iframe
-              :key="selected"
               class="csp-stage-frame"
-              :src="previewSrc(selected)"
+              :src="previewSrc(s.key)"
+              :data-style-key="s.key"
               tabindex="-1"
               scrolling="no"
               sandbox="allow-same-origin"
-              :title="t('components.cardStylePicker.previewTitle', { key: selected })"
+              :title="t('components.cardStylePicker.previewTitle', { key: s.key })"
               @load="onStageLoad"
             ></iframe>
+          </div>
+          <div v-if="!stageLoaded.has(selected)" class="csp-stage-loading" aria-hidden="true">
+            <span class="csp-spinner"></span>
           </div>
         </div>
       </div>
@@ -346,14 +365,24 @@ onUnmounted(() => {
 .csp-check { margin-left: auto; color: var(--admin-accent); flex: none; }
 
 .csp-stage {
-  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center;
+  flex: 1; min-width: 0; display: grid; place-items: center;
   overflow: auto; background: var(--admin-bg); padding: 1.75rem;
 }
-.csp-shell { width: min(560px, 100%); flex: none; }
+/* All shells stack in the same grid cell; only the active one is visible.
+ * visibility (not display) keeps hidden shells laid out and measurable. */
+.csp-shell { grid-area: 1 / 1; width: min(560px, 100%); visibility: hidden; }
+.csp-shell.is-active { visibility: visible; }
 .csp-stage-frame {
   display: block; width: 100%; height: 150px; border: 0; pointer-events: none;
   transform-origin: top center;
 }
+.csp-stage-loading { grid-area: 1 / 1; display: flex; }
+.csp-spinner {
+  width: 1.6rem; height: 1.6rem; border-radius: 50%;
+  border: 2px solid var(--admin-border); border-top-color: var(--admin-accent);
+  animation: csp-spin 0.7s linear infinite;
+}
+@keyframes csp-spin { to { transform: rotate(360deg); } }
 
 /* Narrow viewports: stack the list above the stage. */
 @media (max-width: 700px) {

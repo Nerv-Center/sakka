@@ -90,6 +90,40 @@ describe('CardStylePicker modal', () => {
   })
 })
 
+describe('CardStylePicker stage', () => {
+  it('mounts one preloaded stage frame per style; picking switches visibility without recreating them', async () => {
+    // Regression: the stage used to carry :key="selected" — every pick destroyed
+    // the iframe and refetched the preview (~100ms+ per click on a debug
+    // backend). All frames now mount once per open; picking flips visibility.
+    const w = mountPicker('')
+    await flushPromises()
+    await w.find('[data-testid="card-style-trigger"]').trigger('click')
+
+    const frames = w.findAll('iframe.csp-stage-frame')
+    expect(frames).toHaveLength(3)
+    const srcsBefore = frames.map(f => f.attributes('src'))
+    expect(w.find('.csp-shell.is-active iframe').attributes('data-style-key')).toBe('dominant')
+
+    await w.find('.csp-item[data-style="glass"]').trigger('click')
+    await w.setProps({ modelValue: 'glass' })
+
+    const after = w.findAll('iframe.csp-stage-frame')
+    expect(after).toHaveLength(3)
+    expect(after.map(f => f.attributes('src'))).toEqual(srcsBefore)
+    expect(w.find('.csp-shell.is-active iframe').attributes('data-style-key')).toBe('glass')
+  })
+
+  it('shows a loading indicator until the selected stage frame loads', async () => {
+    const w = mountPicker('')
+    await flushPromises()
+    await w.find('[data-testid="card-style-trigger"]').trigger('click')
+    expect(w.find('.csp-stage-loading').exists()).toBe(true)
+
+    await w.find('iframe.csp-stage-frame[data-style-key="dominant"]').trigger('load')
+    expect(w.find('.csp-stage-loading').exists()).toBe(false)
+  })
+})
+
 describe('CardStylePicker previews follow admin light/dark', () => {
   beforeEach(() => { useAdminTheme().setMode('dark') })
   afterEach(() => { useAdminTheme().setMode('auto') })
