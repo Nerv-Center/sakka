@@ -2565,8 +2565,10 @@
     }
   },
   "components": {
-    "cardStyleGallery": {
+    "cardStylePicker": {
+      "title": "Card style",
       "themeDefault": "Theme default",
+      "override": "Override",
       "resetToThemeDefault": "Reset to theme default",
       "previewTitle": "{key} card preview",
       "defaultBadge": "default",
@@ -2650,6 +2652,11 @@
       "customLicenseLabel": "Custom License",
       "customLicensePlaceholder": "e.g. MIT, Apache-2.0",
       "useCustom": "Use a custom license instead"
+    },
+    "numberStepper": {
+      "decrease": "Decrease",
+      "increase": "Increase",
+      "reset": "Reset to default"
     },
     "moveModal": {
       "titleSingle": "Move \"{title}\"",
