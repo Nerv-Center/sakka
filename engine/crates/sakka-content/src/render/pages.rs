@@ -3708,7 +3708,7 @@ mod scope_threading_tests {
         // build_card_catalog loads and returns every entry (incl. the goo custom).
         let themes_dir = scaffold_themes_dir();
         let catalog = build_card_catalog(&themes_dir, "vanilla-base");
-        for key in ["chapter", "glass", "dominant", "minimal", "custom"] {
+        for key in ["chapter", "glass", "dominant", "minimal", "goo"] {
             assert!(
                 catalog.contains_key(key),
                 "vanilla-base catalog must contain '{key}'; keys present: {:?}",
@@ -3800,7 +3800,7 @@ mod scope_threading_tests {
         let styles: std::collections::HashMap<_, _> =
             theme_card_styles(&scaffold_themes_dir(), "vanilla-base").into_iter().collect();
         // The picker is offered every catalog key — no hardcoded list.
-        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+        for key in ["dominant", "glass", "chapter", "minimal", "goo"] {
             assert!(
                 styles.contains_key(key),
                 "card styles must include '{key}'; got {:?}",
@@ -4019,7 +4019,7 @@ mod scope_threading_tests {
         use crate::render::card_blocks::extract_block;
         let toml = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/theme.toml")).unwrap();
         let css = std::fs::read_to_string(scaffold_themes_dir().join("vanilla-base/static/style.css")).unwrap();
-        for key in ["dominant", "glass", "chapter", "minimal", "custom"] {
+        for key in ["dominant", "glass", "chapter", "minimal", "goo"] {
             let topen = format!("# >>> sakka-card:{key}");
             let tclose = format!("# <<< sakka-card:{key}");
             assert!(extract_block(&toml, &topen, &tclose).is_some(), "{key} toml block");

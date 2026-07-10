@@ -467,7 +467,7 @@ main {
 .space-grid[data-layout="broadsheet"] .space-card {
     display: grid; grid-template-columns: 7rem 1fr; align-items: center;
     gap: 0 1rem; padding: 0.75rem 1rem; min-height: 0;
-    /* hard ceiling: no style (e.g. custom's full-bleed cover) may exceed the row;
+    /* hard ceiling: no style (e.g. goo's full-bleed cover) may exceed the row;
        8rem leaves room for title + one-line desc + the meta footer. */
     max-height: 8rem; overflow: hidden;
 }
@@ -478,7 +478,7 @@ main {
     width: 7rem; height: 5rem; border-radius: var(--radius); overflow: hidden; margin: 0;
 }
 /* pin the media into the thumbnail — styles that position it absolute (glass,
-   custom) would otherwise escape to full page height once card-body is no longer
+   goo) would otherwise escape to full page height once card-body is no longer
    their positioned ancestor. */
 .space-grid[data-layout="list"] .space-card .card-media,
 .space-grid[data-layout="broadsheet"] .space-card .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -512,9 +512,9 @@ main {
 .space-grid[data-layout="broadsheet"] .space-card .card-body[data-face="none"] { background: var(--border); }
 
 /* Aggressively flatten ANY poster/overlay style into a plain row: drop the card
-   aspect-ratio (custom is a 3:4 poster), pull absolutely-positioned title/desc/
+   aspect-ratio (goo is a 3:4 poster), pull absolutely-positioned title/desc/
    footer into the column-2 flow, recolor overlay text onto the card surface, and
-   hide decorative gradient overlays. Makes custom + glass read like the others. */
+   hide decorative gradient overlays. Makes goo + glass read like the others. */
 .space-grid[data-layout="list"] .space-card,
 .space-grid[data-layout="broadsheet"] .space-card { aspect-ratio: auto !important; }
 .space-grid[data-layout="list"] .space-card .card-title,
@@ -875,12 +875,12 @@ main {
 .space-card--glass:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 /* <<< sakka-card:glass */
 
-/* >>> sakka-card:custom */
-/* ── Custom card (catalog card_style="custom") — the goo poster ───────────
+/* >>> sakka-card:goo */
+/* ── Goo card (catalog card_style="goo") — the goo poster ───────────
    The space's face fills a 3:4 poster; the name sits top-left as a gooey title
    (the .card-fx-goo effect fuses the per-line white boxes via the #sakka-goo
    filter); the blurb + footer overlay the foot. Cover-less = an accent fill. */
-.space-card--custom {
+.space-card--goo {
     position: relative;
     aspect-ratio: 3 / 4;
     overflow: hidden;
@@ -888,16 +888,16 @@ main {
     border: none;
     color: #fff;
 }
-.space-card--custom .card-body { position: absolute; inset: 0; z-index: 0; }
-.space-card--custom .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.space-card--custom .card-body[data-face="og"] .card-media,
-.space-card--custom .card-body[data-face="none"] .card-media { display: none; }
-.space-card--custom .card-body[data-face="og"],
-.space-card--custom .card-body[data-face="none"] {
+.space-card--goo .card-body { position: absolute; inset: 0; z-index: 0; }
+.space-card--goo .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.space-card--goo .card-body[data-face="og"] .card-media,
+.space-card--goo .card-body[data-face="none"] .card-media { display: none; }
+.space-card--goo .card-body[data-face="og"],
+.space-card--goo .card-body[data-face="none"] {
     background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
 }
-.space-card--custom .card-nameplate { display: none; }
-.space-card--custom::after {
+.space-card--goo .card-nameplate { display: none; }
+.space-card--goo::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -907,7 +907,7 @@ main {
 }
 /* The gooey title, top-left: the outer .card-title positions, the inner
    .card-fx-goo stays inline so the filter can fuse its per-line boxes. */
-.space-card--custom .card-title {
+.space-card--goo .card-title {
     position: absolute;
     top: 0.85rem;
     left: 0.6rem;
@@ -918,7 +918,7 @@ main {
     line-height: 1.5;
     letter-spacing: -0.01em;
 }
-.space-card--custom .card-desc {
+.space-card--goo .card-desc {
     position: absolute;
     left: 0;
     right: 0;
@@ -934,9 +934,9 @@ main {
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
-.space-card--custom .card-footer { position: absolute; bottom: 0.7rem; z-index: 3; font-size: 0.74rem; }
-.space-card--custom .card-footer[data-source="post_count"] { left: 1rem; color: rgb(255 255 255 / 85%); text-shadow: 0 1px 8px rgb(0 0 0 / 50%); }
-.space-card--custom .card-footer[data-source="space_type"] {
+.space-card--goo .card-footer { position: absolute; bottom: 0.7rem; z-index: 3; font-size: 0.74rem; }
+.space-card--goo .card-footer[data-source="post_count"] { left: 1rem; color: rgb(255 255 255 / 85%); text-shadow: 0 1px 8px rgb(0 0 0 / 50%); }
+.space-card--goo .card-footer[data-source="space_type"] {
     right: 1rem;
     text-transform: capitalize;
     font-size: 0.7rem;
@@ -948,10 +948,10 @@ main {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
 }
-.space-card--custom[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
-.space-card--custom[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--custom:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
-/* <<< sakka-card:custom */
+.space-card--goo[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
+.space-card--goo[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
+.space-card--goo:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+/* <<< sakka-card:goo */
 
 /* ── The goo effect (CardEffect::Goo) ─────────────────────────────────────
    A slot with effect=goo (card.html nests .card-fx-goo inside the slot span)

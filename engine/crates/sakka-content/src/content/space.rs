@@ -23,7 +23,7 @@ pub struct SpaceConfig {
     #[serde(default, skip_serializing)]
     pub cover_focal: Option<String>,
     /// Optional looping video cover (media filename). The `cover` image is its
-    /// poster/fallback. Used by the "custom" card's video background.
+    /// poster/fallback. Used by the "goo" card's video background.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_video: Option<String>,
     /// The effective theme's default card style (its cards component
@@ -95,7 +95,7 @@ pub const CARD_ANIMATIONS: &[&str] = &["drift", "aurora", "shimmer", "mesh"];
 /// (e.g. `glass`, `dominant`), the exact bug such a filter once caused. Retained
 /// only as a record of the legacy names the template still aliases
 /// (`gallery` -> `glass`, `standard` -> default).
-pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal", "custom"];
+pub const CARD_STYLES: &[&str] = &["standard", "editorial", "gallery", "chapter", "minimal", "goo"];
 
 /// The resolved card-identity visual a card style renders. og:card is the floor.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -747,7 +747,7 @@ columns = 4
 
     #[test]
     fn card_styles_catalog() {
-        for s in ["standard", "editorial", "gallery", "chapter", "minimal", "custom"] {
+        for s in ["standard", "editorial", "gallery", "chapter", "minimal", "goo"] {
             assert!(CARD_STYLES.contains(&s), "{s} missing from CARD_STYLES");
         }
     }

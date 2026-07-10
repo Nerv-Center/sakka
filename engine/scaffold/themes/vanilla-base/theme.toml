@@ -129,9 +129,9 @@ slots = [
 
 # The goo poster: the name sits over the face as a gooey title (effect = goo,
 # fused by the #sakka-goo filter). The completed home of the old card_custom goo.
-# >>> sakka-card:custom
-[cards.custom]
-style = "custom"
+# >>> sakka-card:goo
+[cards.goo]
+style = "goo"
 slots = [
   { region = "body",   source = "visual" },
   { region = "title",  source = "name", effect = "goo" },
@@ -139,7 +139,7 @@ slots = [
   { region = "footer", source = "post_count" },
   { region = "footer", source = "space_type" },
 ]
-# <<< sakka-card:custom
+# <<< sakka-card:goo
 
 # ── Post-section styles ([sections.*]) — CMS-authorable, like cards. Built-in
 # arrangements ship read-only + duplicatable; the arrangement lives in the
