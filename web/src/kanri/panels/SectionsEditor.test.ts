@@ -50,7 +50,7 @@ const GROUPED_TYPES = [
       { name: 'sticky_height', label: 'Scroll distance', field_type: 'text', group: 'Band',
         show_when: { field: 'sticky', eq: true } },
       { name: 'hero_image', label: 'Image', field_type: 'image', group: 'Mascot', collapsible: true },
-      { name: 'mascot_size', label: 'Size', field_type: 'select', options: ['sm', 'lg'], group: 'Mascot',
+      { name: 'mascot_size', label: 'Size', field_type: 'select', options: ['sm', 'lg'], default: 'lg', group: 'Mascot',
         collapsible: true, control: 'segmented' },
     ],
   },
@@ -89,10 +89,16 @@ describe('SectionsEditor field groups', () => {
     const mascotClosed = empty.findAll('.field-group').at(2)!
     expect(mascotClosed.text()).not.toContain('Size')
 
+    // Adding a section seeds schema defaults - those must NOT count as "set".
+    const seeded = mountGrouped({ type: 'hero', mascot_size: 'lg' })
+    const mascotSeeded = seeded.findAll('.field-group').at(2)!
+    expect(mascotSeeded.text()).not.toContain('Image')
+
     const filled = mountGrouped({ type: 'hero', hero_image: 'media/mascot.png' })
     const mascotOpen = filled.findAll('.field-group').at(2)!
     expect(mascotOpen.text()).toContain('Size')
     empty.unmount()
+    seeded.unmount()
     filled.unmount()
   })
 

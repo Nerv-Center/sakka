@@ -121,15 +121,20 @@ function fieldVisible(sec: SpaceSection, f: FieldDef): boolean {
   return (sec as Record<string, unknown>)[f.show_when.field] === f.show_when.eq
 }
 /** Per-section disclosure state; before any interaction a collapsible group is
- *  open only when one of its fields holds a value. */
+ *  open only when one of its fields holds a NON-DEFAULT value (adding a section
+ *  seeds schema defaults into it, so mere presence would always open it). */
 const openGroups = ref<Record<string, boolean>>({})
+function fieldIsSet(value: unknown, def: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false
+  return JSON.stringify(value) !== JSON.stringify(def)
+}
 function groupOpen(i: number, g: FieldGroup, sec: SpaceSection): boolean {
   const key = `${i}:${g.name}`
   const stored = openGroups.value[key]
   if (stored !== undefined) return stored
   if (!g.collapsible) return true
   const s = sec as Record<string, unknown>
-  return g.fields.some(f => s[f.name] !== undefined && s[f.name] !== '' && s[f.name] !== null)
+  return g.fields.some(f => fieldIsSet(s[f.name], f.default))
 }
 
 // ── Controlled mutation ──────────────────────────────────────────────
