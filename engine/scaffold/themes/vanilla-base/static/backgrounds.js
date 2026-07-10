@@ -87,6 +87,80 @@
     }
   }
 
+  // Backdrop: a document-anchored top artwork (image or looping muted video)
+  // from the scope config's `backdrop` object - scrolls away under the content
+  // and dissolves into the page background (mask fade), or ends on its own
+  // authored edge (fade "none", the Steam-sale way). Values are defensively
+  // clamped here; the server guards injection (appearance_value_is_safe).
+  function initBackdrop(bd) {
+    if (!bd || bd.visible === false) return;
+    if (document.querySelector('.page-backdrop')) return;
+    var img = typeof bd.image === 'string' ? bd.image : '';
+    var vid = typeof bd.video === 'string' ? bd.video : '';
+    if (!img && !vid) return;
+
+    var MODES = ['scroll', 'parallax', 'fixed'];
+    var FADES = { none: '', short: '18%', medium: '34%', long: '55%' };
+    var mode = MODES.indexOf(bd.mode) !== -1 ? bd.mode : 'scroll';
+    var fade = Object.prototype.hasOwnProperty.call(FADES, bd.fade) ? bd.fade : 'medium';
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    var el = document.createElement('div');
+    el.className = 'page-backdrop';
+    el.setAttribute('aria-hidden', 'true');
+    el.setAttribute('data-mode', mode);
+
+    // height: vh|px|rem only, vh clamped to 20..200
+    var h = typeof bd.height === 'string' && /^\d{1,4}(\.\d+)?(vh|px|rem)$/.test(bd.height) ? bd.height : '92vh';
+    if (h.slice(-2) === 'vh') h = Math.min(200, Math.max(20, parseFloat(h))) + 'vh';
+    el.style.height = h;
+
+    var op = typeof bd.opacity === 'number' ? Math.min(100, Math.max(10, bd.opacity)) : 100;
+    if (op !== 100) el.style.opacity = String(op / 100);
+
+    if (fade !== 'none') {
+      var m = 'linear-gradient(to bottom, #000 calc(100% - ' + FADES[fade] + '), transparent 100%)';
+      el.style.webkitMaskImage = m;
+      el.style.maskImage = m;
+    }
+
+    // stored values are media-relative (same contract as the hero mascot)
+    var mediaUrl = function (p) { return p.charAt(0) === '/' ? p : '/media/' + p; };
+    var media;
+    if (vid && !reduced) {
+      media = document.createElement('video');
+      media.muted = true; media.loop = true; media.autoplay = true;
+      media.setAttribute('muted', ''); media.setAttribute('playsinline', '');
+      media.preload = 'metadata';
+      if (img) media.poster = mediaUrl(img);
+      media.src = mediaUrl(vid);
+    } else {
+      if (!img) return; // video-only under reduced motion with no still: skip
+      media = document.createElement('img');
+      media.src = mediaUrl(img);
+      media.alt = '';
+      media.decoding = 'async';
+    }
+    media.className = 'backdrop-media';
+    el.appendChild(media);
+    document.body.insertBefore(el, document.body.firstChild);
+    // Content surfaces yield to the artwork (main's opaque background would
+    // otherwise cover the layer entirely - see .has-backdrop in style.css).
+    document.body.classList.add('has-backdrop');
+
+    if (mode === 'parallax' && !reduced) {
+      var raf = false;
+      window.addEventListener('scroll', function () {
+        if (raf) return;
+        raf = true;
+        requestAnimationFrame(function () {
+          media.style.transform = 'translateY(' + (window.scrollY * 0.45) + 'px)';
+          raf = false;
+        });
+      }, { passive: true });
+    }
+  }
+
   // Mode 1: data-attribute elements
   document.querySelectorAll('[data-sakka-bg]').forEach(function (el) {
     var bg = el.dataset.sakkaBg;
@@ -102,6 +176,7 @@
     var SUPPORTED = ['starfield', 'topographic', 'camouflage', 'lava', 'prism', 'mondrian', 'grain', 'pappi', 'sky'];
     var scope = document.body.getAttribute('data-scope') || 'default';
     var cfg = scopes[scope] || scopes['default'];
+    if (cfg) initBackdrop(cfg.backdrop);
     if (cfg && cfg.effect && cfg.effect !== 'none' && SUPPORTED.indexOf(cfg.effect) !== -1) {
       var target = document.querySelector(cfg.target || 'body');
       if (target) {

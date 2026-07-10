@@ -34,6 +34,16 @@ pub(crate) const DECORATION_KEY: &str = "decoration";
 /// Applied both as a write-time reject (PUT) and an emit-time drop, so a value
 /// smuggled in through the generic `theme-configs` endpoint still cannot inject
 /// CSS into the served `bg-config.js` / `deco-config.js`.
+/// A backdrop object produces client DOM only when visible with media; used
+/// to decide whether a backdrop-only background config is worth emitting.
+fn backdrop_is_usable(b: &Value) -> bool {
+    if b.get("visible").and_then(Value::as_bool) == Some(false) {
+        return false;
+    }
+    let has = |k: &str| b.get(k).and_then(Value::as_str).map(|s| !s.is_empty()).unwrap_or(false);
+    has("image") || has("video")
+}
+
 fn appearance_value_is_safe(value: &Value) -> bool {
     match value {
         Value::String(s) => is_safe_css_value(s),
@@ -273,11 +283,18 @@ pub(crate) async fn resolve_scope_map(
             continue;
         }
         let keep = match key {
-            BACKGROUND_KEY => v
-                .get("effect")
-                .and_then(|e| e.as_str())
-                .map(|e| e != "none")
-                .unwrap_or(false),
+            // A background scope is emitted when it carries ANY client-applied
+            // payload: a running effect, or a usable backdrop (the top-artwork
+            // layer). Filtering on the effect alone silently dropped
+            // backdrop-only configs.
+            BACKGROUND_KEY => {
+                let effect_on = v
+                    .get("effect")
+                    .and_then(|e| e.as_str())
+                    .map(|e| e != "none")
+                    .unwrap_or(false);
+                effect_on || v.get("backdrop").map(backdrop_is_usable).unwrap_or(false)
+            }
             DECORATION_KEY => v.as_array().map(|a| !a.is_empty()).unwrap_or(false),
             _ => false,
         };
@@ -301,6 +318,55 @@ mod tests {
             "name = \"Cosmos\"\n\n[background]\neffect = \"starfield\"\nstars = 600\n",
         )
         .unwrap();
+    }
+
+    /// A background config whose only payload is the backdrop (effect "none")
+    /// must still be emitted to bg-config.js - the old effect-only keep filter
+    /// silently dropped backdrop-only scopes and no backdrop ever reached the
+    /// client.
+    #[tokio::test]
+    async fn backdrop_only_background_is_emitted() {
+        let tmp = TempDir::new().unwrap();
+        let themes = tmp.path().join("themes");
+        write_theme(&themes);
+        let pool = sakka_db::init_in_memory().await.unwrap();
+
+        sakka_db::theme_configs::set(
+            &pool,
+            "vanilla-base",
+            "default",
+            BACKGROUND_KEY,
+            &serde_json::json!({
+                "effect": "none",
+                "backdrop": { "image": "test-mascot.png", "height": "80vh",
+                              "fade": "medium", "mode": "scroll", "visible": true }
+            }),
+        )
+        .await
+        .unwrap();
+
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+        let v = map.get("default").expect("backdrop-only scope must be kept");
+        assert_eq!(
+            v.pointer("/backdrop/image").and_then(|x| x.as_str()),
+            Some("test-mascot.png")
+        );
+
+        // ...but an invisible or media-less backdrop still emits nothing.
+        sakka_db::theme_configs::set(
+            &pool,
+            "vanilla-base",
+            "default",
+            BACKGROUND_KEY,
+            &serde_json::json!({
+                "effect": "none",
+                "backdrop": { "image": "x.png", "visible": false }
+            }),
+        )
+        .await
+        .unwrap();
+        let map = resolve_scope_map(&pool, &themes, BACKGROUND_KEY).await.unwrap();
+        assert!(map.get("default").is_none(), "hidden backdrop is not emitted");
     }
 
     #[tokio::test]
