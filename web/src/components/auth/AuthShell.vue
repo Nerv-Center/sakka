@@ -42,24 +42,54 @@ const hasEffect = computed(() =>
   !!props.effect && VALID_EFFECTS.includes(props.effect.effect),
 )
 
+// Readable fallback tokens so the auth page never paints as a pitch-black void
+// before the themed tokens arrive (or if getLoginTheme fails and props.tokens
+// stays empty). `.auth-page` falls back to `--bg` (else #0a0a0a) and the card to
+// `--card-bg`, so without any tokens the page is black and the card invisible.
+// The dark block is keyed on `[data-theme="dark"]` (the attribute set below) to
+// match the real tokens, so the pre-fetch default already honours dark mode.
+const DEFAULT_TOKENS = `:root{--bg:#fafafa;--fg:#222;--muted:#6b7280;--card-bg:#fff;--border:#e5e5e5;--accent:#2563eb;--radius:12px}
+[data-theme="dark"]{--bg:#141414;--fg:#e8e8e8;--muted:#8b949e;--card-bg:#1e1e1e;--border:#30363d;--accent:#5a8dee}`
+
 // --- Token injection: one <style> on <head>, kept in sync, removed on unmount.
 // The token block uses `:root`, so it applies for the duration of the auth page
 // (a full-screen, pre-auth takeover) and is torn down on navigation away.
 let tokenStyle: HTMLStyleElement | null = null
 function syncTokens(css: string) {
-  if (!css) {
-    tokenStyle?.remove()
-    tokenStyle = null
-    return
-  }
   if (!tokenStyle) {
     tokenStyle = document.createElement('style')
     tokenStyle.id = 'sakka-auth-tokens'
     document.head.appendChild(tokenStyle)
   }
-  tokenStyle.textContent = css
+  tokenStyle.textContent = css || DEFAULT_TOKENS
 }
 watch(() => props.tokens, syncTokens, { immediate: true })
+
+// --- Dark mode: the auth pages are a pre-auth takeover, so there is no
+// signed-in user whose preference we could read. Honour the visitor's explicit
+// reader choice (`localStorage['theme']`, written by the reader's theme toggle)
+// falling back to the OS `prefers-color-scheme`, and set `data-theme` on <html>
+// for the duration of the takeover. That activates the theme's `[data-theme=
+// "dark"]` token block, so the login is dark in dark mode instead of the
+// always-light `:root`. The prior attribute is restored on unmount.
+const darkQuery = typeof window !== 'undefined' && window.matchMedia
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null
+let priorTheme: string | null = null
+let themeSaved = false
+function resolveMode(): 'dark' | 'light' {
+  let stored: string | null = null
+  try { stored = window.localStorage.getItem('theme') } catch { /* storage blocked (private mode / sandbox) or absent */ }
+  if (stored === 'dark' || stored === 'light') return stored
+  return darkQuery?.matches ? 'dark' : 'light'
+}
+function applyColorScheme() {
+  const el = document.documentElement
+  if (!themeSaved) { priorTheme = el.getAttribute('data-theme'); themeSaved = true }
+  el.setAttribute('data-theme', resolveMode())
+}
+darkQuery?.addEventListener('change', applyColorScheme)
+applyColorScheme()
 
 // --- Card style: (re)apply to the card element, destroying any prior instance.
 // Re-runs when the resolved style arrives (props update after the parent's
@@ -90,6 +120,11 @@ onBeforeUnmount(() => {
   tokenStyle?.remove(); tokenStyle = null
   cardInstance?.destroy(); cardInstance = null
   effectInstance?.destroy(); effectInstance = null
+  darkQuery?.removeEventListener('change', applyColorScheme)
+  if (themeSaved) {
+    if (priorTheme === null) document.documentElement.removeAttribute('data-theme')
+    else document.documentElement.setAttribute('data-theme', priorTheme)
+  }
 })
 </script>
 
