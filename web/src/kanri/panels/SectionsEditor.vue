@@ -28,11 +28,23 @@ import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/
 import { heroPreview, renderHomePreview } from '@/api/client'
 import { escHtml } from '@/kanri/portal/esc'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
-import FieldRenderer from '@/components/FieldRenderer.vue'
+import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
+import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker, { type PresetDef } from '@/components/ui/PresetPicker.vue'
 
-interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
+interface FieldDef {
+  name: string
+  label: string
+  field_type: string
+  default?: unknown
+  options?: string[]
+  group?: string
+  control?: string
+  hint?: string
+  show_when?: { field: string; eq: unknown }
+  collapsible?: boolean
+}
 
 const props = withDefaults(defineProps<{
   /** null = instance/home; a SpaceInfo = that space's portal. */
@@ -82,6 +94,43 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ (e: 'update:modelValue', v: SpaceSection[]): void }>()
 
 const { t } = useI18n()
+
+// ── Field grouping ───────────────────────────────────────────────────
+/** Partition a section's fields (type fields + shared layout fields) by the
+ *  schema's `group`, preserving first-appearance order. Ungrouped fields keep
+ *  the flat rendering; a group with any `collapsible` field renders as a
+ *  disclosure, closed until one of its fields holds a value. */
+type FieldGroup = { name: string | null; fields: FieldDef[]; collapsible: boolean }
+function fieldGroups(typeFields: FieldDef[]): FieldGroup[] {
+  const out: FieldGroup[] = []
+  for (const f of [...typeFields, ...props.layoutFields]) {
+    const key = f.group ?? null
+    let g = out.find(x => x.name === key)
+    if (!g) { g = { name: key, fields: [], collapsible: false }; out.push(g) }
+    g.fields.push(f)
+    if (f.collapsible) g.collapsible = true
+  }
+  return out
+}
+/** Schema-declared conditional visibility: show while `show_when.field` equals
+ *  `show_when.eq` (an unset field counts as its default, so e.g. scroll
+ *  distance stays hidden until "pin while scrolling" is switched on). */
+function fieldVisible(sec: SpaceSection, f: FieldDef): boolean {
+  if (f.name === 'bg_color') return false // moving to the Style editor (mirrors HomeSectionsPage)
+  if (!f.show_when) return true
+  return (sec as Record<string, unknown>)[f.show_when.field] === f.show_when.eq
+}
+/** Per-section disclosure state; before any interaction a collapsible group is
+ *  open only when one of its fields holds a value. */
+const openGroups = ref<Record<string, boolean>>({})
+function groupOpen(i: number, g: FieldGroup, sec: SpaceSection): boolean {
+  const key = `${i}:${g.name}`
+  const stored = openGroups.value[key]
+  if (stored !== undefined) return stored
+  if (!g.collapsible) return true
+  const s = sec as Record<string, unknown>
+  return g.fields.some(f => s[f.name] !== undefined && s[f.name] !== '' && s[f.name] !== null)
+}
 
 // ── Controlled mutation ──────────────────────────────────────────────
 /** Every edit produces a fresh array and emits it; the shell holds the truth. */
@@ -558,24 +607,41 @@ onMounted(() => {
             </span>
           </div>
           <div v-if="typeDef(sec.type)?.fields.length || layoutFields.length" class="row-fields">
-            <template v-for="f in [...(typeDef(sec.type)?.fields ?? []), ...layoutFields]" :key="f.name">
-              <!-- bg_color is hidden (moving to Style editor, mirrors HomeSectionsPage). -->
-              <template v-if="f.name === 'bg_color'"><!-- hidden --></template>
-              <div
+            <template v-for="g in fieldGroups(typeDef(sec.type)?.fields ?? [])" :key="g.name ?? 'flat'">
+              <!-- Ungrouped fields: flat in the row flow, as before. -->
+              <template v-if="!g.name">
+                <template v-for="f in g.fields" :key="f.name">
+                  <SectionFieldRow
+                    v-if="fieldVisible(sec, f)"
+                    :field="f"
+                    :value="sec[f.name]"
+                    :theme="theme"
+                    @update="onFieldUpdate(i, f, $event)"
+                  />
+                </template>
+              </template>
+              <!-- Grouped fields: a labeled disclosure per purpose group. -->
+              <DisclosureSection
                 v-else
-                v-show="f.name !== 'sticky_height' || !!sec['sticky']"
-                class="field"
-                :class="{ 'field-style': f.field_type === 'section_style' || f.field_type === 'hero_style' || f.field_type === 'hero_decorator' || f.field_type === 'card_style' || f.field_type === 'preset' }"
+                :title="g.name"
+                size="sm"
+                class="field-group"
+                :data-group="g.name"
+                :open="groupOpen(i, g, sec)"
+                @update:open="openGroups[`${i}:${g.name}`] = $event"
               >
-                <span v-if="f.field_type !== 'boolean'" class="field-label">{{ f.label }}</span>
-                <FieldRenderer
-                  :field="f"
-                  :value="sec[f.name]"
-                  :theme="theme"
-                  @update="onFieldUpdate(i, f, $event)"
-                />
-                <span v-if="f.field_type === 'boolean'" class="field-label">{{ f.label }}</span>
-              </div>
+                <div class="field-group-body">
+                  <template v-for="f in g.fields" :key="f.name">
+                    <SectionFieldRow
+                      v-if="fieldVisible(sec, f)"
+                      :field="f"
+                      :value="sec[f.name]"
+                      :theme="theme"
+                      @update="onFieldUpdate(i, f, $event)"
+                    />
+                  </template>
+                </div>
+              </DisclosureSection>
             </template>
           </div>
         </div>
@@ -658,21 +724,10 @@ onMounted(() => {
 .icon-btn:disabled { opacity: .3; cursor: default; }
 
 .row-fields { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
-.field { display: flex; align-items: center; gap: 6px; }
-.field-style { flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 5px; }
-.field-label { font-size: 11px; color: var(--admin-muted); }
-.field :deep(.field-input) {
-  width: 64px; padding: 3px 6px; font-size: 12px; text-align: right;
-  border: 1px solid var(--admin-border); border-radius: 5px;
-  background: var(--admin-bg); color: var(--admin-fg); outline: none;
-}
-.field :deep(.field-input):focus { border-color: var(--admin-accent); }
-.field :deep(select.field-input) { width: auto; text-align: left; }
-.field :deep(textarea) {
-  width: 100%; padding: 4px 6px; font-size: 12px; font-family: inherit;
-  border: 1px solid var(--admin-border); border-radius: 5px;
-  background: var(--admin-bg); color: var(--admin-fg); outline: none; box-sizing: border-box;
-}
+/* Purpose groups (Content / Band / Mascot) span the row; their fields flow
+ * inside like the flat rows do. Field styling lives in SectionFieldRow. */
+.field-group { flex-basis: 100%; }
+.field-group-body { display: flex; flex-wrap: wrap; gap: 12px; }
 
 .add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
 .add-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--admin-muted); }
