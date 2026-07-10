@@ -4,8 +4,8 @@
  * style the active theme ships (built-ins + authored). Each tile is an iframe of
  * the real sample render, so you pick the arrangement by seeing it — and a style a
  * theme or author adds appears here automatically (no hardcoded list). The section
- * analogue of CardStyleGallery; sections have no "theme default" badge — the value
- * is the chosen style key itself.
+ * analogue of the card-style picker (CardStylePicker); sections have no "theme
+ * default" badge — the value is the chosen style key itself.
  */
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

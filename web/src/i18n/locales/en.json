@@ -2565,8 +2565,10 @@
     }
   },
   "components": {
-    "cardStyleGallery": {
+    "cardStylePicker": {
+      "title": "Card style",
       "themeDefault": "Theme default",
+      "override": "Override",
       "resetToThemeDefault": "Reset to theme default",
       "previewTitle": "{key} card preview",
       "defaultBadge": "default",
