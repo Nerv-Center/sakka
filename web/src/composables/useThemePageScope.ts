@@ -10,6 +10,35 @@ import type { DecorationLayer } from '@/types/decoration'
 import { VAR_GROUPS } from '@/utils/css-vars'
 import type { VarGroup } from '@/utils/css-vars'
 
+/** The page-top artwork layer (image or looping video) that bleeds into the
+ *  page background. Stored inside the same per-scope background blob as the
+ *  effect; `null` = no backdrop configured. */
+export interface BackdropConfig {
+  image: string
+  video: string
+  height: string
+  fade: 'none' | 'short' | 'medium' | 'long'
+  mode: 'scroll' | 'parallax' | 'fixed'
+  opacity: number
+  visible: boolean
+}
+
+export const DEFAULT_BACKDROP: BackdropConfig = {
+  image: '',
+  video: '',
+  height: '92vh',
+  fade: 'medium',
+  mode: 'scroll',
+  opacity: 100,
+  visible: true,
+}
+
+/** A backdrop produces DOM only when visible with media (mirrors the engine's
+ *  emission rule) — anything else is treated as "not configured". */
+export function backdropIsUsable(b: BackdropConfig | null): boolean {
+  return !!b && b.visible !== false && (b.image !== '' || b.video !== '')
+}
+
 export const DEFAULT_BG_EFFECT: BgEffect = {
   effect: 'none',
   stars: 600,
@@ -33,8 +62,13 @@ export function useThemePageScope(
   const bgEffect = ref<BgEffect>({ ...DEFAULT_BG_EFFECT })
   const bgEffectOriginal = ref('')
 
+  // --- Backdrop (page-top artwork; lives in the same blob as the effect) ---
+  const backdrop = ref<BackdropConfig | null>(null)
+  const backdropOriginal = ref('null')
+
   const isBgDirty = computed(() =>
-    JSON.stringify(bgEffect.value) !== bgEffectOriginal.value,
+    JSON.stringify(bgEffect.value) !== bgEffectOriginal.value
+      || JSON.stringify(backdrop.value) !== backdropOriginal.value,
   )
 
   // --- Decoration layers (list for the current scope) ---
@@ -60,11 +94,19 @@ export function useThemePageScope(
     ])
 
     if (bgRes.value && typeof bgRes.value === 'object') {
-      bgEffect.value = { ...DEFAULT_BG_EFFECT, ...(bgRes.value as Record<string, unknown>) }
+      // The blob carries the effect fields AND the backdrop object — split
+      // them so neither editor surface clobbers the other on save.
+      const { backdrop: rawBackdrop, ...effectFields } = bgRes.value as Record<string, unknown>
+      bgEffect.value = { ...DEFAULT_BG_EFFECT, ...effectFields }
+      backdrop.value = rawBackdrop && typeof rawBackdrop === 'object'
+        ? { ...DEFAULT_BACKDROP, ...(rawBackdrop as Partial<BackdropConfig>) }
+        : null
     } else {
       bgEffect.value = { ...DEFAULT_BG_EFFECT }
+      backdrop.value = null
     }
     bgEffectOriginal.value = JSON.stringify(bgEffect.value)
+    backdropOriginal.value = JSON.stringify(backdrop.value)
 
     if (Array.isArray(decoRes.value)) {
       decoLayers.value = decoRes.value as DecorationLayer[]
@@ -77,10 +119,18 @@ export function useThemePageScope(
   // --- Save bg+deco for a unified scope ---
   async function saveForScope(scope: ThemeScope) {
     if (isBgDirty.value) {
-      // Send null/empty object to clear when effect is 'none'
-      const payload = bgEffect.value.effect === 'none' ? {} : bgEffect.value
+      // Compose the blob from BOTH surfaces: the effect fields and the
+      // backdrop. An effect of 'none' used to send {} — with a backdrop
+      // stored in the same blob that silently wiped it.
+      const effectPart: Record<string, unknown> =
+        bgEffect.value.effect === 'none' ? {} : { ...bgEffect.value }
+      const payload: Record<string, unknown> = { ...effectPart }
+      if (backdropIsUsable(backdrop.value)) {
+        payload.backdrop = backdrop.value
+      }
       await putThemeBackground(themeSlug ?? '', payload, scope)
       bgEffectOriginal.value = JSON.stringify(bgEffect.value)
+      backdropOriginal.value = JSON.stringify(backdrop.value)
     }
     if (isDecoDirty.value) {
       await putThemeDecoration(themeSlug ?? '', decoLayers.value, scope)
@@ -119,6 +169,7 @@ export function useThemePageScope(
 
   return {
     bgEffect,
+    backdrop,
     isBgDirty,
     isDecoDirty,
     decoLayers,

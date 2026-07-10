@@ -8,6 +8,9 @@ import GradientEditor from './GradientEditor.vue'
 import type { GradientStop } from './GradientEditor.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
 
@@ -50,6 +53,8 @@ const props = defineProps<{
   // which a token theme has no file for. Only the effect section — a page-scope
   // setting, not a CSS var — is shown.
   tokenMode?: boolean
+  /** Page-top artwork that bleeds into the page (per-scope, like the effect). */
+  backdrop?: BackdropConfig | null
 }>()
 
 const emit = defineEmits<{
@@ -57,6 +62,7 @@ const emit = defineEmits<{
   'update:bgImage': [value: string]
   'update:bgEffect': [value: BgEffect]
   'update:bgProp': [name: string, value: string]
+  'update:backdrop': [value: BackdropConfig | null]
 }>()
 
 // ── Film filter mapping ──
@@ -136,6 +142,20 @@ const showColorPicker = ref(false)
 
 // --- Media picker ---
 const showMediaPicker = ref(false)
+
+// --- Backdrop ---
+/** Which backdrop slot the media picker is filling ('image' | 'video'). */
+const backdropPicking = ref<'image' | 'video' | null>(null)
+function patchBackdrop(patch: Partial<BackdropConfig>) {
+  emit('update:backdrop', { ...DEFAULT_BACKDROP, ...(props.backdrop ?? {}), ...patch })
+}
+function onBackdropMedia(url: string) {
+  // Stored values are media-relative (the reader prefixes /media/).
+  const value = url.replace(/^\/?media\//, '')
+  if (backdropPicking.value === 'image') patchBackdrop({ image: value })
+  if (backdropPicking.value === 'video') patchBackdrop({ video: value })
+  backdropPicking.value = null
+}
 
 // --- Layer mode toggle ---
 const layerMode = ref(false) // false = single (classic), true = layer (additive)
@@ -497,6 +517,99 @@ const MODES = computed(() =>
       >{{ t('theme.backgroundPanel.clearEffect') }}</button>
     </div>
 
+    <!-- Backdrop: page-top artwork that bleeds into the page. Coexists with
+         every background mode (it is a separate layer, not a fifth tab). -->
+    <div class="bg-section mt-4" data-testid="backdrop-section">
+      <div class="flex items-center justify-between mb-1">
+        <span class="text-xs font-semibold text-admin-fg">{{ t('theme.backgroundPanel.backdropTitle') }}</span>
+        <ToggleSwitch
+          :model-value="backdrop?.visible ?? false"
+          :disabled="readOnly"
+          data-testid="backdrop-visible"
+          @update:model-value="patchBackdrop({ visible: $event })"
+        />
+      </div>
+      <p class="text-[10px] leading-snug text-admin-muted mb-3">{{ t('theme.backgroundPanel.backdropHint') }}</p>
+
+      <template v-if="backdrop?.visible">
+        <!-- image slot -->
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropImage') }}</span>
+          <span class="backdrop-thumb">
+            <img v-if="backdrop?.image" :src="`/media/${backdrop.image}`" alt="">
+            <span v-else class="backdrop-none">{{ t('theme.backgroundPanel.backdropNone') }}</span>
+          </span>
+          <button type="button" class="bg-btn text-xs" :disabled="readOnly" data-testid="backdrop-pick-image"
+            @click="backdropPicking = 'image'">{{ t('theme.backgroundPanel.backdropBrowse') }}</button>
+          <button v-if="backdrop?.image" type="button" class="bg-btn bg-btn-muted text-xs" :disabled="readOnly"
+            @click="patchBackdrop({ image: '' })">{{ t('theme.backgroundPanel.backdropRemove') }}</button>
+        </div>
+        <!-- video slot -->
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropVideo') }}</span>
+          <span class="text-[11px] truncate max-w-40" :class="backdrop?.video ? 'text-admin-fg' : 'text-admin-muted'">
+            {{ backdrop?.video || t('theme.backgroundPanel.backdropNone') }}
+          </span>
+          <button type="button" class="bg-btn text-xs" :disabled="readOnly" data-testid="backdrop-pick-video"
+            @click="backdropPicking = 'video'">{{ t('theme.backgroundPanel.backdropBrowse') }}</button>
+          <button v-if="backdrop?.video" type="button" class="bg-btn bg-btn-muted text-xs" :disabled="readOnly"
+            @click="patchBackdrop({ video: '' })">{{ t('theme.backgroundPanel.backdropRemove') }}</button>
+        </div>
+        <p class="text-[10px] text-admin-muted mb-3">{{ t('theme.backgroundPanel.backdropVideoHint') }}</p>
+
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropMode') }}</span>
+          <SegmentedControl
+            :model-value="backdrop?.mode ?? 'scroll'"
+            :options="[
+              { value: 'scroll', label: t('theme.backgroundPanel.backdropModeScroll') },
+              { value: 'parallax', label: t('theme.backgroundPanel.backdropModeParallax') },
+              { value: 'fixed', label: t('theme.backgroundPanel.backdropModeFixed') },
+            ]"
+            :disabled="readOnly"
+            @update:model-value="patchBackdrop({ mode: $event as BackdropConfig['mode'] })"
+          />
+        </div>
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropFade') }}</span>
+          <SegmentedControl
+            :model-value="backdrop?.fade ?? 'medium'"
+            :options="[
+              { value: 'none', label: t('theme.backgroundPanel.backdropFadeNone') },
+              { value: 'short', label: t('theme.backgroundPanel.backdropFadeShort') },
+              { value: 'medium', label: t('theme.backgroundPanel.backdropFadeMedium') },
+              { value: 'long', label: t('theme.backgroundPanel.backdropFadeLong') },
+            ]"
+            :disabled="readOnly"
+            @update:model-value="patchBackdrop({ fade: $event as BackdropConfig['fade'] })"
+          />
+        </div>
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropHeight') }}</span>
+          <input
+            type="text"
+            class="backdrop-height-input"
+            :value="backdrop?.height ?? '92vh'"
+            :disabled="readOnly"
+            placeholder="92vh"
+            @change="patchBackdrop({ height: ($event.target as HTMLInputElement).value })"
+          >
+        </div>
+        <RangeSlider
+          :model-value="backdrop?.opacity ?? 100" :min="10" :max="100" :step="5"
+          :label="t('theme.backgroundPanel.backdropOpacity')" :default-value="100" :disabled="readOnly"
+          @update:model-value="patchBackdrop({ opacity: $event })"
+        />
+      </template>
+    </div>
+
+    <!-- Backdrop media picker modal -->
+    <MediaPickerModal
+      v-if="backdropPicking"
+      @select="onBackdropMedia"
+      @close="backdropPicking = null"
+    />
+
     <!-- Media picker modal -->
     <MediaPickerModal
       v-if="showMediaPicker"
@@ -734,4 +847,19 @@ const MODES = computed(() =>
   border-radius: 50%;
   background: var(--admin-accent);
 }
+
+.backdrop-thumb {
+  width: 2.2rem; height: 2.2rem; border-radius: 5px; overflow: hidden; flex: none;
+  border: 1px dashed var(--admin-border); background: var(--admin-bg);
+  display: flex; align-items: center; justify-content: center;
+}
+.backdrop-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.backdrop-thumb:has(img) { border-style: solid; }
+.backdrop-none { font-size: 0.55rem; color: var(--admin-muted); }
+.backdrop-height-input {
+  width: 5rem; padding: 3px 6px; font-size: 12px;
+  border: 1px solid var(--admin-border); border-radius: 5px;
+  background: var(--admin-bg); color: var(--admin-fg); outline: none;
+}
+.backdrop-height-input:focus { border-color: var(--admin-accent); }
 </style>

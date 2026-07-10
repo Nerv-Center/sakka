@@ -700,6 +700,7 @@ function resetAll() {
           :bg-color="tv.currentBgColor.value"
           :bg-image="tv.currentBgImage.value"
           :bg-effect="ps.bgEffect.value"
+          :backdrop="ps.backdrop.value"
           :bg-size="tv.currentBgSize.value"
           :bg-position="tv.currentBgPosition.value"
           :bg-repeat="tv.currentBgRepeat.value"
@@ -714,6 +715,7 @@ function resetAll() {
           @update:bg-color="tv.updateCssVar('bg', $event)"
           @update:bg-image="tv.updateBgImage($event)"
           @update:bg-effect="ps.bgEffect.value = $event"
+          @update:backdrop="ps.backdrop.value = $event"
           @update:bg-prop="tv.updateBgProp"
         />
 
