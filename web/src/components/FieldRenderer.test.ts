@@ -6,6 +6,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 import FieldRenderer from './FieldRenderer.vue'
 import HeroStyleGallery from './HeroStyleGallery.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
+import NumberStepper from './ui/NumberStepper.vue'
 
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 
@@ -34,5 +35,22 @@ describe('FieldRenderer', () => {
     const w = mountField({ name: 'source', label: 'Content', field_type: 'select', options: ['spaces', 'recent'] }, 'spaces')
     await w.find('select').setValue('recent')
     expect(w.emitted('update')?.[0]).toEqual(['recent'])
+  })
+  it('number renders a NumberStepper seeded with the field default', () => {
+    const w = mountField({ name: 'count', label: 'Max spaces to show', field_type: 'number', default: 6 })
+    const stepper = w.findComponent(NumberStepper)
+    expect(stepper.exists()).toBe(true)
+    expect(stepper.props('placeholder')).toBe(6)
+    expect(stepper.props('modelValue')).toBeNull()
+  })
+  it('number emits the stepped value, and empty string when reset to inherit', () => {
+    // '' routes through setNumberField's delete branch — the override is removed
+    // and the engine default applies again.
+    const w = mountField({ name: 'count', label: 'Max spaces to show', field_type: 'number', default: 6 }, 8)
+    const stepper = w.findComponent(NumberStepper)
+    stepper.vm.$emit('update:modelValue', 9)
+    expect(w.emitted('update')?.[0]).toEqual([9])
+    stepper.vm.$emit('update:modelValue', null)
+    expect(w.emitted('update')?.[1]).toEqual([''])
   })
 })

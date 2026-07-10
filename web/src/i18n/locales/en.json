@@ -2651,6 +2651,11 @@
       "customLicensePlaceholder": "e.g. MIT, Apache-2.0",
       "useCustom": "Use a custom license instead"
     },
+    "numberStepper": {
+      "decrease": "Decrease",
+      "increase": "Increase",
+      "reset": "Reset to default"
+    },
     "moveModal": {
       "titleSingle": "Move \"{title}\"",
       "titleMultiple": "Move {count} posts",

@@ -7,6 +7,7 @@ import HeroDecoratorGallery from './HeroDecoratorGallery.vue'
 import CardStyleGallery from './CardStyleGallery.vue'
 import PresetPicker from './ui/PresetPicker.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
+import NumberStepper from './ui/NumberStepper.vue'
 import { blogLayoutPresets } from './ui/wireframes'
 
 interface FieldDef {
@@ -91,13 +92,11 @@ const str = (fallback = '') =>
     :placeholder="field.field_type === 'image' ? 'media/…' : ''"
     @change="emit('update', ($event.target as HTMLInputElement).value)"
   >
-  <input
+  <NumberStepper
     v-else
-    type="number"
-    class="field-input"
-    :value="typeof value === 'number' ? value : ''"
-    :placeholder="field.default !== undefined ? String(field.default) : 'all'"
-    min="0"
-    @change="emit('update', ($event.target as HTMLInputElement).value)"
-  >
+    :model-value="typeof value === 'number' ? value : null"
+    :min="0"
+    :placeholder="typeof field.default === 'number' ? field.default : undefined"
+    @update:model-value="emit('update', $event === null ? '' : $event)"
+  />
 </template>
