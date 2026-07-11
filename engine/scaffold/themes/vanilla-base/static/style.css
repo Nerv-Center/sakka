@@ -3547,8 +3547,10 @@ table.sortable th:hover { background: var(--border); }
    .space-card--<style>, the slot's [data-source], and the space's [data-type].
 
    Each card lays its flat spans out with grid/flex so the body regions stack
-   and the footer pair shares one row; the look is byte-for-byte the same as the
-   former bespoke .term-*/.ed-*/.codex-* partials. */
+   and the footer pair shares one row; the look is byte-for-byte the same as
+   the former bespoke .term-*, .ed-*, and .codex-* partials. (Do not write the
+   three prefixes slash-separated here: `*` followed by `/` closes this comment
+   early and the leftover text swallows the next rule in every browser.) */
 .space-card[data-archetype] {
     text-decoration: none; overflow: hidden;
     /* Establish a query container so the card adapts to its own cell width
