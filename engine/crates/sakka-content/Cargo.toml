@@ -36,3 +36,10 @@ sakka-css    = { path = "../sakka-css" }
 [dev-dependencies]
 proptest = "1"
 tempfile = "3.27.0"
+# Slim criterion (no plotters/rayon) — just the measurement harness + textual
+# stats, enough for the graph_cache bench and light on build time / disk.
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "graph_cache"
+harness = false

@@ -186,6 +186,38 @@ pub struct UpdateSections {
     sections: Vec<serde_json::Value>,
 }
 
+/// Validate a CSS length like the ones `home.html` interpolates raw into an
+/// inline `style="min-height:{{ sticky_height }};"` — Tera's autoescape does
+/// not cover `; : ( )`, so an unconstrained value is a stored-CSS-injection
+/// vector on the public home page. Grammar: `^\d{1,4}(\.\d+)?(vh|px|rem|em|%)$`,
+/// anchored, lowercase units only.
+///
+/// Hand-rolled rather than via the `regex` crate: `regex` is a dependency of
+/// `sakka-content`, not of this crate (mirrors `backdrop_height_is_valid` in
+/// `api::themes::appearance`, which validates the same shape of value for the
+/// same write-boundary reason).
+fn is_valid_css_length(value: &str) -> bool {
+    const UNITS: [&str; 5] = ["vh", "px", "rem", "em", "%"];
+
+    let Some(unit) = UNITS.iter().find(|u| value.ends_with(*u)) else {
+        return false;
+    };
+    let number = &value[..value.len() - unit.len()];
+    let (int_part, frac_part) = match number.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (number, None),
+    };
+
+    let is_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !is_digits(int_part) || int_part.len() > 4 {
+        return false;
+    }
+    match frac_part {
+        Some(frac) => is_digits(frac),
+        None => true,
+    }
+}
+
 /// Validate a sections list (shared by both write paths).
 fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
     if sections.len() > 20 {
@@ -210,6 +242,26 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
             if !ok {
                 return Err(ApiError::bad_request(format!(
                     "Section {i}: 'bg_color' must be a hex color or a CSS color name"
+                )));
+            }
+        }
+        if let Some(sh) = sec.get("sticky_height").and_then(|v| v.as_str()) {
+            if !sh.is_empty() && !is_valid_css_length(sh) {
+                return Err(ApiError::bad_request(format!(
+                    "Section {i}: 'sticky_height' must be a CSS length like '200vh', '640px', or '50%'"
+                )));
+            }
+        }
+        // `bg_image` is not currently populated from this JSON by the renderer
+        // (sakka_content::render::pages hardcodes it to None), but home.html's
+        // template already interpolates `section.bg_image` raw into
+        // `background-image:url('/media/{{ section.bg_image }}')` — the same
+        // raw-into-style sink as bg_color/sticky_height. Validate it now, at
+        // the write boundary, so it can't ship unguarded the day it's wired up.
+        if let Some(bg_image) = sec.get("bg_image").and_then(|v| v.as_str()) {
+            if bg_image.contains([';', ':', '\'', '"', '(', ')']) {
+                return Err(ApiError::bad_request(format!(
+                    "Section {i}: 'bg_image' must not contain ';', ':', quotes, or parentheses"
                 )));
             }
         }
@@ -264,6 +316,12 @@ pub async fn preview_home(
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    // Same guard as the write paths and the render-to-token endpoint: cap the
+    // section count and reject bad types/bg_color before ever rendering, so
+    // this authenticated "server preview" button can't be driven into an
+    // unbounded synchronous render, and unvalidated CSS can't reach
+    // `_home-preview.html` in the PUBLIC output dir.
+    validate_sections(&body.sections)?;
 
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
@@ -278,10 +336,13 @@ pub async fn preview_home(
         use sakka_content::render::templates::TemplateEngine;
 
         let config = SiteConfig::load(&project_dir)?;
-        let content_dir = project_dir.join("content");
         let themes_dir = project_dir.join("themes");
 
-        let graph = ContentGraph::load(&content_dir, config, false, None)?;
+        // Reuse the cached graph while content + config are unchanged: this
+        // "server preview" fires on demand, but the per-keystroke render endpoint
+        // below shares the same cache, so neither re-walks + re-parses every
+        // `.typ` across all spaces on each call.
+        let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
         let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
         let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
 
@@ -363,9 +424,12 @@ pub async fn render_home_endpoint(
         use sakka_content::render::templates::TemplateEngine;
 
         let config = SiteConfig::load(&project_dir)?;
-        let content_dir = project_dir.join("content");
         let themes_dir = project_dir.join("themes");
-        let graph = ContentGraph::load(&content_dir, config, false, None)?;
+        // This endpoint fires on every debounced editor keystroke. Reuse the
+        // cached graph while content + config are unchanged so a preview render
+        // is no longer O(posts) disk reads + frontmatter parses per keystroke —
+        // it mirrors the cached TemplateEngine used just below.
+        let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
         // The home render only touches one theme (home.html + its inherited
         // base); card data and the catalog read manifests directly, not the
         // engine. Use the cached engine so per-keystroke previews reuse the
@@ -626,6 +690,49 @@ mod tests {
         assert!(validate_sections(&ok).is_ok(), "limit 50 is within the 1..=100 bound");
     }
 
+    /// `preview_home` (the "server preview" button) writes straight to
+    /// `_home-preview.html` in the PUBLIC output dir. It must enforce the same
+    /// section cap as the write paths and the render-to-token endpoint before
+    /// ever rendering. Regression — `preview_home` skipped `validate_sections`
+    /// entirely, so an authenticated admin could drive an unbounded synchronous
+    /// render with an arbitrarily long sections list. The cap is checked before
+    /// the project loads, so this needs no scaffold.
+    #[tokio::test]
+    async fn preview_endpoint_rejects_too_many_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sections: Vec<serde_json::Value> =
+            (0..21).map(|_| serde_json::json!({ "type": "spaces" })).collect();
+        let err = preview_home(
+            State(state),
+            theme_q(None),
+            Json(UpdateSections { sections }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// Same missing guard, malformed `bg_color`: without `validate_sections`,
+    /// a CSS-injection `bg_color` would reach the renderer and land in
+    /// `_home-preview.html`, a PUBLIC file served to anyone who requests it.
+    #[tokio::test]
+    async fn preview_endpoint_rejects_malformed_bg_color() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sections = vec![serde_json::json!({
+            "type": "spaces", "bg_color": "red;position:fixed"
+        })];
+        let err = preview_home(
+            State(state),
+            theme_q(None),
+            Json(UpdateSections { sections }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
     /// The server-side Portal preview renders the PRODUCTION home template
     /// ("home.html") — "exactly what visitors see". Regression for the preview
     /// rendering a non-existent "test-home.html" and 500ing instead.
@@ -662,6 +769,45 @@ mod tests {
         assert!(validate_sections(&hex).is_ok(), "a hex color is allowed");
         let named = vec![serde_json::json!({"type":"text","bg_color":"rebeccapurple"})];
         assert!(validate_sections(&named).is_ok(), "a CSS named color is allowed");
+    }
+
+    /// `home.html` interpolates `section.sticky_height` raw into an inline
+    /// `style="min-height:{{ sticky_height }};"` — Tera's autoescape does not
+    /// cover `; : ( )`, so an unconstrained value is a stored-CSS-injection
+    /// vector on the public home page. Only a bare CSS length may pass.
+    #[test]
+    fn validate_rejects_malformed_sticky_height() {
+        let bad = vec![serde_json::json!({
+            "type": "spaces", "sticky": true,
+            "sticky_height": "200vh;position:fixed;inset:0"
+        })];
+        assert!(validate_sections(&bad).is_err(), "CSS-injection sticky_height must be rejected");
+        for good in ["200vh", "640px", "50%"] {
+            let ok = vec![serde_json::json!({
+                "type": "spaces", "sticky": true, "sticky_height": good
+            })];
+            assert!(validate_sections(&ok).is_ok(), "'{good}' must be accepted");
+        }
+    }
+
+    /// `bg_image` is not currently populated from this JSON by the renderer
+    /// (`sakka_content::render::pages` hardcodes it to `None`), but
+    /// `home.html` already interpolates `section.bg_image` raw into
+    /// `background-image:url('/media/{{ bg_image }}')` — the same
+    /// raw-into-`style` sink `sticky_height` and `bg_color` reach. Validate it
+    /// now, at the write boundary, so it can't ship unguarded the day it's
+    /// wired up (mirrors the `background_image` guard in
+    /// `sakka_content::content::space::validate_sections` for the identical
+    /// pattern on space landing pages).
+    #[test]
+    fn validate_rejects_css_injection_in_bg_image() {
+        let bad = vec![serde_json::json!({
+            "type": "spaces",
+            "bg_image": "x');position:fixed;inset:0;background:red;--x:url('"
+        })];
+        assert!(validate_sections(&bad).is_err(), "CSS-injection bg_image must be rejected");
+        let ok = vec![serde_json::json!({"type":"spaces","bg_image":"cover.jpg"})];
+        assert!(validate_sections(&ok).is_ok(), "a plain filename is allowed");
     }
 
     /// The render-to-token preview endpoint enforces the same section cap as the

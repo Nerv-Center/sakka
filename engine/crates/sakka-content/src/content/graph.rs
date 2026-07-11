@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{anyhow, Context, Result};
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -404,6 +405,61 @@ impl ContentGraph {
         Ok(cg)
     }
 
+    /// Like [`load`](Self::load), but reuses a cached, fully-built graph while
+    /// the files that feed it are unchanged. The home-preview endpoints rebuild
+    /// on a per-keystroke debounce; without this, every request re-walks
+    /// `content/` and re-reads + frontmatter-parses every `.typ` across every
+    /// space — O(posts) disk reads and TOML parses per keystroke. On a cache hit
+    /// this collapses to one directory walk + `stat` per input file plus an
+    /// `Arc::clone`.
+    ///
+    /// Self-invalidating: keyed on `content_dir` + `include_drafts`, validated by
+    /// [`content_signature`] over every graph input (each `.typ` / `_space.toml`
+    /// / `_category.toml` under `content/`, plus the `sakka.toml` / `.secrets.toml`
+    /// that `SiteConfig::load` reads — the config is embedded at the graph's Site
+    /// node, so a config edit must invalidate too). Any add / remove / edit
+    /// rebuilds it; no write-site invalidation hooks to keep in sync. `content_dir`
+    /// is derived as `project_dir/content`, matching every caller. The build path
+    /// keeps using [`load`](Self::load) (one-shot, always fresh).
+    ///
+    /// A DB-backed graph (`preloaded = Some`) is **never** cached: DB rows can
+    /// change with no file-mtime change, so a file signature can't prove its
+    /// freshness. That case falls through to a fresh [`load`](Self::load).
+    pub fn load_cached(
+        project_dir: &Path,
+        config: SiteConfig,
+        include_drafts: bool,
+        preloaded: Option<&PreloadedConfig>,
+    ) -> Result<Arc<Self>> {
+        let content_dir = project_dir.join("content");
+
+        // A preloaded graph is built from DB rows, not files — a file signature
+        // can't detect DB changes, so never store it in (or serve it from) the
+        // file-keyed cache. Load fresh instead.
+        if preloaded.is_some() {
+            return Ok(Arc::new(Self::load(
+                &content_dir,
+                config,
+                include_drafts,
+                preloaded,
+            )?));
+        }
+
+        let key = format!("{}\0{}", content_dir.display(), include_drafts);
+        let sig = content_signature(&content_dir, project_dir);
+        if let Some(c) = GRAPH_CACHE.lock().unwrap().get(&key) {
+            if c.signature == sig {
+                return Ok(Arc::clone(&c.graph));
+            }
+        }
+        let graph = Arc::new(Self::load(&content_dir, config, include_drafts, None)?);
+        GRAPH_CACHE
+            .lock()
+            .unwrap()
+            .insert(key, CachedGraph { signature: sig, graph: Arc::clone(&graph) });
+        Ok(graph)
+    }
+
     /// Rebuild the slug lookup indexes from the current graph structure.
     /// Called after load() and can be called after manual graph mutations in tests.
     pub fn rebuild_slug_indexes(&mut self) {
@@ -763,6 +819,115 @@ impl ContentGraph {
     }
 }
 
+// ── Content-graph load cache (home-preview hot path) ────────────────────────
+
+/// One cached, fully-built content graph plus the signature it was valid for.
+struct CachedGraph {
+    signature: u64,
+    graph: Arc<ContentGraph>,
+}
+
+/// Cache of built graphs for [`ContentGraph::load_cached`], keyed by
+/// `content_dir` + `include_drafts` so distinct sites (or test temp dirs) and
+/// the drafts / no-drafts views never collide.
+static GRAPH_CACHE: LazyLock<Mutex<HashMap<String, CachedGraph>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Extract `(mtime_nanos, size)` from already-fetched metadata. Size is folded
+/// in alongside mtime so a same-timestamp edit (coarse mtime granularity) is
+/// still detected — mirrors `template_signature`.
+fn stat_tuple(m: &std::fs::Metadata) -> (u64, u64) {
+    let mtime = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    (mtime, m.len())
+}
+
+/// `(mtime_nanos, size)` for a file by path, or `(0, 0)` if it can't be stat'd.
+/// Used for the handful of config files; the content walk uses the cheaper
+/// [`std::fs::DirEntry::metadata`] instead (see [`collect_graph_inputs`]).
+fn file_stat(path: &Path) -> (u64, u64) {
+    std::fs::metadata(path).map(|m| stat_tuple(&m)).unwrap_or((0, 0))
+}
+
+/// True for the files [`ContentGraph::load`] actually reads under `content/`:
+/// post bodies (`.typ`) and the per-space / per-category metadata TOMLs.
+fn is_graph_input(path: &Path) -> bool {
+    if path.extension().and_then(|e| e.to_str()) == Some("typ") {
+        return true;
+    }
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("_space.toml") | Some("_category.toml")
+    )
+}
+
+/// Collect `(rel_path, mtime, size)` for every graph-input file under `dir`,
+/// recursing into subdirectories. `root` anchors the relative path so the
+/// signature is independent of the absolute prefix.
+fn collect_graph_inputs(root: &Path, dir: &Path, entries: &mut Vec<(String, u64, u64)>) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read.flatten() {
+        // `file_type()` and `metadata()` on a DirEntry are served from the
+        // directory scan on Windows (and cheap on Unix), so this walks + stats
+        // every input with no per-file open. Using `path.is_dir()` +
+        // `fs::metadata(path)` here would re-open each file twice — which, at
+        // hundreds of posts recomputed on every preview, made the signature
+        // cost more than the full rebuild it was meant to skip.
+        let Ok(ft) = entry.file_type() else { continue };
+        let path = entry.path();
+        if ft.is_dir() {
+            collect_graph_inputs(root, &path, entries);
+        } else if is_graph_input(&path) {
+            let (mtime, size) = entry.metadata().map(|m| stat_tuple(&m)).unwrap_or((0, 0));
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            entries.push((rel, mtime, size));
+        }
+    }
+}
+
+/// A signature over every input to [`ContentGraph::load`]: each `.typ`,
+/// `_space.toml`, and `_category.toml` under `content_dir` (relative path +
+/// mtime + size), plus the config files `SiteConfig::load` reads (`sakka.toml`
+/// and its `.secrets.toml` overlay under `project_dir`). The config is embedded
+/// at the graph's Site node, so a config edit must invalidate too. Any add /
+/// remove / edit of any of these changes the hash, so a cached graph is reused
+/// only while all of its inputs are untouched. Walking + statting is far cheaper
+/// than re-reading and re-parsing every post, which is the cost this avoids on a
+/// cache hit.
+fn content_signature(content_dir: &Path, project_dir: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut entries: Vec<(String, u64, u64)> = Vec::new();
+
+    collect_graph_inputs(content_dir, content_dir, &mut entries);
+
+    // SiteConfig::load reads sakka.toml and overlays .secrets.toml onto it; fold
+    // both in. Their bare names never collide with content entries (whose rel
+    // paths always carry a directory prefix).
+    for name in ["sakka.toml", ".secrets.toml"] {
+        let path = project_dir.join(name);
+        if path.exists() {
+            let (mtime, size) = file_stat(&path);
+            entries.push((name.to_string(), mtime, size));
+        }
+    }
+
+    // Deterministic regardless of directory-walk order.
+    entries.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Re-export the shared graph fixture so render tests in sibling modules can
 /// build a representative content graph without duplicating it.
 #[cfg(test)]
@@ -773,6 +938,77 @@ pub(crate) use tests::build_visibility_test_graph;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A minimal but valid site for the load cache tests: the `sakka.toml`
+    /// `SiteConfig::load` requires, plus one post two levels deep (space /
+    /// category / post), which is where `load` looks for `.typ` bodies.
+    fn write_min_site(project_dir: &std::path::Path) {
+        std::fs::create_dir_all(project_dir.join("content/space/category")).unwrap();
+        std::fs::write(
+            project_dir.join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            project_dir.join("content/space/category/post.typ"),
+            "---\ntitle = \"P\"\ndate = \"2026-01-01\"\n---\nshort",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn load_cached_reuses_until_content_changes() {
+        // A unique temp dir (distinct from the config test) so its cache key
+        // never collides with another test's.
+        let tmp = std::env::temp_dir()
+            .join(format!("sakka-graph-cache-content-{}", std::process::id()));
+        std::fs::remove_dir_all(&tmp).ok();
+        write_min_site(&tmp);
+        let config = SiteConfig::load(&tmp).unwrap();
+
+        let g1 = ContentGraph::load_cached(&tmp, config.clone(), false, None).unwrap();
+        let g2 = ContentGraph::load_cached(&tmp, config.clone(), false, None).unwrap();
+        assert!(Arc::ptr_eq(&g1, &g2), "unchanged content reuses the cached graph");
+
+        // A post edit (different size, robust to coarse mtime) must rebuild.
+        std::fs::write(
+            tmp.join("content/space/category/post.typ"),
+            "---\ntitle = \"P\"\ndate = \"2026-01-01\"\n---\na much longer body than before",
+        )
+        .unwrap();
+        let g3 = ContentGraph::load_cached(&tmp, config, false, None).unwrap();
+        assert!(!Arc::ptr_eq(&g1, &g3), "a post edit invalidates the cache");
+
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn load_cached_invalidates_on_config_change() {
+        let tmp = std::env::temp_dir()
+            .join(format!("sakka-graph-cache-config-{}", std::process::id()));
+        std::fs::remove_dir_all(&tmp).ok();
+        write_min_site(&tmp);
+        let config = SiteConfig::load(&tmp).unwrap();
+
+        let g1 = ContentGraph::load_cached(&tmp, config, false, None).unwrap();
+
+        // Editing sakka.toml (an input to the embedded SiteConfig) must rebuild
+        // even though no content file changed — the config is folded into the
+        // signature. Different length => size differs, robust to coarse mtime.
+        std::fs::write(
+            tmp.join("sakka.toml"),
+            "title = \"Test — renamed site\"\nbase_url = \"\"\n",
+        )
+        .unwrap();
+        let config2 = SiteConfig::load(&tmp).unwrap();
+        let g2 = ContentGraph::load_cached(&tmp, config2, false, None).unwrap();
+        assert!(
+            !Arc::ptr_eq(&g1, &g2),
+            "a sakka.toml edit invalidates the cached graph"
+        );
+
+        std::fs::remove_dir_all(&tmp).ok();
+    }
 
     fn make_frontmatter(title: &str, date: &str) -> Frontmatter {
         Frontmatter {
