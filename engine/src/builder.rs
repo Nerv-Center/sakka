@@ -795,93 +795,24 @@ fn strip_js_comments(input: &str) -> String {
     unsafe { String::from_utf8_unchecked(out) }
 }
 
-/// Minify a CSS file in-place by stripping comments and collapsing whitespace.
-/// Preserves string and url() contents. Files already minified (*.min.css) are skipped.
+/// Minify a CSS file in-place through sakka-css (lightningcss). Files already
+/// minified (*.min.css) are skipped. Parse recoveries are surfaced on stderr:
+/// each one names a construct browsers silently drop (an early-terminated
+/// comment, a selector typo) — a build should be loud about those instead of
+/// shipping the mangled bytes.
 fn minify_css_file(path: &Path) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".min.css") {
         return;
     }
     let Ok(source) = std::fs::read_to_string(path) else { return };
-    let minified = minify_css(&source);
-    if minified.len() < source.len() {
-        let _ = std::fs::write(path, minified.as_bytes());
+    let result = sakka_css::minify(&source);
+    for warning in &result.warnings {
+        eprintln!("warning: {}: {}", path.display(), warning);
     }
-}
-
-/// Simple CSS minifier: strip comments, collapse whitespace, trim around
-/// punctuation. Respects quoted strings and url() contents.
-fn minify_css(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let len = bytes.len();
-    let mut out = String::with_capacity(len);
-    let mut i = 0;
-
-    while i < len {
-        // Skip CSS comments
-        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            i += 2; // skip */
-            continue;
-        }
-
-        // Preserve quoted strings — copy verbatim from source to preserve
-        // multi-byte UTF-8 sequences inside string literals.
-        if bytes[i] == b'"' || bytes[i] == b'\'' {
-            let quote = bytes[i];
-            let start = i;
-            i += 1;
-            while i < len && bytes[i] != quote {
-                if bytes[i] == b'\\' && i + 1 < len {
-                    i += 1;
-                }
-                i += 1;
-            }
-            if i < len {
-                i += 1; // closing quote
-            }
-            out.push_str(&input[start..i]);
-            continue;
-        }
-
-        // Collapse whitespace
-        if bytes[i].is_ascii_whitespace() {
-            // Skip all consecutive whitespace
-            while i < len && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            // Only emit a space if needed between tokens (not around punctuation).
-            // Two lists: space after `)` must be preserved (multi-value transform,
-            // color-mix arguments like `var(...) 12%`), but space before `)` can go.
-            let prev = out.as_bytes().last().copied().unwrap_or(0);
-            let next = if i < len { bytes[i] } else { 0 };
-            let strip_space_after = b"{};:,>+~(!@";  // no `)` — keep space after it
-            let strip_space_before = b"{};:,>+~()!@";
-            if !strip_space_after.contains(&prev) && !strip_space_before.contains(&next) && !out.is_empty() {
-                out.push(' ');
-            }
-            continue;
-        }
-
-        // Non-ASCII: copy the full UTF-8 sequence to avoid expanding
-        // multi-byte characters (e.g. emoji) into multiple code points.
-        if !bytes[i].is_ascii() {
-            let start = i;
-            i += 1;
-            while i < len && (bytes[i] & 0xC0) == 0x80 {
-                i += 1; // skip continuation bytes
-            }
-            out.push_str(&input[start..i]);
-        } else {
-            out.push(bytes[i] as char);
-            i += 1;
-        }
+    if result.css.len() < source.len() {
+        let _ = std::fs::write(path, result.css.as_bytes());
     }
-
-    out
 }
 
 // ── Font-face generation ─────────────────────────────────────────────
@@ -2894,51 +2825,35 @@ mod tests {
     }
 
     // ── CSS minifier ─────────────────────────────────────────────────
+    // Behavioural minify contracts (comments, strings, the early-terminated-
+    // comment warning) live with the implementation in sakka-css. Here: the
+    // pipeline seam and the shipped-scaffold guard.
 
     #[test]
-    fn minify_css_strips_comments() {
-        let input = "/* reset */\nbody { margin: 0; }\n/* end */";
-        let out = minify_css(input);
-        assert!(!out.contains("/*"));
-        assert!(out.contains("body"));
-        assert!(out.contains("margin:0"));
-    }
-
-    #[test]
-    fn minify_css_collapses_whitespace() {
-        let input = "h1  {\n    color:  red;\n    font-size:  2rem;\n}\n";
-        let out = minify_css(input);
-        assert!(!out.contains("  "));
-        assert!(!out.contains('\n'));
-    }
-
-    #[test]
-    fn minify_css_preserves_strings() {
-        let input = r#"a::after { content: "/* not a comment */"; }"#;
-        let out = minify_css(input);
-        assert!(out.contains("/* not a comment */"));
-    }
-
-    #[test]
-    fn minify_css_no_space_around_punctuation() {
-        let input = "a { color: red; }";
-        let out = minify_css(input);
-        // Should collapse to something like "a{color:red;}"
-        assert!(!out.contains(" {"));
-        assert!(!out.contains(": "));
-    }
-
-    #[test]
-    fn minify_css_preserves_space_after_closing_paren() {
-        // Multi-value transform: space between functions is required
-        let input = "a { transform: translateY(8px) scale(0.95); }";
-        let out = minify_css(input);
-        assert!(out.contains("translateY(8px) scale(0.95)"), "got: {out}");
-
-        // color-mix: space before percentage is required
-        let input2 = "a { color: color-mix(in srgb, var(--a) 12%, transparent); }";
-        let out2 = minify_css(input2);
-        assert!(out2.contains("var(--a) 12%"), "got: {out2}");
+    fn scaffold_theme_css_parses_clean() {
+        // Every shipped theme stylesheet must minify with ZERO parse
+        // recoveries: a warning means a browser silently drops rules — the
+        // .space-card[data-archetype] container-query rule shipped exactly
+        // that way (a comment whose text contained `*/`).
+        let scaffold = Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold").join("themes");
+        let mut checked = 0;
+        for entry in walkdir::WalkDir::new(&scaffold).into_iter().filter_map(|e| e.ok()) {
+            let path = entry.path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if path.extension().and_then(|e| e.to_str()) != Some("css") || name.ends_with(".min.css") {
+                continue;
+            }
+            let source = fs::read_to_string(path).unwrap();
+            let result = sakka_css::minify(&source);
+            assert!(
+                result.warnings.is_empty(),
+                "{} has CSS a browser would silently drop:\n  {}",
+                path.display(),
+                result.warnings.join("\n  "),
+            );
+            checked += 1;
+        }
+        assert!(checked >= 3, "expected scaffold theme css files, found {checked}");
     }
 
     // ── JS comment stripper ──────────────────────────────────────────
@@ -3006,7 +2921,7 @@ mod tests {
 
         let result = fs::read_to_string(&css).unwrap();
         assert!(!result.contains("comment"));
-        assert!(result.contains("body{margin:0;"));
+        assert!(result.contains("body{margin:0"), "got: {result}");
     }
 
     // ── Property-based tests ─────────────────────────────────────────
@@ -3016,28 +2931,26 @@ mod tests {
         use proptest::prelude::*;
 
         proptest! {
+            // No `output_no_larger` property: a real printer may re-serialize a
+            // degenerate tiny input longer; the pipeline invariant (never grow
+            // a FILE) lives in minify_css_file's `result.css.len() < source.len()`
+            // write gate.
             #[test]
             fn minify_css_never_panics(s in "\\PC*") {
-                let _ = minify_css(&s);
-            }
-
-            #[test]
-            fn minify_css_output_no_larger(s in "\\PC{0,500}") {
-                let out = minify_css(&s);
-                prop_assert!(out.len() <= s.len(), "output {} > input {}", out.len(), s.len());
+                let _ = sakka_css::minify(&s);
             }
 
             #[test]
             fn minify_css_idempotent(s in "\\PC{0,200}") {
-                let once = minify_css(&s);
-                let twice = minify_css(&once);
+                let once = sakka_css::minify(&s).css;
+                let twice = sakka_css::minify(&once).css;
                 prop_assert_eq!(once, twice);
             }
 
             #[test]
             fn minify_css_preserves_strings(content in "[a-zA-Z0-9 ]{1,30}") {
                 let input = format!(r#"a {{ content: "{}"; }}"#, content);
-                let out = minify_css(&input);
+                let out = sakka_css::minify(&input).css;
                 prop_assert!(out.contains(&content), "string content lost: {}", out);
             }
 
@@ -3320,7 +3233,9 @@ mod tests {
         inject_theme_identity(&themes_dir, "mybase", &out_dir);
 
         let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
-        let minified = minify_css(&css);
+        let result = sakka_css::minify(&css);
+        assert!(result.warnings.is_empty(), "injected css parses clean: {:?}", result.warnings);
+        let minified = result.css;
 
         assert!(!minified.is_empty(), "minified output must be non-empty");
         // Minifier strips spaces around colon: `--bg: #fafafa` → `--bg:#fafafa`

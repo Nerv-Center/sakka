@@ -32,6 +32,10 @@ sakka-security = { path = "crates/sakka-security" }
 # Portable auth types, validation, password hashing (argon2id)
 sakka-auth = { path = "crates/sakka-auth" }
 
+# Theme/static CSS minification through a real parser (lightningcss): a
+# textual comment-stripper ships browser-dropped rules silently.
+sakka-css = { path = "crates/sakka-css" }
+
 # Binary-layer deps: CLI, auth handlers, API middleware
 rayon              = "1"
 flate2             = "1"

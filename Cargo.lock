@@ -5442,6 +5442,7 @@ dependencies = [
  "sakka-analytics",
  "sakka-auth",
  "sakka-content",
+ "sakka-css",
  "sakka-db",
  "sakka-git",
  "sakka-media",

@@ -23,7 +23,9 @@
 //! dropped on any hit — see [`belt_and_suspenders`].
 
 use std::convert::Infallible;
+use std::sync::{Arc, RwLock};
 
+use lightningcss::error::{Error as LcssError, ParserError};
 use lightningcss::properties::effects::{Filter, FilterList};
 use lightningcss::properties::position::Position;
 use lightningcss::properties::Property;
@@ -110,6 +112,71 @@ impl ScanResult {
 /// serve CSS we could not fully understand.
 fn parser_options<'a>() -> ParserOptions<'a, 'a> {
     ParserOptions::default()
+}
+
+/// Minified CSS plus every parse diagnostic recovered along the way.
+#[derive(Debug, Clone)]
+pub struct MinifyResult {
+    /// The minified stylesheet (or the input unchanged when it could not be
+    /// parsed at all — the build must not brick on one bad file).
+    pub css: String,
+    /// Parser diagnostics recovered during parsing. Each one names a construct
+    /// a browser would ALSO discard silently — an early-terminated comment, a
+    /// selector typo, an unparseable rule. Empty for clean CSS. Callers should
+    /// surface these: shipping CSS that parses with warnings means shipping
+    /// rules that never apply.
+    pub warnings: Vec<String>,
+}
+
+/// Minify trusted (first-party / theme) CSS through a real parser.
+///
+/// Unlike a textual comment-stripper, parsing catches the malformed-input
+/// class where the source LOOKS fine but a browser drops rules — e.g. a
+/// comment whose text contains `*/`, which terminates it early and glues the
+/// leftover prose onto the next selector. The parse recovers like a browser
+/// (invalid constructs are dropped, not served mangled) and reports each
+/// recovery as a warning.
+pub fn minify(css: &str) -> MinifyResult {
+    let recovered: Arc<RwLock<Vec<LcssError<ParserError>>>> = Arc::new(RwLock::new(Vec::new()));
+    let options = ParserOptions {
+        // Recover like a browser: invalid constructs are dropped (never served
+        // mangled), and each recovery is reported below.
+        error_recovery: true,
+        warnings: Some(Arc::clone(&recovered)),
+        ..ParserOptions::default()
+    };
+    let Ok(sheet) = StyleSheet::parse(css, options) else {
+        return MinifyResult {
+            css: css.to_string(),
+            warnings: vec!["CSS failed to parse; file left unminified".into()],
+        };
+    };
+    let mut warnings: Vec<String> = recovered
+        .read()
+        .map(|w| w.iter().map(format_parse_warning).collect())
+        .unwrap_or_default();
+    match sheet.to_css(PrinterOptions { minify: true, ..PrinterOptions::default() }) {
+        // A non-empty input minifying to nothing means recovery dropped
+        // EVERYTHING — keep the source (browser recovery may disagree with
+        // ours in edge cases; never destroy a file on a parse disagreement).
+        Ok(out) if out.code.trim().is_empty() && !css.trim().is_empty() => {
+            warnings.push("recovery dropped every rule; file left unminified".into());
+            MinifyResult { css: css.to_string(), warnings }
+        }
+        Ok(out) => MinifyResult { css: out.code, warnings },
+        Err(e) => {
+            warnings.push(format!("serialize failed ({e}); file left unminified"));
+            MinifyResult { css: css.to_string(), warnings }
+        }
+    }
+}
+
+/// One recovered parse diagnostic as `line:column: message` (1-based line).
+fn format_parse_warning(e: &LcssError<ParserError<'_>>) -> String {
+    match &e.loc {
+        Some(loc) => format!("{}:{}: {}", loc.line + 1, loc.column, e.kind),
+        None => e.kind.to_string(),
+    }
 }
 
 /// Scan, validate, scope, and score one block of authored extension CSS.
@@ -520,6 +587,75 @@ fn belt_and_suspenders(serialized: &str) -> Option<Finding> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod minify_tests {
+    use super::*;
+
+    #[test]
+    fn minify_strips_comments_and_whitespace() {
+        let r = minify("/* reset */\nbody {\n    margin:  0;\n}\n");
+        assert!(!r.css.contains("/*"), "comments stripped: {}", r.css);
+        assert!(r.css.contains("body{margin:0"), "minified form: {}", r.css);
+        assert!(r.warnings.is_empty(), "clean css has no warnings: {:?}", r.warnings);
+    }
+
+    #[test]
+    fn minify_preserves_string_contents() {
+        let r = minify(r#"a::after { content: "/* not a comment */"; }"#);
+        assert!(r.css.contains("/* not a comment */"), "string kept verbatim: {}", r.css);
+        assert!(!r.css.contains("a::after {"), "still minified: {}", r.css);
+    }
+
+    #[test]
+    fn minify_reports_early_terminated_comment() {
+        // The archcard bug class: `*/` inside the comment TEXT closes it early;
+        // the leftover prose merges into the next selector and every browser
+        // drops the whole rule. A textual minifier ships the mangled bytes
+        // silently — the parser must (a) warn, and (b) not emit the garbage.
+        let css = "/* same as the .term-*/.ed-*/.codex-* partials. */\n\
+                   .space-card[data-archetype] { container-type: inline-size; }\n\
+                   .after { color: red; }";
+        let r = minify(css);
+        assert!(
+            !r.warnings.is_empty(),
+            "early-terminated comment must surface a parse warning: {}",
+            r.css,
+        );
+        assert!(
+            !r.css.contains(".ed-*/"),
+            "the mangled comment remainder must not be served: {}",
+            r.css,
+        );
+        // Recovery resynchronises after the swallowed rule: later rules survive.
+        assert!(r.css.contains(".after"), "recovery keeps later rules: {}", r.css);
+    }
+
+    #[test]
+    fn minify_preserves_modern_theme_syntax() {
+        // The constructs vanilla-base actually uses — layers, container queries,
+        // color-mix, custom properties, vendor prefixes — must round-trip.
+        let css = "@layer theme { :root { --accent: #2563eb; } }\n\
+                   @container archcard (max-width: 250px) { .a { gap: 0; } }\n\
+                   .b { background: color-mix(in srgb, var(--accent) 16%, transparent); }\n\
+                   .c { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }";
+        let r = minify(css);
+        assert!(r.warnings.is_empty(), "modern syntax parses clean: {:?}", r.warnings);
+        for needle in ["@layer", "@container", "color-mix", "-webkit-backdrop-filter"] {
+            assert!(r.css.contains(needle), "`{needle}` survives minification: {}", r.css);
+        }
+    }
+
+    #[test]
+    fn minify_unparseable_input_falls_back_to_source() {
+        // Total garbage: the build must not brick and must not lose the file —
+        // ship the input unchanged, but say so.
+        let css = "@media { this is not css at all {{{";
+        let r = minify(css);
+        assert!(!r.warnings.is_empty(), "garbage must warn");
+        assert!(!r.css.is_empty(), "output never empties a file silently");
+    }
 }
 
 #[cfg(test)]
