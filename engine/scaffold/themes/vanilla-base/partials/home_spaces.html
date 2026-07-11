@@ -11,6 +11,7 @@
     {% set raw = section.card_style | default(value="") %}
     {% if raw == "" or raw == "standard" %}{% set cs = default_style %}
     {% elif raw == "gallery" %}{% set cs = "glass" %}
+    {% elif raw == "custom" %}{% set cs = "goo" %}
     {% else %}{% set cs = raw %}{% endif %}
     {% if not (catalog[cs] is defined) %}{% set cs = default_style %}{% endif %}
     <div class="space-grid space-grid--{{ cs }}" data-layout="{{ section.layout | default(value='cards') }}">

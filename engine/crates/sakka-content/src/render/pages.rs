@@ -1539,6 +1539,42 @@ pub fn render_section_preview_adhoc(
     Ok(wrap_preview_page(&section_html, &style_css, &anim_css, section_css))
 }
 
+/// Normalize a stored media reference into a template-ready `src`. A stored
+/// value is either a bare local filename (needs the site's `/media/` mount
+/// prepended) or already resolvable as-is: an absolute URL from an S3/CDN
+/// media backend (`{backend_base_url}/{filename}`, e.g.
+/// `https://cdn.example.com/x.png`) or a root-relative path. Mirrors the JS
+/// `mediaUrl` passthrough in `static/backgrounds.js` and
+/// `web/src/editor/coverUrl.ts`'s `reconstructCoverUrl`. Tolerates a legacy
+/// `media/`-prefixed stored value (stripped before the check, so it is never
+/// re-prefixed into a 404ing `/media/media/…`). Empty input stays empty, so
+/// an absent image doesn't turn into a bogus `/media/` src.
+fn normalize_media_src(value: &str) -> String {
+    let stripped = value.strip_prefix("media/").unwrap_or(value);
+    if stripped.is_empty()
+        || stripped.starts_with("http://")
+        || stripped.starts_with("https://")
+        || stripped.starts_with('/')
+    {
+        stripped.to_string()
+    } else {
+        format!("/media/{stripped}")
+    }
+}
+
+/// Rewrite a hero section's `hero_image` prop in place through
+/// [`normalize_media_src`], so every prop-assembly path (home sections, space
+/// sections, the hero-fragment preview) feeds `partials/hero.html` an
+/// already-resolved mascot `src` and the template just renders it verbatim —
+/// the same contract `item.cover` already has. A no-op when `hero_image` is
+/// absent or not a string.
+fn normalize_hero_image_prop(props: &mut HashMap<String, serde_json::Value>) {
+    if let Some(img) = props.get("hero_image").and_then(|v| v.as_str()) {
+        let normalized = normalize_media_src(img);
+        props.insert("hero_image".to_string(), serde_json::Value::String(normalized));
+    }
+}
+
 /// Render the real `partials/hero.html` with a section's props + sample items,
 /// returning the BARE hero fragment (no page wrapper) — the editor splices it
 /// into its own preview doc. Generalizes the gallery preview to the full section
@@ -1549,6 +1585,13 @@ pub fn render_hero_fragment(themes_dir: &Path, theme: &str, props: &serde_json::
     let (style, mode, slots) = resolve_hero(requested, &build_hero_catalog(themes_dir, theme))
         .ok_or_else(|| anyhow::anyhow!("no hero styles for theme '{theme}'"))?;
     let engine = TemplateEngine::load_cached(themes_dir, theme)?;
+    let mut props = props.clone();
+    if let Some(obj) = props.as_object_mut() {
+        if let Some(img) = obj.get("hero_image").and_then(|v| v.as_str()) {
+            let normalized = normalize_media_src(img);
+            obj.insert("hero_image".to_string(), serde_json::Value::String(normalized));
+        }
+    }
     let mut ctx = Context::new();
     ctx.insert("site", &serde_json::json!({ "base_url": "" }));
     ctx.insert("space", &serde_json::json!({ "name": "Sample Space", "base_path": "", "description": "" }));
@@ -1693,9 +1736,10 @@ fn resolve_home_sections(
                     let source = sec.get("source").and_then(|v| v.as_str()).unwrap_or("spaces");
                     let limit = sec.get("limit").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
                     let items = home_hero_feed(graph, all_posts, spaces_list, source, limit);
-                    let props = sec.as_object()
+                    let mut props: HashMap<String, serde_json::Value> = sec.as_object()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                         .unwrap_or_default();
+                    normalize_hero_image_prop(&mut props);
                     Some(HomeSectionView {
                         section_type,
                         title: None, subtitle: None, cta_text: None, cta_url: None,
@@ -2070,10 +2114,14 @@ fn allocate_posts_to_sections(
                     None => (None, None, Vec::new(), Vec::new()),
                 }
             };
+            let mut props = toml_props_to_json(&sec.props);
+            if sec.section_type == "hero" {
+                normalize_hero_image_prop(&mut props);
+            }
             SectionView {
                 section_type: sec.section_type.clone(),
                 posts: allocated,
-                props: toml_props_to_json(&sec.props),
+                props,
                 style,
                 mode,
                 slots,
@@ -3989,6 +4037,28 @@ mod scope_threading_tests {
     }
 
     #[test]
+    fn home_grid_legacy_custom_card_style_aliases_to_goo() {
+        // A prior rename turned the "custom" catalog key into "goo"
+        // ([cards.custom] -> [cards.goo]); existing homepages still have
+        // "custom" stored in section.card_style (migration 0065's own comment
+        // confirms real data sits on the old key). Without an alias,
+        // home_spaces.html's `catalog[cs] is defined` guard clamps the unknown
+        // "custom" key straight to the theme default, silently dropping the
+        // goo poster on upgrade. Regression for that silent data loss.
+        let graph = build_test_graph();
+        let render = |sections: &str| {
+            render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+                .expect("home renders")
+        };
+        let html = render(r#"[{"type":"spaces","card_style":"custom"}]"#);
+        assert!(html.contains("space-grid--goo"), "legacy custom aliases to the goo catalog entry");
+        assert!(html.contains("space-card--goo"), "cards render through the goo style, not the default");
+        assert!(!html.contains("space-grid--custom"), "the retired custom class is never emitted");
+        assert!(!html.contains("space-grid--dominant"), "must not silently clamp to the theme default");
+        assert!(!html.contains("space-card--dominant"), "cards must not clamp to the theme default style");
+    }
+
+    #[test]
     fn home_sections_emit_data_layout() {
         let graph = build_test_graph();
         let render = |sections: &str| {
@@ -4320,6 +4390,10 @@ mod scope_threading_tests {
     /// hand-typed placeholder suggested it; the first media-picker wiring stored
     /// it) must normalize to the same src instead of the 404ing
     /// `/media/media/…` double prefix that made mascots invisibly break.
+    /// `hero_image` is normalized server-side (`normalize_media_src`) and the
+    /// template renders it through a single `{{ img }}` interpolation, so Tera's
+    /// autoescape turns every `/` in the resolved src into `&#x2F;` — same as
+    /// `item.cover` and the card-visual `src` elsewhere in this file.
     #[test]
     fn hero_mascot_src_tolerates_media_prefixed_values() {
         let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4333,15 +4407,62 @@ mod scope_threading_tests {
             });
             let html = render_hero_fragment(&themes, "vanilla-base", &props).unwrap();
             assert!(
-                html.contains("/media/test-mascot.png"),
-                "stored {stored:?} must render the media-relative src; got: {}",
+                html.contains("&#x2F;media&#x2F;test-mascot.png"),
+                "stored {stored:?} must render the media-relative src (Tera-escaped); got: {}",
                 html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(120)]).unwrap_or("<no mascot>"),
             );
             assert!(
-                !html.contains("/media/media"),
+                !html.contains("media&#x2F;media"),
                 "stored {stored:?} must not double the /media prefix"
             );
         }
+    }
+
+    /// `hero_image` values can also be absolute URLs: an S3/CDN-backed media
+    /// library returns `{backend_base_url}/{filename}`, e.g.
+    /// `https://cdn.example.com/x.png` (see `config::backend_base_url_s3`).
+    /// `normalize_media_src` must pass an absolute URL or an already-rooted
+    /// path through unchanged, and only prefix `/media/` onto a bare local
+    /// filename — otherwise a CDN-backed mascot renders
+    /// `src="/media/https://cdn.example.com/x.png"` and 404s.
+    #[test]
+    fn hero_mascot_src_passes_through_absolute_and_rooted_urls() {
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scaffold/themes");
+        if !themes.join("vanilla-base/theme.toml").exists() {
+            return;
+        }
+        let render_src = |hero_image: &str| {
+            let props = serde_json::json!({
+                "hero_style": "focus", "decorator": "rune", "hero_image": hero_image,
+            });
+            render_hero_fragment(&themes, "vanilla-base", &props).unwrap()
+        };
+
+        // An S3/CDN absolute URL passes through unchanged — no /media/ prefix.
+        let html = render_src("https://cdn.example.com/x.png");
+        assert!(
+            html.contains("src=\"https:&#x2F;&#x2F;cdn.example.com&#x2F;x.png\""),
+            "absolute URL must render verbatim (Tera-escaped), no /media/ prefix; got: {}",
+            html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
+        );
+        assert!(!html.contains("media&#x2F;https"), "must not prefix /media/ onto an absolute URL");
+
+        // A bare local filename still gets the /media/ prefix.
+        let html = render_src("mascot.png");
+        assert!(
+            html.contains("src=\"&#x2F;media&#x2F;mascot.png\""),
+            "bare filename must still resolve to /media/mascot.png; got: {}",
+            html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
+        );
+
+        // An already-rooted path passes through unchanged too.
+        let html = render_src("/custom/x.png");
+        assert!(
+            html.contains("src=\"&#x2F;custom&#x2F;x.png\""),
+            "rooted path must pass through unchanged; got: {}",
+            html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
+        );
     }
 
     #[test]

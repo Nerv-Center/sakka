@@ -3,9 +3,11 @@
    Context: section.{style,mode,slots,items,props}, space, categories, site. #}
 {%- set p = section.props %}
 {%- set deco = p.decorator | default(value="") %}
-{#- The mascot src renders as /media/{img}, so img must be media-relative;
-    tolerate a legacy "media/…"-prefixed stored value by stripping it. #}
-{%- set img = p.hero_image | default(value="") | trim_start_matches(pat="media/") %}
+{#- hero_image arrives already normalized to a ready-to-use src (render/pages.rs
+    normalize_media_src: an absolute CDN URL or a rooted path passes through
+    unchanged, a bare filename is prefixed /media/) — the template renders it
+    verbatim, the same contract item.cover already has. #}
+{%- set img = p.hero_image | default(value="") %}
 <div class="hero-stage">
   <div class="hero-deco{% if deco %} hero-deco--{{ deco }}{% endif %}">
     {%- if p.top_bar %}
@@ -72,7 +74,7 @@
   </div>
   {%- if deco and img %}
   <div class="hero-deco-image m-{{ p.mascot_size | default(value='lg') }} m-{{ p.mascot_layer | default(value='behind') }} m-anchor-{{ p.mascot_anchor | default(value='bottom-right') }}{% if p.mascot_flip %} m-flip{% endif %}" aria-hidden="true">
-    <img class="mascot-photo" src="/media/{{ img }}" alt="">
+    <img class="mascot-photo" src="{{ img }}" alt="">
   </div>
   {%- endif %}
 </div>
