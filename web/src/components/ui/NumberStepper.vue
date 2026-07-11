@@ -8,8 +8,13 @@
  *  - `modelValue: null` + `placeholder` — inherits the field's default; the
  *    default is shown muted, and stepping from it makes the value concrete.
  *  - `modelValue: null`, no placeholder — nothing set anywhere; shows a dash.
+ *
+ * The displayed value is directly editable (typing, arrow keys), not just
+ * via the +/- buttons: input is parsed and clamped to [min, max] as you
+ * type and finalized on blur, falling back to the last valid value (or
+ * min) instead of ever emitting NaN.
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{
@@ -34,11 +39,68 @@ const display = computed(() =>
   isSet.value || props.placeholder !== undefined ? String(effective.value) : '—',
 )
 
+// Editable text mirror of `display`. While the field is focused, typing
+// diverges it from the (read-only) computed; `dirty` marks that divergence
+// so blur knows whether to parse/commit or leave things alone. Resyncs
+// from `display` whenever the value changes externally and the field
+// isn't focused (e.g. after a +/- click or a parent-driven update).
+const draft = ref(display.value)
+const focused = ref(false)
+const dirty = ref(false)
+watch(display, (v) => {
+  if (!focused.value) {
+    draft.value = v
+    dirty.value = false
+  }
+})
+
+function clamp(n: number) {
+  return Math.min(props.max, Math.max(props.min, n))
+}
+
 function step(delta: number) {
-  const next = Math.min(props.max, Math.max(props.min, effective.value + delta))
+  const next = clamp(effective.value + delta)
+  draft.value = String(next)
+  dirty.value = false
   emit('update:modelValue', next)
 }
 function reset() { emit('update:modelValue', null) }
+
+function onInput(event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  draft.value = raw
+  dirty.value = true
+  const trimmed = raw.trim()
+  const parsed = Number(trimmed)
+  // Empty/non-numeric input while typing is left uncommitted (no emit) so
+  // the user can keep typing (e.g. clearing a digit mid-edit); blur is
+  // what finalizes or falls back.
+  if (trimmed !== '' && Number.isFinite(parsed)) {
+    emit('update:modelValue', clamp(parsed))
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    step(1)
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    step(-1)
+  }
+}
+
+function onFocus() { focused.value = true }
+function onBlur() {
+  focused.value = false
+  if (!dirty.value) return // untouched (e.g. tab-through) — don't emit
+  const trimmed = draft.value.trim()
+  const parsed = Number(trimmed)
+  const next = trimmed !== '' && Number.isFinite(parsed) ? clamp(parsed) : effective.value
+  draft.value = String(next)
+  dirty.value = false
+  emit('update:modelValue', next)
+}
 </script>
 
 <template>
@@ -53,7 +115,19 @@ function reset() { emit('update:modelValue', null) }
       >
         <div class="i-carbon-subtract"></div>
       </button>
-      <span class="val" :class="{ 'is-placeholder': !isSet }" data-testid="stepper-value">{{ display }}</span>
+      <input
+        class="val"
+        :class="{ 'is-placeholder': !isSet }"
+        type="text"
+        inputmode="numeric"
+        data-testid="stepper-value"
+        :value="draft"
+        :aria-label="t('ui.numberStepper.value')"
+        @input="onInput"
+        @focus="onFocus"
+        @blur="onBlur"
+        @keydown="onKeydown"
+      >
       <button
         type="button"
         data-testid="stepper-inc"
@@ -93,11 +167,13 @@ function reset() { emit('update:modelValue', null) }
 .group button:disabled { opacity: 0.35; cursor: default; }
 .val {
   min-width: 2.6rem; display: flex; align-items: center; justify-content: center;
-  font-size: 0.8rem; font-weight: 600; color: var(--admin-fg);
+  font-size: 0.8rem; font-weight: 600; color: var(--admin-fg); font-family: inherit;
+  text-align: center; background: transparent; border: 0; outline: none;
   border-left: 1px solid var(--admin-border); border-right: 1px solid var(--admin-border);
   padding: 0 0.3rem;
 }
 .val.is-placeholder { color: var(--admin-muted); font-weight: 400; }
+.val:focus { background: var(--admin-accent-soft); }
 .reset {
   width: 1.4rem; height: 1.4rem; display: flex; align-items: center; justify-content: center;
   background: transparent; border: 0; border-radius: 5px; color: var(--admin-muted);

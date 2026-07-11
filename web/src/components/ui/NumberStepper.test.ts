@@ -8,7 +8,7 @@ import NumberStepper from './NumberStepper.vue'
 describe('NumberStepper', () => {
   it('shows the value and steps it up and down', async () => {
     const w = mount(NumberStepper, { props: { modelValue: 6 } })
-    expect(w.find('[data-testid="stepper-value"]').text()).toBe('6')
+    expect((w.find('[data-testid="stepper-value"]').element as HTMLInputElement).value).toBe('6')
     await w.find('[data-testid="stepper-inc"]').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([7])
     await w.find('[data-testid="stepper-dec"]').trigger('click')
@@ -28,7 +28,7 @@ describe('NumberStepper', () => {
     // config. The stepper surfaces the default and stepping makes it concrete.
     const w = mount(NumberStepper, { props: { modelValue: null, placeholder: 6 } })
     const val = w.find('[data-testid="stepper-value"]')
-    expect(val.text()).toBe('6')
+    expect((val.element as HTMLInputElement).value).toBe('6')
     expect(val.classes()).toContain('is-placeholder')
     await w.find('[data-testid="stepper-inc"]').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([7])
@@ -36,7 +36,7 @@ describe('NumberStepper', () => {
 
   it('unset with no placeholder shows a dash and steps set the minimum', async () => {
     const w = mount(NumberStepper, { props: { modelValue: null, min: 0 } })
-    expect(w.find('[data-testid="stepper-value"]').text()).toBe('—')
+    expect((w.find('[data-testid="stepper-value"]').element as HTMLInputElement).value).toBe('—')
     await w.find('[data-testid="stepper-inc"]').trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual([1])
   })
@@ -47,5 +47,51 @@ describe('NumberStepper', () => {
     const set = mount(NumberStepper, { props: { modelValue: 9, placeholder: 6 } })
     await set.find('[data-testid="stepper-reset"]').trigger('click')
     expect(set.emitted('update:modelValue')?.[0]).toEqual([null])
+  })
+
+  it('typing a value into the input emits the parsed number', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: 6 } })
+    await w.find('[data-testid="stepper-value"]').setValue('40')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([40])
+  })
+
+  it('typing above max clamps to max; typing below min clamps to min', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: 6, min: 2, max: 10 } })
+    const input = w.find('[data-testid="stepper-value"]')
+    await input.setValue('99')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([10])
+    await input.setValue('0')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([2])
+  })
+
+  it('ArrowUp on the input steps up by 1 and respects max', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: 6 } })
+    await w.find('[data-testid="stepper-value"]').trigger('keydown', { key: 'ArrowUp' })
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([7])
+
+    const atMax = mount(NumberStepper, { props: { modelValue: 9, max: 10 } })
+    const input = atMax.find('[data-testid="stepper-value"]')
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(atMax.emitted('update:modelValue')?.[0]).toEqual([10])
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(atMax.emitted('update:modelValue')?.[1]).toEqual([10])
+  })
+
+  it('clearing the input and blurring falls back to the prior value, not NaN', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: 6 } })
+    const input = w.find('[data-testid="stepper-value"]')
+    await input.setValue('')
+    await input.trigger('blur')
+    const last = w.emitted('update:modelValue')?.at(-1)
+    expect(last).toEqual([6])
+    expect(last?.[0]).not.toBeNaN()
+  })
+
+  it('clearing the input and blurring falls back to min when nothing was set', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: null, min: 3 } })
+    const input = w.find('[data-testid="stepper-value"]')
+    await input.setValue('')
+    await input.trigger('blur')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([3])
   })
 })

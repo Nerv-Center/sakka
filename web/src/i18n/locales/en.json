@@ -1438,7 +1438,7 @@
         "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
         "emailLabel": "Contact Email",
         "emailHint": "Required for rate limiting. Free tier: 15 requests/minute.",
-        "emailPlaceholder": "admin@example.com",
+        "emailPlaceholder": "admin{'@'}example.com",
         "description": "— returns probability (0-1) that an IP is a proxy/VPN"
       }
     },
@@ -1585,9 +1585,6 @@
       "backdropImage": "Image",
       "backdropVideo": "Video",
       "backdropVideoHint": "The video loops muted; the image doubles as its poster and shows for reduced-motion visitors.",
-      "backdropNone": "none",
-      "backdropBrowse": "Browse",
-      "backdropRemove": "Remove",
       "backdropMode": "Mode",
       "backdropModeScroll": "Scroll",
       "backdropModeParallax": "Parallax",
@@ -2678,6 +2675,7 @@
     "numberStepper": {
       "decrease": "Decrease",
       "increase": "Increase",
+      "value": "Value",
       "reset": "Reset to default"
     },
     "moveModal": {

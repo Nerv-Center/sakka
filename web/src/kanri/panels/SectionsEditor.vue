@@ -6,13 +6,14 @@
  * pipeline; it does NOT fetch or persist — the shells own those and pass the
  * sections via v-model (controlled).
  *
- * The RENDER is shared: hero sections fetch a server-rendered fragment via the
- * hero-preview endpoint (faithful to the real partial); the rest reuse per-type
- * markup lifted from the two source editors. Only the item SOURCING is scope-branched:
- *   - space (`scope != null`): one shared post pool drained section-by-section
- *     by `demand(sec)` (mirrors the engine's section_post_demand);
- *   - home (`scope == null`): per-section sourcing from `posts`/`spaces` by the
- *     section's own fields (source / space / count / slugs).
+ * The client-side RENDER below is space-only: a space (`scope != null`) drains
+ * one shared post pool section-by-section by `demand(sec)` (mirrors the
+ * engine's section_post_demand); hero sections still fetch a server-rendered
+ * fragment via the hero-preview endpoint (faithful to the real partial). The
+ * home (`scope == null`) never reaches these renderers — HomeSectionsPage
+ * always supplies `homeChrome`, so `renderPreview` takes the server render
+ * path (`renderHomePreview` → `frame.renderToken`) and renders the full page
+ * 1:1 exactly as visitors see it.
  *
  * Page chrome (header/footer) is passed as `previewHeader`/`previewFooter`
  * props rather than hardcoded: the home passes its instance chrome HTML, the
@@ -360,153 +361,24 @@ function renderPostsSection(sec: SpaceSection, items: PostEntry[]): string {
   return `<div class="section section--${escHtml(style)}" data-sakka-stagger="fade-up">${inner}</div>`
 }
 
-// ── Home collection renderers (mirrors HomeSectionsPage) ──────────────
-function postCard(p: PostEntry): string {
-  return `<a href="#" class="post-card">
-    ${p.cover ? `<img class="post-card-cover" src="/media/${escHtml(p.cover)}" alt="" loading="lazy">` : ''}
-    <div class="post-card-body">
-        <h3>${escHtml(p.title)}</h3>
-        ${p.summary ? '<p>' + escHtml(p.summary) + '</p>' : ''}
-        <div class="post-card-meta"><time>${escHtml(p.date)}</time></div>
-    </div></a>`
-}
-
-function renderPostsLayout(posts: PostEntry[], layout: string): string {
-  if (posts.length === 0) return '<p style="color:#888;padding:1rem 0;">No posts yet.</p>'
-  const first = posts[0]!
-  switch (layout) {
-    case 'list':
-      return `<div class="post-list">${posts.map(p => `
-        <a href="#" class="post-list-item">
-            <span class="post-list-date">${escHtml(p.date)}</span>
-            <div class="post-list-content"><h3>${escHtml(p.title)}</h3>
-                ${p.summary ? '<p>' + escHtml(p.summary) + '</p>' : ''}</div>
-            ${p.tags?.length ? '<span class="post-list-badge">' + escHtml(p.tags[0]) + '</span>' : ''}
-        </a>`).join('\n')}</div>`
-    case 'masonry':
-      return `<div class="masonry">${posts.map(p => p.cover
-        ? `<a href="#" class="masonry-card">
-            <img src="/media/${escHtml(p.cover)}" alt="" loading="lazy">
-            <div class="masonry-overlay"><h3>${escHtml(p.title)}</h3></div>
-        </a>`
-        : `<a href="#" class="masonry-card" style="background:var(--accent);display:flex;align-items:center;justify-content:center;padding:1.5rem;min-height:8rem;">
-            <h3 style="color:#fff;margin:0;text-align:center;font-size:1rem;">${escHtml(p.title)}</h3>
-        </a>`).join('\n')}</div>`
-    case 'magazine': {
-      const sidebar = posts.slice(1, 4)
-      const rest = posts.slice(4)
-      return `<div class="mag-hero">${postCard(first)}
-        ${sidebar.length ? `<div class="mag-sidebar-stack">${sidebar.map(p => `<a href="#" class="mag-sidebar-card">
-            ${p.cover ? `<img src="/media/${escHtml(p.cover)}" alt="" loading="lazy">` : ''}
-            <div class="post-card-body"><h3>${escHtml(p.title)}</h3></div></a>`).join('\n')}</div>` : ''}
-      </div>${rest.length ? `<div class="post-cards">${rest.map(postCard).join('\n')}</div>` : ''}`
-    }
-    case 'broadsheet': {
-      const side = posts.slice(1, 5)
-      const more = posts.slice(5)
-      return `<div class="broadsheet-lead">
-        <a href="#" class="broadsheet-lead-article">
-            ${first.cover ? `<img src="/media/${escHtml(first.cover)}" alt="" loading="lazy">` : ''}
-            <h2>${escHtml(first.title)}</h2>
-            ${first.summary ? '<p>' + escHtml(first.summary) + '</p>' : ''}</a>
-        ${side.length ? `<div><p class="broadsheet-section-label">Latest</p>
-            <ul class="broadsheet-sidebar-list">${side.map(p => `<li><a href="#"><h4>${escHtml(p.title)}</h4>
-                <span class="bs-meta">${escHtml(p.date)}</span></a></li>`).join('\n')}</ul></div>` : ''}
-      </div>${more.length ? `<p class="broadsheet-section-label">More Stories</p>
-        <div class="broadsheet-columns">${more.map(p => `<a href="#" class="broadsheet-col-article">
-            ${p.cover ? `<img src="/media/${escHtml(p.cover)}" alt="" loading="lazy">` : ''}
-            <h4>${escHtml(p.title)}</h4></a>`).join('\n')}</div>` : ''}`
-    }
-    default:
-      return `<div class="post-cards">${posts.map(postCard).join('\n')}</div>`
-  }
-}
-
-function renderRecentPosts(sec: SpaceSection): string {
-  const count = Number(sec.count) || 6
-  const layout = (sec.layout as string) || 'cards'
-  const spaceFilter = sec.space as string | undefined
-  let posts = props.posts ?? []
-  if (spaceFilter) posts = posts.filter(p => p.space === spaceFilter)
-  posts = posts.slice(0, count)
-  return `<section class="home-recent-posts">
-    <h2>Recent Posts</h2>
-    ${renderPostsLayout(posts, layout)}
-</section>`
-}
-
-function renderFeaturedPosts(sec: SpaceSection): string {
-  const layout = (sec.layout as string) || 'cards'
-  const slugs = Array.isArray(sec.slugs) ? sec.slugs as string[] : []
-  const posts = slugs
-    .map(slug => (props.posts ?? []).find(p => `${p.space}/${p.category}/${p.slug}` === slug))
-    .filter(Boolean) as PostEntry[]
-  return `<section class="home-featured-posts">
-    ${sec.title ? '<h2>' + escHtml(sec.title) + '</h2>' : ''}
-    ${renderPostsLayout(posts, layout)}
-</section>`
-}
-
-function renderSpaces(sec: SpaceSection): string {
-  const count = Number(sec.count) || 6
-  const spaces = (props.spaces ?? []).slice(0, count)
-  if (spaces.length === 0) return '<section class="home-spaces"><p style="color:#888;padding:1rem 0;">No spaces yet.</p></section>'
-  const layout = (sec.layout as string) || 'cards'
-  // Map spaces to post-like objects for layout reuse.
-  const asPosts = spaces.map(s => ({
-    title: s.name,
-    summary: s.description || null,
-    date: '',
-    slug: s.slug,
-    space: s.slug,
-    category: '',
-    tags: [s.space_type],
-    draft: false,
-    publish_at: null,
-    visibility: 'public',
-    sticky: false,
-    cover: s.cover || null,
-  })) as PostEntry[]
-  return `<section class="home-spaces">
-    ${renderPostsLayout(asPosts, layout)}
-</section>`
-}
-
-function renderText(sec: SpaceSection): string {
-  return `<section class="home-text">
-    ${sec.title ? '<h2>' + escHtml(sec.title) + '</h2>' : ''}
-    ${sec.body ? '<div>' + sec.body + '</div>' : ''}
-</section>`
-}
-
 // ── Render dispatch (shared) ─────────────────────────────────────────
 /** Render one section. `pool` is the space's shared post pool (drained here by
- *  demand); for the home it is ignored — home sources per-section from props. */
+ *  demand). Space-only: the home never reaches this function client-side —
+ *  HomeSectionsPage always supplies `homeChrome`, so `renderPreview` takes the
+ *  server render path (`renderHomePreview` → `frame.renderToken`) instead. */
 function renderSection(sec: SpaceSection, pool: PostEntry[]): string {
-  if (props.scope) {
-    // Space: drain the shared pool by this section's demand, then render.
-    const d = demand(sec)
-    if (sec.type === 'masthead') return renderMasthead()
-    if (sec.type === 'hero') {
-      // Drain the pool so subsequent sections see the correct offset,
-      // but use the server-rendered fragment rather than the drained items.
-      pool.splice(0, d === null ? pool.length : d)
-      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
-    }
-    const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
-    return renderPostsSection(sec, take)
+  if (!props.scope) return ''
+  // Space: drain the shared pool by this section's demand, then render.
+  const d = demand(sec)
+  if (sec.type === 'masthead') return renderMasthead()
+  if (sec.type === 'hero') {
+    // Drain the pool so subsequent sections see the correct offset,
+    // but use the server-rendered fragment rather than the drained items.
+    pool.splice(0, d === null ? pool.length : d)
+    return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
   }
-  // Home: source per section type from props.
-  switch (sec.type) {
-    case 'hero':
-      // Server-rendered fragment; placeholder shown until ensureHeroFragments resolves.
-      return heroFragments.value[JSON.stringify(heroProps(sec))] || '<div class="hero-stage"></div>'
-    case 'recent_posts': return renderRecentPosts(sec)
-    case 'spaces': return renderSpaces(sec)
-    case 'featured_posts': return renderFeaturedPosts(sec)
-    case 'text': return renderText(sec)
-    default: return `<div style="padding:20px;color:#999;">Unknown section: ${escHtml(sec.type)}</div>`
-  }
+  const take = d === null ? pool.splice(0, pool.length) : pool.splice(0, d)
+  return renderPostsSection(sec, take)
 }
 
 function buildPreviewHtml(): PreviewDoc {
@@ -575,8 +447,10 @@ async function renderPreview() {
     await frame.renderToken(token)
     return
   }
-  // Client path: used for the space portal and for the home when no homeChrome
-  // has been provided (e.g. in tests that only care about the client mirror).
+  // Client path: the space portal's only path (it has no server-render
+  // endpoint). The home only falls through here if homeChrome is omitted,
+  // which HomeSectionsPage never does in production; renderSection is
+  // space-only, so home sections render nothing in that (test-only) case.
   await ensureHeroFragments()
   await frame.render(buildPreviewHtml())
 }

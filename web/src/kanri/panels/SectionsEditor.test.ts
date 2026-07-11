@@ -303,20 +303,8 @@ describe('SectionsEditor preview reactivity', () => {
     await flushPromises()
   }
 
-  function mountHome(extra = {}) {
-    return mount(SectionsEditor, {
-      props: {
-        scope: null,
-        modelValue: [{ type: 'text', title: 'Hi' }],
-        sectionTypes: [{ name: 'text', label: 'Text', fields: [] }],
-        theme: 'vanilla-base', brand: 'Home', ...extra,
-      },
-      global: { stubs: { teleport: true } },
-    })
-  }
-
   it('re-renders the preview when previewHeader changes, not only when sections change', async () => {
-    const w = mountHome({ previewHeader: '<header>OLD-HEADER</header>' })
+    const w = mountEditor({ previewHeader: '<header>OLD-HEADER</header>' })
     await settle()
     const countAfterMount = bodies.length
     expect(countAfterMount).toBeGreaterThan(0)
@@ -331,7 +319,7 @@ describe('SectionsEditor preview reactivity', () => {
   })
 
   it('seeds the preview document with the admin mode so the preview follows light/dark', async () => {
-    const w = mountHome({ mode: 'dark' })
+    const w = mountEditor({ mode: 'dark' })
     await settle()
     expect(bodies.at(-1)).toMatch(/var m\s*=\s*"dark"/)
     w.unmount()
