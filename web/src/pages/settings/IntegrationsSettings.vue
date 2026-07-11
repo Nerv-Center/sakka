@@ -38,7 +38,7 @@ async function loadSettings() {
 }
 
 useSettingsSave(isDirty, saveSettings, loadSettings)
-const { loading } = usePageLoad(loadSettings)
+usePageLoad(loadSettings)
 
 async function saveSettings() {
   const payload: UpdateSettings = {

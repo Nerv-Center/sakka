@@ -73,7 +73,7 @@ const { openPicker, togglePicker, handlePickerChange } = useColorPicker()
 const pickerPosition = ref({ top: 0, left: 0 })
 const pickerKey = ref<string | null>(null)
 
-function openColorPickerAt(key: string, event: MouseEvent) {
+function _openColorPickerAt(key: string, event: MouseEvent) {
   pickerKey.value = key
   const el = event.currentTarget as HTMLElement
   const rect = el.getBoundingClientRect()

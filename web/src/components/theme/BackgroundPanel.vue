@@ -46,7 +46,6 @@ import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePag
 import { mediaFilename } from '@/utils/mediaPath'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
-import type { BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode } from '@/types/decoration'
 import { BG_POSITIONS, BLEND_MODES } from '@/types/decoration'
 
 const { t } = useI18n()
@@ -235,11 +234,6 @@ function clearGradient() {
 
 function clearEffect() {
   emit('update:bgEffect', { effect: 'none' })
-}
-
-function clearFilmFilter() {
-  emit('update:bgProp', 'bg-film', 'none')
-  emit('update:bgProp', 'bg-crush', '0')
 }
 
 // Which modes are currently "live" (have non-default state applied)?

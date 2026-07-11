@@ -129,9 +129,9 @@ export function parseSections(html: string): Sections | null {
   if (children.length < 2) return null
 
   let signature: string | null = null
-  let descParts: string[] = []
-  let exampleParts: string[] = []
-  let paramParts: string[] = []
+  const descParts: string[] = []
+  const exampleParts: string[] = []
+  const paramParts: string[] = []
   let section: 'desc' | 'examples' | 'params' = 'desc'
 
   for (let i = 0; i < children.length; i++) {

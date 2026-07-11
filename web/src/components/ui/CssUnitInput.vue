@@ -3,7 +3,7 @@
  * @deprecated Use RangeSlider directly with `references` prop instead.
  * This wrapper exists for backward compatibility with LayoutPage.
  */
-import { computed, inject, type Ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import RangeSlider from './RangeSlider.vue'
 import type { ReferencePoint } from './RangeSlider.vue'
@@ -35,8 +35,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: number]
 }>()
-
-const injectedPreviewWidth = inject<Ref<number>>('uiEditorPreviewWidth', null as any)
 
 const toPx = computed(() => {
   if (props.unit === 'rem') return (v: number) => v * props.rootFontSize

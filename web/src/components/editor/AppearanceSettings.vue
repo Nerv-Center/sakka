@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, watch, type Ref } from 'vue'
+import { ref, inject, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useAdminTheme } from '@/composables/useAdminTheme'

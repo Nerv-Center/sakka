@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   title: string
   width?: string
   maxHeight?: string

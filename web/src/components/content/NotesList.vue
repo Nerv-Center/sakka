@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
+import type { PostEntry, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'

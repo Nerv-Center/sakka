@@ -30,7 +30,7 @@ const PREAMBLE_RE = /^#(import|let|set|show)\b/
 const HEADING_RE = /^=+\s/
 
 /** Function call: starts with `#identifier(` or `#identifier[`. */
-const FUNC_CALL_RE = /^#([a-zA-Z_][\w-]*)\s*[(\[]/
+const FUNC_CALL_RE = /^#([a-zA-Z_][\w-]*)\s*[([]/
 
 /** Raw block: starts with triple backtick. */
 const RAW_BLOCK_RE = /^```/

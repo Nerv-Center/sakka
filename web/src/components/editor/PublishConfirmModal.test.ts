@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import en from '../../i18n/locales/en.json'
 import PublishConfirmModal from './PublishConfirmModal.vue'
 

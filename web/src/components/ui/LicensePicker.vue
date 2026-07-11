@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LICENSE_OPTIONS, licenseName } from '@/data/licenses'
+import { LICENSE_OPTIONS } from '@/data/licenses'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const { t } = useI18n()

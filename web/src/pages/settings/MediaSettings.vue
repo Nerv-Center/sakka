@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getSettings, updateSettings } from '@/api/client'
-import type { MediaConfigResponse, BackendConfigResponse } from '@/api/types'
+import type { MediaConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'

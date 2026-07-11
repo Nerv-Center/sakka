@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   /** Back button label (e.g. "Components", "Themes") */
   backLabel: string
   /** Route to navigate to on back click */

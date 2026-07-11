@@ -34,7 +34,7 @@ export function useTableSort<T>(
     return [...rows.value].sort((a, b) => {
       const va = (a as Record<string, unknown>)[column]
       const vb = (b as Record<string, unknown>)[column]
-      let cmp = 0
+      let cmp: number
       if (typeof va === 'string' && typeof vb === 'string') {
         cmp = va.localeCompare(vb)
       } else if (typeof va === 'number' && typeof vb === 'number') {

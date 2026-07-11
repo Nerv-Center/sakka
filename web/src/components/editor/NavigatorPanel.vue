@@ -304,7 +304,7 @@ watch(spaceSlugRef, () => {
 
 function toggleTreeNode(slug: string) {
   treeOpen[slug] = !isTreeNodeOpen(slug)
-  try { localStorage.setItem(TREE_OPEN_KEY.value, JSON.stringify(treeOpen)) } catch {}
+  try { localStorage.setItem(TREE_OPEN_KEY.value, JSON.stringify(treeOpen)) } catch { /* storage unavailable — state lives in memory only */ }
 }
 
 function isTreeNodeOpen(slug: string): boolean {

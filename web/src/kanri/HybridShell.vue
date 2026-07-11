@@ -105,7 +105,7 @@ function openLauncher() { launcherOpen.value = true; query.value = '' }
 function closeLauncher() { launcherOpen.value = false }
 
 function onKey(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); launcherOpen.value ? closeLauncher() : openLauncher() }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (launcherOpen.value) closeLauncher(); else openLauncher() }
   else if (e.key === 'Escape') closeLauncher()
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -179,7 +179,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
                   <span class="kanri-kind">{{ activeSpace.space_type }}</span>
                   <span v-if="roleChip" class="kanri-role" data-testid="kanri-role-chip">{{ roleChip }}</span>
                 </div>
-                <div class="kanri-ctx-sub">{{ activeSpace.description || ' ' }}</div>
+                <div class="kanri-ctx-sub">{{ activeSpace.description || '\u00A0' }}</div>
               </div>
             </template>
             <template v-else-if="shell.level === 'account'">

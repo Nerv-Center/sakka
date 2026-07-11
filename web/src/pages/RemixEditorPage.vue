@@ -27,8 +27,6 @@ const usageMap = ref<Record<number, RemixUsage>>({})
 const editLabel = ref('')
 const editFocal = ref('50% 50%')
 
-const selected = computed(() => remixes.value.find(r => r.id === selectedId.value))
-
 onMounted(async () => {
   try {
     remixes.value = await listRemixesForFile(filename)

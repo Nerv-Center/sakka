@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import type { BacklinkRef } from '@/api/types'
 import { highlightWikilink } from '@/utils/highlight-wikilink'
 
-const props = defineProps<{
+defineProps<{
   backlinks: BacklinkRef[]
   loading?: boolean
   error?: string | null

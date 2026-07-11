@@ -137,7 +137,8 @@ function onPreviewLoad() {
 function refreshPreview() {
   const iframe = previewRef.value
   if (!iframe) return
-  iframe.src = iframe.src
+  const src = iframe.src
+  iframe.src = src
 }
 
 // --- Preview media picker ---

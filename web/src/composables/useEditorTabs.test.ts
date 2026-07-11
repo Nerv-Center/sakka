@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
-import { useEditorTabs, type EditorTab } from './useEditorTabs'
+import { useEditorTabs } from './useEditorTabs'
 
 function mockRoute(tab?: string) {
   return ref({ query: tab ? { tab } : {} } as any)

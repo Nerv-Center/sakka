@@ -74,7 +74,6 @@ function insertExport(mod: LibModule, exportName: string) {
       }
     }
     const insertPos = lines.slice(0, insertLine).join('\n').length + (insertLine > 0 ? 1 : 0)
-    const prefix = insertLine === 0 && doc.length > 0 ? '' : ''
     const suffix = insertLine === 0 && !doc.startsWith('\n') ? '\n' : ''
     changes.push({
       from: insertPos,

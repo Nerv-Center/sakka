@@ -167,15 +167,6 @@ function allParentKeys(nodes: TreeNode[]): string[] {
 const tree = computed(() => props.tree ? buildTree(props.posts) : [])
 const expanded = ref(new Set<string>())
 
-// Initialize expanded state when tree data changes
-const treeInitialized = ref(false)
-computed(() => {
-  if (props.tree && !treeInitialized.value && tree.value.length > 0) {
-    expanded.value = new Set(allParentKeys(tree.value))
-    treeInitialized.value = true
-  }
-})
-
 function toggleExpand(post: PostEntry) {
   const key = postKey(post)
   const next = new Set(expanded.value)

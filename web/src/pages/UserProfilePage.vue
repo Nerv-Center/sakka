@@ -9,7 +9,7 @@ const router = useRouter()
 const { t }  = useI18n()
 
 const identityRef = computed(() => decodeURIComponent(route.params.identity as string))
-const { profile, loading, error, notFound, refresh } = useUserProfile(identityRef)
+const { profile, error, notFound, refresh } = useUserProfile(identityRef)
 
 onMounted(() => { refresh() })
 watch(identityRef, () => { refresh() })

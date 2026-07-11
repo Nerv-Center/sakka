@@ -9,7 +9,7 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
-const { draft, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
+const { versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
 const { t: tLocale, formatDate } = useLocale()
 const { t } = useI18n()
 
@@ -23,6 +23,8 @@ const statusLabel = computed(() => {
     case 'draft': return t('editor.publishingBlock.statusDraft')
     case 'scheduled': return t('editor.publishingBlock.statusScheduled')
     case 'published': return t('editor.publishingBlock.statusPublished')
+    // Unknown status (future variant): read as draft rather than crash.
+    default: return t('editor.publishingBlock.statusDraft')
   }
 })
 
@@ -31,6 +33,8 @@ const statusColor = computed(() => {
     case 'draft': return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' } // theme-token-allow: status-dot palette
     case 'scheduled': return { dot: 'bg-amber-400', badge: 'border-amber-300 text-amber-600 bg-amber-50' }
     case 'published': return { dot: 'bg-emerald-500', badge: 'border-emerald-400 text-emerald-600 bg-emerald-50' }
+    // Unknown status (future variant): read as draft rather than crash.
+    default: return { dot: 'bg-gray-400', badge: 'border-admin-border text-admin-muted bg-admin-surface' } // theme-token-allow: status-dot palette
   }
 })
 

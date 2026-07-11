@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { ref } from 'vue'
 import en from '../../i18n/locales/en.json'
 import SettingsTab from './SettingsTab.vue'
 import { useEditorState } from '@/composables/useEditorState'

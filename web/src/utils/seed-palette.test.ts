@@ -25,19 +25,19 @@ describe('hexToHsl', () => {
   })
 
   it('converts white', () => {
-    const [h, s, l] = hexToHsl('#ffffff')
+    const [_h, s, l] = hexToHsl('#ffffff')
     expect(s).toBe(0)
     expect(l).toBe(100)
   })
 
   it('converts black', () => {
-    const [h, s, l] = hexToHsl('#000000')
+    const [_h, s, l] = hexToHsl('#000000')
     expect(s).toBe(0)
     expect(l).toBe(0)
   })
 
   it('converts mid-gray', () => {
-    const [h, s, l] = hexToHsl('#808080')
+    const [_h, s, l] = hexToHsl('#808080')
     expect(s).toBe(0)
     expect(l).toBeCloseTo(50, 0)
   })
@@ -50,7 +50,7 @@ describe('hexToHsl', () => {
   })
 
   it('handles hex without hash', () => {
-    const [h, s, l] = hexToHsl('ff0000')
+    const [h, s, _l] = hexToHsl('ff0000')
     expect(h).toBe(0)
     expect(s).toBe(100)
   })

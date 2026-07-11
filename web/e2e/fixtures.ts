@@ -116,6 +116,9 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
 }
 
 export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
+  // Playwright parses this fixture's dependencies from the destructured first
+  // param; the empty pattern is required even with zero dependencies.
+  // eslint-disable-next-line no-empty-pattern
   perWorkerServer: [async ({}, use, workerInfo) => {
     const { server, proc, tempDir } = await startWorkerServer(workerInfo.workerIndex)
     _server = server

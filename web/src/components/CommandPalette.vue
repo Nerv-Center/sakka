@@ -138,7 +138,6 @@ function toggleScopeLock() {
 const scopeLockLabel = computed((): string => {
   if (!currentKind.value) return t('palette.scopeLock.all')
   if (scopeLocked.value) {
-    const key = currentKind.value as keyof typeof t
     return t(`palette.scopeLock.${currentKind.value}`)
   }
   return t('palette.scopeLock.all')
@@ -307,7 +306,6 @@ const groupedResults = computed((): GroupedResult[] => {
     const allNavItems = [...navItems.value, ...todaysNoteItems.value, ...newNoteItems.value]
     if (allNavItems.length) {
       results.push({ label: t('palette.groups.commands'), startIndex: idx, items: allNavItems })
-      idx += allNavItems.length
     }
 
     return results

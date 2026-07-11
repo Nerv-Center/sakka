@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { ref } from 'vue'
 
 /** Shared proxy preview logic for iframes that load the real site. */
 export function useProxyPreview() {
@@ -29,7 +29,8 @@ export function useProxyPreview() {
   function refreshPreview(afterLoad?: () => void) {
     const iframe = previewRef.value
     if (!iframe) return
-    iframe.src = iframe.src
+    const src = iframe.src
+    iframe.src = src
     iframe.addEventListener(
       'load',
       () => {

@@ -25,8 +25,6 @@ const height = ref(props.params.height === 'auto' || !props.params.height ? 0 : 
 const scaling = ref(props.params.scaling || 'smooth')
 const align = ref(props.params.align || 'left')
 
-const heightDisplay = computed(() => height.value === 0 ? 'auto' : height.value + 'pt')
-
 // Clamp popover position to stay within viewport
 const clampedTop = computed(() => Math.max(8, Math.min(props.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 420)))
 const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof window !== 'undefined' ? window.innerWidth : 600) - 300)))

@@ -115,7 +115,6 @@ function setOutlineSide(side: 'left' | 'right') { outlineSide.value = side; set(
 function setOutlinePlacement(p: 'inline' | 'floating' | 'pinned') { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
 function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
 function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
-function resetSplit() { setSplitRatio(50); setSplitLocked(false) }
 function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
 function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
 function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }

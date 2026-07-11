@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FontFamily } from '@/api/types'
 import { uploadThemeFont, deleteThemeFont, triggerBuild } from '@/api/client'
@@ -21,10 +21,6 @@ const uploading = ref(false)
 const deleting = ref('')
 const error = ref('')
 const dragOver = ref(false)
-
-const totalFiles = computed(() =>
-  props.families.reduce((sum, f) => sum + f.files.length, 0)
-)
 
 async function handleFiles(files: FileList | File[]) {
   error.value = ''

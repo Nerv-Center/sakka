@@ -3,8 +3,6 @@ import { ref } from 'vue'
 import fc from 'fast-check'
 import { useTableFilter, useTableSort } from './useDataTable'
 
-interface Row { name: string; tag: string }
-
 describe('useTableFilter', () => {
   it('returns all rows when search is empty', () => {
     const rows = ref([{ name: 'Alice', tag: 'admin' }, { name: 'Bob', tag: 'user' }])

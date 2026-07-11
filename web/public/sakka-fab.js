@@ -11,6 +11,7 @@
 //
 // Right-clicking the FAB triggers a hide-this-button shortcut that flips
 // the preference inline.
+/* global fetch, document, confirm, alert */
 (function () {
   'use strict'
 

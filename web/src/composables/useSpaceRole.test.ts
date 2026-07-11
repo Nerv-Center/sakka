@@ -83,7 +83,7 @@ describe('useSpaceRole', () => {
     mockGet.mockResolvedValue(makePublicPerm())
 
     const slug = ref<string | null>('space-a')
-    const sr = useSpaceRole(slug)
+    useSpaceRole(slug)
     await flushPromises() // initial fetch for space-a (call #1)
 
     slug.value = 'space-b'

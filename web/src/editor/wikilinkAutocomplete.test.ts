@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { makeWikilinkSource, rankNotes } from './wikilinkAutocomplete'
-import type { CompletionContext } from '@codemirror/autocomplete'
+import type { CompletionContext, Completion } from '@codemirror/autocomplete'
+import type { EditorView } from '@codemirror/view'
 import type { PostLight } from '@/api/types'
+
+// `Completion.apply` is typed `string | ((view, completion, from, to) => void)`;
+// tests below narrow the function branch and invoke it directly.
+type ApplyFn = (view: EditorView, completion: Completion, from: number, to: number) => void
 
 // ---------------------------------------------------------------------------
 // Minimal fake CompletionContext
@@ -186,7 +191,7 @@ describe('makeWikilinkSource — apply()', () => {
     const fakeView = { dispatch: dispatchMock } as any
 
     // from = 2 (after [[), to = 4 (cursor)
-    ;(completion.apply as Function)(fakeView, completion, 2, 4)
+    ;(completion.apply as ApplyFn)(fakeView, completion, 2, 4)
 
     expect(dispatchMock).toHaveBeenCalledOnce()
     const call = dispatchMock.mock.calls[0]![0]
@@ -252,7 +257,7 @@ describe('makeWikilinkSource — Create new note row', () => {
     const dispatchMock = vi.fn()
     const fakeView = { dispatch: dispatchMock } as any
 
-    await (createOpt.apply as Function)(fakeView, createOpt, 2, 9)
+    await (createOpt.apply as ApplyFn)(fakeView, createOpt, 2, 9)
 
     expect(onCreateNew).toHaveBeenCalledWith('myquery')
     expect(dispatchMock).toHaveBeenCalledOnce()
@@ -270,7 +275,7 @@ describe('makeWikilinkSource — Create new note row', () => {
     const dispatchMock = vi.fn()
     const fakeView = { dispatch: dispatchMock } as any
 
-    await (createOpt.apply as Function)(fakeView, createOpt, 2, 9)
+    await (createOpt.apply as ApplyFn)(fakeView, createOpt, 2, 9)
 
     expect(dispatchMock).not.toHaveBeenCalled()
   })

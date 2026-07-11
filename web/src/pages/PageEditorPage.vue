@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getPage, updatePage, deletePage, triggerBuild } from '@/api/client'
+import { getPage, updatePage, triggerBuild } from '@/api/client'
 import type { PageFull, UpdatePageRequest } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -12,7 +12,6 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const { t } = useI18n()
 const route = useRoute()
-const router = useRouter()
 const slug = route.params.slug as string
 
 const loading = ref(true)

@@ -7,7 +7,7 @@ export const groups: UiEditorGroup[] = [
 
 export function onConfigChange(
   key: string, value: string, config: Record<string, string>,
-  post: PostFn, inject: InjectVarFn,
+  post: PostFn, _inject: InjectVarFn,
 ) {
   if (key === 'style') {
     post({ type: 'set-figure-style', value: value === 'none' ? '' : value })
@@ -18,7 +18,7 @@ export function onConfigChange(
 }
 
 export function syncPreview(
-  config: Record<string, string>, post: PostFn, inject: InjectVarFn,
+  config: Record<string, string>, post: PostFn, _inject: InjectVarFn,
 ) {
   const style = config.style ?? 'none'
   post({ type: 'set-figure-style', value: style === 'none' ? '' : style })

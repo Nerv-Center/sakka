@@ -225,7 +225,7 @@ export function enhanceComponents(
     el.addEventListener('touchstart', (e) => { startX = e.touches[0]!.clientX }, { passive: true })
     el.addEventListener('touchend', (e) => {
       const dx = e.changedTouches[0]!.clientX - startX
-      if (Math.abs(dx) > 40) { dx < 0 ? next() : prev() }
+      if (Math.abs(dx) > 40) { if (dx < 0) next(); else prev() }
     }, { passive: true })
 
     function resetAutoplay() {

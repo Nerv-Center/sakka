@@ -36,6 +36,7 @@ describe('timer cleanup pattern (regression)', () => {
   it('RAF ID reset pattern works', () => {
     // The fix pattern: `cancelAnimationFrame(animId); animId = 0`
     let animId = 123
+    expect(animId).toBe(123)
     animId = 0
     expect(animId).toBe(0)
   })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MediaParams } from '@/editor/mediaParams'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
@@ -20,8 +20,6 @@ const width = ref(parseInt(props.params.width ?? '100', 10))
 const height = ref(props.params.height === 'auto' || !props.params.height ? 0 : parseInt(props.params.height, 10))
 const scaling = ref(props.params.scaling || 'smooth')
 const align = ref(props.params.align || 'left')
-
-const heightDisplay = computed(() => height.value === 0 ? 'auto' : height.value + 'pt')
 
 function emitUpdate() {
   const updated: MediaParams = {

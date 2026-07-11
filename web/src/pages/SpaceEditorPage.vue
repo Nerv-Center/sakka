@@ -205,11 +205,6 @@ const themeEditorUrl = computed(() => {
   return `/themes/${theme}`
 })
 
-const themeOptions = computed(() => [
-  { name: t('pages.spaceEditorPage.themeOptionSiteDefault', { theme: defaultTheme.value }), slug: '' },
-  ...themes.value.filter(th => th !== defaultTheme.value).map(th => ({ name: th, slug: th })),
-])
-
 const backendOptions = computed(() => [
   { name: t('pages.spaceEditorPage.backendOptionSiteDefault'), slug: '' },
   ...availableBackends.value.map(b => ({ name: b, slug: b })),

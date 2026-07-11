@@ -12,8 +12,8 @@ const { t } = useI18n()
 
 const {
   selectedSpace, selectedCategory, customSlug, slug,
-  slugManuallyEdited, slugEditing, isEditing, isNew,
-  allSpaces, categories, effectiveSlug, clientSlugify, title,
+  slugManuallyEdited, slugEditing, isNew,
+  allSpaces, categories, clientSlugify, title,
 } = useEditorState()
 
 const showNewCategory = ref(false)

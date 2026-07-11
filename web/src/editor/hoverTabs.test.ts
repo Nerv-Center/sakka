@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { parseSections, type Sections } from './hoverTabs'
+import { parseSections } from './hoverTabs'
 
 /**
  * Regression tests for the tabbed hover tooltip parser.

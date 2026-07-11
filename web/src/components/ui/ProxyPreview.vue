@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useProxyPreview } from '@/composables/useProxyPreview'
 
-const props = defineProps<{
+defineProps<{
   /** Extra sandbox permissions (default: allow-same-origin allow-scripts) */
   sandbox?: string
 }>()

@@ -163,7 +163,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   // ── Test 1: Anonymous can't enumerate private space (404, not leak) ──────
 
-  test('anonymous cannot enumerate private space posts', async ({ page }) => {
+  test('anonymous cannot enumerate private space posts', async () => {
     // Direct API call without any auth.
     //
     // Behavior split:
@@ -182,7 +182,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   // ── Test 2: reader-user with no per-space role cannot enumerate posts ─────
 
-  test('reader-user with no per-space role cannot enumerate private space posts', async ({ page }) => {
+  test('reader-user with no per-space role cannot enumerate private space posts', async () => {
     // reader-user has no space_permissions row for SPACE_SLUG
     const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: readerSession },
@@ -193,7 +193,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   // ── Test 3: author-user sees own posts ────────────────────────────────────
 
-  test('author-user sees own posts in list_lightweight', async ({ page }) => {
+  test('author-user sees own posts in list_lightweight', async () => {
     const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
       headers: { Cookie: authorSession },
     })
@@ -210,7 +210,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   // ── Test 4: author-user cannot see other users' posts in wrong space ──────
 
-  test('reader-user invited to space cannot see author draft', async ({ page }) => {
+  test('reader-user invited to space cannot see author draft', async () => {
     // Grant reader-user a reader role on the space.
     const grantRes = await seedSpaceRole(readerUserId, 'reader', SPACE_SLUG)
     expect(grantRes.ok).toBeTruthy()
@@ -238,7 +238,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   // ── Test 5: system admin without per-space role gets 404 ─────────────────
 
-  test('user with no per-space role gets 404 on a fresh private space', async ({ page }) => {
+  test('user with no per-space role gets 404 on a fresh private space', async () => {
     // The locked model: an authenticated user without any per-space role on
     // a private space must get 404 (not 403 — we don't leak existence).
     //
@@ -270,7 +270,7 @@ test.describe('RBAC — roles and visibility tiers', () => {
 
   test.fixme(
     'shared draft becomes visible to invited reader after post_shares insert',
-    async ({ page }) => {
+    async () => {
       // TODO: Blocked — no API endpoint for inserting post_shares rows.
       // The `post_shares` table exists and the access.rs helper checks it,
       // but there is no POST /spaces/:s/:c/:slug/shares endpoint yet.

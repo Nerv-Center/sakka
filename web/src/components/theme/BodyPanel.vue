@@ -4,8 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { classifyValue } from '@/utils/css-vars'
-import { CARD_REGISTRY, getCardsByBase, suggestCard } from 'sakka-cards'
-import type { CardStyleId, CardMeta } from 'sakka-cards'
+import { CARD_REGISTRY, suggestCard } from 'sakka-cards'
+import type { CardStyleId } from 'sakka-cards'
 import type { BgEffect } from './BackgroundPanel.vue'
 
 const { t } = useI18n()
@@ -88,13 +88,6 @@ function applyPreset(preset: Preset) {
   emit('update:cardStyle', preset.card)
   emit('update:bgEffect', { effect: preset.effect, ...EFFECT_DEFAULTS[preset.effect] ?? {} })
 }
-
-const cardGroups = computed(() => [
-  { label: 'Glass', cards: getCardsByBase('glass') },
-  { label: 'Rounded', cards: getCardsByBase('rounded') },
-  { label: 'Solid', cards: getCardsByBase('solid') },
-  { label: 'Sketch', cards: getCardsByBase('sketch') },
-])
 
 const showPicker = ref(false)
 

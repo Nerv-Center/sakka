@@ -1,4 +1,4 @@
-import { ref, type Ref, type ShallowRef } from 'vue'
+import { ref, type ShallowRef } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import { ensureSakkaImport as ensureSakkaImportUtil } from '@/editor/ensureImport'
 import { mediaFilename } from '@/utils/mediaPath'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch, type Ref } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import type { EditorView } from '@codemirror/view'
 import { useI18n } from 'vue-i18n'
 import HistoryPanel from './HistoryPanel.vue'

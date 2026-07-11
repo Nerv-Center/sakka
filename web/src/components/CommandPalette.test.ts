@@ -218,7 +218,7 @@ describe('CommandPalette', () => {
 
   it('hides CONTENT section entirely when no indexable spaces exist', async () => {
     const unknownSpace = makeSpace('custom', 'Custom', 'gallery')
-    const wrapper = mountPalette([unknownSpace])
+    mountPalette([unknownSpace])
     await flushPromises()
 
     expect(mockListPostsLight).not.toHaveBeenCalled()

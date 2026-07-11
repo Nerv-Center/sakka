@@ -3,13 +3,13 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type {
   DecorationLayer, WallpaperLayer, FloatingLayer, GrainLayer, FilmPreset,
-  BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode, LayerVisibility,
+  BlendMode,
 } from '@/types/decoration'
 
 const { t } = useI18n()
 import {
   createWallpaperLayer, createFloatingLayer, createGrainLayer,
-  BG_POSITIONS, BLEND_MODES, FILM_PRESETS,
+  BG_POSITIONS, BLEND_MODES,
 } from '@/types/decoration'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
@@ -25,9 +25,6 @@ const emit = defineEmits<{
 
 // --- Layer selection ---
 const selectedId = ref<string | null>(null)
-const selectedLayer = computed(() =>
-  props.layers.find(l => l.id === selectedId.value) ?? null,
-)
 
 function selectLayer(id: string) {
   selectedId.value = selectedId.value === id ? null : id

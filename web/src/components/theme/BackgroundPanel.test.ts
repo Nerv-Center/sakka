@@ -240,10 +240,10 @@ describe('Panel switching does not override preview tab', () => {
    */
   it('switching panels preserves the active preview tab', () => {
     // Simulate: user sets preview to 'login', then switches panel group
-    let activeTab = 'login'
+    const activeTab = 'login'
     const groups = ['colors', 'typography', 'background', 'body', 'header', 'footer', 'decoration']
 
-    for (const group of groups) {
+    for (const _group of groups) {
       // The handler should NOT modify activeTab for any group
       // (previously background forced activeTab = 'home')
       const tabBefore = activeTab
