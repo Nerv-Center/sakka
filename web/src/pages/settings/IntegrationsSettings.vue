@@ -64,7 +64,7 @@ async function saveSettings() {
         <input
           v-model="abuseipdbKey"
           type="password"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="input-base mt-1"
           :placeholder="t('settings.integrationsSettings.abuseipdb.apiKeyPlaceholder')"
           autocomplete="off"
         >
@@ -85,7 +85,7 @@ async function saveSettings() {
           <input
             v-model="crowdsecUrl"
             type="text"
-            class="mt-1 w-full px-3 py-1.5 text-sm border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+            class="input-base mt-1"
             :placeholder="t('settings.integrationsSettings.crowdsec.apiUrlPlaceholder')"
             autocomplete="off"
           >
@@ -94,7 +94,7 @@ async function saveSettings() {
           <input
             v-model="crowdsecKey"
             type="password"
-            class="mt-1 w-full px-3 py-1.5 text-sm border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+            class="input-base mt-1"
             :placeholder="t('settings.integrationsSettings.crowdsec.bouncerKeyPlaceholder')"
             autocomplete="off"
           >
@@ -112,7 +112,7 @@ async function saveSettings() {
         <input
           v-model="geoipPath"
           type="text"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="input-base mt-1"
           :placeholder="t('settings.integrationsSettings.geoip.mmdbPathPlaceholder')"
           autocomplete="off"
         >
@@ -133,7 +133,7 @@ async function saveSettings() {
         <input
           v-model="getipintelEmail"
           type="email"
-          class="mt-1 w-full px-3 py-1.5 text-sm border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="input-base mt-1"
           :placeholder="t('settings.integrationsSettings.getipintel.emailPlaceholder')"
           autocomplete="off"
         >

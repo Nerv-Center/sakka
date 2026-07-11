@@ -371,7 +371,7 @@ function formatDate(ts: number): string {
           type="password"
           autocomplete="new-password"
           required
-          class="w-full text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="input-base"
         >
       </FormField>
 
@@ -381,7 +381,7 @@ function formatDate(ts: number): string {
           type="password"
           autocomplete="new-password"
           required
-          class="w-full text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+          class="input-base"
         >
       </FormField>
     </form>

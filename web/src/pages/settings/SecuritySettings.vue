@@ -416,7 +416,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
             v-model="newUserId"
             type="text"
             :placeholder="t('settings.securitySettings.userOverrides.placeholder')"
-            class="flex-1 text-sm px-3 py-1.5 border border-admin-border rounded-md focus:ring-1 focus:ring-admin-accent focus:border-admin-accent outline-none"
+            class="input-base flex-1"
             @keydown="_handleAddUserKeydown"
           >
           <button class="btn-primary text-xs" @click="addUserOverride">{{ t('settings.securitySettings.userOverrides.add') }}</button>
