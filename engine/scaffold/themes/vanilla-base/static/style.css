@@ -492,6 +492,8 @@ main {
     /* hard ceiling: no style (e.g. goo's full-bleed cover) may exceed the row;
        8rem leaves room for title + one-line desc + the meta footer. */
     max-height: 8rem; overflow: hidden;
+    /* goo is a 3:4 poster — a row must not be */
+    aspect-ratio: auto !important;
 }
 .space-grid[data-layout="masonry"] .space-card { overflow: hidden; max-height: 18rem; }
 .space-grid[data-layout="list"] .space-card .card-body {
@@ -501,11 +503,21 @@ main {
 /* pin the media into the thumbnail — styles that position it absolute (glass,
    goo) would otherwise escape to full page height once card-body is no longer
    their positioned ancestor. */
-.space-grid[data-layout="list"] .space-card .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.space-grid[data-layout="list"] .space-card .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover;
+}
+/* Text fields live in column 2, flattened out of ANY poster/overlay style:
+   absolutely-positioned fields return to flow, overlay text recolors onto the
+   card surface, decorative shadows drop. Makes goo + glass read like the rest. */
 .space-grid[data-layout="list"] .space-card .card-eyebrow,
 .space-grid[data-layout="list"] .space-card .card-title,
 .space-grid[data-layout="list"] .space-card .card-desc,
-.space-grid[data-layout="list"] .space-card .card-footer { grid-column: 2; padding: 0; margin: 0; }
+.space-grid[data-layout="list"] .space-card .card-footer {
+    grid-column: 2; padding: 0; margin: 0;
+    position: static !important; inset: auto !important;
+    color: var(--fg); background: none; text-shadow: none;
+}
 .space-grid[data-layout="list"] .space-card .card-desc {
     display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
 }
@@ -520,18 +532,6 @@ main {
 /* cover-less thumbnail (no media, nameplate now hidden) → a subtle placeholder */
 .space-grid[data-layout="list"] .space-card .card-body[data-face="none"] { background: var(--border); }
 
-/* Aggressively flatten ANY poster/overlay style into a plain row: drop the card
-   aspect-ratio (goo is a 3:4 poster), pull absolutely-positioned title/desc/
-   footer into the column-2 flow, recolor overlay text onto the card surface, and
-   hide decorative gradient overlays. Makes goo + glass read like the others. */
-.space-grid[data-layout="list"] .space-card { aspect-ratio: auto !important; }
-.space-grid[data-layout="list"] .space-card .card-title,
-.space-grid[data-layout="list"] .space-card .card-eyebrow,
-.space-grid[data-layout="list"] .space-card .card-desc,
-.space-grid[data-layout="list"] .space-card .card-footer {
-    position: static !important; inset: auto !important; grid-column: 2;
-    color: var(--fg); background: none; text-shadow: none;
-}
 .space-grid[data-layout="list"] .space-card .card-title { font-weight: 700; font-size: 1rem; }
 /* slot effects flatten too: the goo pill (.card-fx-goo, white boxes + SVG
    filter) reads as a glaring blob inside a normalized row - plain text here */
@@ -759,7 +759,7 @@ main {
 }
 .space-card--dominant[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--dominant[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--dominant:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+.space-card--dominant:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 /* Cover-less (og) variant: the whole og:card image (1200x630) + a meta-only
    footer; the kicker / name / blurb are suppressed (the image carries them). */
 .space-card--dominant .card-body[data-face="og"] {
@@ -875,7 +875,7 @@ main {
 }
 .space-card--minimal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--minimal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--minimal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+.space-card--minimal:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 /* <<< sakka-card:minimal */
 
 /* Animation face container — the universal card partial emits
@@ -977,7 +977,7 @@ main {
 /* Count noun by space type. */
 .space-card--glass[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--glass[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--glass:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+.space-card--glass:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 /* <<< sakka-card:glass */
 
 /* >>> sakka-card:goo */
@@ -994,7 +994,10 @@ main {
     color: #fff;
 }
 .space-card--goo .card-body { position: absolute; inset: 0; z-index: 0; }
-.space-card--goo .card-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.space-card--goo .card-media {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: block;
+}
 .space-card--goo .card-body[data-face="og"] .card-media,
 .space-card--goo .card-body[data-face="none"] .card-media { display: none; }
 .space-card--goo .card-body[data-face="og"],
@@ -1055,7 +1058,7 @@ main {
 }
 .space-card--goo[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--goo[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--goo:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
+.space-card--goo:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " posts"; }
 /* <<< sakka-card:goo */
 
 /* ── The goo effect (CardEffect::Goo) ─────────────────────────────────────
@@ -1069,7 +1072,7 @@ main {
     padding: 0.1em 0.4em;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
-    filter: url(#sakka-goo);
+    filter: url("#sakka-goo");
 }
 
 /* >>> sakka-card:chapter */
@@ -1205,6 +1208,8 @@ main {
 }
 /* Density structure variant: the editor flips body[data-density]; the block
    rhythm below scales by --density-scale. comfy is the unset default. */
+/* stylelint-disable-next-line no-duplicate-selectors -- the density default
+   lives beside its data-density variants, not in the base body block */
 body { --density-scale: 1; }
 body[data-density="compact"]  { --density-scale: 0.85; }
 body[data-density="spacious"] { --density-scale: 1.2; }
@@ -1572,7 +1577,7 @@ pre:hover .code-copy { opacity: 100%; }
     background: color-mix(in srgb, var(--border) 50%, var(--card-bg));
     transition: opacity var(--transition-fast);
 }
-.section--editorial .section-item:hover .item-media { opacity: 0.88; }
+.section--editorial .section-item:hover .item-media { opacity: 88%; }
 .section--editorial .item-eyebrow {
     display: block;
     font-size: 0.62rem;
@@ -1774,7 +1779,7 @@ pre:hover .code-copy { opacity: 100%; }
     z-index: 2;
     padding: 0 0.85rem;
     font-size: 0.7rem;
-    opacity: 0.8;
+    opacity: 80%;
 }
 .section--masonry .item-meta:last-child { padding-bottom: 0.85rem; }
 .section--masonry .item-meta[data-source="read_time"]::after { content: " min"; }
@@ -3544,7 +3549,7 @@ table.sortable th:hover { background: var(--border); }
    `<span class="card-<region>" data-source="<source>">value</span>` plus
    optional .card-corner / .card-divider decoration. NO theme markup runs — every
    layout role, glyph, ornament and count-noun below is CSS keyed off
-   .space-card--<style>, the slot's [data-source], and the space's [data-type].
+   .space-card--\3c style>, the slot's [data-source], and the space's [data-type].
 
    Each card lays its flat spans out with grid/flex so the body regions stack
    and the footer pair shares one row; the look is byte-for-byte the same as
@@ -3575,7 +3580,7 @@ table.sortable th:hover { background: var(--border); }
 .space-card--terminal .card-chrome {
     grid-column: 1 / -1;
     padding: 8px 12px 8px 40px; border-bottom: 1px solid #1f3a25;
-    font-size: 10px; opacity: .5;
+    font-size: 10px; opacity: 50%;
     background-image:
         radial-gradient(circle at 13px 50%, #3a3a3a 4.5px, transparent 5px),
         radial-gradient(circle at 28px 50%, #3a3a3a 4.5px, transparent 5px),
@@ -3587,18 +3592,18 @@ table.sortable th:hover { background: var(--border); }
 .space-card--terminal .card-eyebrow,
 .space-card--terminal .card-title,
 .space-card--terminal .card-desc { grid-column: 1 / -1; padding-inline: 16px; }
-.space-card--terminal .card-eyebrow { padding-top: 16px; font-size: 11px; opacity: .55; }
+.space-card--terminal .card-eyebrow { padding-top: 16px; font-size: 11px; opacity: 55%; }
 .space-card--terminal .card-eyebrow[data-source="slug"]::before { content: "$ cat "; }
 .space-card--terminal .card-eyebrow[data-source="slug"]::after { content: "/README"; }
 .space-card--terminal .card-title {
     font-size: 18px; font-weight: 600; margin: 6px 0 8px; color: #cfe5d3;
 }
 .space-card--terminal .card-title::before { content: "# "; color: #7fdc8a; }
-.space-card--terminal .card-desc { font-size: 13px; opacity: .75; line-height: 1.5; margin: 0 0 14px; }
+.space-card--terminal .card-desc { font-size: 13px; opacity: 75%; line-height: 1.5; margin: 0 0 14px; }
 .space-card--terminal .card-desc::before { content: "> "; color: #5a8c64; }
 /* Footer pair: slug (left) and count (right) on the final grid row. */
 .space-card--terminal .card-footer {
-    font-size: 11px; opacity: .55; padding-bottom: 16px; align-self: end;
+    font-size: 11px; opacity: 55%; padding-bottom: 16px; align-self: end;
 }
 .space-card--terminal .card-footer[data-source="slug"] { padding-left: 16px; }
 .space-card--terminal .card-footer[data-source="post_count"] {
@@ -3607,7 +3612,7 @@ table.sortable th:hover { background: var(--border); }
 .space-card--terminal .card-footer[data-source="post_count"]::before { content: "● "; }
 .space-card--terminal[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " pages"; }
 .space-card--terminal[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--terminal:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " entries"; }
+.space-card--terminal:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " entries"; }
 
 /* Editorial — warm paper, Playfair / EB Garamond, oxblood accent. Grid so the
    kicker/title/blurb stack full-width and the footer pair (count left, latest
@@ -3616,7 +3621,7 @@ table.sortable th:hover { background: var(--border); }
     display: grid; grid-template-columns: 1fr auto; align-content: start;
     background: #f3ecdd; color: #2a241c; border-radius: 1px; padding: 22px;
     font-family: "EB Garamond", Georgia, serif;
-    box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 12px 28px -18px rgba(0,0,0,.25);
+    box-shadow: 0 1px 0 rgb(0 0 0 / 4%), 0 12px 28px -18px rgb(0 0 0 / 25%);
 }
 .space-card--editorial .card-eyebrow,
 .space-card--editorial .card-title,
@@ -3627,12 +3632,15 @@ table.sortable th:hover { background: var(--border); }
     font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: .18em;
     text-transform: uppercase; color: #8a2a1d; margin-bottom: 10px;
 }
-.space-card--editorial .card-eyebrow::before { content: ""; width: 18px; height: 1px; background: #8a2a1d; flex: none; }
+.space-card--editorial .card-eyebrow::before {
+    content: ""; width: 18px; height: 1px; background: #8a2a1d;
+    flex: none;
+}
 .space-card--editorial .card-title {
     font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700;
     font-size: 28px; line-height: 1.05; margin: 0 0 8px; letter-spacing: -0.01em;
 }
-.space-card--editorial .card-desc { font-size: 14px; line-height: 1.5; opacity: .8; margin: 0 0 14px; }
+.space-card--editorial .card-desc { font-size: 14px; line-height: 1.5; opacity: 80%; margin: 0 0 14px; }
 .space-card--editorial .card-desc::first-letter {
     float: left; font-family: "Playfair Display", Georgia, serif; font-weight: 800;
     font-size: 42px; line-height: .85; padding: 4px 6px 0 0; color: #8a2a1d;
@@ -3640,9 +3648,9 @@ table.sortable th:hover { background: var(--border); }
 /* Footer pair on one ruled row; both cells carry the hairline so it reads as a
    single rule across the full width (adjacent grid columns, no gap). */
 .space-card--editorial .card-footer {
-    align-self: baseline; border-top: 1px solid rgba(26,22,18,.2); padding-top: 10px;
+    align-self: baseline; border-top: 1px solid rgb(26 22 18 / 20%); padding-top: 10px;
     font-family: ui-monospace, monospace; font-size: 9.5px; letter-spacing: .12em;
-    text-transform: uppercase; opacity: .6; min-width: 0;
+    text-transform: uppercase; opacity: 60%; min-width: 0;
 }
 /* latest_title sits in the right (auto) grid column — already right-aligned;
    it keeps `justify-self: stretch` (the default) so its top border butts flush
@@ -3653,7 +3661,7 @@ table.sortable th:hover { background: var(--border); }
 }
 .space-card--editorial[data-type="wiki"]  .card-footer[data-source="post_count"]::after { content: " entries"; }
 .space-card--editorial[data-type="notes"] .card-footer[data-source="post_count"]::after { content: " notes"; }
-.space-card--editorial:not([data-type="wiki"]):not([data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " essays"; }
+.space-card--editorial:not([data-type="wiki"], [data-type="notes"]) .card-footer[data-source="post_count"]::after { content: " essays"; }
 
 /* Codex — dark parchment, Cinzel / Crimson Pro, gold accent. Centred flex
    column so CSS `order` slots the floweret divider between the blurb and the
@@ -3663,10 +3671,10 @@ table.sortable th:hover { background: var(--border); }
     background: #241810; color: #f0e2bf; border-radius: 2px; padding: 22px;
     font-family: "Crimson Pro", "EB Garamond", serif;
     background-image:
-        radial-gradient(ellipse at 30% 20%, rgba(212,166,74,.07), transparent 60%),
-        radial-gradient(ellipse at 80% 90%, rgba(212,166,74,.05), transparent 60%);
+        radial-gradient(ellipse at 30% 20%, rgb(212 166 74 / 7%), transparent 60%),
+        radial-gradient(ellipse at 80% 90%, rgb(212 166 74 / 5%), transparent 60%);
 }
-.space-card--codex .card-corner { position: absolute; width: 14px; height: 14px; opacity: .6; }
+.space-card--codex .card-corner { position: absolute; width: 14px; height: 14px; opacity: 60%; }
 .space-card--codex .card-corner--tl { top: 8px; left: 8px; border-top: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
 .space-card--codex .card-corner--tr { top: 8px; right: 8px; border-top: 1px solid #d4a64a; border-right: 1px solid #d4a64a; }
 .space-card--codex .card-corner--bl { bottom: 8px; left: 8px; border-bottom: 1px solid #d4a64a; border-left: 1px solid #d4a64a; }
@@ -3674,13 +3682,16 @@ table.sortable th:hover { background: var(--border); }
 /* Source DOM order is title, desc, meta, divider; `order` re-sequences to
    title → desc → divider → meta to match the former codex card. */
 .space-card--codex .card-title { order: 1;
-    font-family: "Cinzel", "Trajan Pro", serif; font-weight: 700; font-size: 20px;
+    font-family: Cinzel, "Trajan Pro", serif; font-weight: 700; font-size: 20px;
     text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 10px;
-    text-shadow: 0 1px 0 rgba(0,0,0,.6);
-    border-top: 1px solid rgba(122,92,31,.55); border-bottom: 1px solid rgba(122,92,31,.55);
+    text-shadow: 0 1px 0 rgb(0 0 0 / 60%);
+    border-top: 1px solid rgb(122 92 31 / 55%); border-bottom: 1px solid rgb(122 92 31 / 55%);
     padding: 10px 0;
 }
-.space-card--codex .card-desc { order: 2; font-style: italic; font-size: 13px; line-height: 1.55; opacity: .8; margin: 0 0 12px; }
+.space-card--codex .card-desc {
+    order: 2; font-style: italic; font-size: 13px; line-height: 1.55;
+    opacity: 80%; margin: 0 0 12px;
+}
 /* Floweret divider: the ❦ glyph centred over a gilt hairline that fades out to
    either side. The rule is a wide gradient background on the (empty) span; the
    ::before glyph carries a parchment text-shadow so the line reads as passing
@@ -3696,12 +3707,12 @@ table.sortable th:hover { background: var(--border); }
     text-shadow: 0 0 0.5em #241810, 0 0 0.25em #241810;
 }
 .space-card--codex .card-meta { order: 4;
-    font-family: "Cinzel", serif; font-size: 10px; letter-spacing: .18em;
-    text-transform: uppercase; opacity: .7;
+    font-family: Cinzel, serif; font-size: 10px; letter-spacing: .18em;
+    text-transform: uppercase; opacity: 70%;
 }
 .space-card--codex[data-type="wiki"]  .card-meta[data-source="post_count"]::after { content: " entries"; }
 .space-card--codex[data-type="notes"] .card-meta[data-source="post_count"]::after { content: " notes"; }
-.space-card--codex:not([data-type="wiki"]):not([data-type="notes"]) .card-meta[data-source="post_count"]::after { content: " chronicles"; }
+.space-card--codex:not([data-type="wiki"], [data-type="notes"]) .card-meta[data-source="post_count"]::after { content: " chronicles"; }
 
 /* ── Identity card responsiveness ───────────────────────────────────────────
    Cards live in an auto-fill grid, so a single cell can be roughly square,
@@ -3786,7 +3797,10 @@ table.sortable th:hover { background: var(--border); }
 
 /* >>> sakka-hero-deco:rune */
 /* HERO STAGE */
-.hero-stage { max-width: 1180px; margin: 26px auto 0; padding: 0 24px; position: relative; --hero-panel: #15151d; }
+.hero-stage {
+    max-width: 1180px; margin: 26px auto 0; padding: 0 24px;
+    position: relative; --hero-panel: #15151d;
+}
 
 /* DECORATOR: rune — geometric SVG shapes + optional mascot cutout */
 .hero-deco { position: relative; }
@@ -3797,11 +3811,20 @@ table.sortable th:hover { background: var(--border); }
 .hero-deco--rune .deco-shape {
     position: absolute; color: var(--border); z-index: 0; pointer-events: none;
 }
-.ds1 { top: -14px; left: 18px; width: 54px; height: 54px; transform: rotate(8deg); }
+.ds1 {
+    top: -14px; left: 18px; width: 54px; height: 54px;
+    transform: rotate(8deg);
+}
 .ds2 { top: 6px; left: 120px; width: 34px; height: 34px; }
-.ds3 { top: -22px; right: 240px; width: 40px; height: 40px; transform: rotate(-6deg); }
+.ds3 {
+    top: -22px; right: 240px; width: 40px; height: 40px;
+    transform: rotate(-6deg);
+}
 .ds4 { bottom: 60px; left: -14px; width: 46px; height: 46px; }
-.ds5 { bottom: -16px; left: 150px; width: 38px; height: 38px; transform: rotate(12deg); }
+.ds5 {
+    bottom: -16px; left: 150px; width: 38px; height: 38px;
+    transform: rotate(12deg);
+}
 .ds6 { bottom: -12px; right: 150px; width: 50px; height: 50px; }
 .ds7 { top: 46%; left: -18px; width: 30px; height: 30px; }
 
@@ -3836,14 +3859,14 @@ table.sortable th:hover { background: var(--border); }
     display: inline-flex; align-items: center; gap: 9px; background: var(--surface);
     border: 1px solid var(--border); border-radius: 999px; padding: 9px 18px;
     font-size: 12.5px; font-weight: 700; color: var(--fg); text-decoration: none;
-    box-shadow: 0 12px 30px -14px rgba(20, 20, 50, .4);
+    box-shadow: 0 12px 30px -14px rgb(20 20 50 / 40%);
 }
 .hero-scroll-cue svg { width: 14px; height: 14px; color: var(--accent); }
 
 /* mascot (hero_image) — SIZE, LAYER, ANCHOR knobs */
 .hero-deco-image {
     position: absolute; aspect-ratio: 200/460; pointer-events: none;
-    opacity: .96; filter: drop-shadow(0 24px 34px rgba(0, 0, 0, .28));
+    opacity: 96%; filter: drop-shadow(0 24px 34px rgb(0 0 0 / 28%));
     transition: height .25s ease;
 }
 .hero-deco-image .mascot-photo {
@@ -3880,7 +3903,10 @@ table.sortable th:hover { background: var(--border); }
 
 /* img inside .item-media (real partial uses <img>, not placeholder divs) */
 .hero .item-media { position: relative; overflow: hidden; }
-.hero .item-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero .item-media img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover;
+}
 
 /* lead (item[0]) — featured article */
 .focus-lead { position: relative; }
@@ -3895,14 +3921,17 @@ table.sortable th:hover { background: var(--border); }
     font-family: var(--font-display); font-weight: 800; font-size: 30px;
     line-height: 1.1; margin: 18px 0 8px;
 }
-.focus-lead .item-summary { font-size: 14px; line-height: 1.55; color: var(--muted); margin: 0 0 12px; max-width: 46ch; }
+.focus-lead .item-summary {
+    font-size: 14px; line-height: 1.55; color: var(--muted);
+    margin: 0 0 12px; max-width: 46ch;
+}
 .focus-lead .item-meta { font-size: 13px; color: var(--muted); }
 
 /* sidebar — National Parks marquee index */
 .focus-side { position: relative; transition: background .2s, box-shadow .2s; }
 .focus-side.solid {
     background: var(--surface); border-radius: 14px; padding: 14px 16px;
-    box-shadow: 0 1px 0 #ececf3, 0 22px 50px -40px rgba(20, 20, 40, .3);
+    box-shadow: 0 1px 0 #ececf3, 0 22px 50px -40px rgb(20 20 40 / 30%);
 }
 .side-head {
     font: 700 11px/1 var(--font-family); letter-spacing: .12em; text-transform: uppercase;
@@ -3940,7 +3969,7 @@ table.sortable th:hover { background: var(--border); }
 }
 .np-tick .tk {
     color: #fff; font-family: var(--font-display); font-weight: 700;
-    font-size: 18px; letter-spacing: .02em; opacity: .92;
+    font-size: 18px; letter-spacing: .02em; opacity: 92%;
 }
 .np-tick .tk b { color: var(--accent); margin: 0 4px; }
 @keyframes np-scroll {
@@ -3957,7 +3986,7 @@ table.sortable th:hover { background: var(--border); }
 }
 .side-explore svg { width: 13px; height: 13px; }
 
-@media (max-width: 880px) {
+@media (width <= 880px) {
     .hero--focus { grid-template-columns: 1fr; }
 }
 /* <<< sakka-hero:focus */
@@ -3974,25 +4003,25 @@ table.sortable th:hover { background: var(--border); }
 }
 .hero--carousel .carousel-slide .item-media { position: relative; overflow: hidden; }
 .hero--carousel .carousel-slide .slide-panel { position: relative; background: var(--hero-panel); overflow: hidden; }
-.hero--carousel .slide-panel .pshape { position: absolute; color: rgba(255, 255, 255, .9); width: 26px; height: 26px; }
+.hero--carousel .slide-panel .pshape { position: absolute; color: rgb(255 255 255 / 90%); width: 26px; height: 26px; }
 .hero--carousel .ps1 { top: 24px; left: 30px; }
-.hero--carousel .ps2 { top: 60px; right: 38px; opacity: .85; }
-.hero--carousel .ps3 { bottom: 54px; left: 52px; opacity: .7; }
-.hero--carousel .ps4 { bottom: 28px; right: 58px; opacity: .8; }
+.hero--carousel .ps2 { top: 60px; right: 38px; opacity: 85%; }
+.hero--carousel .ps3 { bottom: 54px; left: 52px; opacity: 70%; }
+.hero--carousel .ps4 { bottom: 28px; right: 58px; opacity: 80%; }
 .hero--carousel .play-btn {
     position: absolute; top: 50%; left: 38%; transform: translate(-50%, -50%);
     width: 66px; height: 66px; border-radius: 50%; border: none; cursor: pointer;
-    background: rgba(255, 255, 255, .95); display: grid; place-items: center;
-    z-index: 3; box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .6);
+    background: rgb(255 255 255 / 95%); display: grid; place-items: center;
+    z-index: 3; box-shadow: 0 14px 34px -10px rgb(0 0 0 / 60%);
 }
 .hero--carousel .play-btn svg { width: 24px; height: 24px; color: var(--hero-panel); margin-left: 3px; }
 /* The caption is a deliberate light-glass card; its text is paired dark so it
    stays legible regardless of the theme's --fg. */
 .hero--carousel .slide-caption {
     position: absolute; left: 34%; right: 7%; bottom: 22px; z-index: 3;
-    background: rgba(255, 255, 255, .92); backdrop-filter: blur(4px);
+    background: rgb(255 255 255 / 92%); backdrop-filter: blur(4px);
     border-radius: 12px; padding: 14px 16px;
-    box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .5);
+    box-shadow: 0 18px 40px -22px rgb(0 0 0 / 50%);
 }
 .hero--carousel .slide-caption .item-kicker {
     position: static; color: var(--accent); background: none;
@@ -4013,8 +4042,8 @@ table.sortable th:hover { background: var(--border); }
 .hero--carousel .carousel-next {
     position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
     width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
-    background: rgba(255, 255, 255, .9); color: var(--hero-panel); display: grid;
-    place-items: center; box-shadow: 0 8px 24px -8px rgba(0, 0, 0, .4);
+    background: rgb(255 255 255 / 90%); color: var(--hero-panel); display: grid;
+    place-items: center; box-shadow: 0 8px 24px -8px rgb(0 0 0 / 40%);
 }
 .hero--carousel .carousel-prev { left: 8px; }
 .hero--carousel .carousel-next { right: 8px; }
@@ -4031,12 +4060,12 @@ table.sortable th:hover { background: var(--border); }
 /* components.js toggles `carousel-dot-active` (not `is-active`). */
 .hero--carousel .carousel-dot-active { background: var(--accent); width: 22px; border-radius: 999px; }
 
-@media (max-width: 880px) {
+@media (width <= 880px) {
     .hero--carousel .carousel-slide { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
     .hero--carousel .carousel-slide .item-media { height: 200px; }
     .hero--carousel .carousel-slide .slide-panel { height: 110px; }
     .hero--carousel .slide-caption { position: static; margin: 12px; }
-    .hero-deco-image { opacity: .4; height: 50%; }
+    .hero-deco-image { opacity: 40%; height: 50%; }
 }
 /* <<< sakka-hero:carousel */
 

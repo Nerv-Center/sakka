@@ -7,9 +7,20 @@ export default {
       ignoreAtRules: ['layer', 'apply', 'mixin'],
     }],
 
-    // Vendor prefixes — allow the ones still needed in 2026
+    // Vendor prefixes — allow the ones still needed in 2026. Listed in BOTH
+    // unprefixed and prefixed forms: the fixer has stripped entries listed
+    // only unprefixed (it deleted -webkit-backdrop-filter/-webkit-box-
+    // decoration-break while honoring line-clamp), and a stripped prefix is
+    // a silent Safari regression.
     'property-no-vendor-prefix': [true, {
-      ignoreProperties: ['line-clamp', 'box-orient', 'backdrop-filter', 'user-select', 'details-marker'],
+      ignoreProperties: [
+        'line-clamp', '-webkit-line-clamp',
+        'box-orient', '-webkit-box-orient',
+        'backdrop-filter', '-webkit-backdrop-filter',
+        'box-decoration-break', '-webkit-box-decoration-break',
+        'user-select', '-webkit-user-select',
+        'details-marker', '-webkit-details-marker',
+      ],
     }],
     'value-no-vendor-prefix': [true, {
       ignoreValues: ['box'],
