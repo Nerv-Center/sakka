@@ -277,8 +277,13 @@ pub const MAX_SECTIONS: usize = 20;
 /// must be in-range integers when present: `limit` 1..=100 (post allocation),
 /// `sidebar_count` 0..=10 (hero/lead allocation). Hero string-enum props
 /// (`source`, `mascot_size`, `mascot_layer`, `mascot_anchor`, `sidebar_bg`) must
-/// be in their allowed set when present. Unknown prop keys pass — templates
-/// ignore them, and rejecting them would break forward compat.
+/// be in their allowed set when present. `background_color`/`background_image`
+/// are validated as a CSS-injection guard: `space_index.html` interpolates both
+/// raw into an inline `style="..."` attribute on the public space landing page,
+/// and Tera's HTML autoescape does not cover the characters that matter for a
+/// style-attribute breakout (`; : ( )`). Unknown prop keys otherwise pass —
+/// templates ignore them, and rejecting them would break forward compat; only
+/// props that reach a style/attribute sink are an exception to that rule.
 pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
     if sections.len() > MAX_SECTIONS {
         return Err(format!("Maximum {MAX_SECTIONS} sections allowed"));
@@ -325,6 +330,39 @@ pub fn validate_sections(sections: &[Section]) -> Result<(), String> {
         str_enum("mascot_layer", &["behind", "front"])?;
         str_enum("mascot_anchor", &["bottom-right", "bottom-left", "right", "bottom-center"])?;
         str_enum("sidebar_bg", &["transparent", "solid"])?;
+
+        // Style-bound props: `space_index.html` interpolates both of these raw
+        // into an inline `style="..."` attribute (background-color directly,
+        // background-image inside a `url('/media/{{ bg }}')`). Tera's HTML
+        // autoescape covers `< > & " '` but not `; : ( )`, so an unconstrained
+        // value here is a stored-CSS-injection vector on the PUBLIC space
+        // landing page (defacement/clickjacking). Only props that reach that
+        // sink are validated — unknown non-style keys still pass untouched.
+        if let Some(color) = sec.props.get("background_color").and_then(|v| v.as_str()) {
+            // Hex (#rgb/#rgba/#rrggbb/#rrggbbaa) or a bare CSS color name.
+            // TODO: dedupe with home_sections' bg_color validator
+            // (engine/src/api/home_sections.rs::validate_sections) — identical
+            // acceptance rule, duplicated because that module lives in the
+            // `sakka` binary crate (downstream of sakka-content) and this crate
+            // has no dependency path back to it.
+            let ok = color.is_empty()
+                || (color.starts_with('#')
+                    && (4..=9).contains(&color.len())
+                    && color[1..].chars().all(|c| c.is_ascii_hexdigit()))
+                || color.chars().all(|c| c.is_ascii_alphabetic());
+            if !ok {
+                return Err(format!(
+                    "Section {i}: 'background_color' must be a hex color or a CSS color name"
+                ));
+            }
+        }
+        if let Some(image) = sec.props.get("background_image").and_then(|v| v.as_str())
+            && image.contains([';', ':', '\'', '"', '(', ')'])
+        {
+            return Err(format!(
+                "Section {i}: 'background_image' must not contain ';', ':', quotes, or parentheses"
+            ));
+        }
     }
     Ok(())
 }
@@ -431,6 +469,70 @@ mod tests {
         props.insert("columns".to_string(), toml::Value::Integer(3));
         props.insert("future_knob".to_string(), toml::Value::String("x".into()));
         let s = vec![Section { section_type: "post_masonry".into(), props }];
+        assert!(validate_sections(&s).is_ok());
+    }
+
+    // ── validate_sections: style-bound prop CSS-injection guard ──
+    //
+    // space_index.html interpolates `background_color`/`background_image` raw
+    // into an inline `style="..."` attribute. A space-admin (lower trust than
+    // site-admin) can otherwise inject arbitrary CSS onto the PUBLIC space
+    // landing page (defacement/clickjacking) via `PUT /spaces/{space}/settings`.
+
+    fn section_with_str_prop(section_type: &str, key: &str, value: &str) -> Section {
+        let mut props = HashMap::new();
+        props.insert(key.to_string(), toml::Value::String(value.to_string()));
+        Section { section_type: section_type.to_string(), props }
+    }
+
+    #[test]
+    fn regression_validate_rejects_css_injection_in_background_color() {
+        let bad = vec![section_with_str_prop(
+            "posts",
+            "background_color",
+            "red;position:fixed;inset:0;z-index:9999;background:#000",
+        )];
+        let err = validate_sections(&bad).unwrap_err();
+        assert!(err.contains("'background_color'"), "{err}");
+    }
+
+    #[test]
+    fn validate_accepts_valid_background_color_formats() {
+        for good in ["#aabbcc", "#abc", "red"] {
+            let s = vec![section_with_str_prop("posts", "background_color", good)];
+            assert!(validate_sections(&s).is_ok(), "'{good}' should be accepted");
+        }
+    }
+
+    #[test]
+    fn regression_validate_rejects_css_injection_in_background_image() {
+        // Breaks out of the template's background-image:url('/media/{{ bg }}')
+        // sink. Tera's HTML autoescape turns `'` into `&#x27;`, but the browser
+        // decodes that entity before the CSS parser ever sees the attribute
+        // value, so the escaped quote still closes the url() string.
+        let bad = vec![section_with_str_prop(
+            "posts",
+            "background_image",
+            "x');position:fixed;inset:0;z-index:9999;background:red;--x:url('",
+        )];
+        let err = validate_sections(&bad).unwrap_err();
+        assert!(err.contains("'background_image'"), "{err}");
+    }
+
+    #[test]
+    fn validate_accepts_plain_background_image_filename() {
+        let s = vec![section_with_str_prop("posts", "background_image", "cover.jpg")];
+        assert!(validate_sections(&s).is_ok());
+    }
+
+    #[test]
+    fn validate_allows_unknown_non_style_prop_key() {
+        // A truly unknown, non-style-bound key must still pass — templates
+        // ignore it, and rejecting it would break forward compat. Unlike
+        // background_color/background_image (which reach the style="..." sink
+        // in space_index.html), this key reaches no sink, so even
+        // injection-shaped characters must not be over-restricted.
+        let s = vec![section_with_str_prop("posts", "future_knob", "anything;goes:here")];
         assert!(validate_sections(&s).is_ok());
     }
 
