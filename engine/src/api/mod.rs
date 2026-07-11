@@ -990,6 +990,12 @@ pub fn router(state: ApiState) -> Router {
         // pass through without counting toward the burst.
         .layer(GovernorLayer::new(write_governor.clone()));
 
+    // These sub-routers are merged OUTSIDE `protected`, so the `enforce_policy`
+    // + `auth_middleware` layers above do NOT apply to them — each authenticates
+    // by its own mechanism. Because their routes live in other files, the
+    // `all_routes_covered` scan of `fn router()` cannot see them; every route
+    // here MUST therefore be declared on `policy::OTHER_AUTHED_ROUTES` (enforced
+    // by the `auth_enforcement` tests) so nothing lands silently ungoverned.
     public
         .merge(protected)
         .merge(baitai_handler::baitai_routes(state.clone()))

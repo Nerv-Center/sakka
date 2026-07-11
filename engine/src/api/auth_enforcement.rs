@@ -440,11 +440,17 @@ async fn baitai_scoped_token_is_rejected_on_user_routes() {
 // ── Route coverage ───────────────────────────────────────────────────
 
 /// Extract (METHOD, path) pairs from every `.route("...", <methodrouter>)` in
-/// `fn router()`. A path can register multiple methods via chaining
-/// (`get(h).post(h2)`); each becomes its own pair. Quote-aware paren-matching
-/// bounds each `.route(...)` so a later route's method isn't misattributed.
-fn extract_route_methods(source: &str) -> BTreeSet<(String, String)> {
-    let fn_start = source.find("pub fn router(").expect("pub fn router must exist in mod.rs");
+/// the router-builder function named by `fn_marker` (e.g. `"pub fn router("`,
+/// or `"pub fn baitai_routes("` for a merged sub-router in another file). A path
+/// can register multiple methods via chaining (`get(h).post(h2)`); each becomes
+/// its own pair. Quote-aware paren-matching bounds each `.route(...)` so a later
+/// route's method isn't misattributed. The function body is bounded by the next
+/// `\n#[` (attribute, e.g. `#[cfg(test)]`) or `\npub struct ` — the item that
+/// follows every router-builder fn in these files.
+fn extract_route_methods(source: &str, fn_marker: &str) -> BTreeSet<(String, String)> {
+    let fn_start = source
+        .find(fn_marker)
+        .unwrap_or_else(|| panic!("{fn_marker} must exist in the given source"));
     let rest = &source[fn_start..];
     let fn_end = rest.find("\n#[").or_else(|| rest.find("\npub struct ")).unwrap_or(rest.len());
     let fn_source = &rest[..fn_end];
@@ -495,12 +501,112 @@ fn extract_route_methods(source: &str) -> BTreeSet<(String, String)> {
 #[test]
 fn all_routes_covered() {
     let source = include_str!("mod.rs");
-    let registered = extract_route_methods(source);
+    let registered = extract_route_methods(source, "pub fn router(");
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
     let missing: Vec<_> = registered.difference(&policy).collect();
     assert!(missing.is_empty(),
         "Router (method, path) missing from ROUTE_POLICIES (would fail-closed 403 at runtime):\n  {missing:?}");
+}
+
+/// (METHOD, path) pairs served by the sub-routers merged into `router()` OUTSIDE
+/// the `protected` router — the baitai worker plane, the baitai control plane,
+/// and the media-cap byte plane. These are defined in their own files, so the
+/// `extract_route_methods(mod.rs, "pub fn router(")` scan above never sees them;
+/// they bypass `enforce_policy` entirely and authenticate by their own mechanism.
+fn merged_subrouter_routes() -> BTreeSet<(String, String)> {
+    let mut out = extract_route_methods(
+        include_str!("baitai_handler.rs"),
+        "pub fn baitai_routes(",
+    );
+    out.extend(extract_route_methods(
+        include_str!("baitai_control_handler.rs"),
+        "pub fn baitai_control_routes(",
+    ));
+    out.extend(extract_route_methods(
+        include_str!("media_cap_handler.rs"),
+        "pub fn media_cap_routes(",
+    ));
+    out
+}
+
+/// The merged sub-routers bypass `enforce_policy`, so each of their routes must
+/// be declared on the `policy::OTHER_AUTHED_ROUTES` allowlist (with its real auth
+/// mechanism) instead of in `ROUTE_POLICIES`. This test pins the allowlist to be
+/// EXACTLY the set of routes those merged modules actually serve — no more, no
+/// less.
+///
+/// This closes the coverage hole `all_routes_covered` left open: it scans only
+/// `fn router()`, so a route added to a merged module (e.g. a new
+/// `/v1/baitai/...` endpoint) escaped the policy manifest silently. Now such a
+/// route fails here until it is consciously allowlisted or moved onto the
+/// protected router. A removed merged route trips the `stale` arm.
+#[test]
+fn merged_subrouter_routes_are_exactly_allowlisted() {
+    let served = merged_subrouter_routes();
+
+    // Every exemption must document WHY it is off session policy and how it
+    // authenticates — an allowlist entry with an empty reason is an undocumented
+    // hole, which is exactly what this whole mechanism exists to prevent.
+    let undocumented: Vec<_> = policy::OTHER_AUTHED_ROUTES
+        .iter()
+        .filter(|r| r.auth_mechanism.trim().is_empty())
+        .map(|r| (r.method.to_string(), r.path))
+        .collect();
+    assert!(
+        undocumented.is_empty(),
+        "OTHER_AUTHED_ROUTES entries missing an auth_mechanism reason: {undocumented:?}"
+    );
+
+    let allowlist: BTreeSet<(String, String)> = policy::OTHER_AUTHED_ROUTES
+        .iter()
+        .map(|r| (r.method.to_string(), r.path.to_string()))
+        .collect();
+
+    let missing: Vec<_> = served.difference(&allowlist).collect();
+    let stale: Vec<_> = allowlist.difference(&served).collect();
+    assert!(
+        missing.is_empty() && stale.is_empty(),
+        "Merged sub-router routes out of sync with policy::OTHER_AUTHED_ROUTES.\n  \
+         Merged route NOT on the allowlist — it bypasses enforce_policy and is \
+         currently ungoverned; add it to OTHER_AUTHED_ROUTES with its auth \
+         mechanism, or move it onto the protected router + ROUTE_POLICIES: {missing:?}\n  \
+         Stale allowlist entry (no matching served route): {stale:?}"
+    );
+}
+
+/// End-to-end coverage honesty: EVERY route the app serves — those built in
+/// `fn router()` AND those on the merged sub-routers — is accounted for by
+/// EITHER `ROUTE_POLICIES` (session-policy enforced by `enforce_policy`) OR
+/// `policy::OTHER_AUTHED_ROUTES` (authenticated by another mechanism). No route
+/// may be silently outside both.
+///
+/// This is the guarantee `all_routes_covered` only appeared to give: because it
+/// scanned `fn router()` alone, a session-authed route added to a merged module
+/// would get a green parity test and no `enforce_policy` gate. Here the union of
+/// every served route is diffed against the union of both manifests, so any such
+/// route fails the build.
+#[test]
+fn every_served_route_is_governed() {
+    let mut served = extract_route_methods(include_str!("mod.rs"), "pub fn router(");
+    served.extend(merged_subrouter_routes());
+
+    let mut governed: BTreeSet<(String, String)> = ROUTE_POLICIES
+        .iter()
+        .map(|p| (p.method.to_string(), p.path.to_string()))
+        .collect();
+    governed.extend(
+        policy::OTHER_AUTHED_ROUTES
+            .iter()
+            .map(|r| (r.method.to_string(), r.path.to_string())),
+    );
+
+    let ungoverned: Vec<_> = served.difference(&governed).collect();
+    assert!(
+        ungoverned.is_empty(),
+        "Served routes governed by NEITHER ROUTE_POLICIES nor \
+         policy::OTHER_AUTHED_ROUTES (silently ungated at runtime):\n  {ungoverned:?}"
+    );
 }
 
 /// No phantom entries in ROUTE_POLICIES that don't match a real route.
@@ -509,7 +615,7 @@ fn all_routes_covered() {
 #[test]
 fn no_phantom_policies() {
     let source = include_str!("mod.rs");
-    let registered = extract_route_methods(source);
+    let registered = extract_route_methods(source, "pub fn router(");
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
     let phantoms: Vec<_> = policy.difference(&registered).collect();
