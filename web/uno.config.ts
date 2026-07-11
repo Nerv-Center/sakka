@@ -3,6 +3,29 @@ import { icons as carbonIcons } from '@iconify-json/carbon'
 import { icons as simpleIcons } from '@iconify-json/simple-icons'
 
 export default defineConfig({
+  content: {
+    pipeline: {
+      include: [
+        // UnoCSS default pipeline (templates only) — must be restated when
+        // extending the include list.
+        /\.(vue|svelte|[jt]sx|mdx?|astro|elm|php|phtml|html)($|\?)/,
+        // Icon/utility classes also live in .ts data registries (atoms.ts,
+        // kanri/shell-nav-map.ts, component-editors/*, settings sections,
+        // mediaTypes, typstInsertions, ...), rendered via dynamic :class.
+        // The default pipeline never scans .ts: in dev the sidebar renders
+        // before any .vue that happens to share the class is loaded, and in
+        // prod .ts literals are never extracted at all. Scanning src/**/*.ts
+        // makes any in-repo registry Just Work; the safelist below remains
+        // only for classes that arrive at runtime (API-sourced registries,
+        // computed/concatenated :class values).
+        'src/**/*.ts',
+      ],
+      exclude: [
+        /[\\/]node_modules[\\/]/,
+        'src/**/*.test.ts',
+      ],
+    },
+  },
   safelist: [
     'i-carbon-color-palette',
     'i-sakka-img-align-left',
@@ -80,23 +103,6 @@ export default defineConfig({
     'i-carbon-send-alt',
     'i-carbon-bot',
     'i-carbon-api',
-    // Sidebar atom icons (rendered via :class="atom.icon" in BundleLayout.vue,
-    // sourced from atoms.ts string literals). The dev-mode extractor is
-    // unreliable about picking up icon classes from .ts object-property
-    // values when no .vue file in the eager module graph also references
-    // them — lazy-loaded admin pages like Users/Firewall/Audit aren't
-    // scanned until visited. Safelist guarantees the rules ship regardless.
-    'i-carbon-dashboard',
-    'i-carbon-catalog',
-    'i-carbon-categories',
-    'i-carbon-trash-can',
-    'i-carbon-paint-brush',
-    'i-carbon-plug',
-    'i-carbon-terminal',
-    'i-carbon-document-blank',
-    'i-carbon-user-multiple',
-    'i-carbon-security',
-    'i-carbon-activity',
     // Bundle switcher destination icons (rendered via computed :class in
     // BundleSwitcher.vue based on the OTHER bundle).
     'i-carbon-pen',

@@ -242,7 +242,7 @@ async function doDelete() {
                folded into the per-theme workspace. -->
           <div class="tools">
             <router-link :to="`/admin/themes/${slug}/components`" class="tool" data-testid="theme-tool-components">
-              <div class="i-carbon-tile"></div> {{ t('pages.themeDetailPage.toolComponents') }}
+              <div class="i-carbon-cube"></div> {{ t('pages.themeDetailPage.toolComponents') }}
             </router-link>
             <router-link :to="`/admin/themes/${slug}/portal`" class="tool" data-testid="theme-tool-portal">
               <div class="i-carbon-home"></div> {{ t('pages.themeDetailPage.toolPortal') }}

@@ -2,7 +2,7 @@ import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
 import type { PostFn, InjectVarFn } from './types'
 
 export const groups: UiEditorGroup[] = [
-  { key: 'style', label: 'Style', icon: 'i-carbon-tile' },
+  { key: 'style', label: 'Style', icon: 'i-carbon-paint-brush' },
   { key: 'image', label: 'Image', icon: 'i-carbon-image' },
 ]
 

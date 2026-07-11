@@ -105,7 +105,7 @@ export const atoms: Atom[] = [
     // also mounts per-theme inside the theme workspace.
     id: 'components',
     label: 'nav.components',
-    icon: 'i-carbon-tile',
+    icon: 'i-carbon-cube',
     category: 'appearance',
     requiredRole: 'admin',
     ownScroll: true,
