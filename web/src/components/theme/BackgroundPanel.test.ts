@@ -1,20 +1,16 @@
 import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import BackgroundPanel, { backdropSrc, isValidBackdropHeight } from './BackgroundPanel.vue'
 import type { BgEffect } from './BackgroundPanel.vue'
+import { DEFAULT_BACKDROP } from '@/composables/useThemePageScope'
+import type { BackdropConfig } from '@/composables/useThemePageScope'
 
-// Import the defaults map from BackgroundPanel
-// Since it's not exported, we replicate the logic here for testing
-const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
-  none: {},
-  starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true },
-  topographic: { speed: 3, density: 20, colorScheme: 'white' },
-  camouflage: { scheme: 0 },
-  lava: { speed: 5, chroma: 0, scheme: 0, customColor1: '#6366f1', customColor2: '#ec4899', customBg: '#0a0a14' },
-  prism: { glow: 8, beamInterval: 4, strictValidation: true },
-  mondrian: { speed: 5, cardStyle: 'glass' },
-  grain: { mode: 'still-life', grain: 40 },
-  pappi: { mode: 'dark' },
-  sky: { timeOfDay: 'day', windSpeed: 0.4, clouds: 18, ships: 3, showZeppelins: true, showGalleons: true, castle: true, parallax: true },
-}
+// The canonical per-effect defaults, imported (not re-typed) so this test
+// tracks the real map instead of drifting from it — the previous inline copy
+// had already diverged (a phantom `grain.mode`, a missing `starfield.invertColors`).
+import { EFFECT_DEFAULTS } from './BgEffectControls.vue'
 
 /** Replicates the effect switch logic: reset to clean defaults */
 function switchEffect(effectName: string): BgEffect {
@@ -511,5 +507,190 @@ describe('canClear guard (min-one-active)', () => {
   it('returns false for a mode not in liveModes', () => {
     const live = new Set<BgMode>(['solid'])
     expect(canClear('gradient', live, false)).toBe(false)
+  })
+})
+
+// ── Backdrop editor: media thumbnail, height validation, media-picker fold ──
+//
+// Unlike the sections above (which replicate internal logic because it isn't
+// exported), backdropSrc/isValidBackdropHeight are real named exports from a
+// plain <script> block in BackgroundPanel.vue — imported directly here, not
+// duplicated. The mounted tests exercise the real component wiring.
+
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+
+// Stub the real MediaPickerModal so mounting doesn't hit the network (it
+// calls listMedia() on mount) or depend on BaseModal/Teleport internals —
+// same technique ColorSeedInput.test.ts uses for ChromePicker.
+const MediaPickerModalStub = {
+  name: 'MediaPickerModal',
+  emits: ['select', 'close'],
+  template: '<div data-testid="media-picker-modal-stub"></div>',
+}
+
+function mountPanel(overrides: { bgImage?: string; backdrop?: BackdropConfig | null } = {}) {
+  return mount(BackgroundPanel, {
+    props: {
+      bgColor: '#000000',
+      bgImage: 'none',
+      bgEffect: { effect: 'none' },
+      bgSize: 'cover',
+      bgPosition: 'center center',
+      bgRepeat: 'no-repeat',
+      bgAttachment: 'scroll',
+      bgOpacity: '1',
+      bgBlend: 'normal',
+      bgFilm: 'none',
+      bgCrush: 0,
+      backdrop: { ...DEFAULT_BACKDROP, visible: true },
+      ...overrides,
+    },
+    global: {
+      plugins: [i18n],
+      stubs: { MediaPickerModal: MediaPickerModalStub },
+    },
+  })
+}
+
+describe('backdropSrc (finding 3: absolute S3 URLs must not get /media/-prefixed)', () => {
+  it('prefixes /media/ onto a bare relative filename', () => {
+    expect(backdropSrc('x.png')).toBe('/media/x.png')
+  })
+
+  it('leaves an absolute https URL unchanged', () => {
+    expect(backdropSrc('https://cdn.example.com/x.png')).toBe('https://cdn.example.com/x.png')
+  })
+
+  it('leaves an already-rooted /media/ path unchanged', () => {
+    expect(backdropSrc('/media/x.png')).toBe('/media/x.png')
+  })
+})
+
+describe('Backdrop image thumbnail — mounted (finding 3)', () => {
+  it('renders the thumbnail with /media/ prefix for a bare filename', () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true, image: 'photo.jpg' } })
+    expect(w.find('.backdrop-thumb img').attributes('src')).toBe('/media/photo.jpg')
+  })
+
+  it('renders the thumbnail with the raw URL for an S3-backed absolute value', () => {
+    const w = mountPanel({
+      backdrop: { ...DEFAULT_BACKDROP, visible: true, image: 'https://cdn.example.com/photo.jpg' },
+    })
+    expect(w.find('.backdrop-thumb img').attributes('src')).toBe('https://cdn.example.com/photo.jpg')
+  })
+})
+
+describe('isValidBackdropHeight (finding 5: reader grammar ^\\d{1,4}(\\.\\d+)?(vh|px|rem)$)', () => {
+  it.each(['92vh', '600px', '40rem'])('accepts %s', (value) => {
+    expect(isValidBackdropHeight(value)).toBe(true)
+  })
+
+  it.each(['100%', '92VH', '0px', 'calc(1px + 2px)', '80'])('rejects %s', (value) => {
+    expect(isValidBackdropHeight(value)).toBe(false)
+  })
+})
+
+describe('Backdrop height commits on input, no blur required (gap-sweep fix)', () => {
+  it('patches backdrop.height as soon as a valid value is typed — no blur, no Save-button focus steal needed', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true, height: '92vh' } })
+    const input = w.find('[data-testid="backdrop-height"]')
+
+    await input.setValue('70vh') // setValue fires only 'input', never 'blur'/'change'
+
+    const emitted = w.emitted('update:backdrop')
+    expect(emitted).toBeTruthy()
+    const last = emitted![emitted!.length - 1]![0] as BackdropConfig
+    expect(last.height).toBe('70vh')
+  })
+
+  it('does not patch while the unit is still incomplete mid-keystroke', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true, height: '92vh' } })
+    await w.find('[data-testid="backdrop-height"]').setValue('70v')
+    expect(w.emitted('update:backdrop')).toBeUndefined()
+  })
+
+  it('does not patch a fully-typed but invalid value (100%), leaving the prior value committed', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true, height: '92vh' } })
+    await w.find('[data-testid="backdrop-height"]').setValue('100%')
+    expect(w.emitted('update:backdrop')).toBeUndefined()
+  })
+
+  it('blur cleans up leftover invalid text back to the last committed value', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true, height: '92vh' } })
+    const input = w.find('[data-testid="backdrop-height"]')
+    await input.setValue('92vhx') // invalid tail, never committed
+    await input.trigger('blur')
+    expect((input.element as HTMLInputElement).value).toBe('92vh')
+  })
+})
+
+describe('Media picker: single modal, routed by target (finding 15b)', () => {
+  it('routes the backdrop-image slot to backdrop.image and strips the /media/ prefix', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true } })
+    await w.find('[data-testid="backdrop-pick-image"]').trigger('click')
+
+    const modal = w.findComponent({ name: 'MediaPickerModal' })
+    expect(modal.exists()).toBe(true)
+    modal.vm.$emit('select', '/media/new.jpg')
+    await w.vm.$nextTick()
+
+    const emitted = w.emitted('update:backdrop')!
+    expect((emitted[emitted.length - 1]![0] as BackdropConfig).image).toBe('new.jpg')
+    // Only one target at a time — picking closes the modal.
+    expect(w.findComponent({ name: 'MediaPickerModal' }).exists()).toBe(false)
+  })
+
+  it('routes the backdrop-video slot to backdrop.video', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true } })
+    await w.find('[data-testid="backdrop-pick-video"]').trigger('click')
+
+    const modal = w.findComponent({ name: 'MediaPickerModal' })
+    modal.vm.$emit('select', '/media/new.mp4')
+    await w.vm.$nextTick()
+
+    const emitted = w.emitted('update:backdrop')!
+    expect((emitted[emitted.length - 1]![0] as BackdropConfig).video).toBe('new.mp4')
+  })
+
+  it('routes the wallpaper slot to bgImage, independent of backdrop config', async () => {
+    const w = mountPanel({ backdrop: null })
+    const imageTab = w.findAll('.bg-mode-btn').find(b => b.text() === 'Image')
+    await imageTab!.trigger('click')
+    await w.find('.bg-btn').trigger('click') // the only bg-btn visible: Image mode's Browse
+
+    const modal = w.findComponent({ name: 'MediaPickerModal' })
+    expect(modal.exists()).toBe(true)
+    modal.vm.$emit('select', '/media/wall.jpg')
+    await w.vm.$nextTick()
+
+    expect(w.emitted('update:bgImage')?.at(-1)).toEqual(['url(/media/wall.jpg)'])
+  })
+
+  it('only one modal instance ever exists, even switching target before selecting', async () => {
+    const w = mountPanel({ backdrop: { ...DEFAULT_BACKDROP, visible: true } })
+    await w.find('[data-testid="backdrop-pick-image"]').trigger('click')
+    await w.find('[data-testid="backdrop-pick-video"]').trigger('click')
+    expect(w.findAllComponents({ name: 'MediaPickerModal' }).length).toBe(1)
+  })
+})
+
+describe('Remove button test parity (finding 15d)', () => {
+  it('exposes data-testid on both remove buttons once media is set', () => {
+    const w = mountPanel({
+      backdrop: { ...DEFAULT_BACKDROP, visible: true, image: 'photo.jpg', video: 'clip.mp4' },
+    })
+    expect(w.find('[data-testid="backdrop-remove-image"]').exists()).toBe(true)
+    expect(w.find('[data-testid="backdrop-remove-video"]').exists()).toBe(true)
+  })
+
+  it('clicking remove clears just that slot', async () => {
+    const w = mountPanel({
+      backdrop: { ...DEFAULT_BACKDROP, visible: true, image: 'photo.jpg', video: 'clip.mp4' },
+    })
+    await w.find('[data-testid="backdrop-remove-image"]').trigger('click')
+    const emitted = w.emitted('update:backdrop')!
+    const last = emitted[emitted.length - 1]![0] as BackdropConfig
+    expect(last.image).toBe('')
+    expect(last.video).toBe('clip.mp4')
   })
 })

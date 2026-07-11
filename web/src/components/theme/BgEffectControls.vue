@@ -22,6 +22,19 @@ export const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   pappi: { mode: 'dark' },
   sky: { timeOfDay: 'day', windSpeed: 0.4, clouds: 18, ships: 3, showZeppelins: true, showGalleons: true, castle: true, parallax: true },
 }
+
+/** The union of every effect's editable field keys, plus the `effect`
+ * discriminator. Derived from `EFFECT_DEFAULTS` so it is the single source of
+ * truth for classifying a stored background blob's top-level keys: a key belongs
+ * to the editable effect iff it appears here; anything else is a reader-only
+ * extra the editor doesn't model. Because it is derived from the same map the
+ * controls render, the classification set can never drift from what the UI can
+ * actually edit. Use `.has(k)` (not `k in obj`, which walks the prototype chain
+ * and would misfile inherited names like `toString`/`constructor`). */
+export const BG_EFFECT_FIELDS: ReadonlySet<string> = new Set<string>([
+  'effect',
+  ...Object.values(EFFECT_DEFAULTS).flatMap(fields => Object.keys(fields)),
+])
 </script>
 
 <script setup lang="ts">

@@ -1,3 +1,20 @@
+<script lang="ts">
+// Pure predicate for the background override banner (and Clear action): a
+// scope counts as "overridden" when its effect is non-default OR it carries a
+// backdrop with media — a backdrop-only override never touches bgEffect, so
+// checking the effect alone under-reports overrides. Visibility is deliberately
+// NOT part of the test: a hidden-but-populated backdrop is still a persisted
+// override row that whole-object-shadows the inherited background, so it must
+// stay clearable from the banner (matches the composable's persistence rule).
+// Lives in a plain <script> block (not <script setup>, which may not contain
+// runtime ES exports) so it stays importable and unit-testable.
+import { backdropHasMedia, type BackdropConfig } from '@/composables/useThemePageScope'
+
+export function isBgOverridden(effect: string, backdrop: BackdropConfig | null): boolean {
+  return effect !== 'none' || backdropHasMedia(backdrop)
+}
+</script>
+
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -31,12 +48,12 @@ import DecorationPanel from '@/components/theme/DecorationPanel.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import UiEditor from '@/components/ui/UiEditor.vue'
 import type { UiEditorGroup } from '@/components/ui/UiEditor.vue'
-
-// Local alias matching SearchSelect's internal OptionRecord type.
-type OptionRecord = Record<string, string | number | boolean | null | undefined>
 import EditorToolbarNav from '@/components/ui/EditorToolbarNav.vue'
 import FixturePreview from '@/components/ui/FixturePreview.vue'
 import { useI18n } from 'vue-i18n'
+
+// Local alias matching SearchSelect's internal OptionRecord type.
+type OptionRecord = Record<string, string | number | boolean | null | undefined>
 
 const { t } = useI18n()
 
@@ -315,6 +332,22 @@ const isDirty = computed(() =>
 // Current token scope (convenience alias for readability in the template)
 const currentScope = computed(() => tscope.scope.value)
 
+// True when the current scope carries ANY background override (effect or
+// backdrop) relative to site-wide defaults. A backdrop-only override never
+// touches bgEffect, so the override/inherit banner (and what Clear resets)
+// must check both.
+const hasBgOverride = computed(() => isBgOverridden(ps.bgEffect.value.effect, ps.backdrop.value))
+
+/** Clears both halves of a scope's background override so the banner falls
+ *  back to "Inheriting from site-wide". */
+function clearBgOverride() {
+  ps.bgEffect.value = { ...ps.DEFAULT_BG_EFFECT }
+  ps.backdrop.value = null
+  // Also drop any reader-only extras so a legacy key can't resurrect the row and
+  // shadow the inherited background after the user clicked Clear.
+  ps.bgExtras.value = {}
+}
+
 // --- Token + structure load for a scope ---
 // Re-runnable: switching the scope selector reloads the editor model against
 // that scope's resolved values + stored overrides. Structure keys are cleared
@@ -353,7 +386,7 @@ let suppressScopeWatch = false
 watch(() => tscope.scope.value, async (newScope, oldScope) => {
   if (suppressScopeWatch) { suppressScopeWatch = false; return }
   if (!scopeReady || newScope === oldScope) return
-  if (tv.isFileDirty.value || isStructureDirty.value) {
+  if (isDirty.value) {
     if (!window.confirm('Discard unsaved changes? Switching scope reloads values.')) {
       suppressScopeWatch = true
       tscope.scope.value = oldScope
@@ -391,6 +424,7 @@ const { loading } = usePageLoad(async () => {
 
     await fonts.loadFonts()
     await loadComponentColors()
+    await ps.loadForScope('default')
     fonts.ensureFontsLoaded()
   }
 
@@ -678,14 +712,14 @@ function resetAll() {
 
         <!-- Override / inherit indicator (background panel, non-default scope only) -->
         <div v-if="activeGroup === 'background' && currentScope !== 'default'">
-          <div v-if="ps.bgEffect.value.effect !== 'none'" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
+          <div v-if="hasBgOverride" class="flex items-center justify-between px-2.5 py-1.5 mb-3 rounded-md bg-admin-accent-soft ring-1 ring-admin-accent text-xs text-admin-accent">
             <span class="flex items-center gap-1.5">
               <div class="w-1.5 h-1.5 rounded-full bg-admin-accent" />
               {{ t('pages.fileThemeEditor.scopeOverride', { scope: tscope.options.value.find(o => o.value === currentScope)?.label }) }}
             </span>
             <button
               class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer text-xs underline underline-offset-2"
-              @click="ps.bgEffect.value = { ...ps.DEFAULT_BG_EFFECT }"
+              @click="clearBgOverride"
             >{{ t('pages.fileThemeEditor.clear') }}</button>
           </div>
           <div v-else class="flex items-center gap-1.5 px-2.5 py-1.5 mb-3 rounded-md bg-emerald-50 ring-1 ring-emerald-200 text-xs text-emerald-700">

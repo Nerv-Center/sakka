@@ -110,9 +110,13 @@
     el.setAttribute('aria-hidden', 'true');
     el.setAttribute('data-mode', mode);
 
-    // height: vh|px|rem only, vh clamped to 20..200
+    // height: vh|px|rem only, vh clamped to 20..200; a resolved 0 (px/rem -
+    // vh can never reach 0, it's floor-clamped to 20 below) is not a valid
+    // backdrop height - it would render an invisible layer while has-backdrop
+    // still strips main's background, so fall back to 92vh.
     var h = typeof bd.height === 'string' && /^\d{1,4}(\.\d+)?(vh|px|rem)$/.test(bd.height) ? bd.height : '92vh';
     if (h.slice(-2) === 'vh') h = Math.min(200, Math.max(20, parseFloat(h))) + 'vh';
+    if (parseFloat(h) === 0) h = '92vh';
     el.style.height = h;
 
     var op = typeof bd.opacity === 'number' ? Math.min(100, Math.max(10, bd.opacity)) : 100;
@@ -124,8 +128,22 @@
       el.style.maskImage = m;
     }
 
-    // stored values are media-relative (same contract as the hero mascot)
-    var mediaUrl = function (p) { return p.charAt(0) === '/' ? p : '/media/' + p; };
+    // stored values are media-relative (same contract as the hero mascot);
+    // absolute URLs (S3/CDN) and root-relative paths pass through unchanged -
+    // mirrors web/src/editor/coverUrl.ts's reconstructCoverUrl.
+    var mediaUrl = function (p) { return /^(https?:|\/)/.test(p) ? p : '/media/' + p; };
+    // Offscreen-pause machinery, assigned below for scroll/parallax modes; kept
+    // in function scope so a failed load can tear them down.
+    var backdropObserver = null;
+    var onParallaxScroll = null;
+    // Rolls back the layer + has-backdrop if the artwork 404s or fails to decode,
+    // and stops observing/scrolling the now-detached element.
+    var handleMediaError = function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      document.body.classList.remove('has-backdrop');
+      if (backdropObserver) backdropObserver.disconnect();
+      if (onParallaxScroll) window.removeEventListener('scroll', onParallaxScroll);
+    };
     var media;
     if (vid && !reduced) {
       media = document.createElement('video');
@@ -133,13 +151,15 @@
       media.setAttribute('muted', ''); media.setAttribute('playsinline', '');
       media.preload = 'metadata';
       if (img) media.poster = mediaUrl(img);
+      media.onerror = handleMediaError; // attach before src so a failed load is always caught
       media.src = mediaUrl(vid);
     } else {
       if (!img) return; // video-only under reduced motion with no still: skip
       media = document.createElement('img');
-      media.src = mediaUrl(img);
       media.alt = '';
       media.decoding = 'async';
+      media.onerror = handleMediaError; // attach before src so a failed load is always caught
+      media.src = mediaUrl(img);
     }
     media.className = 'backdrop-media';
     el.appendChild(media);
@@ -148,16 +168,38 @@
     // otherwise cover the layer entirely - see .has-backdrop in style.css).
     document.body.classList.add('has-backdrop');
 
+    // Pause offscreen work: an autoplaying <video loop> keeps decoding after
+    // being scrolled past, and the parallax listener would otherwise keep
+    // scheduling rAF forever. "fixed" backdrops stay visible by design, so
+    // they're exempt (no work to pause).
+    var isVisible = true;
+    if (mode !== 'fixed' && window.IntersectionObserver) {
+      backdropObserver = new IntersectionObserver(function (entries) {
+        isVisible = entries[0].isIntersecting;
+        if (media.tagName === 'VIDEO') {
+          if (isVisible) {
+            var playing = media.play();
+            if (playing && playing.catch) playing.catch(function () {});
+          } else {
+            media.pause();
+          }
+        }
+      }, { threshold: 0 });
+      backdropObserver.observe(el);
+    }
+
     if (mode === 'parallax' && !reduced) {
+      media.style.willChange = 'transform';
       var raf = false;
-      window.addEventListener('scroll', function () {
-        if (raf) return;
+      onParallaxScroll = function () {
+        if (raf || !isVisible) return;
         raf = true;
         requestAnimationFrame(function () {
           media.style.transform = 'translateY(' + (window.scrollY * 0.45) + 'px)';
           raf = false;
         });
-      }, { passive: true });
+      };
+      window.addEventListener('scroll', onParallaxScroll, { passive: true });
     }
   }
 

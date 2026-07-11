@@ -10,6 +10,10 @@ import type { BgEffect } from './BackgroundPanel.vue'
 
 const { t } = useI18n()
 
+// Intentional body-context SUBSET of the canonical map in BgEffectControls.vue
+// (no `sky`, and lava carries no custom colors) — this panel deliberately offers
+// fewer effects/knobs. Do NOT "sync" it to the canonical map: that would make the
+// body's lava suddenly carry custom colors this panel has no controls for.
 const EFFECT_DEFAULTS: Record<string, Partial<BgEffect>> = {
   none: {},
   starfield: { stars: 600, drift: 'left', speed: 'normal', shooting: true, parallax: true, invertColors: false },

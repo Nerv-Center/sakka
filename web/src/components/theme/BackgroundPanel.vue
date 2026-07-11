@@ -1,3 +1,35 @@
+<script lang="ts">
+/**
+ * Pure helpers declared in a normal <script> block. Vue SFC supports
+ * combining a plain <script> with <script setup> specifically to expose
+ * named exports (docs: "usage alongside normal script") — so
+ * BackgroundPanel.test.ts can import and exercise these directly instead of
+ * duplicating their logic in the test file.
+ */
+
+// Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
+// resolving BgEffect and BgMode from BackgroundPanel after the effect controls
+// were split into BgEffectControls.
+export type { BgEffect } from './BgEffectControls.vue'
+export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
+
+/** Reconstruct a displayable URL for a stored backdrop media value. Mirrors
+ * the coverUrl.ts convention: absolute/rooted values pass through unchanged
+ * (e.g. an S3-backed media backend emits a full URL), bare relative
+ * filenames (the local media backend's stored form) get /media/ prefixed. */
+export function backdropSrc(value: string): string {
+  return /^(https?:|\/)/.test(value) ? value : `/media/${value}`
+}
+
+/** Height grammar the reader honors: 1-4 digit integer or decimal, unit
+ * vh/px/rem, lowercase, non-zero. */
+const BACKDROP_HEIGHT_RE = /^\d{1,4}(\.\d+)?(vh|px|rem)$/
+
+export function isValidBackdropHeight(value: string): boolean {
+  return BACKDROP_HEIGHT_RE.test(value) && parseFloat(value) > 0
+}
+</script>
+
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -11,15 +43,13 @@ import RangeSlider from '@/components/ui/RangeSlider.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { DEFAULT_BACKDROP, type BackdropConfig } from '@/composables/useThemePageScope'
+import { mediaFilename } from '@/utils/mediaPath'
 import BgEffectControls from './BgEffectControls.vue'
 import type { BgEffect } from './BgEffectControls.vue'
+import type { BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode } from '@/types/decoration'
+import { BG_POSITIONS, BLEND_MODES } from '@/types/decoration'
 
 const { t } = useI18n()
-
-// Re-exported so existing importers (BodyPanel, useThemePageScope, tests) keep
-// resolving BgEffect and BgMode from BackgroundPanel after the effect controls were split out.
-export type { BgEffect }
-export type BgMode = 'solid' | 'gradient' | 'image' | 'effect'
 
 const CSS_BG_PRESETS = [
   { name: 'Night Sky', value: 'linear-gradient(to bottom, #010308 0%, #020510 20%, #06101e 65%, #0a1e30 92%, #0c2538 100%)' },
@@ -30,9 +60,6 @@ const CSS_BG_PRESETS = [
   { name: 'Dots', value: 'radial-gradient(circle, rgba(255,255,255,0.05) 1px, transparent 1px)' },
   { name: 'Grid', value: 'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)' },
 ]
-
-import type { BgSizePreset, BgPosition, BgRepeat, BgAttachment, BlendMode } from '@/types/decoration'
-import { BG_POSITIONS, BLEND_MODES } from '@/types/decoration'
 
 const props = defineProps<{
   bgColor: string
@@ -140,22 +167,42 @@ const gradientPreview = computed(() => {
 // --- Color picker ---
 const showColorPicker = ref(false)
 
-// --- Media picker ---
-const showMediaPicker = ref(false)
-
 // --- Backdrop ---
-/** Which backdrop slot the media picker is filling ('image' | 'video'). */
-const backdropPicking = ref<'image' | 'video' | null>(null)
 function patchBackdrop(patch: Partial<BackdropConfig>) {
   emit('update:backdrop', { ...DEFAULT_BACKDROP, ...(props.backdrop ?? {}), ...patch })
 }
-function onBackdropMedia(url: string) {
-  // Stored values are media-relative (the reader prefixes /media/).
-  const value = url.replace(/^\/?media\//, '')
-  if (backdropPicking.value === 'image') patchBackdrop({ image: value })
-  if (backdropPicking.value === 'video') patchBackdrop({ video: value })
-  backdropPicking.value = null
+
+const backdropHeightInvalid = ref(false)
+
+/** Commits on every keystroke (not just change/blur) so a valid value lands
+ * even when Save is triggered without the field losing focus first (a
+ * keyboard save, or a platform that doesn't focus buttons on mousedown).
+ * Invalid/incomplete text is left uncommitted — never fought mid-keystroke —
+ * and @blur below cleans up any leftover invalid text once editing is done. */
+function onBackdropHeightInput(e: Event) {
+  const raw = (e.target as HTMLInputElement).value
+  if (isValidBackdropHeight(raw)) {
+    backdropHeightInvalid.value = false
+    patchBackdrop({ height: raw })
+  } else {
+    backdropHeightInvalid.value = true
+  }
 }
+
+function onBackdropHeightBlur(e: Event) {
+  const input = e.target as HTMLInputElement
+  if (!isValidBackdropHeight(input.value)) {
+    input.value = props.backdrop?.height ?? DEFAULT_BACKDROP.height
+    backdropHeightInvalid.value = false
+  }
+}
+
+// --- Media picker ---
+// One modal serves every slot (backdrop image, backdrop video, wallpaper);
+// this target discriminates which slot routes the eventual @select result —
+// the same single-picker/named-target shape as useColorPicker's openPicker.
+type MediaPickTarget = 'backdrop-image' | 'backdrop-video' | 'wallpaper'
+const mediaPickTarget = ref<MediaPickTarget | null>(null)
 
 // --- Layer mode toggle ---
 const layerMode = ref(false) // false = single (classic), true = layer (additive)
@@ -226,10 +273,18 @@ function applyPreset(value: string) {
   emit('update:bgImage', value)
 }
 
-function onMediaSelect(url: string) {
-  clearOthers('image')
-  emit('update:bgImage', `url(${url})`)
-  showMediaPicker.value = false
+function onMediaPicked(url: string) {
+  const target = mediaPickTarget.value
+  mediaPickTarget.value = null
+  if (target === 'wallpaper') {
+    clearOthers('image')
+    emit('update:bgImage', `url(${url})`)
+  } else if (target === 'backdrop-image') {
+    // Stored values are media-relative (the reader prefixes /media/).
+    patchBackdrop({ image: mediaFilename(url) })
+  } else if (target === 'backdrop-video') {
+    patchBackdrop({ video: mediaFilename(url) })
+  }
 }
 
 // BgEffectControls owns the dropdown and per-effect params; it emits a fully
@@ -386,7 +441,7 @@ const MODES = computed(() =>
         <button
           v-if="!readOnly"
           class="bg-btn"
-          @click="showMediaPicker = true"
+          @click="mediaPickTarget = 'wallpaper'"
         >{{ t('theme.backgroundPanel.browse') }}</button>
         <button
           v-if="!readOnly && bgImage !== 'none'"
@@ -536,24 +591,26 @@ const MODES = computed(() =>
         <div class="flex items-center gap-2 mb-2">
           <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropImage') }}</span>
           <span class="backdrop-thumb">
-            <img v-if="backdrop?.image" :src="`/media/${backdrop.image}`" alt="">
-            <span v-else class="backdrop-none">{{ t('theme.backgroundPanel.backdropNone') }}</span>
+            <img v-if="backdrop?.image" :src="backdropSrc(backdrop.image)" alt="">
+            <span v-else class="backdrop-none">{{ t('components.fieldRenderer.noImage') }}</span>
           </span>
           <button type="button" class="bg-btn text-xs" :disabled="readOnly" data-testid="backdrop-pick-image"
-            @click="backdropPicking = 'image'">{{ t('theme.backgroundPanel.backdropBrowse') }}</button>
+            @click="mediaPickTarget = 'backdrop-image'">{{ t('theme.backgroundPanel.browse') }}</button>
           <button v-if="backdrop?.image" type="button" class="bg-btn bg-btn-muted text-xs" :disabled="readOnly"
-            @click="patchBackdrop({ image: '' })">{{ t('theme.backgroundPanel.backdropRemove') }}</button>
+            data-testid="backdrop-remove-image"
+            @click="patchBackdrop({ image: '' })">{{ t('common.remove') }}</button>
         </div>
         <!-- video slot -->
         <div class="flex items-center gap-2 mb-2">
           <span class="text-[11px] text-admin-muted w-12 shrink-0">{{ t('theme.backgroundPanel.backdropVideo') }}</span>
           <span class="text-[11px] truncate max-w-40" :class="backdrop?.video ? 'text-admin-fg' : 'text-admin-muted'">
-            {{ backdrop?.video || t('theme.backgroundPanel.backdropNone') }}
+            {{ backdrop?.video || t('components.fieldRenderer.noImage') }}
           </span>
           <button type="button" class="bg-btn text-xs" :disabled="readOnly" data-testid="backdrop-pick-video"
-            @click="backdropPicking = 'video'">{{ t('theme.backgroundPanel.backdropBrowse') }}</button>
+            @click="mediaPickTarget = 'backdrop-video'">{{ t('theme.backgroundPanel.browse') }}</button>
           <button v-if="backdrop?.video" type="button" class="bg-btn bg-btn-muted text-xs" :disabled="readOnly"
-            @click="patchBackdrop({ video: '' })">{{ t('theme.backgroundPanel.backdropRemove') }}</button>
+            data-testid="backdrop-remove-video"
+            @click="patchBackdrop({ video: '' })">{{ t('common.remove') }}</button>
         </div>
         <p class="text-[10px] text-admin-muted mb-3">{{ t('theme.backgroundPanel.backdropVideoHint') }}</p>
 
@@ -589,10 +646,14 @@ const MODES = computed(() =>
           <input
             type="text"
             class="backdrop-height-input"
-            :value="backdrop?.height ?? '92vh'"
+            :class="{ 'backdrop-height-input--invalid': backdropHeightInvalid }"
+            :value="backdrop?.height ?? DEFAULT_BACKDROP.height"
             :disabled="readOnly"
-            placeholder="92vh"
-            @change="patchBackdrop({ height: ($event.target as HTMLInputElement).value })"
+            :placeholder="DEFAULT_BACKDROP.height"
+            data-testid="backdrop-height"
+            @input="onBackdropHeightInput"
+            @blur="onBackdropHeightBlur"
+            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
           >
         </div>
         <RangeSlider
@@ -603,18 +664,12 @@ const MODES = computed(() =>
       </template>
     </div>
 
-    <!-- Backdrop media picker modal -->
+    <!-- Media picker modal: serves the backdrop image/video slots and the
+         wallpaper slot — one modal, routed by mediaPickTarget. -->
     <MediaPickerModal
-      v-if="backdropPicking"
-      @select="onBackdropMedia"
-      @close="backdropPicking = null"
-    />
-
-    <!-- Media picker modal -->
-    <MediaPickerModal
-      v-if="showMediaPicker"
-      @select="onMediaSelect"
-      @close="showMediaPicker = false"
+      v-if="mediaPickTarget"
+      @select="onMediaPicked"
+      @close="mediaPickTarget = null"
     />
   </div>
 </template>
@@ -862,4 +917,5 @@ const MODES = computed(() =>
   background: var(--admin-bg); color: var(--admin-fg); outline: none;
 }
 .backdrop-height-input:focus { border-color: var(--admin-accent); }
+.backdrop-height-input--invalid { border-color: var(--admin-danger); }
 </style>
