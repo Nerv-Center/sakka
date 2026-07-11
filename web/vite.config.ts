@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 import http from 'node:http'
 import vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
+import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 
 /**
  * Patch codemirror-languageserver's hover tooltip:
@@ -77,6 +78,14 @@ export default defineConfig({
     proxyPublicSite(),
     patchLspHover(),
     vue(),
+    // Precompile locale JSON into message functions at build time and alias
+    // vue-i18n to its runtime-only build — the 106KB en.json no longer ships
+    // through the runtime message compiler in the main chunk. Tests get the
+    // same transform (vitest shares this plugin pipeline), so createI18n
+    // always receives precompiled messages.
+    VueI18nPlugin({
+      include: [fileURLToPath(new URL('./src/i18n/locales/**', import.meta.url))],
+    }),
     UnoCSS(),
   ],
   resolve: {

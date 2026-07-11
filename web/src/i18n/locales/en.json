@@ -2078,7 +2078,7 @@
         "title": "Edit Snippet",
         "namePlaceholder": "Snippet name...",
         "hintCss": "Appended to style.css after build",
-        "hintJs": "Injected as <script> on every page after build",
+        "hintJs": "Injected as a script tag on every page after build",
         "cancel": "Cancel",
         "save": "Save"
       }
@@ -2279,8 +2279,6 @@
       "linkUrlPlaceholder": "URL",
       "linkIconPlaceholder": "Icon class",
       "addLink": "+ Add link",
-      "embedPlaceholder": "<iframe src=\"...\"></iframe>",
-      "codePlaceholder": "<!DOCTYPE html>...",
       "settingsTitle": "Settings",
       "modeLabel": "Mode",
       "modeBlock": "Block",

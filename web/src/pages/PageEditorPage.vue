@@ -235,7 +235,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
                     <textarea
                       v-model="(block as any).html"
                       class="input-base w-full text-sm min-h-24 font-mono"
-                      :placeholder="t('pages.pageEditorPage.embedPlaceholder')"
+                      placeholder='<iframe src="..."></iframe>'
                     />
                   </template>
                 </div>
@@ -260,7 +260,7 @@ const saveLabel = computed(() => saving.value ? t('pages.pageEditorPage.saving')
             <textarea
               v-model="codeBody"
               class="input-base w-full font-mono text-sm min-h-[60vh]"
-              :placeholder="t('pages.pageEditorPage.codePlaceholder')"
+              placeholder="<!DOCTYPE html>..."
               spellcheck="false"
             />
           </template>
