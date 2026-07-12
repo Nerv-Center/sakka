@@ -118,6 +118,123 @@ pub async fn claim(pool: &Pool, token_hash: &str) -> Result<Option<InvitationRow
     Ok(row)
 }
 
+/// Atomically claim an invitation and create the user who redeems it.
+///
+/// Keeping the claim, user row, optional space grant, redemption record, and
+/// audit entry in one transaction prevents an exhausted invitation from
+/// creating a user during concurrent registration. Any later write failure
+/// rolls the claim back as well, so an invitation is never consumed without a
+/// corresponding account.
+pub async fn claim_and_create_user(
+    pool:          &Pool,
+    token_hash:    &str,
+    username:      &str,
+    password_hash: &str,
+    force_admin:   bool,
+    ip_addr:       Option<&str>,
+) -> Result<Option<(i64, InvitationRow)>> {
+    let mut tx = pool.begin().await?;
+
+    #[cfg(feature = "sqlite")]
+    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+
+    let now = chrono::Utc::now().timestamp();
+    let invitation = sqlx::query_as::<_, InvitationRow>(
+        &q("UPDATE invitations
+         SET use_count = use_count + 1,
+             used_at = CASE
+               WHEN use_count + 1 >= max_uses THEN $1
+               ELSE used_at
+             END
+         WHERE token_hash = $2
+           AND use_count < max_uses
+           AND expires_at > $3
+         RETURNING *"),
+    )
+    .bind(now)
+    .bind(token_hash)
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(invitation) = invitation else {
+        tx.rollback().await?;
+        return Ok(None);
+    };
+
+    let system_role = if force_admin || invitation.role == "admin" {
+        "admin"
+    } else {
+        "user"
+    };
+    let user_id = sqlx::query_scalar::<_, i64>(
+        &q("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id"),
+    )
+    .bind(username)
+    .bind(password_hash)
+    .bind(system_role)
+    .bind(now)
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if invitation.scope_type == "space"
+        && let Some(ref space_slug) = invitation.scope_value
+        && matches!(
+            invitation.role.as_str(),
+            "reader" | "author" | "editor" | "space-admin"
+        )
+    {
+        sqlx::query(
+            &q("INSERT INTO space_permissions (user_id, space_slug, role)
+             VALUES ($1, $2, $3)
+             ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role"),
+        )
+        .bind(user_id)
+        .bind(space_slug)
+        .bind(&invitation.role)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    sqlx::query(
+        &q("INSERT INTO invite_redemptions (token_hash, user_id, redeemed_at, ip_addr)
+         VALUES ($1, $2, $3, $4)"),
+    )
+    .bind(token_hash)
+    .bind(user_id)
+    .bind(now)
+    .bind(ip_addr)
+    .execute(&mut *tx)
+    .await?;
+
+    let detail = serde_json::json!({
+        "scope_type": invitation.scope_type,
+        "scope_value": invitation.scope_value,
+        "role": invitation.role,
+    })
+    .to_string();
+    sqlx::query(
+        &q("INSERT INTO audit_log
+         (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)"),
+    )
+    .bind(Some(user_id))
+    .bind("invite.redeem")
+    .bind("invitation")
+    .bind(token_hash)
+    .bind(detail)
+    .bind(ip_addr)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(Some((user_id, invitation)))
+}
+
 /// Find a valid invitation by identity (for identity-based invitations).
 /// Used during registration to match an incoming identity against pending invitations.
 pub async fn find_by_identity(

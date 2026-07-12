@@ -77,6 +77,7 @@ zip                = { version = "2", default-features = false, features = ["def
 rquickjs           = { version = "0.11", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
 tower_governor     = { version = "0.8", optional = true }
+rpassword          = "7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock           = { version = "0.4", optional = true }

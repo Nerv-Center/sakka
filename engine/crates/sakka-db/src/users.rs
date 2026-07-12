@@ -70,6 +70,53 @@ pub async fn create(
     Ok(id)
 }
 
+/// Create the one and only bootstrap administrator.
+///
+/// The singleton claim and user insert share a transaction. Concurrent setup
+/// requests therefore cannot both observe an empty user table and create two
+/// administrators with the same one-time setup token.
+pub async fn create_first_admin(
+    pool:          &Pool,
+    username:      &str,
+    password_hash: &str,
+) -> Result<Option<i64>> {
+    let mut tx = pool.begin().await?;
+
+    #[cfg(feature = "sqlite")]
+    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+
+    let now = chrono::Utc::now().timestamp();
+    let claimed = sqlx::query_scalar::<_, i64>(
+        &q("INSERT INTO bootstrap_claim (id, claimed_at)
+         VALUES (1, $1)
+         ON CONFLICT(id) DO NOTHING
+         RETURNING id"),
+    )
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    if claimed.is_none() {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+
+    let user_id = sqlx::query_scalar::<_, i64>(
+        &q("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+         VALUES ($1, $2, 'admin', $3, $4)
+         RETURNING id"),
+    )
+    .bind(username)
+    .bind(password_hash)
+    .bind(now)
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(Some(user_id))
+}
+
 pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {
     let row = sqlx::query_as::<_, UserRow>(&q("SELECT * FROM users WHERE id = $1"))
         .bind(id)

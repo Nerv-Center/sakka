@@ -20,7 +20,7 @@ pub struct HeadersConfig {
 /// attributes on template elements (cover images, section backgrounds).
 /// Injected `<style>` tags (the actual CSS exfiltration vector) are stripped
 /// by ammonia's HTML sanitizer before content reaches the reader.
-const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'";
+const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
 pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
     let mut headers = Vec::new();
@@ -115,6 +115,13 @@ mod tests {
         assert!(names.contains(&"x-content-type-options"));
         assert!(names.contains(&"referrer-policy"));
         assert!(names.contains(&"permissions-policy"));
+
+        let csp = headers.iter()
+            .find(|(name, _)| name == "content-security-policy")
+            .unwrap().1.to_str().unwrap();
+        assert!(csp.contains("object-src 'none'"));
+        assert!(csp.contains("base-uri 'self'"));
+        assert!(csp.contains("frame-ancestors 'self'"));
     }
 
     #[test]

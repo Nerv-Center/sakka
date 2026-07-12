@@ -46,9 +46,10 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 
     println!("Initialized Sakka site: {}", site_name);
     println!("\nNext steps:");
-    println!("  sakka build       # Build the site");
-    println!("  sakka serve       # Start dev server");
-    println!("  sakka new space   # Create a new space");
+    println!("  sakka token generate  # Configure API authentication");
+    println!("  sakka build           # Build the site");
+    println!("  sakka serve           # Start the server");
+    println!("  sakka new space       # Create a new space");
 
     Ok(())
 }
@@ -275,17 +276,13 @@ pub fn token(project_dir: &Path, action: TokenAction) -> Result<()> {
 fn token_set(project_dir: &Path) -> Result<()> {
     let mut config = SiteConfig::load(project_dir)?;
 
-    eprint!("Enter API token: ");
-    io::stderr().flush()?;
-    let mut token = String::new();
-    io::stdin().lock().read_line(&mut token)?;
-    let token = token.trim();
+    let token = zeroize::Zeroizing::new(rpassword::prompt_password("Enter API token: ")?);
 
     if token.is_empty() {
         return Err(anyhow!("Token cannot be empty"));
     }
 
-    let hash = crate::api::auth_core::hash_password(token)
+    let hash = crate::api::auth_core::hash_password(&token)
         .map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
@@ -385,11 +382,9 @@ fn setup_token_remove(project_dir: &Path) -> Result<()> {
 
 #[cfg(feature = "serve")]
 pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
-    eprint!("New password for '{}': ", username);
-    io::stderr().flush()?;
-    let mut password = String::new();
-    io::stdin().lock().read_line(&mut password)?;
-    let password = password.trim();
+    let password = zeroize::Zeroizing::new(rpassword::prompt_password(format!(
+        "New password for '{username}': "
+    ))?);
 
     if password.is_empty() {
         return Err(anyhow!("Password cannot be empty"));
@@ -401,7 +396,7 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
         return Err(anyhow!("Password must be at most 256 characters"));
     }
 
-    let new_hash = crate::api::auth_core::hash_password(password)
+    let new_hash = crate::api::auth_core::hash_password(&password)
         .map_err(|e| anyhow!("{e}"))?;
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -663,17 +658,9 @@ pub fn setup(project_dir: &Path) -> Result<()> {
         let username = username.trim().to_string();
 
         // --- Prompt for password (twice) ---
-        eprint!("Password: ");
-        io::stderr().flush()?;
-        let mut password = String::new();
-        io::stdin().lock().read_line(&mut password)?;
-        let password = password.trim().to_string();
-
-        eprint!("Confirm password: ");
-        io::stderr().flush()?;
-        let mut confirm = String::new();
-        io::stdin().lock().read_line(&mut confirm)?;
-        if password != confirm.trim() {
+        let password = zeroize::Zeroizing::new(rpassword::prompt_password("Password: ")?);
+        let confirm = zeroize::Zeroizing::new(rpassword::prompt_password("Confirm password: ")?);
+        if password.as_str() != confirm.as_str() {
             return Err(anyhow!("Passwords do not match"));
         }
 

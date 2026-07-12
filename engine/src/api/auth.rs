@@ -359,6 +359,13 @@ pub async fn register(
         }
     }
 
+    if is_bootstrap && body.invitation_token.is_some() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "an invitation token cannot be used during initial setup".to_string(),
+        ));
+    }
+
     // --- Invitation check (before the registration_open gate) ---
     // Validate the invitation exists and is valid, but don't consume it yet.
     // The actual claim happens after user creation succeeds.
@@ -439,16 +446,50 @@ pub async fn register(
         _       => sakka_db::users::Role::User,
     };
 
-    let user_id = match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
-        Ok(id) => id,
-        // A concurrent registration can insert the same username between the
-        // uniqueness check above and this INSERT (TOCTOU). The DB unique
-        // constraint is the source of truth — surface the race as the same clean
-        // 409, never a 500.
-        Err(e) if sakka_db::is_unique_violation(&e) => {
-            return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+    let (user_id, role) = if is_bootstrap {
+        match sakka_db::users::create_first_admin(pool, username, &password_hash).await {
+            Ok(Some(id)) => (id, "admin".to_string()),
+            Ok(None) => return Err(ApiError(
+                StatusCode::CONFLICT,
+                "initial setup has already been completed".to_string(),
+            )),
+            Err(e) if sakka_db::is_unique_violation(&e) => {
+                return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+            }
+            Err(e) => return Err(e.into()),
         }
-        Err(e) => return Err(e.into()),
+    } else {
+        match inv_hash.as_deref() {
+            Some(hash) => match sakka_db::invitations::claim_and_create_user(
+                pool,
+                hash,
+                username,
+                &password_hash,
+                is_bootstrap,
+                ip.as_deref(),
+            ).await {
+                Ok(Some((id, claimed))) => (id, claimed.role),
+                Ok(None) => return Err(ApiError(
+                    StatusCode::FORBIDDEN,
+                    "invitation token is invalid or expired".to_string(),
+                )),
+                Err(e) if sakka_db::is_unique_violation(&e) => {
+                    return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+                }
+                Err(e) => return Err(e.into()),
+            },
+            None => match sakka_db::users::create(pool, username, &password_hash, role_enum).await {
+                Ok(id) => (id, role),
+                // A concurrent registration can insert the same username between the
+                // uniqueness check above and this INSERT (TOCTOU). The DB unique
+                // constraint is the source of truth — surface the race as the same clean
+                // 409, never a 500.
+                Err(e) if sakka_db::is_unique_violation(&e) => {
+                    return Err(ApiError(StatusCode::CONFLICT, "username already taken".to_string()));
+                }
+                Err(e) => return Err(e.into()),
+            },
+        }
     };
 
     // A setup token is only useful before the first admin exists. Remove it
@@ -462,41 +503,6 @@ pub async fn register(
                 }
             }
             Err(e) => tracing::warn!("failed to load config to remove setup token: {e}"),
-        }
-    }
-
-    // --- Atomically consume invitation if used, then record + grant ---
-    // `claim()` is a single UPDATE...RETURNING — no TOCTOU between find_valid
-    // and a separate mark_used. After consuming we (1) grant the per-space role
-    // for space-scoped invites, (2) record who redeemed which invite (Pillar 2),
-    // and (3) write the redemption audit row.
-    if let Some(ref hash) = inv_hash {
-        sakka_db::invitations::claim(pool, hash).await?;
-
-        if let Some(ref inv) = invitation {
-            // (1) Grant the per-space role when the invite is scoped to a space.
-            //     The system role stays `user`; the capability lives in this row.
-            if inv.scope_type == "space"
-                && let Some(ref space_slug) = inv.scope_value
-                && matches!(inv.role.as_str(), "reader" | "author" | "editor" | "space-admin")
-            {
-                sakka_db::permissions::set(pool, user_id, space_slug, &inv.role).await?;
-            }
-
-            // (2) Per-redemption record (the "who" the counter lacks).
-            let _ = sakka_db::invitations::record_redemption(pool, hash, user_id, ip.as_deref()).await;
-
-            // (3) Redemption audit row linking redeemer -> invite.
-            let detail = serde_json::json!({
-                "scope_type":  inv.scope_type,
-                "scope_value": inv.scope_value,
-                "role":        inv.role,
-            }).to_string();
-            let _ = sakka_db::audit::log(
-                pool, Some(user_id),
-                sakka_db::audit::actions::INVITE_REDEEM,
-                Some("invitation"), Some(hash), Some(&detail), ip.as_deref(),
-            ).await;
         }
     }
 
@@ -1127,6 +1133,38 @@ mod tests {
 
         let config = SiteConfig::load(tmp.path()).unwrap();
         assert!(config.setup_token_hash.is_none(), "setup token must be removed after use");
+    }
+
+    #[tokio::test]
+    async fn concurrent_bootstrap_requests_create_only_one_admin() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        write_test_config(tmp.path(), false, Some("single-use-setup-token"));
+
+        let request = |state: Arc<AppState>, username: &str| register(
+            State(state),
+            Extension(crate::api::ClientIp(Some("203.0.113.5".to_string()))),
+            Json(RegisterRequest {
+                username: username.to_string(),
+                password: "password12345".to_string(),
+                invitation_token: None,
+                setup_token: Some("single-use-setup-token".to_string()),
+                email: None,
+            }),
+        );
+
+        let (first, second) = tokio::join!(
+            request(state.clone(), "bootstrap-race-a"),
+            request(state.clone(), "bootstrap-race-b"),
+        );
+
+        assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+        let rejected = if let Err(err) = first { err } else { second.unwrap_err() };
+        assert_eq!(rejected.0, StatusCode::CONFLICT);
+
+        let users = sakka_db::users::list(&state.pool).await.unwrap();
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].role, "admin");
     }
 
     #[tokio::test]
@@ -2136,6 +2174,48 @@ mod tests {
         // No stray space grant.
         let perms = sakka_db::permissions::list_for_user(&pool, new_user_id).await.unwrap();
         assert!(perms.is_empty(), "site-scoped invite must not create any space_permissions row; got: {perms:?}");
+    }
+
+    #[tokio::test]
+    async fn concurrent_registrations_cannot_redeem_one_invitation_twice() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let pool = state.pool.clone();
+
+        let ph = hash_password("adminpass12345").unwrap();
+        sakka_db::users::create(&pool, "admin", &ph, sakka_db::users::Role::Admin)
+            .await.unwrap();
+
+        let raw = "single-use-race-token";
+        let hash = sha256_hex(raw);
+        sakka_db::invitations::create(&pool, &sakka_db::invitations::CreateParams {
+            token_hash: &hash, email: None, role: "admin", invited_by: None, ttl_secs: 3600,
+            identity_type: None, identity_value: None, scope_type: "site", scope_value: None,
+            max_uses: 1, theme: None, message: None,
+        }).await.unwrap();
+
+        let (first, second) = tokio::join!(
+            register_with_invite(state.clone(), "race-admin-a", Some(raw)),
+            register_with_invite(state.clone(), "race-admin-b", Some(raw)),
+        );
+
+        assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+        let rejected = if let Err(err) = first { err } else { second.unwrap_err() };
+        assert_eq!(rejected.0, StatusCode::FORBIDDEN);
+
+        let users = sakka_db::users::list(&pool).await.unwrap();
+        let race_admins = users.iter().filter(|user|
+            matches!(user.username.as_str(), "race-admin-a" | "race-admin-b")
+        ).collect::<Vec<_>>();
+        assert_eq!(race_admins.len(), 1);
+        assert_eq!(race_admins[0].role, "admin");
+
+        let invitation = sakka_db::invitations::find_by_token_hash(&pool, &hash)
+            .await.unwrap().unwrap();
+        assert_eq!(invitation.use_count, 1);
+        let redemptions = sakka_db::invitations::list_redemptions(&pool, &hash).await.unwrap();
+        assert_eq!(redemptions.len(), 1);
+        assert_eq!(redemptions[0].user_id, race_admins[0].id);
     }
 
     // --- page_bg_effect resolution ──────────────────────────────────────────

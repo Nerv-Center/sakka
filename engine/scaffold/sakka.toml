@@ -6,13 +6,18 @@ description = "A blog powered by Sakka"
 # api_token_hash = "run: sakka token generate"
 
 [server]
-# Dev mode: allow unauthenticated admin access on the loopback interface.
-# Required only when api_token_hash is not set. The server will refuse to
-# start otherwise — see startup error message for details.
-#
-# BEFORE PRODUCTION: run `sakka token generate`, paste the hash above into
-# api_token_hash, then remove this dev_mode line.
-dev_mode = true
+# Fail closed by default. Run `sakka token generate` before starting the
+# server. For explicitly local development only, setting this to true allows
+# unauthenticated admin access on the loopback interface.
+dev_mode = false
+
+# [media]
+# Cap the total size (bytes) of the regenerable variant cache — the encoded
+# outputs under media/.variants/ (avif/webp/jxl/mp4/av1/thumbnails). When the
+# total exceeds this, the oldest variants are evicted (by mtime) down to 90% of
+# it; they regenerate on demand from the originals, which are never touched.
+# Omit or set 0 for unlimited (the default). Enforced by the local backend only.
+# variant_cache_max_bytes = 5368709120  # 5 GiB
 
 # [analytics]  # requires --features analytics
 # provider = "plausible"        # plausible, umami, fathom, matomo, custom
@@ -20,7 +25,7 @@ dev_mode = true
 # script_url = "https://plausible.io/js/script.js"  # override for self-hosted
 
 # [headers]
-# content_security_policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
+# content_security_policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 # x_frame_options = "SAMEORIGIN"
 # cross_origin_opener_policy = "same-origin"
 # x_content_type_options = "nosniff"
