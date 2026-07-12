@@ -54,6 +54,20 @@ pub struct MediaEntry {
     pub url: String,
 }
 
+/// Outcome of a variant-cache eviction pass (see
+/// [`MediaBackend::enforce_variant_budget`]). All fields are zero when nothing
+/// was scanned or evicted, which is also the value returned by the default
+/// (no-op) trait implementation used by remote backends.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct VariantEvictionReport {
+    /// Total bytes of all variant files found before any eviction.
+    pub total_before: u64,
+    /// Number of variant files deleted to get back under the low-water mark.
+    pub evicted_files: u64,
+    /// Total bytes reclaimed by the eviction.
+    pub evicted_bytes: u64,
+}
+
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
     /// Upload a file, returning the created entry.
@@ -75,6 +89,27 @@ pub trait MediaBackend: Send + Sync {
 
     /// Rename/move a file from one path to another.
     async fn rename(&self, from: &str, to: &str) -> Result<MediaEntry>;
+
+    /// Enforce a global ceiling on total variant-cache bytes.
+    ///
+    /// `max_bytes` is a high-water mark: when the total size of this backend's
+    /// variant files (the regenerable `.variants/` outputs — avif/webp/jxl/
+    /// mp4/av1/thumbnails/blender frames) exceeds it, the OLDEST variants (by
+    /// file mtime) are evicted until the total is back under a low-water mark
+    /// (90% of `max_bytes`), so it does not thrash on every subsequent write.
+    /// `max_bytes == 0` disables the ceiling entirely (unlimited).
+    ///
+    /// Only ORIGINAL-derived variant files are ever deleted; original uploads
+    /// are never touched. Variants are regenerable from the original media, so
+    /// eviction is safe.
+    ///
+    /// The default implementation is a no-op returning an empty report: remote
+    /// backends (S3) do not support local age-based eviction yet, because
+    /// listing + mtime + delete semantics differ across providers. Only
+    /// [`local::LocalBackend`] performs real eviction.
+    async fn enforce_variant_budget(&self, _max_bytes: u64) -> Result<VariantEvictionReport> {
+        Ok(VariantEvictionReport::default())
+    }
 }
 
 /// Check if a filename uses the `_meta/` system prefix.

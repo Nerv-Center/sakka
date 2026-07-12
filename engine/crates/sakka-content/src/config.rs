@@ -253,6 +253,17 @@ pub struct MediaConfig {
     /// flat fields above. Each key is a backend name (e.g. "local", "wasabi").
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub backends: HashMap<String, BackendConfig>,
+    /// Global ceiling (bytes) on the regenerable variant cache — the
+    /// `.variants/` outputs (avif/webp/jxl/mp4/av1/thumbnails/blender frames).
+    /// When the total exceeds this high-water mark, the oldest variants are
+    /// evicted (by mtime) down to 90% of it. Variants regenerate from the
+    /// original media, so eviction is safe; originals are never touched.
+    /// `0` (the default) means UNLIMITED — no ceiling — so existing installs
+    /// keep their current behaviour and never start evicting unexpectedly.
+    /// Enforced only by the local filesystem backend; remote (S3) backends
+    /// ignore it for now.
+    #[serde(default)]
+    pub variant_cache_max_bytes: u64,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -360,6 +371,7 @@ impl Default for MediaConfig {
             public_url: None,
             path_style: false,
             backends: HashMap::new(),
+            variant_cache_max_bytes: 0,
         }
     }
 }

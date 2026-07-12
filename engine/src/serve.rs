@@ -527,6 +527,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         let media_backends = media::create_backends(&config.media, &project_dir)?;
         let default_backend = config.media.default_backend_name().to_string();
+        // Global ceiling (bytes) on the regenerable variant cache. 0 = unlimited.
+        // Enforced by the hourly cleanup loop below (local backend only).
+        let variant_cache_max_bytes = config.media.variant_cache_max_bytes;
 
         // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
         let pool = db::init(&project_dir).await?;
@@ -1025,6 +1028,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // Hourly cleanup of expired/stale data.
         {
             let cleanup_pool = pool.clone();
+            // Variant-cache eviction inputs. `media_backends` values are Arcs, so
+            // this clone is cheap; the ceiling is a plain u64 (0 = unlimited).
+            let variant_backends = state.media_backends.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(3600));
                 interval.tick().await; // skip immediate first tick
@@ -1042,6 +1048,22 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     // Honeypot retention: drop entries not seen in 30 days.
                     if let Err(e) = db::honeypot::delete_older_than(&cleanup_pool, 30).await {
                         tracing::warn!("Honeypot cleanup error: {e}");
+                    }
+                    // Variant-cache retention: cap the regenerable .variants/
+                    // outputs so they can't fill the disk unbounded. 0 = unlimited
+                    // (skip). Only the local backend evicts; S3 backends no-op.
+                    if variant_cache_max_bytes > 0 {
+                        for (name, backend) in variant_backends.iter() {
+                            match backend.enforce_variant_budget(variant_cache_max_bytes).await {
+                                Ok(r) if r.evicted_files > 0 => tracing::info!(
+                                    "Variant cache '{name}': evicted {} file(s) ({} bytes); \
+                                     was {} bytes, ceiling {} bytes",
+                                    r.evicted_files, r.evicted_bytes, r.total_before, variant_cache_max_bytes,
+                                ),
+                                Ok(_) => {}
+                                Err(e) => tracing::warn!("Variant cache eviction error on '{name}': {e}"),
+                            }
+                        }
                     }
                 }
             });

@@ -1,15 +1,62 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry};
+use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, VariantEvictionReport};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 struct Manifest {
     files: HashMap<String, String>,
+}
+
+/// A variant file discovered on disk, for the variant-cache eviction pass.
+struct VariantFileInfo {
+    /// `/`-separated path relative to the media root — the `is_variant_path`
+    /// input and the `.manifest.json` key.
+    rel: String,
+    /// Absolute path on disk.
+    full: PathBuf,
+    size: u64,
+    mtime: SystemTime,
+}
+
+/// Recursively collect every VARIANT file under `dir` (a file whose
+/// `/`-joined relative path satisfies [`is_variant_path`]). `prefix` is the
+/// relative path of `dir` from the media root (`""` at the root).
+///
+/// Non-variant files — originals, `_meta/…`, `.manifest.json` — fail
+/// `is_variant_path` and are never collected, so they can never be selected
+/// for eviction. Symlinks are skipped (never followed, never deleted), so the
+/// walk cannot escape the media root and cannot delete through a link.
+fn collect_variant_files(dir: &Path, prefix: &str, out: &mut Vec<VariantFileInfo>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let rel = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if ft.is_dir() {
+            collect_variant_files(&entry.path(), &rel, out);
+        } else if ft.is_file() {
+            if !is_variant_path(&rel) {
+                continue; // originals / meta / manifest are never eviction candidates
+            }
+            let Ok(md) = entry.metadata() else { continue };
+            let mtime = md.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            out.push(VariantFileInfo { rel, full: entry.path(), size: md.len(), mtime });
+        }
+        // symlinks / other types: intentionally skipped
+    }
 }
 
 pub struct LocalBackend {
@@ -115,6 +162,79 @@ impl LocalBackend {
     fn sha256_hex(data: &[u8]) -> String {
         let hash = Sha256::digest(data);
         hash.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Synchronous core of variant-cache eviction. See
+    /// [`MediaBackend::enforce_variant_budget`] for semantics. Kept as a
+    /// blocking inherent method (matching the other `LocalBackend` fs ops,
+    /// which call `std::fs` directly) so unit tests can drive it without a
+    /// tokio runtime.
+    pub fn enforce_variant_budget_blocking(&self, max_bytes: u64) -> Result<VariantEvictionReport> {
+        // 0 == unlimited: never evict. Keeps existing installs (no ceiling set)
+        // behaving exactly as before — they never suddenly start deleting.
+        if max_bytes == 0 || !self.media_dir.exists() {
+            return Ok(VariantEvictionReport::default());
+        }
+
+        let mut variants = Vec::new();
+        collect_variant_files(&self.media_dir, "", &mut variants);
+
+        let total_before: u64 = variants.iter().map(|v| v.size).sum();
+        // Under the high-water mark → nothing to do (the common case).
+        if total_before <= max_bytes {
+            return Ok(VariantEvictionReport { total_before, evicted_files: 0, evicted_bytes: 0 });
+        }
+
+        // Low-water = 90% of the ceiling. Evicting down to it (not merely to the
+        // ceiling) frees a batch so subsequent writes don't re-trigger eviction
+        // on every single PUT. `/ 10 * 9` avoids overflow for very large limits.
+        let low_water = max_bytes / 10 * 9;
+
+        // Oldest first (mtime ascending). The `rel` tiebreak keeps eviction
+        // order deterministic when two files share an mtime.
+        variants.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel)));
+
+        let mut running = total_before;
+        let mut evicted_files = 0u64;
+        let mut evicted_bytes = 0u64;
+        let mut evicted_keys: Vec<String> = Vec::new();
+        for v in &variants {
+            if running <= low_water {
+                break;
+            }
+            // SAFETY: only ever delete a verified variant path. Collection
+            // already filtered on `is_variant_path`; re-assert here as
+            // defense-in-depth, because a wrong deletion would destroy a user's
+            // original upload — never acceptable.
+            debug_assert!(is_variant_path(&v.rel), "eviction candidate must be a variant path: {}", v.rel);
+            if !is_variant_path(&v.rel) {
+                continue;
+            }
+            match std::fs::remove_file(&v.full) {
+                Ok(()) => {
+                    running -= v.size;
+                    evicted_files += 1;
+                    evicted_bytes += v.size;
+                    evicted_keys.push(v.rel.clone());
+                }
+                // Best-effort: a vanished/locked variant must not abort the
+                // sweep. Skip it (don't count it as freed) and continue.
+                Err(_) => continue,
+            }
+        }
+
+        // Prune the manifest once (not per-file) so evicted variants don't
+        // linger as orphan entries — mirrors what `delete` does. The manifest
+        // is legacy/best-effort, so a save failure doesn't fail the eviction.
+        if !evicted_keys.is_empty() {
+            let mut manifest = self.load_manifest();
+            for k in &evicted_keys {
+                manifest.files.remove(k);
+            }
+            let _ = self.save_manifest(&manifest);
+        }
+
+        Ok(VariantEvictionReport { total_before, evicted_files, evicted_bytes })
     }
 }
 
@@ -286,6 +406,13 @@ impl MediaBackend for LocalBackend {
             name: to.to_string(),
             size,
         })
+    }
+
+    async fn enforce_variant_budget(&self, max_bytes: u64) -> Result<VariantEvictionReport> {
+        // Delegates to the blocking core. Runs from the periodic cleanup task,
+        // not a request path; matches the direct-`std::fs` style of the other
+        // methods here.
+        self.enforce_variant_budget_blocking(max_bytes)
     }
 }
 
@@ -893,5 +1020,111 @@ mod tests {
         // Delete removes it.
         backend.delete(path).await.unwrap();
         assert!(!on_disk.exists());
+    }
+
+    // --- Variant-cache eviction (budget ceiling) tests ---
+
+    /// Absolute path on disk for a stored media relative path (matches how
+    /// `upload` lays files out: `media_dir.join(rel)`).
+    fn media_abs(tmp: &TempDir, rel: &str) -> PathBuf {
+        tmp.path().join("media").join(rel)
+    }
+
+    /// Pin a file's mtime to a fixed instant so eviction order is deterministic
+    /// (no reliance on wall-clock write order or fs timestamp granularity).
+    fn set_mtime(path: &Path, unix_secs: u64) {
+        use std::time::Duration;
+        let f = std::fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open variant to set mtime");
+        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(unix_secs))
+            .expect("set mtime");
+    }
+
+    /// With a ceiling set, writing variants past the high-water mark evicts the
+    /// OLDEST variants (by mtime) until total is under the low-water mark (90%),
+    /// the NEWEST variants survive, and an ORIGINAL media file in the same store
+    /// is NEVER touched.
+    #[tokio::test]
+    async fn enforce_variant_budget_evicts_oldest_until_under_low_water() {
+        let (tmp, backend) = setup();
+
+        // An ORIGINAL upload sharing the store — must never be deleted.
+        backend.upload("blog/photo.png", &vec![0u8; 100], "image/png").await.unwrap();
+
+        // Five 100-byte variants, oldest → newest. Mixed flat + scoped forms.
+        // Order below is by intended age (oldest first).
+        let variants = [
+            ("blog/.variants/photo.png.webp", 1000u64), // oldest
+            (".variants/a.png.webp",          1001),
+            (".variants/b.png.avif",          1002),
+            ("blog/.variants/c.png.avif",     1003),
+            ("blog/.variants/d.png.jxl",      1004),    // newest
+        ];
+        for (rel, _) in &variants {
+            backend.upload(rel, &vec![0u8; 100], "image/webp").await.unwrap();
+        }
+        // Pin mtimes AFTER upload (upload's atomic rename would otherwise set them).
+        for (rel, secs) in &variants {
+            set_mtime(&media_abs(&tmp, rel), *secs);
+        }
+
+        // Total variant bytes = 500. High-water 400 → low-water 360.
+        // Evict oldest until <= 360: 500 → 400 → 300. So exactly 2 evicted.
+        let report = backend.enforce_variant_budget_blocking(400).unwrap();
+
+        assert_eq!(report.total_before, 500, "must sum all variant bytes");
+        assert_eq!(report.evicted_files, 2, "must evict the 2 oldest variants");
+        assert_eq!(report.evicted_bytes, 200);
+
+        // The 2 OLDEST are gone.
+        assert!(!media_abs(&tmp, "blog/.variants/photo.png.webp").exists(), "oldest must be evicted");
+        assert!(!media_abs(&tmp, ".variants/a.png.webp").exists(), "2nd-oldest must be evicted");
+        // The 3 NEWEST survive.
+        assert!(media_abs(&tmp, ".variants/b.png.avif").exists(), "newer variant must survive");
+        assert!(media_abs(&tmp, "blog/.variants/c.png.avif").exists(), "newer variant must survive");
+        assert!(media_abs(&tmp, "blog/.variants/d.png.jxl").exists(), "newest variant must survive");
+        // The ORIGINAL is NEVER touched.
+        assert!(media_abs(&tmp, "blog/photo.png").exists(), "original media must never be evicted");
+        assert_eq!(backend.get("blog/photo.png").await.unwrap(), vec![0u8; 100]);
+
+        // The manifest no longer references the evicted variants (no orphan growth).
+        let manifest = backend.load_manifest();
+        assert!(!manifest.files.contains_key("blog/.variants/photo.png.webp"));
+        assert!(!manifest.files.contains_key(".variants/a.png.webp"));
+        assert!(manifest.files.contains_key("blog/.variants/d.png.jxl"), "surviving variant kept in manifest");
+        assert!(manifest.files.contains_key("blog/photo.png"), "original kept in manifest");
+    }
+
+    /// With the ceiling unset/0, no eviction ever happens (unlimited) — existing
+    /// installs must not suddenly start evicting.
+    #[tokio::test]
+    async fn enforce_variant_budget_zero_is_unlimited_no_eviction() {
+        let (tmp, backend) = setup();
+
+        backend.upload("blog/photo.png", &vec![0u8; 100], "image/png").await.unwrap();
+        let variants = [
+            ("blog/.variants/photo.png.webp", 1000u64),
+            (".variants/a.png.webp",          1001),
+            (".variants/b.png.avif",          1002),
+        ];
+        for (rel, _) in &variants {
+            backend.upload(rel, &vec![0u8; 100], "image/webp").await.unwrap();
+        }
+        for (rel, secs) in &variants {
+            set_mtime(&media_abs(&tmp, rel), *secs);
+        }
+
+        // 0 == unlimited: nothing is evicted regardless of total size.
+        let report = backend.enforce_variant_budget_blocking(0).unwrap();
+        assert_eq!(report.evicted_files, 0, "0 ceiling must never evict");
+        assert_eq!(report.evicted_bytes, 0);
+
+        // Every file — variants and original — is still present.
+        assert!(media_abs(&tmp, "blog/photo.png").exists());
+        for (rel, _) in &variants {
+            assert!(media_abs(&tmp, rel).exists(), "variant must survive under unlimited ceiling: {rel}");
+        }
     }
 }
