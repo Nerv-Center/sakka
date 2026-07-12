@@ -258,8 +258,9 @@ pub enum SandboxMode {
     /// warning (fail open). For old kernels that must still process media.
     BestEffort,
     /// No confinement — run the tool as an ordinary child process. The default
-    /// off Linux (landlock is Linux-only; a Windows Job Object is a later
-    /// increment), so local non-Linux development is never blocked.
+    /// off Linux: confinement is Linux-only by design (production runs on Linux;
+    /// other platforms are dev environments processing trusted local media), so
+    /// non-Linux development is never blocked.
     Off,
 }
 

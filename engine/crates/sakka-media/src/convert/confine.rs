@@ -20,9 +20,12 @@
 //! performs only async-signal-safe syscalls — see the SAFETY note on
 //! `apply_os_confinement`.
 //!
-//! On **non-Linux** this is a no-op stub for now (Windows Job Object
-//! confinement is a later increment); combined with the [`SandboxMode`] default
-//! (Off off Linux) local development is never blocked.
+//! On **non-Linux** this is a deliberate no-op. Sakka's production target is
+//! Linux (that is where a hostile upload could reach a decoder); other platforms
+//! are development environments processing the operator's own trusted media, so
+//! confining them would add unsafe FFI and maintenance for a threat that is not
+//! present there. Combined with the [`SandboxMode`] default (Off off Linux),
+//! local development is never blocked.
 //!
 //! The landlock crate usage here deliberately mirrors `engine/src/sandbox.rs`
 //! (the proven whole-process ruleset in the `sakka` binary): same `ABI::V5` +
@@ -370,9 +373,11 @@ fn apply_os_confinement(
     Ok(())
 }
 
-/// Non-Linux: no per-subprocess confinement mechanism yet (Windows Job Object is
-/// a later increment). The env scrub is deferred with it so a Unix-oriented
-/// allowlist cannot accidentally strip a Windows-required variable.
+/// Non-Linux: deliberately unconfined. Sakka runs in production on Linux, where
+/// confinement (slice 1) applies; other platforms are dev environments handling
+/// the operator's own trusted media, so a Windows/macOS confinement layer would
+/// be maintenance for a threat that is not present. The env scrub is Linux-only
+/// with it, so a Unix-oriented allowlist can't strip a platform-required var.
 #[cfg(not(target_os = "linux"))]
 fn apply_os_confinement(
     cmd: &mut Command,
