@@ -220,9 +220,9 @@ async fn derive_is_private_from_space(pool: &sakka_db::Pool, filename: &str) -> 
 /// same after sanitization + backend upload.
 async fn insert_uploaded_media_row(
     pool: &sakka_db::Pool,
-    row:  sakka_db::media::MediaRow,
+    row:  &sakka_db::media::MediaRow,
 ) -> anyhow::Result<()> {
-    sakka_db::media::upsert(pool, &row).await
+    sakka_db::media::upsert(pool, row).await
 }
 
 pub use move_ops::{move_file, bulk_move, migrate};
@@ -593,20 +593,20 @@ pub async fn upload(
         // scoped uploads to a private space → private; otherwise → public.
         let is_private = derive_is_private_from_space(&state.pool, &scoped_name).await;
         let now = chrono::Utc::now().timestamp();
-        if let Err(e) = insert_uploaded_media_row(
-            &state.pool,
-            sakka_db::media::MediaRow {
-                filename:     scoped_name.clone(),
-                content_type: content_type.clone(),
-                size,
-                sha256,
-                uploaded_at:  now,
-                uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
-                backend:      target_backend.to_string(),
-                is_private,
-                probe_json: None,
-            },
-        ).await {
+        // Keep the row around: it is the mint authority's source of truth for the
+        // job's backend, so the encode-job enqueues below pass it to `submit`.
+        let media_row = sakka_db::media::MediaRow {
+            filename:     scoped_name.clone(),
+            content_type: content_type.clone(),
+            size,
+            sha256,
+            uploaded_at:  now,
+            uploaded_by:  if auth_user.id != 0 { Some(auth_user.id) } else { None },
+            backend:      target_backend.to_string(),
+            is_private,
+            probe_json: None,
+        };
+        if let Err(e) = insert_uploaded_media_row(&state.pool, &media_row).await {
             eprintln!("DB media upsert failed: {}", e);
         }
 
@@ -679,13 +679,13 @@ pub async fn upload(
                     let Some(jk) = baitai_types::JobKind::parse(kind) else { continue };
                     match crate::api::baitai_submit::submit(
                         &state,
-                        &scoped_name,
+                        &media_row,
                         space.as_deref(),
-                        target_backend,
                         jk,
                         quality,
                         None,
                         creator,
+                        None, // created_by_key: uploads are user-attributed, not key-attributed
                     )
                     .await
                     {
@@ -736,13 +736,13 @@ pub async fn upload(
                     let params = serde_json::to_string(&v).ok();
                     match crate::api::baitai_submit::submit(
                         &state,
-                        &scoped_name,
+                        &media_row,
                         space.as_deref(),
-                        target_backend,
                         baitai_types::JobKind::Video,
                         0,
                         params.as_deref(),
                         creator,
+                        None, // created_by_key: uploads are user-attributed, not key-attributed
                     ).await {
                         Ok(job_id) => crate::api::baitai_admin_handler::emit(&state, job_id, "pending", 0),
                         Err(e) => eprintln!("enqueue video job for '{scoped_name}' failed: {e}"),
@@ -1259,7 +1259,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         let sha = Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect::<String>();
         let is_private = derive_is_private_from_space(pool, filename).await;
-        insert_uploaded_media_row(pool, sakka_db::media::MediaRow {
+        insert_uploaded_media_row(pool, &sakka_db::media::MediaRow {
             filename:     filename.to_string(),
             content_type: "image/png".into(),
             size:         bytes.len() as i64,

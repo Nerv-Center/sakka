@@ -615,9 +615,20 @@ mod tests {
         state.backend(&state.default_backend).unwrap()
             .upload("blog/cat.png", b"PNG", "image/png").await.unwrap();
 
+        let media_row = sakka_db::media::MediaRow {
+            filename: "blog/cat.png".into(),
+            content_type: "image/png".into(),
+            size: 3,
+            sha256: "abc".into(),
+            uploaded_at: 1_000_000,
+            uploaded_by: None,
+            backend: state.default_backend.clone(),
+            is_private: false,
+            probe_json: None,
+        };
         let id = crate::api::baitai_submit::submit(
-            &state, "blog/cat.png", Some("blog"), &state.default_backend,
-            baitai_types::JobKind::Avif, 80, None, None,
+            &state, &media_row, Some("blog"),
+            baitai_types::JobKind::Avif, 80, None, None, None,
         ).await.unwrap();
 
         let stored = sakka_db::baitai_jobs::get(&state.pool, id).await.unwrap().unwrap();

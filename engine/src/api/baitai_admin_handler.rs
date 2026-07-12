@@ -310,9 +310,9 @@ pub async fn render_job(
         .await?
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
 
-    // ── 4. Derive space + backend from the stored row (same as upload enqueue) ─
+    // ── 4. Derive space from the filename; the backend comes from the stored
+    //       row inside `submit` (the mint authority), not from here. ───────────
     let space = sakka_media::scoped_prefix(&req.media_filename).map(|s| s.to_string());
-    let backend = db_row.backend.as_str();
 
     // ── 5. Snapshot params and enqueue ───────────────────────────────────────
     // NOTE: `fmt` is already validated against the allow-list above; it is safe
@@ -330,13 +330,13 @@ pub async fn render_job(
     // consistent across every enqueue path.
     let job_id = crate::api::baitai_submit::submit(
         &state,
-        &req.media_filename,
+        &db_row,
         space.as_deref(),
-        backend,
         baitai_types::JobKind::Blender,
         0,
         Some(&params),
         Some(auth_user.id).filter(|&id| id != 0),
+        None, // created_by_key: admin render is user-attributed, not key-attributed
     )
     .await
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;

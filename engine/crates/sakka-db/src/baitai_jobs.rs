@@ -103,7 +103,7 @@ pub async fn enqueue_attributed(
     created_by: Option<i64>,
 ) -> Result<i64> {
     enqueue_with_refs(
-        pool, media_filename, space, backend, kind, quality, params_json, created_by, None, None,
+        pool, media_filename, space, backend, kind, quality, params_json, created_by, None, None, None,
     )
     .await
 }
@@ -112,6 +112,10 @@ pub async fn enqueue_attributed(
 /// `download_url` is the source read-cap URL and `outputs_json` is a JSON array
 /// of `{format,url}` write caps. `next_job` relays these instead of minting at
 /// claim. Both `None` reproduces the legacy claim-time path.
+///
+/// `created_by` is a Sakka USER id (basis for the per-user upload quota);
+/// `created_by_key` is a baitai SUBMIT-KEY id (basis for the per-key control-plane
+/// ceiling). They index separate id spaces and must not be conflated.
 #[allow(clippy::too_many_arguments)]
 pub async fn enqueue_with_refs(
     pool: &Pool,
@@ -122,14 +126,15 @@ pub async fn enqueue_with_refs(
     quality: i64,
     params_json: Option<&str>,
     created_by: Option<i64>,
+    created_by_key: Option<i64>,
     download_url: Option<&str>,
     outputs_json: Option<&str>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(&q(
         "INSERT INTO baitai_jobs
-            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, download_url, outputs_json)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10)
+            (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11)
          RETURNING id",
     ))
     .bind(media_filename)
@@ -140,6 +145,7 @@ pub async fn enqueue_with_refs(
     .bind(params_json)
     .bind(now)
     .bind(created_by)
+    .bind(created_by_key)
     .bind(download_url)
     .bind(outputs_json)
     .fetch_one(pool)
@@ -155,6 +161,22 @@ pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
          WHERE created_by = $1 AND status IN ('pending', 'processing')",
     ))
     .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(n)
+}
+
+/// Count a submit KEY's not-yet-finished jobs (pending or processing). Basis for
+/// the per-submit-key control-plane ceiling that bounds queue/disk growth from a
+/// single (possibly leaked) key. `key_id` is a `baitai_api_keys` id — a separate
+/// id space from `created_by` (a Sakka user id), so this never cross-counts with
+/// [`count_pending_for_user`]. Backed by the `(created_by_key, status)` index.
+pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i64> {
+    let n = sqlx::query_scalar::<_, i64>(&q(
+        "SELECT COUNT(*) FROM baitai_jobs \
+         WHERE created_by_key = $1 AND status IN ('pending', 'processing')",
+    ))
+    .bind(key_id)
     .fetch_one(pool)
     .await?;
     Ok(n)
@@ -555,10 +577,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn count_pending_for_creator_key_counts_in_flight_and_never_cross_counts_users() {
+        // Backs the per-submit-key control-plane ceiling. The count must include a
+        // key's in-flight (pending + processing) jobs, exclude finished ones, and
+        // — crucially — never cross-count with the per-user `created_by` column,
+        // since submit-key ids and user ids live in separate id spaces.
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "cpfck").await;
+
+        const KEY: i64 = 7;
+        const USER_SAME_NUMERIC_ID: i64 = 7; // same number, different id space
+
+        // Two jobs attributed to submit KEY 7 (created_by_key), and one to USER 7
+        // (created_by) — the user job must be invisible to the per-key count.
+        enqueue_with_refs(&pool, "k1.png", None, "local", "avif", 80, None, None, Some(KEY), None, None)
+            .await
+            .unwrap();
+        enqueue_with_refs(&pool, "k2.png", None, "local", "avif", 80, None, None, Some(KEY), None, None)
+            .await
+            .unwrap();
+        enqueue_attributed(&pool, "u1.png", None, "local", "avif", 80, None, Some(USER_SAME_NUMERIC_ID))
+            .await
+            .unwrap();
+
+        // Key 7 sees only its own two jobs; the user-7 job is invisible to it, and
+        // the per-user count sees only the user job, not the key jobs.
+        assert_eq!(count_pending_for_creator_key(&pool, KEY).await.unwrap(), 2);
+        assert_eq!(count_pending_for_user(&pool, USER_SAME_NUMERIC_ID).await.unwrap(), 1);
+
+        // Claim the oldest key job → processing still counts (it ties up a worker).
+        let claimed = claim_next(&pool, token, LEASE, &[]).await.unwrap().expect("a job");
+        assert_eq!(claimed.media_filename, "k1.png");
+        assert_eq!(
+            count_pending_for_creator_key(&pool, KEY).await.unwrap(),
+            2,
+            "processing (in-flight) still counts toward the ceiling"
+        );
+
+        // Finishing it drops it from the count.
+        mark_done(&pool, claimed.id).await.unwrap();
+        assert_eq!(
+            count_pending_for_creator_key(&pool, KEY).await.unwrap(),
+            1,
+            "done jobs no longer count"
+        );
+    }
+
+    #[tokio::test]
     async fn enqueue_with_refs_persists_and_legacy_is_null() {
         let pool = init_in_memory().await.unwrap();
         let id = enqueue_with_refs(
-            &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7),
+            &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7), None,
             Some("/media-cap/readcap"),
             Some(r#"[{"format":"avif","url":"/media-cap/writecap"}]"#),
         )

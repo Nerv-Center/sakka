@@ -97,17 +97,31 @@ pub(crate) fn mint_job_refs(
 /// Mint submit-time caps and enqueue the job carrying them. The single enqueue
 /// path for every caller (upload, admin render, control-plane submit). Returns
 /// the new job id.
+///
+/// The backend is derived from `media_row` (its authoritative storage backend),
+/// never a caller-supplied string: the cap byte plane has no per-file authz and
+/// bypasses the `is_private` gate, so minting a cap for any `(backend, path)`
+/// other than the row's real one would let a submit-key holder read or overwrite
+/// a same-named object on a different backend. Taking the row here makes a
+/// mismatched backend structurally impossible at the mint authority.
+///
+/// `created_by` attributes the job to a Sakka user (per-user upload quota);
+/// `created_by_key` attributes it to a baitai submit key (per-key control-plane
+/// ceiling). Only the relevant one is set per caller; the other is `None`.
 #[allow(clippy::too_many_arguments)]
 pub async fn submit(
     state: &Arc<AppState>,
-    media_filename: &str,
+    media_row: &sakka_db::media::MediaRow,
     space: Option<&str>,
-    backend: &str,
     kind: JobKind,
     quality: i64,
     params_json: Option<&str>,
     created_by: Option<i64>,
+    created_by_key: Option<i64>,
 ) -> anyhow::Result<i64> {
+    let media_filename = media_row.filename.as_str();
+    let backend = media_row.backend.as_str();
+
     // Defense-in-depth: this is the single chokepoint where a job's signed caps
     // are minted, so refuse any path that could escape the backend here — even
     // if a caller forgot to validate. Callers should validate first for a proper
@@ -167,6 +181,7 @@ pub async fn submit(
         quality,
         params_json,
         created_by,
+        created_by_key,
         Some(&download_url),
         outputs_json.as_deref(),
     )
@@ -253,7 +268,18 @@ mod hub_cutover_tests {
         st.public_base_url = "https://sakka.example".to_string();
         let state = Arc::new(st);
 
-        let job_id = submit(&state, "blog/cat.png", Some("blog"), "local", JobKind::Avif, 80, None, None)
+        let media_row = sakka_db::media::MediaRow {
+            filename: "blog/cat.png".into(),
+            content_type: "image/png".into(),
+            size: 3,
+            sha256: "abc".into(),
+            uploaded_at: 1_000_000,
+            uploaded_by: None,
+            backend: "local".into(),
+            is_private: false,
+            probe_json: None,
+        };
+        let job_id = submit(&state, &media_row, Some("blog"), JobKind::Avif, 80, None, None, None)
             .await
             .unwrap();
 

@@ -199,12 +199,17 @@ pub struct BaitaiJobsResponse {
 /// A job submitted via the control plane (`POST /v1/baitai/submit`). `params` is
 /// kind-specific (VideoParams/BlenderParams) as raw JSON, validated server-side;
 /// `None` for image kinds that take no params.
+///
+/// There is deliberately NO `backend` field: the mint authority derives the
+/// backend from the media row alone, so a submit-key holder cannot steer a
+/// capability onto a different backend. (The standalone hub's wire type is
+/// `HubSubmit`, which DOES carry `backend` because the client there has already
+/// minted the caps and the hub only relays them — the two paths are independent.)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobSubmit {
     pub kind: JobKind,
     pub media_filename: String,
     pub space: Option<String>,
-    pub backend: Option<String>,
     pub params: Option<serde_json::Value>,
 }
 
@@ -282,7 +287,6 @@ mod control_dto_tests {
             kind: JobKind::Avif,
             media_filename: "blog/cat.png".into(),
             space: Some("blog".into()),
-            backend: None,
             params: None,
         };
         let s = serde_json::to_string(&j).unwrap();

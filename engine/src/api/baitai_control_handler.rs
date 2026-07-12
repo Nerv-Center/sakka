@@ -29,6 +29,15 @@ use super::{bearer_token, ApiError};
 /// Phase-1 control plane usable before client-supplied quality lands.
 const DEFAULT_IMAGE_QUALITY: i64 = 80;
 
+/// Per-submit-key ceiling on in-flight (`pending` + `processing`) jobs. Bounds
+/// queue and disk growth from a single key — e.g. a leaked submit key driven in a
+/// tight loop — without throttling legitimate bursts (a key that drains its queue
+/// keeps submitting). Matches the standalone hub's `MAX_PENDING_PER_KEY`: the
+/// submit-key control plane is a MACHINE client (Sakka, a CLI, automation), so it
+/// gets the hub's generous machine bound, not the interactive upload path's
+/// smaller per-user cap (50). Generous; legitimate use won't approach it.
+const MAX_PENDING_JOBS_PER_SUBMIT_KEY: i64 = 1000;
+
 /// The authenticated submit-key id, injected by `submit_auth_middleware`.
 #[derive(Clone, Copy)]
 pub struct SubmitKey(pub i64);
@@ -69,7 +78,7 @@ async fn submit_auth_middleware(
 /// `POST /v1/baitai/submit` — enqueue an encode job. Phase 1: image/video kinds.
 async fn submit(
     State(state): State<Arc<AppState>>,
-    Extension(SubmitKey(_kid)): Extension<SubmitKey>,
+    Extension(SubmitKey(kid)): Extension<SubmitKey>,
     Json(req): Json<JobSubmit>,
 ) -> Result<Json<SubmitResponse>, ApiError> {
     // Phase 1 handles image/video; blender stays on the admin-render endpoint.
@@ -93,24 +102,31 @@ async fn submit(
     if crate::api::baitai_handler::is_unsafe_media_filename(&req.media_filename) {
         return Err(ApiError::bad_request("invalid media filename"));
     }
-    sakka_db::media::find(&state.pool, &req.media_filename)
+    // Bind the row and let the mint authority derive the backend from it — any
+    // `backend` in the request body is ignored, so a key holder cannot steer a
+    // cap onto a different backend (mirrors the admin render path).
+    let row = sakka_db::media::find(&state.pool, &req.media_filename)
         .await?
         .ok_or_else(|| ApiError::not_found("no such media file"))?;
-    let backend = req.backend.as_deref().unwrap_or(&state.default_backend);
-    if state.backend(backend).is_none() {
-        return Err(ApiError::bad_request("unknown backend"));
+    // Per-submit-key in-flight ceiling: bound queue/disk growth from a single
+    // (possibly leaked) submit key. The key drains its quota as jobs complete;
+    // an over-ceiling submit is rejected (429) rather than enqueued.
+    if sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, kid).await?
+        >= MAX_PENDING_JOBS_PER_SUBMIT_KEY
+    {
+        return Err(ApiError::too_many_requests());
     }
     let params = req.params.as_ref().map(|v| v.to_string());
     // Mint submit-time caps + enqueue with the refs stored (the cap authority).
     let job_id = crate::api::baitai_submit::submit(
         &state,
-        &req.media_filename,
+        &row,
         req.space.as_deref(),
-        backend,
         req.kind,
         quality,
         params.as_deref(),
-        None, // submit-key attribution lands when the queue moves to baitai's DB
+        None,      // created_by: the submit-key path has no Sakka user
+        Some(kid), // created_by_key: attribute to the key for the per-key ceiling
     )
     .await
     .map_err(|e| ApiError::internal(format!("enqueue failed: {e}")))?;
@@ -163,6 +179,25 @@ mod tests {
             .await
             .unwrap();
         (state, raw.to_string())
+    }
+
+    /// Like `state_with_submit_key` but with a SECOND media backend "other"
+    /// rooted at a distinct directory, so a same-named object on "other" is
+    /// genuinely different bytes from the one on the default "local" backend.
+    async fn state_with_two_backends(tmp: &std::path::Path) -> (Arc<AppState>, String) {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let mut st = crate::serve::test_app_state(tmp, pool.clone()).await;
+        let other_dir = tmp.join("other-backend");
+        st.media_backends.insert(
+            "other".to_string(),
+            Arc::new(sakka_media::local::LocalBackend::new(&other_dir)),
+        );
+        let raw = "submit-secret";
+        let hash = crate::api::auth::sha256_hex(raw);
+        sakka_db::baitai_api_keys::create(&pool, &hash, "submit", "sakka")
+            .await
+            .unwrap();
+        (Arc::new(st), raw.to_string())
     }
 
     /// Seed a media DB row so submit's existence check passes.
@@ -356,5 +391,140 @@ mod tests {
         let view: baitai_types::JobStatusView = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(view.id, id);
         assert_eq!(view.status, "pending");
+    }
+
+    /// A submit key must NOT be able to steer the minted cap onto a caller-chosen
+    /// backend. The mint authority derives the backend from the media row alone;
+    /// any `backend` in the request body is ignored. Here the row for
+    /// `blog/cat.png` lives on "local", but a same-named object (with no DB row)
+    /// is planted on "other"; a submit requesting "other" must still mint a read
+    /// cap bound to "local" — otherwise a key holder could read a cross-backend
+    /// object that bypasses the `is_private` gate.
+    #[tokio::test]
+    async fn submit_cap_binds_row_backend_not_caller_backend() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_two_backends(tmp.path()).await;
+        // The media row lives on "local".
+        seed_media(&state.pool, "blog/cat.png").await;
+        // Plant distinct bytes at ("other", blog/cat.png) — NOT a registered row.
+        state
+            .backend("other")
+            .unwrap()
+            .upload("blog/cat.png", b"OTHER-BACKEND-SECRET", "image/png")
+            .await
+            .unwrap();
+
+        // Submit requesting backend "other".
+        let res = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"blog/cat.png","space":"blog","backend":"other","params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+        let parsed: baitai_types::SubmitResponse = serde_json::from_slice(&bytes).unwrap();
+
+        // The minted read cap must bind the ROW's backend ("local"), not "other".
+        let row = sakka_db::baitai_jobs::get(&state.pool, parsed.job_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let dl = row.download_url.expect("submit stores a download_url");
+        let cap = dl.strip_prefix("/media-cap/").expect("relative media-cap ref");
+        let now = chrono::Utc::now().timestamp() as u64;
+        let payload =
+            sakka_auth::media_cap::validate_media_cap(state.share_secret.as_bytes(), cap, now)
+                .expect("cap must validate");
+        assert_eq!(
+            payload.backend, "local",
+            "cap must bind the row's real backend, not the caller-supplied one"
+        );
+        assert_eq!(payload.media_path, "blog/cat.png");
+    }
+
+    /// A single submit key must not fill the queue unboundedly: once it has
+    /// `MAX_PENDING_JOBS_PER_SUBMIT_KEY` in-flight jobs, further submits are
+    /// rejected (429) and the pending count stops at the ceiling. Without it a
+    /// leaked key could flood the queue/disk from one credential.
+    #[tokio::test]
+    async fn submit_rejects_over_the_per_key_ceiling() {
+        let tmp = TempDir::new().unwrap();
+        let (state, raw) = state_with_submit_key(tmp.path()).await;
+        seed_media(&state.pool, "blog/cat.png").await;
+
+        // Resolve the submit key's id — the attribution basis for the ceiling.
+        let kid = sakka_db::baitai_api_keys::find_by_hash(
+            &state.pool,
+            &crate::api::auth::sha256_hex("submit-secret"),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+
+        // Fill the key's in-flight quota to the ceiling (seed directly for speed).
+        for i in 0..MAX_PENDING_JOBS_PER_SUBMIT_KEY {
+            sakka_db::baitai_jobs::enqueue_with_refs(
+                &state.pool,
+                &format!("blog/seed{i}.png"),
+                Some("blog"),
+                "local",
+                "avif",
+                80,
+                None,
+                None,      // created_by (Sakka user)
+                Some(kid), // created_by_key (the submit key)
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(
+            sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, kid)
+                .await
+                .unwrap(),
+            MAX_PENDING_JOBS_PER_SUBMIT_KEY,
+            "precondition: the key is exactly at the ceiling"
+        );
+
+        // The next submit must be rejected (429), not enqueued.
+        let res = crate::api::router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/baitai/submit")
+                    .header("authorization", format!("Bearer {raw}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"kind":"avif","media_filename":"blog/cat.png","space":"blog","params":null}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "over-ceiling submit must be rejected"
+        );
+
+        // The count must not have advanced past the ceiling.
+        assert_eq!(
+            sakka_db::baitai_jobs::count_pending_for_creator_key(&state.pool, kid)
+                .await
+                .unwrap(),
+            MAX_PENDING_JOBS_PER_SUBMIT_KEY,
+            "the rejected submit must not have enqueued a job"
+        );
     }
 }
