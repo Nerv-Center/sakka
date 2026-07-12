@@ -164,8 +164,14 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
 
     // Run with a hard timeout — a crafted .blend must not hang/peg the worker.
     // stderr is captured (to a temp file in the helper) for diagnostics.
+    //
+    // TODO(slice 2): confine blender like the clean tools. Blender's footprint is
+    // wider (it needs its datafiles/resource dir RO, /etc/fonts, and a writable
+    // fontconfig cache) and needs `--factory-startup` + /dev denial, so it is
+    // left UNCONFINED (`None`) here rather than jailed with the clean-tool spec,
+    // which would break it. Its existing `--disable-autoexec` + timeout still apply.
     let stderr_path = tmp_dir.join(format!("baitai_blend_err_{id}.log"));
-    let run_res = super::run_with_timeout(cmd, super::BLENDER_RENDER_TIMEOUT, &stderr_path);
+    let run_res = super::run_with_timeout(cmd, super::BLENDER_RENDER_TIMEOUT, &stderr_path, None);
 
     // Remove temp input + stderr on all paths, exactly mirroring transcode().
     let _ = fs::remove_file(&input);

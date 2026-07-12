@@ -120,16 +120,31 @@ pub fn probe(source: &[u8], src_name: &str) -> Option<VideoProbe> {
         return None;
     }
 
-    let out = Command::new("ffprobe")
-        .args(["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format"])
-        .arg(&input)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output();
+    // Route through the confined + timed choke point (the helper owns stdio): the
+    // untrusted media runs under the same landlock/rlimits jail as the encoders,
+    // and ffprobe is bounded so a crafted file cannot hang the process (it was
+    // previously an untimed, unconfined `.output()` in the server process).
+    let mut cmd = Command::new("ffprobe");
+    cmd.args(["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format"])
+        .arg(&input);
+    let stderr_path = dir.join(format!("baitai_probe_err_{id}.log"));
+    let spec = super::confine::clean_tool_spec();
+    let run = super::run_with_timeout_capturing_stdout(
+        cmd,
+        super::PROBE_TIMEOUT,
+        &stderr_path,
+        Some(&spec),
+    );
 
     let _ = std::fs::remove_file(&input);
+    let _ = std::fs::remove_file(&stderr_path);
 
-    let out = out.ok()?;
+    // Err (spawn failure / enforced-sandbox refusal) or None (timed out) → probe
+    // unavailable; a probe failure must never fail the upload.
+    let out = match run {
+        Ok(Some(out)) => out,
+        _ => return None,
+    };
     if !out.status.success() {
         return None;
     }
@@ -158,27 +173,41 @@ pub fn extract_thumbnail(source: &[u8], timestamp: f64) -> Result<Option<Vec<u8>
 
     std::fs::write(&input, source)?;
 
-    let status = Command::new("ffmpeg")
-        .args(["-y", "-i"])
+    // Route through the confined + timed choke point: the untrusted video runs
+    // under the same landlock/rlimits jail as the encoders, and a crafted file
+    // cannot hang the process (this was previously an untimed, unconfined
+    // `.status()` in the server process). The helper owns stdio.
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-y", "-i"])
         .arg(&input)
         .args(["-ss", &format!("{timestamp:.2}")])
         .args(["-frames:v", "1"])
         .args(["-q:v", "2"]) // JPEG quality (2 = high)
-        .arg(&output)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context("Failed to run ffmpeg")?;
+        .arg(&output);
+    let stderr_path = tmp_dir.join(format!("sakka_ffmpeg_thumb_err_{id}.log"));
+    let spec = super::confine::clean_tool_spec();
+    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
-    if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
+    let _ = std::fs::remove_file(&input);
+    let _ = std::fs::remove_file(&stderr_path);
 
-    if !status.success() {
-        if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+    // Err (spawn failure / enforced-sandbox refusal) surfaces to the caller; a
+    // timeout (None) or non-zero exit means "no thumbnail" — it is optional.
+    let out = match run.context("Failed to run ffmpeg")? {
+        Some(out) => out,
+        None => {
+            let _ = std::fs::remove_file(&output);
+            return Ok(None);
+        }
+    };
+
+    if !out.status.success() {
+        let _ = std::fs::remove_file(&output);
         return Ok(None);
     }
 
     let thumb_bytes = super::read_output_capped(&output)?;
-    if let Err(e) = std::fs::remove_file(&output) { eprintln!("temp cleanup failed for {}: {e}", &output.display()); }
+    let _ = std::fs::remove_file(&output);
 
     Ok(Some(thumb_bytes))
 }
@@ -249,10 +278,13 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
 
     cmd.args(["-c:a", "aac", "-movflags", "+faststart"]).arg(&output);
 
-    // Run with a hard timeout — a crafted input must not hang/peg the worker.
-    // stderr is captured (to a temp file in the helper) and surfaced on failure.
+    // Run with a hard timeout — a crafted input must not hang/peg the worker —
+    // AND under per-subprocess confinement (landlock + rlimits + scrubbed env on
+    // Linux). stderr is captured (to a temp file in the helper) and surfaced on
+    // failure.
     let stderr_path = dir.join(format!("baitai_err_{id}.log"));
-    let run_res = super::run_with_timeout(cmd, super::VIDEO_ENCODE_TIMEOUT, &stderr_path);
+    let spec = super::confine::clean_tool_spec();
+    let run_res = super::run_with_timeout(cmd, super::VIDEO_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
     // Always remove the input + stderr temp regardless of outcome.
     let _ = std::fs::remove_file(&input);
     let _ = std::fs::remove_file(&stderr_path);

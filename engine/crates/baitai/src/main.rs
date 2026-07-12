@@ -30,10 +30,25 @@ struct Args {
     /// Seconds to wait between polls when the queue is empty.
     #[arg(long, default_value_t = 5)]
     poll_interval: u64,
+
+    /// Subprocess confinement policy for the render/transcode tools:
+    /// `enforced` (confine, and REFUSE if the kernel can't — the default, since
+    /// the worker runs untrusted media and is the top threat surface),
+    /// `best-effort` (confine when possible, else warn and run), or `off`.
+    #[arg(long, default_value = "enforced", env = "BAITAI_SANDBOX")]
+    sandbox: String,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    // Install the confinement policy process-wide before any worker thread can
+    // spawn an encoder. In 'enforced' mode on a kernel without landlock, render
+    // jobs are refused rather than run unconfined.
+    let mode: sakka_media::convert::confine::SandboxMode = args
+        .sandbox
+        .parse()
+        .map_err(|e: String| anyhow::anyhow!("--sandbox: {e}"))?;
+    sakka_media::convert::confine::set_sandbox_mode(mode);
     worker::run(args.sakka_url, args.token, args.jobs, args.poll_interval)
 }
 
@@ -57,5 +72,20 @@ mod tests {
         assert_eq!(a.token, "secret");
         assert_eq!(a.jobs, 2);
         assert_eq!(a.poll_interval, 5);
+        // The worker defaults closed — it is the top threat surface.
+        assert_eq!(a.sandbox, "enforced");
+    }
+
+    #[test]
+    fn sandbox_flag_parses_to_mode() {
+        use sakka_media::convert::confine::SandboxMode;
+        let a = Args::try_parse_from([
+            "baitai", "--sakka-url", "u", "--token", "t", "--sandbox", "best-effort",
+        ])
+        .unwrap();
+        assert_eq!(a.sandbox, "best-effort");
+        assert_eq!(a.sandbox.parse::<SandboxMode>().unwrap(), SandboxMode::BestEffort);
+        // The default string parses to the closed mode.
+        assert_eq!("enforced".parse::<SandboxMode>().unwrap(), SandboxMode::Enforced);
     }
 }

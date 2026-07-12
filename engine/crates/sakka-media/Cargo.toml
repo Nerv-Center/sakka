@@ -29,6 +29,14 @@ tokio       = { version = "1", features = ["fs"] }
 
 rust-s3 = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }
 
+# Per-subprocess confinement for the render/transcode tools (Linux only).
+# landlock matches the version the `sakka` binary already links; libc provides
+# setrlimit(2) and the non-destructive landlock-availability probe syscall.
+# Always present on Linux (not feature-gated) — confinement is a security floor.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+libc     = "0.2"
+
 [dev-dependencies]
 tokio    = { version = "1", features = ["rt", "macros"] }
 tempfile = "3"

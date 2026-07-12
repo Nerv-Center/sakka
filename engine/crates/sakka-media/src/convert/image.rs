@@ -227,7 +227,8 @@ pub fn to_avif(source: &[u8], quality: u8) -> Result<ImageEncodeOutcome> {
         .args(["--max", &max_q.to_string()])
         .args(["--speed", "6"]); // 0=slowest/best, 10=fastest
     let stderr_path = tmp_dir.join(format!("sakka_avif_err_{id}.log"));
-    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path);
+    let spec = super::confine::clean_tool_spec();
+    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
     if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
     let _ = std::fs::remove_file(&stderr_path);
@@ -299,7 +300,8 @@ fn to_jxl_via_cjxl(source: &[u8]) -> Result<Option<Vec<u8>>> {
         .arg(&output)
         .args(["--quality", "80", "--effort", "7"]);
     let stderr_path = tmp_dir.join(format!("sakka_jxl_err_{id}.log"));
-    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path);
+    let spec = super::confine::clean_tool_spec();
+    let run = super::run_with_timeout(cmd, super::IMAGE_ENCODE_TIMEOUT, &stderr_path, Some(&spec));
 
     if let Err(e) = std::fs::remove_file(&input) { eprintln!("temp cleanup failed for {}: {e}", &input.display()); }
     let _ = std::fs::remove_file(&stderr_path);

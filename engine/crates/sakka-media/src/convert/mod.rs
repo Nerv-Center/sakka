@@ -11,6 +11,7 @@
 //! - [`video`] — ffmpeg detection + thumbnail extraction
 
 pub mod blender;
+pub mod confine;
 pub mod image;
 pub mod probe;
 pub mod video;
@@ -28,34 +29,102 @@ pub const VARIANTS_DIR: &str = ".variants";
 pub(crate) const IMAGE_ENCODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 pub(crate) const VIDEO_ENCODE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1800);
 pub(crate) const BLENDER_RENDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1800);
+// ffprobe reads container/stream metadata only — it should be fast. A crafted
+// file must not hang it, so it is bounded (it was previously unbounded).
+pub(crate) const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Run a prepared `cmd` with a hard `timeout`, killing it if it overruns. stdout
-/// is discarded; stderr is captured to `stderr_path` (a temp file the caller owns
-/// — a file instead of a pipe avoids the buffer-deadlock a chatty tool would hit
-/// while we block on the wait). Returns `Ok(None)` when the tool overran the
-/// timeout and was killed; the caller maps that to its own failure outcome.
+/// Run a prepared `cmd` with a hard `timeout`, killing it if it overruns, under
+/// per-subprocess confinement (`confine`; `None` = unconfined, e.g. blender for
+/// now). stdout is discarded; stderr is captured to `stderr_path` (a temp file
+/// the caller owns — a file instead of a pipe avoids the buffer-deadlock a
+/// chatty tool would hit while we block on the wait). Returns `Ok(None)` when
+/// the tool overran the timeout and was killed; the caller maps that to its own
+/// failure outcome. Returns `Err` when confinement is `enforced` but the kernel
+/// cannot establish it (the job fails closed rather than running open).
 pub(crate) fn run_with_timeout(
+    cmd: std::process::Command,
+    timeout: std::time::Duration,
+    stderr_path: &std::path::Path,
+    confine: Option<&confine::ConfineSpec>,
+) -> std::io::Result<Option<std::process::Output>> {
+    spawn_timed(cmd, timeout, stderr_path, confine, false)
+}
+
+/// Like [`run_with_timeout`] but also captures the child's stdout into the
+/// returned [`Output::stdout`] (via a temp file, mirroring the stderr handling).
+/// Used by `probe`, which parses ffprobe's JSON from stdout.
+///
+/// [`Output::stdout`]: std::process::Output::stdout
+pub(crate) fn run_with_timeout_capturing_stdout(
+    cmd: std::process::Command,
+    timeout: std::time::Duration,
+    stderr_path: &std::path::Path,
+    confine: Option<&confine::ConfineSpec>,
+) -> std::io::Result<Option<std::process::Output>> {
+    spawn_timed(cmd, timeout, stderr_path, confine, true)
+}
+
+fn spawn_timed(
     mut cmd: std::process::Command,
     timeout: std::time::Duration,
     stderr_path: &std::path::Path,
+    confine: Option<&confine::ConfineSpec>,
+    capture_stdout: bool,
 ) -> std::io::Result<Option<std::process::Output>> {
     use wait_timeout::ChildExt;
+
+    // Confine the child in the PARENT before spawning. In `enforced` mode with no
+    // kernel landlock this returns Err, so the untrusted tool fails closed rather
+    // than running unconfined.
+    if let Some(spec) = confine {
+        confine::apply_confinement(&mut cmd, spec)?;
+    }
+
     let stderr_file = std::fs::File::create(stderr_path)?;
-    let mut child = cmd
-        .stdout(std::process::Stdio::null())
-        .stderr(stderr_file)
-        .spawn()?;
-    match child.wait_timeout(timeout)? {
+    cmd.stderr(stderr_file);
+
+    // stdout: captured to a temp file when requested (probe needs the JSON),
+    // otherwise discarded. A file (not a pipe) avoids a buffer-deadlock while we
+    // block on wait, matching the stderr handling.
+    let stdout_capture = if capture_stdout {
+        let p = std::env::temp_dir().join(format!("baitai_stdout_{}.tmp", rand::random::<u64>()));
+        cmd.stdout(std::fs::File::create(&p)?);
+        Some(p)
+    } else {
+        cmd.stdout(std::process::Stdio::null());
+        None
+    };
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            // Clean up the stdout temp on spawn failure (the `?` paths below are
+            // covered by the trailing cleanup, but an early spawn error is not).
+            if let Some(p) = &stdout_capture {
+                let _ = std::fs::remove_file(p);
+            }
+            return Err(e);
+        }
+    };
+    let result = match child.wait_timeout(timeout)? {
         Some(status) => {
             let stderr = std::fs::read(stderr_path).unwrap_or_default();
-            Ok(Some(std::process::Output { status, stdout: Vec::new(), stderr }))
+            let stdout = match &stdout_capture {
+                Some(p) => std::fs::read(p).unwrap_or_default(),
+                None => Vec::new(),
+            };
+            Ok(Some(std::process::Output { status, stdout, stderr }))
         }
         None => {
             let _ = child.kill();
             let _ = child.wait();
             Ok(None)
         }
+    };
+    if let Some(p) = &stdout_capture {
+        let _ = std::fs::remove_file(p);
     }
+    result
 }
 
 /// Max bytes for an encoder's produced output. Aligned to the media-cap upload
@@ -118,7 +187,7 @@ mod timeout_tests {
     fn kills_an_overrunning_process_promptly() {
         let p = std::env::temp_dir().join(format!("sakka_to_kill_{}.log", rand::random::<u64>()));
         let start = Instant::now();
-        let res = super::run_with_timeout(sleeper("30"), Duration::from_secs(1), &p).unwrap();
+        let res = super::run_with_timeout(sleeper("30"), Duration::from_secs(1), &p, None).unwrap();
         let _ = std::fs::remove_file(&p);
         assert!(res.is_none(), "an overrunning process must time out -> None");
         assert!(start.elapsed() < Duration::from_secs(15), "must return ~at the timeout, not wait for the process");
@@ -127,7 +196,7 @@ mod timeout_tests {
     #[test]
     fn returns_output_for_a_quick_process() {
         let p = std::env::temp_dir().join(format!("sakka_to_ok_{}.log", rand::random::<u64>()));
-        let out = super::run_with_timeout(quick(), Duration::from_secs(30), &p).unwrap()
+        let out = super::run_with_timeout(quick(), Duration::from_secs(30), &p, None).unwrap()
             .expect("a quick process finishes within the timeout -> Some");
         let _ = std::fs::remove_file(&p);
         assert!(out.status.success(), "exit 0 -> success");

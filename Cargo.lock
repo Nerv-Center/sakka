@@ -5596,6 +5596,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "image",
+ "landlock",
+ "libc",
  "proptest",
  "rand 0.10.1",
  "rust-s3",

@@ -234,6 +234,88 @@ pub struct BackendConfig {
     pub path_style: bool,
 }
 
+/// How aggressively to confine the media render/transcode subprocesses
+/// (ffmpeg, avifenc, cjxl, ffprobe, blender). Each external tool runs on
+/// untrusted, user-supplied bytes; confinement (landlock + resource limits +
+/// a scrubbed environment on Linux) limits the blast radius of a malicious
+/// input that exploits a decoder/parser bug.
+///
+/// Wire format (`sakka.toml` `[media] sandbox = "..."` and the worker's
+/// `--sandbox` flag): `"enforced"`, `"best-effort"`, `"off"`.
+///
+/// This type lives in `sakka-content` (not `sakka-media`) because
+/// [`MediaConfig`] embeds it and `sakka-media` already depends on
+/// `sakka-content` — the reverse dependency would be a cycle. `sakka-media`
+/// re-exports it as `sakka_media::convert::confine::SandboxMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SandboxMode {
+    /// Confine, and REFUSE to run the tool if the kernel cannot establish the
+    /// sandbox (fail closed). The default on Linux and the worker default —
+    /// the render worker is the top threat surface.
+    Enforced,
+    /// Confine when the kernel supports it; otherwise run unconfined with a
+    /// warning (fail open). For old kernels that must still process media.
+    BestEffort,
+    /// No confinement — run the tool as an ordinary child process. The default
+    /// off Linux (landlock is Linux-only; a Windows Job Object is a later
+    /// increment), so local non-Linux development is never blocked.
+    Off,
+}
+
+// NOT derivable: the default is platform-conditional (a `#[derive(Default)]`
+// would pick one variant for every target, losing the Linux-closed default).
+#[allow(clippy::derivable_impls)]
+impl Default for SandboxMode {
+    fn default() -> Self {
+        // Linux is the only platform with a confinement mechanism wired up in
+        // this build, so it defaults closed. Other platforms default to Off so
+        // local development is not blocked by a sandbox that cannot be built.
+        #[cfg(target_os = "linux")]
+        {
+            SandboxMode::Enforced
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            SandboxMode::Off
+        }
+    }
+}
+
+impl SandboxMode {
+    /// The canonical lowercase string form (matches the serde wire format).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SandboxMode::Enforced => "enforced",
+            SandboxMode::BestEffort => "best-effort",
+            SandboxMode::Off => "off",
+        }
+    }
+}
+
+impl std::fmt::Display for SandboxMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for SandboxMode {
+    type Err = String;
+
+    /// Parse the worker's `--sandbox` value. Accepts the canonical forms plus a
+    /// few obvious aliases; anything else is a hard error (fail closed on typos).
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "enforced" => Ok(SandboxMode::Enforced),
+            "best-effort" | "besteffort" | "best_effort" => Ok(SandboxMode::BestEffort),
+            "off" | "none" | "disabled" => Ok(SandboxMode::Off),
+            other => Err(format!(
+                "invalid sandbox mode '{other}' (expected 'enforced', 'best-effort', or 'off')"
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct MediaConfig {
     /// Legacy single-backend type (kept for backward compat).
@@ -264,6 +346,11 @@ pub struct MediaConfig {
     /// ignore it for now.
     #[serde(default)]
     pub variant_cache_max_bytes: u64,
+    /// Confinement policy for the render/transcode subprocesses (ffmpeg,
+    /// avifenc, cjxl, ffprobe, blender). See [`SandboxMode`]. Absent →
+    /// `SandboxMode::default()` (Enforced on Linux, Off elsewhere).
+    #[serde(default)]
+    pub sandbox: SandboxMode,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -372,6 +459,7 @@ impl Default for MediaConfig {
             path_style: false,
             backends: HashMap::new(),
             variant_cache_max_bytes: 0,
+            sandbox: SandboxMode::default(),
         }
     }
 }
@@ -878,6 +966,58 @@ base_url = ""
 "#;
         let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
         assert!(!config.server.dev_mode);
+    }
+
+    // ── SandboxMode ──────────────────────────────────────────────────
+
+    #[test]
+    fn sandbox_mode_serde_roundtrip_is_kebab_case() {
+        // The wire format is lowercase/kebab, NOT the Rust variant names.
+        for (mode, wire) in [
+            (SandboxMode::Enforced, "\"enforced\""),
+            (SandboxMode::BestEffort, "\"best-effort\""),
+            (SandboxMode::Off, "\"off\""),
+        ] {
+            assert_eq!(serde_json::to_string(&mode).unwrap(), wire, "serialize {mode:?}");
+            let back: SandboxMode = serde_json::from_str(wire).unwrap();
+            assert_eq!(back, mode, "deserialize {wire}");
+        }
+    }
+
+    #[test]
+    fn sandbox_mode_default_is_platform_specific() {
+        // Linux defaults closed (Enforced); other platforms default Off so local
+        // dev is not blocked by a sandbox that cannot be built there.
+        #[cfg(target_os = "linux")]
+        assert_eq!(SandboxMode::default(), SandboxMode::Enforced);
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(SandboxMode::default(), SandboxMode::Off);
+    }
+
+    #[test]
+    fn sandbox_mode_from_str_parses_and_rejects() {
+        assert_eq!("enforced".parse::<SandboxMode>().unwrap(), SandboxMode::Enforced);
+        assert_eq!("best-effort".parse::<SandboxMode>().unwrap(), SandboxMode::BestEffort);
+        assert_eq!("  OFF ".parse::<SandboxMode>().unwrap(), SandboxMode::Off);
+        assert!("bogus".parse::<SandboxMode>().is_err());
+    }
+
+    #[test]
+    fn media_config_sandbox_defaults_and_parses_from_toml() {
+        // Absent → default per platform.
+        let cfg = MediaConfig::default();
+        assert_eq!(cfg.sandbox, SandboxMode::default());
+        // Present in `[media]` → parsed via serde kebab-case.
+        let toml_str = r#"
+title = "T"
+base_url = ""
+
+[media]
+backend = "local"
+sandbox = "best-effort"
+"#;
+        let sc: SiteConfig = toml::from_str(toml_str).expect("should parse");
+        assert_eq!(sc.media.sandbox, SandboxMode::BestEffort);
     }
 
     #[test]

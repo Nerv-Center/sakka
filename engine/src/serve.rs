@@ -465,6 +465,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
     rt.block_on(async move {
         let config = SiteConfig::load(&project_dir)?;
 
+        // Install the media-subprocess confinement policy before anything can
+        // spawn an encoder. run_with_timeout reads this process-wide value; in
+        // 'enforced' mode on a kernel without landlock it will refuse render
+        // jobs rather than run untrusted media tools unconfined.
+        media::convert::confine::set_sandbox_mode(config.media.sandbox);
+
         // Fail-closed: a missing api_token_hash means the auth middleware
         // would inject __dev__ admin for unauthenticated requests. Refuse to
         // start unless the operator has explicitly opted in via
