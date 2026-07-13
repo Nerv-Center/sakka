@@ -331,12 +331,18 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                                 if stdin.write_all(&framed).await.is_err() { break; }
                             }
                             InboundAction::Drop => {
-                                // `textDocument/*` URI outside the space root — backstop
-                                // for direct file opens. Log so probes are visible.
+                                // Not allowed through: a `textDocument/*` URI outside the
+                                // space root, or a method not on the editor allow-list
+                                // (workspace/*, executeCommand, …). Log so probes are visible.
                                 if let Some(uri) = inbound_doc_uri(bytes) {
                                     eprintln!(
                                         "lsp: dropped out-of-space document URI (possible probe): {}",
                                         uri
+                                    );
+                                } else if let Some(method) = inbound_method(bytes) {
+                                    eprintln!(
+                                        "lsp: dropped non-allowlisted method (possible probe): {}",
+                                        method
                                     );
                                 }
                             }
@@ -364,6 +370,11 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                                     eprintln!(
                                         "lsp: dropped out-of-space document URI (possible probe, binary frame): {}",
                                         uri
+                                    );
+                                } else if let Some(method) = inbound_method(&b) {
+                                    eprintln!(
+                                        "lsp: dropped non-allowlisted method (possible probe, binary frame): {}",
+                                        method
                                     );
                                 }
                             }
@@ -436,6 +447,17 @@ fn inbound_doc_uri(msg: &[u8]) -> Option<String> {
         return None;
     }
     Some(v["params"]["textDocument"]["uri"].as_str()?.to_string())
+}
+
+/// Extract the JSON-RPC `method` string, if any. Used to log the reason a
+/// non-allow-listed frame was dropped. Returns `None` for responses (which
+/// carry no method) and for malformed JSON.
+fn inbound_method(msg: &[u8]) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(msg)
+        .ok()?
+        .get("method")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// Replace the filename component of a `file://` URI with `sakka.typ`.
@@ -634,8 +656,11 @@ pub(crate) enum InboundAction {
     /// payload instead of the original (rootUri + workspaceFolders forced to
     /// `root`, `initializationOptions` stripped).
     Rewritten(Vec<u8>),
-    /// The message was a `textDocument/*` request/notification referencing a
-    /// file outside `root`. Drop it and log a warning — do NOT forward.
+    /// The message is not allowed through: a `textDocument/*` request/
+    /// notification referencing a file outside `root`, or a method that is not
+    /// on the editor allow-list (e.g. `workspace/didChangeConfiguration`,
+    /// `workspace/executeCommand`), or an unparseable frame. Drop it and log a
+    /// warning — do NOT forward.
     Drop,
     /// Forward the raw message bytes as-is (after normal sakka.typ injection
     /// which is handled separately in the loop).
@@ -644,22 +669,68 @@ pub(crate) enum InboundAction {
 
 /// Classify an inbound WebSocket frame for the enforcement logic.
 ///
+/// This is a **default-deny allow-list** on methods. The editor client
+/// (codemirror-languageserver) only ever sends `initialize`, `initialized`,
+/// `completionItem/resolve`, and `textDocument/*`; nothing else is legitimate.
+/// Forwarding everything-else by default made the proxy an open write channel:
+/// `workspace/didChangeConfiguration` can reset tinymist's `--root` after the
+/// scoped `initialize`, and `workspace/executeCommand` is an unmediated
+/// server-side command surface. Both are now dropped.
+///
 /// Priority order matches the proxy loop:
 /// 1. `initialize` → `Rewritten` (rootUri/workspaceFolders forced to `root`).
-/// 2. `textDocument/*` with an out-of-root URI → `Drop`.
-/// 3. Everything else → `Forward`.
+/// 2. `textDocument/*` with an out-of-root URI → `Drop`, else `Forward`.
+/// 3. `initialized` / `completionItem/resolve` / `$/cancelRequest` → `Forward`.
+/// 4. A JSON-RPC response (reply to a server-initiated request) → `Forward`.
+/// 5. Everything else — `workspace/*`, unknown methods, unparseable frames →
+///    `Drop`.
 pub(crate) fn classify_inbound(msg: &[u8], root: &Path) -> InboundAction {
     // (1) initialize rewrite takes highest priority.
     if let Some(framed) = rewrite_initialize_root(msg, root) {
         return InboundAction::Rewritten(framed);
     }
-    // (2) textDocument/* URI clamp.
-    if let Some(uri) = inbound_doc_uri(msg) {
-        if !uri_within_root(&uri, root) {
-            return InboundAction::Drop;
+    // Parse once to inspect the method (or lack of one). Unparseable frames are
+    // not valid JSON-RPC and are dropped.
+    let value: serde_json::Value = match serde_json::from_slice(msg) {
+        Ok(v) => v,
+        Err(_) => return InboundAction::Drop,
+    };
+    match value.get("method").and_then(|m| m.as_str()) {
+        // (2) textDocument/* — clamp the document URI to the space root.
+        Some(m) if m.starts_with("textDocument/") => {
+            if let Some(uri) = inbound_doc_uri(msg) {
+                if !uri_within_root(&uri, root) {
+                    return InboundAction::Drop;
+                }
+            }
+            InboundAction::Forward
+        }
+        // (3) The remaining request/notification methods the editor legitimately
+        // sends. `$/cancelRequest` is protocol housekeeping (cancels an in-flight
+        // request by id; no capability).
+        Some("initialized") | Some("completionItem/resolve") | Some("$/cancelRequest") => {
+            InboundAction::Forward
+        }
+        // (5a) Any other method — workspace/didChangeConfiguration,
+        // workspace/executeCommand, workspace/symbol, unknown — is not on the
+        // allow-list. Default-deny.
+        Some(_) => InboundAction::Drop,
+        // (4) No method: a JSON-RPC response (the client's reply to a
+        // server-initiated request). The editor replies `result: null` to every
+        // server request and never advertises `workspace.configuration`, so there
+        // is no config-pull data channel here; forwarding keeps
+        // registerCapability-style flows from hanging. Require it to actually look
+        // like a response (id + result/error), else (5b) drop.
+        None => {
+            let is_response = value.get("id").is_some()
+                && (value.get("result").is_some() || value.get("error").is_some());
+            if is_response {
+                InboundAction::Forward
+            } else {
+                InboundAction::Drop
+            }
         }
     }
-    InboundAction::Forward
 }
 
 #[cfg(test)]
@@ -1171,24 +1242,101 @@ mod tests {
     }
 
     #[test]
-    fn classify_inbound_non_textdocument_is_forwarded() {
+    fn classify_inbound_drops_non_allowlisted_methods() {
         let tmp = TempDir::new().unwrap();
         let root_dir = tmp.path().join("alpha");
         std::fs::create_dir_all(&root_dir).unwrap();
         let root = root_dir.canonicalize().unwrap();
 
-        // workspace/didChangeConfiguration has no textDocument URI — must pass through.
-        let msg = serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "workspace/didChangeConfiguration",
-            "params": { "settings": {} }
-        })
-        .to_string();
+        // workspace/didChangeConfiguration can reset tinymist's --root after the
+        // scoped initialize; workspace/executeCommand is an unmediated command
+        // surface. The editor never sends either — default-deny both, and any
+        // other method not on the allow-list.
+        for method in [
+            "workspace/didChangeConfiguration",
+            "workspace/executeCommand",
+            "workspace/symbol",
+            "somethingUnknown",
+        ] {
+            let msg = serde_json::json!({
+                "jsonrpc": "2.0", "id": 1, "method": method, "params": {}
+            })
+            .to_string();
+            assert_eq!(
+                classify_inbound(msg.as_bytes(), &root),
+                InboundAction::Drop,
+                "{method} is not on the editor allow-list and must be dropped"
+            );
+        }
+    }
 
+    #[test]
+    fn classify_inbound_forwards_allowlisted_editor_methods() {
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        for method in ["initialized", "completionItem/resolve", "$/cancelRequest"] {
+            let msg = serde_json::json!({
+                "jsonrpc": "2.0", "method": method, "params": {}
+            })
+            .to_string();
+            assert_eq!(
+                classify_inbound(msg.as_bytes(), &root),
+                InboundAction::Forward,
+                "{method} is a legitimate editor message and must be forwarded"
+            );
+        }
+    }
+
+    #[test]
+    fn classify_inbound_forwards_jsonrpc_responses() {
+        // The editor replies to server-initiated requests (e.g. registerCapability)
+        // with a response carrying no `method`. These must pass so the handshake
+        // does not hang; the editor always replies `result: null` and advertises
+        // no config-pull capability, so there is no data channel to abuse.
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+
+        for body in [
+            serde_json::json!({ "jsonrpc": "2.0", "id": 7, "result": null }),
+            serde_json::json!({ "jsonrpc": "2.0", "id": 8, "error": { "code": -32601, "message": "x" } }),
+        ] {
+            assert_eq!(
+                classify_inbound(body.to_string().as_bytes(), &root),
+                InboundAction::Forward,
+                "a JSON-RPC response must be forwarded: {body}"
+            );
+        }
+        // A bare object that is neither a method nor a response is dropped, as is
+        // an unparseable frame.
+        let junk = serde_json::json!({ "jsonrpc": "2.0", "params": {} }).to_string();
+        assert_eq!(classify_inbound(junk.as_bytes(), &root), InboundAction::Drop);
+        assert_eq!(classify_inbound(b"not json at all", &root), InboundAction::Drop);
+    }
+
+    #[test]
+    fn classify_inbound_binary_executecommand_is_dropped() {
+        // Frame-type parity: the allow-list governs Binary frames too, so
+        // workspace/executeCommand can't be smuggled in as binary.
+        let tmp = TempDir::new().unwrap();
+        let root_dir = tmp.path().join("alpha");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        let root = root_dir.canonicalize().unwrap();
+
+        let bytes = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "workspace/executeCommand",
+            "params": { "command": "tinymist.doThing" }
+        })
+        .to_string()
+        .into_bytes();
         assert_eq!(
-            classify_inbound(msg.as_bytes(), &root),
-            InboundAction::Forward,
-            "non-textDocument messages must always be forwarded"
+            classify_inbound(&bytes, &root),
+            InboundAction::Drop,
+            "binary workspace/executeCommand must be dropped like its text equivalent"
         );
     }
 
