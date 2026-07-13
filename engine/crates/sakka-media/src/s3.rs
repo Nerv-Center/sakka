@@ -8,6 +8,7 @@ use sakka_content::config::{BackendConfig, MediaConfig};
 
 use super::{is_meta_path, is_scoped_path, MediaBackend, MediaEntry};
 
+#[derive(Debug)]
 pub struct S3Backend {
     bucket: Box<Bucket>,
     public_url: String,
@@ -67,6 +68,25 @@ impl S3Backend {
     }
 }
 
+/// Map a filename to the actual object key stored in the bucket, mirroring
+/// the sanitization `upload` applies: structured paths (`_meta/...` or
+/// `{space}/...`) are stored under their literal name; anything else has
+/// `/` and `\` collapsed to `_`, since S3 has no real directories and an
+/// unscoped separator would otherwise create an unintended prefix. Shared by
+/// `upload` and `presigned_url` so both agree on the same object key for a
+/// given filename — a presigned URL signed under the wrong key would point
+/// at an object that doesn't exist.
+fn safe_object_key(filename: &str) -> Result<String> {
+    if is_meta_path(filename) || is_scoped_path(filename) {
+        return Ok(filename.to_string());
+    }
+    let name = filename.replace(['/', '\\'], "_");
+    if name.is_empty() || name.starts_with('.') {
+        anyhow::bail!("Invalid filename: '{}'", filename);
+    }
+    Ok(name)
+}
+
 #[async_trait]
 impl MediaBackend for S3Backend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
@@ -96,15 +116,7 @@ impl MediaBackend for S3Backend {
         data: &[u8],
         content_type: &str,
     ) -> Result<MediaEntry> {
-        let safe_name = if is_meta_path(filename) || is_scoped_path(filename) {
-            filename.to_string()
-        } else {
-            let name = filename.replace(['/', '\\'], "_");
-            if name.is_empty() || name.starts_with('.') {
-                anyhow::bail!("Invalid filename: '{}'", filename);
-            }
-            name
-        };
+        let safe_name = safe_object_key(filename)?;
 
         self.bucket
             .put_object_with_content_type(&safe_name, data, content_type)
@@ -214,6 +226,31 @@ impl MediaBackend for S3Backend {
             size: data.len() as u64,
         })
     }
+
+    /// Sign `filename` under the same object key `upload` would have stored
+    /// it at (see `safe_object_key`), so the returned URL actually resolves.
+    /// Returns `None` (rather than propagating the error) on an invalid
+    /// filename or a signing failure — callers treat `None` as "fall back to
+    /// the plain backend URL", which is the safe behavior for a list
+    /// endpoint: a signing hiccup should degrade to the existing URL, not
+    /// break the response.
+    async fn presigned_url(&self, filename: &str, expiry_secs: u32) -> Option<String> {
+        let key = match safe_object_key(filename) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("presigned_url: invalid filename '{filename}': {e}");
+                return None;
+            }
+        };
+
+        match self.bucket.presign_get(&key, expiry_secs, None).await {
+            Ok(url) => Some(url),
+            Err(e) => {
+                eprintln!("presigned_url: failed to sign '{key}': {e}");
+                None
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -231,6 +268,9 @@ mod tests {
             secret_key: Some("secrettest".into()),
             public_url: Some("https://cdn.example.com".into()),
             path_style: false,
+            backends: std::collections::HashMap::new(),
+            variant_cache_max_bytes: 0,
+            sandbox: Default::default(),
         }
     }
 
@@ -344,6 +384,9 @@ mod tests {
             secret_key: Some(secret_key),
             public_url: Some(public_url),
             path_style: true,
+            backends: std::collections::HashMap::new(),
+            variant_cache_max_bytes: 0,
+            sandbox: Default::default(),
         };
 
         S3Backend::new(&config).ok()
@@ -460,5 +503,101 @@ mod tests {
         // Just verify list doesn't error — bucket may have other test artifacts
         let entries = backend.list().await;
         assert!(entries.is_ok());
+    }
+
+    // --- presigned_url ---------------------------------------------------
+    //
+    // `presign_get` is a pure local HMAC (SigV4) signing operation — no
+    // network call is made, so these run unconditionally (no env-var skip
+    // guard) against a backend built from fake-but-well-formed credentials.
+
+    #[tokio::test]
+    async fn presigned_url_returns_signed_url_with_query_params() {
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+
+        let url = backend
+            .presigned_url("private/secret.png", 3600)
+            .await
+            .expect("S3Backend must override presigned_url and return Some(..)");
+
+        assert!(
+            url.contains("X-Amz-Algorithm=AWS4-HMAC-SHA256"),
+            "expected a SigV4 query string, got: {url}"
+        );
+        assert!(
+            url.contains("X-Amz-Credential="),
+            "expected a credential query param, got: {url}"
+        );
+        assert!(
+            url.contains("X-Amz-Signature="),
+            "expected a signature query param, got: {url}"
+        );
+    }
+
+    #[tokio::test]
+    async fn presigned_url_honors_requested_expiry() {
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+
+        let url = backend
+            .presigned_url("private/secret.png", 900)
+            .await
+            .expect("presigned_url should succeed");
+
+        assert!(
+            url.contains("X-Amz-Expires=900"),
+            "expected the requested expiry to appear in the signed URL, got: {url}"
+        );
+    }
+
+    #[tokio::test]
+    async fn presigned_url_keeps_scoped_path_as_is() {
+        // Scoped paths ("{space}/file.ext") are stored under their literal
+        // key by `upload` — the presigned key must match, or the signed URL
+        // would point at an object that doesn't exist.
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+
+        let url = backend
+            .presigned_url("blog/cover.png", 3600)
+            .await
+            .expect("presigned_url should succeed");
+
+        assert!(
+            url.contains("blog/cover.png"),
+            "scoped path must be signed under its literal key, got: {url}"
+        );
+    }
+
+    #[tokio::test]
+    async fn presigned_url_sanitizes_unscoped_slash_like_upload() {
+        // An unscoped name containing a slash is stored by `upload` with '/'
+        // and '\' collapsed to '_' (see `safe_object_key`). The presigned
+        // key must undergo the exact same transform, or the signed URL
+        // would target an object key that was never actually written.
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+
+        let uploaded_key = "path_to_file.png"; // what `upload` would have stored
+        let url = backend
+            .presigned_url("path/to/file.png", 3600)
+            .await
+            .expect("presigned_url should succeed");
+
+        assert!(
+            url.contains(uploaded_key),
+            "presigned key must match upload's sanitized key '{uploaded_key}', got: {url}"
+        );
+        assert!(
+            !url.contains("path/to/file.png"),
+            "presigned URL must not sign the raw unsanitized path, got: {url}"
+        );
+    }
+
+    #[tokio::test]
+    async fn presigned_url_rejects_invalid_filename() {
+        // Mirrors `upload`'s validation: an empty or dot-leading unscoped
+        // name is invalid and must not be signed.
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+
+        assert!(backend.presigned_url("", 3600).await.is_none());
+        assert!(backend.presigned_url(".hidden", 3600).await.is_none());
     }
 }

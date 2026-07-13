@@ -110,6 +110,16 @@ pub trait MediaBackend: Send + Sync {
     async fn enforce_variant_budget(&self, _max_bytes: u64) -> Result<VariantEvictionReport> {
         Ok(VariantEvictionReport::default())
     }
+
+    /// Mint a short-lived pre-signed GET URL for `filename`, or `None` if this
+    /// backend serves through the app's own gated path (the local backend). Used
+    /// for private media on object-store backends: the browser fetches the object
+    /// directly with a time-limited signed URL, after the app has already
+    /// authorized the access at mint time.
+    async fn presigned_url(&self, filename: &str, expiry_secs: u32) -> Option<String> {
+        let _ = (filename, expiry_secs);
+        None
+    }
 }
 
 /// Check if a filename uses the `_meta/` system prefix.

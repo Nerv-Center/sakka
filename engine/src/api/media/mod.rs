@@ -280,7 +280,7 @@ pub async fn list(
     }
 
     let mut visible = Vec::with_capacity(entries.len());
-    for entry in entries {
+    for mut entry in entries {
         match private_by_name.get(&entry.name) {
             Some(row) => {
                 let allowed = match media::scoped_prefix(&entry.name) {
@@ -288,6 +288,7 @@ pub async fn list(
                     None => row.uploaded_by == Some(auth_user.id),
                 };
                 if allowed {
+                    apply_presigned_url(&mut entry, state.default_media_backend()).await;
                     visible.push(entry);
                 }
             }
@@ -314,6 +315,78 @@ pub struct AdminMediaEntry {
 
 /// Default page size for paginated list endpoints.
 const DEFAULT_PAGE_SIZE: i64 = 100;
+
+/// How long a pre-signed GET URL for private media on an object-store
+/// backend stays valid. One hour balances usability (a page held open a
+/// while still has working image URLs) against the exposure window if a
+/// signed URL leaks (e.g. via a shared screenshot, proxy log, or Referer
+/// header).
+const PRESIGNED_URL_EXPIRY_SECS: u32 = 3600;
+
+/// Override `entry.url` with a short-lived pre-signed URL if `backend` mints
+/// one for this filename. Used by `list()`, whose entries come from the
+/// backend's own `list()` call (already carrying a URL — the raw public
+/// bucket URL, for S3) rather than from `backend_base_url`. Callers must
+/// only invoke this after confirming the entry is authorized for the caller
+/// (private-visibility filter already passed), matching `resolve_media_url`'s
+/// contract. A no-op for the local backend and on any signing failure, both
+/// of which surface as `presigned_url` returning `None`.
+async fn apply_presigned_url(entry: &mut MediaEntry, backend: &Arc<dyn sakka_media::MediaBackend>) {
+    // Sign the private object's URL. If signing fails — or this is the local
+    // backend, whose `presigned_url` returns `None` — fail CLOSED to the gated
+    // /media path rather than leaving the raw public bucket URL that S3's list()
+    // put on the entry (that URL would expose the private object). For the local
+    // backend `list()` already produced exactly `/media/{name}`, so this is a
+    // value-preserving no-op there.
+    entry.url = backend
+        .presigned_url(&entry.name, PRESIGNED_URL_EXPIRY_SECS)
+        .await
+        .unwrap_or_else(|| format!("/media/{}", entry.name));
+}
+
+/// Resolve the URL to return for one media row in a list response.
+///
+/// The local backend serves every file through the app's own gated
+/// `/media/{path}` route, which re-checks visibility on every request — so
+/// its rows always keep the plain backend URL, private or not. An
+/// object-store backend (S3) instead serves the raw bucket object directly;
+/// for a PUBLIC row that's fine (the plain public URL), but for a PRIVATE
+/// row it would let anyone with the URL bypass the app's visibility check
+/// entirely. So a private row on a non-local backend gets a short-lived
+/// pre-signed GET URL instead — minted here, which is safe specifically
+/// because every caller of this helper has already applied the private-
+/// visibility filter before reaching it.
+///
+/// If signing fails, or the named backend isn't registered at runtime, a
+/// private row fails CLOSED to the app's gated `/media` path (which 404s for a
+/// non-local object and re-checks visibility) rather than degrading to the raw
+/// public bucket URL, which would expose the private object.
+async fn resolve_media_url(
+    state:        &AppState,
+    media_config: &sakka_content::config::MediaConfig,
+    backend:      &str,
+    filename:     &str,
+    is_private:   bool,
+) -> String {
+    let plain_url = format!("{}/{}", media_config.backend_base_url(backend), filename);
+
+    if !is_private || media::backend_kind_for_name(media_config, backend) == media::BackendKind::Local {
+        return plain_url;
+    }
+
+    // Private object-store row: sign the URL. If signing fails, or the backend is
+    // not registered at runtime, fail CLOSED to the app's gated /media path — do
+    // NOT fall back to `plain_url` (the raw public bucket URL), which would expose
+    // the private object. The gated path 404s for a non-local object and
+    // re-checks visibility. (Signing is pure local HMAC and does not fail in
+    // practice with our fixed expiry; this guards the principle and any future
+    // change such as a configurable expiry.)
+    let gated = || format!("/media/{}", filename);
+    match state.backend(backend) {
+        Some(b) => b.presigned_url(filename, PRESIGNED_URL_EXPIRY_SECS).await.unwrap_or_else(gated),
+        None => gated(),
+    }
+}
 
 #[derive(Deserialize)]
 pub struct AdminMediaQuery {
@@ -343,45 +416,45 @@ pub async fn list_admin(
         Some(uid) => {
             // Filtered by uploader — use the simple query, no username join needed.
             let rows = sakka_db::media::list_by_uploader(&state.pool, uid, limit, offset).await?;
-            rows.into_iter()
-                .map(|r| {
-                    let url = format!("{}/{}", config.media.backend_base_url(&r.backend), r.filename);
-                    AdminMediaEntry {
-                        url,
-                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.backend),
-                        backend:          r.backend,
-                        filename:         r.filename,
-                        content_type:     r.content_type,
-                        size:             r.size,
-                        sha256:           r.sha256,
-                        uploaded_at:      r.uploaded_at,
-                        uploaded_by:      r.uploaded_by,
-                        uploaded_by_name: None,
-                        is_private:       r.is_private,
-                    }
-                })
-                .collect()
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                let url = resolve_media_url(&state, &config.media, &r.backend, &r.filename, r.is_private).await;
+                out.push(AdminMediaEntry {
+                    url,
+                    backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.backend),
+                    backend:          r.backend,
+                    filename:         r.filename,
+                    content_type:     r.content_type,
+                    size:             r.size,
+                    sha256:           r.sha256,
+                    uploaded_at:      r.uploaded_at,
+                    uploaded_by:      r.uploaded_by,
+                    uploaded_by_name: None,
+                    is_private:       r.is_private,
+                });
+            }
+            out
         }
         None => {
             let rows = sakka_db::media::list_with_usernames(&state.pool, limit, offset).await?;
-            rows.into_iter()
-                .map(|r| {
-                    let url = format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename);
-                    AdminMediaEntry {
-                        url,
-                        backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
-                        backend:          r.row.backend,
-                        filename:         r.row.filename,
-                        content_type:     r.row.content_type,
-                        size:             r.row.size,
-                        sha256:           r.row.sha256,
-                        uploaded_at:      r.row.uploaded_at,
-                        uploaded_by:      r.row.uploaded_by,
-                        uploaded_by_name: r.uploaded_by_name,
-                        is_private:       r.row.is_private,
-                    }
-                })
-                .collect()
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                let url = resolve_media_url(&state, &config.media, &r.row.backend, &r.row.filename, r.row.is_private).await;
+                out.push(AdminMediaEntry {
+                    url,
+                    backend_kind:     sakka_media::backend_kind_for_name(&config.media, &r.row.backend),
+                    backend:          r.row.backend,
+                    filename:         r.row.filename,
+                    content_type:     r.row.content_type,
+                    size:             r.row.size,
+                    sha256:           r.row.sha256,
+                    uploaded_at:      r.row.uploaded_at,
+                    uploaded_by:      r.row.uploaded_by,
+                    uploaded_by_name: r.uploaded_by_name,
+                    is_private:       r.row.is_private,
+                });
+            }
+            out
         }
     };
 
@@ -469,18 +542,23 @@ pub async fn list_for_space(
     };
 
     let rows = sakka_db::media::list_with_usernames(&state.pool, 500, 0).await?;
-    let entries = rows
+    let filtered: Vec<_> = rows
         .into_iter()
         .filter(|r| r.row.filename.starts_with(&prefix))
         .filter(|r| can_see_private || !r.row.is_private)
-        .map(|r| SpaceMediaEntry {
-            url:          format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename),
+        .collect();
+
+    let mut entries = Vec::with_capacity(filtered.len());
+    for r in filtered {
+        let url = resolve_media_url(&state, &config.media, &r.row.backend, &r.row.filename, r.row.is_private).await;
+        entries.push(SpaceMediaEntry {
+            url,
             filename:     r.row.filename,
             size:         r.row.size,
             content_type: r.row.content_type,
             is_private:   r.row.is_private,
-        })
-        .collect();
+        });
+    }
 
     Ok(Json(entries))
 }
@@ -1656,5 +1734,194 @@ mod tests {
         let names: Vec<String> = resp.0.iter().map(|e| e.name.clone()).collect();
         assert!(names.contains(&"legacy.png".to_string()),
             "filesystem entries without DB rows must be returned (treated as public)");
+    }
+
+    // ── apply_presigned_url: the GET /api/media (`list`) URL rewrite ─────
+    //
+    // `list()` gets its entries (URL included) from the backend's own
+    // `list()` call rather than from `backend_base_url`, so it needs its own
+    // small helper rather than `resolve_media_url`. These test the helper in
+    // isolation — no DB, no AppState, no network.
+
+    #[tokio::test]
+    async fn apply_presigned_url_is_a_noop_for_local_backend() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let backend: Arc<dyn sakka_media::MediaBackend> =
+            Arc::new(sakka_media::local::LocalBackend::new(tmp.path()));
+        let mut entry = MediaEntry {
+            name: "secret.png".into(),
+            size: 4,
+            url:  "/media/secret.png".into(),
+        };
+
+        apply_presigned_url(&mut entry, &backend).await;
+
+        assert_eq!(entry.url, "/media/secret.png",
+            "local backend keeps the app-gated /media path — its fail-closed fallback \
+             equals the URL list() produced, so a value-preserving no-op");
+    }
+
+    #[cfg(feature = "s3")]
+    #[tokio::test]
+    async fn apply_presigned_url_signs_for_s3_backend() {
+        let config = sakka_content::config::BackendConfig {
+            backend_type: "s3".into(),
+            endpoint:     Some("https://s3.example.com".into()),
+            bucket:       Some("test-bucket".into()),
+            region:       Some("us-west-2".into()),
+            access_key:   Some("AKIATEST".into()),
+            secret_key:   Some("secrettest".into()),
+            public_url:   Some("https://cdn.example.com".into()),
+            path_style:   false,
+        };
+        let backend: Arc<dyn sakka_media::MediaBackend> = Arc::new(
+            sakka_media::s3::S3Backend::from_backend_config(&config, "remote")
+                .expect("valid s3 backend config"),
+        );
+        let mut entry = MediaEntry {
+            name: "space/secret.png".into(),
+            size: 4,
+            url:  "https://cdn.example.com/space/secret.png".into(),
+        };
+
+        apply_presigned_url(&mut entry, &backend).await;
+
+        assert!(entry.url.contains("X-Amz-Signature="),
+            "S3 backend must rewrite the URL to a signed one, got: {}", entry.url);
+    }
+
+    // ── resolve_media_url: is_private × backend-kind routing ─────────────
+    //
+    // `--features s3` only. `S3Backend::presigned_url` (proven to actually
+    // sign in sakka-media's own test suite) is exercised here through the
+    // routing logic the list handlers depend on: a private row on a
+    // non-local backend must be signed; a public row, or any row on the
+    // local backend (which always serves through the app's own gated
+    // `/media/{path}` route), must keep the plain backend URL unchanged.
+    #[cfg(feature = "s3")]
+    mod resolve_media_url_tests {
+        use super::*;
+        use sakka_content::config::BackendConfig;
+
+        fn s3_backend_config() -> BackendConfig {
+            BackendConfig {
+                backend_type: "s3".into(),
+                endpoint:     Some("https://s3.example.com".into()),
+                bucket:       Some("test-bucket".into()),
+                region:       Some("us-west-2".into()),
+                access_key:   Some("AKIATEST".into()),
+                secret_key:   Some("secrettest".into()),
+                public_url:   Some("https://cdn.example.com".into()),
+                path_style:   false,
+            }
+        }
+
+        fn local_backend_config() -> BackendConfig {
+            BackendConfig {
+                backend_type: "local".into(),
+                endpoint: None, bucket: None, region: None,
+                access_key: None, secret_key: None, public_url: None,
+                path_style: false,
+            }
+        }
+
+        /// Build an `AppState` with a "remote" S3 backend registered
+        /// alongside the default "local" one, plus a matching `MediaConfig`
+        /// so `resolve_media_url`'s `backend_base_url` /
+        /// `backend_kind_for_name` calls resolve both names. `presign_get` is
+        /// a pure local HMAC (SigV4) op, so building a real `S3Backend` here
+        /// makes no network call.
+        async fn state_with_s3_backend(
+            tmp: &std::path::Path,
+        ) -> (Arc<AppState>, sakka_content::config::MediaConfig) {
+            let pool = sakka_db::init_in_memory().await.unwrap();
+            let mut state = crate::serve::test_app_state(tmp, pool).await;
+
+            let s3_backend = sakka_media::s3::S3Backend::from_backend_config(&s3_backend_config(), "remote")
+                .expect("valid s3 backend config");
+            state.media_backends.insert(
+                "remote".to_string(),
+                Arc::new(s3_backend) as Arc<dyn sakka_media::MediaBackend>,
+            );
+
+            let mut media_config = sakka_content::config::MediaConfig::default();
+            media_config.backends.insert("local".to_string(), local_backend_config());
+            media_config.backends.insert("remote".to_string(), s3_backend_config());
+
+            (Arc::new(state), media_config)
+        }
+
+        #[tokio::test]
+        async fn private_row_on_s3_backend_gets_presigned_url() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (state, media_config) = state_with_s3_backend(tmp.path()).await;
+
+            let url = resolve_media_url(&state, &media_config, "remote", "space/secret.png", true).await;
+
+            assert!(
+                url.contains("X-Amz-Signature="),
+                "private row on a non-local backend must get a signed URL, got: {url}"
+            );
+        }
+
+        #[tokio::test]
+        async fn public_row_on_s3_backend_keeps_plain_url() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (state, media_config) = state_with_s3_backend(tmp.path()).await;
+
+            let url = resolve_media_url(&state, &media_config, "remote", "space/public.png", false).await;
+
+            assert_eq!(
+                url, "https://cdn.example.com/space/public.png",
+                "public row must keep the plain public URL unchanged, got: {url}"
+            );
+        }
+
+        #[tokio::test]
+        async fn private_row_on_local_backend_keeps_media_path() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (state, media_config) = state_with_s3_backend(tmp.path()).await;
+
+            let url = resolve_media_url(&state, &media_config, "local", "space/secret.png", true).await;
+
+            assert_eq!(
+                url, "/media/space/secret.png",
+                "private row on the local backend must keep the app-gated /media path, got: {url}"
+            );
+        }
+
+        #[tokio::test]
+        async fn public_row_on_local_backend_keeps_media_path() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (state, media_config) = state_with_s3_backend(tmp.path()).await;
+
+            let url = resolve_media_url(&state, &media_config, "local", "space/public.png", false).await;
+
+            assert_eq!(url, "/media/space/public.png");
+        }
+
+        #[tokio::test]
+        async fn private_row_on_unregistered_s3_backend_fails_closed_to_gated_path() {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let (state, mut media_config) = state_with_s3_backend(tmp.path()).await;
+
+            // Declared as an s3-typed backend in config, but never inserted into
+            // state.media_backends (e.g. it failed to construct at startup).
+            // resolve_media_url must fail CLOSED — route through the gated /media
+            // path, NOT the raw public bucket URL, which would expose the private
+            // object — instead of panicking or breaking the whole list response.
+            media_config.backends.insert("ghost-s3".to_string(), BackendConfig {
+                public_url: Some("https://ghost-cdn.example.com".into()),
+                ..s3_backend_config()
+            });
+
+            let url = resolve_media_url(&state, &media_config, "ghost-s3", "space/secret.png", true).await;
+
+            assert_eq!(
+                url, "/media/space/secret.png",
+                "a private row whose backend isn't registered must fail closed to the gated /media \
+                 path, not the raw public URL, got: {url}"
+            );
+        }
     }
 }
