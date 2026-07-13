@@ -630,7 +630,16 @@ pub async fn upload(
             probe_json: None,
         };
         if let Err(e) = insert_uploaded_media_row(&state.pool, &media_row).await {
-            eprintln!("DB media upsert failed: {}", e);
+            // The bytes were already written to the backend above. A file with no
+            // media row is treated as PUBLIC by the serve gate, so a swallowed
+            // row-insert failure on a private-space upload would leave a private
+            // file served to anyone. Fail closed: roll back the orphaned bytes and
+            // reject the upload rather than continue as success.
+            eprintln!("DB media upsert failed for {scoped_name}: {e} — rolling back uploaded bytes");
+            let _ = media_backend.delete(&scoped_name).await;
+            return Err(ApiError::internal(
+                "Failed to record uploaded media; the upload was rolled back",
+            ));
         }
 
         let _ = sakka_db::audit::log(
