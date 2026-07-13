@@ -122,22 +122,21 @@ async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool 
 // ---------------------------------------------------------------------------
 
 /// The admin-WAN MFA floor. An admin authenticating from a non-local zone must
-/// complete MFA even when the MAC policy only marks it `Optional`. This must be
-/// applied on EVERY interactive login path (password, passkey, OIDC) so none
-/// becomes an MFA-free side door to an admin session over the WAN. Non-admin
-/// roles and local-zone logins keep the policy's requirement unchanged.
-///
-/// A deliberate `Exempt` is intentionally left as-is: there is no floor against
-/// an admin choosing to weaken their own posture, only against the *default*
-/// `Optional` silently permitting an MFA-free admin WAN login. (A policy that
-/// sets admin+WAN to `Exempt` is a separate, audited decision.)
+/// complete MFA regardless of the MAC policy: BOTH the default `Optional` AND an
+/// explicit `Exempt` are forced to `Required`. This enforces the invariant that
+/// an admin can never reach a non-local surface single-factor — an admin cannot
+/// weaken their own posture below it, and a mis-set or migrated policy cannot
+/// silently permit it. Non-admin roles and local-zone logins keep the policy's
+/// requirement unchanged (initial TOTP enrolment happens over localhost, where
+/// the floor does not apply). Applied on EVERY interactive login path (password,
+/// passkey, OIDC) so none becomes an MFA-free side door.
 pub(crate) fn enforce_admin_wan_mfa(
     decision: MacDecision,
     role: &str,
     zone: sakka_auth::NetworkZone,
 ) -> MacDecision {
     match decision {
-        MacDecision::Allow(MfaRequirement::Optional)
+        MacDecision::Allow(MfaRequirement::Optional | MfaRequirement::Exempt)
             if role == "admin" && zone != sakka_auth::NetworkZone::Local =>
         {
             MacDecision::Allow(MfaRequirement::Required)
@@ -778,16 +777,19 @@ mod tests {
         use MacDecision::{Allow, Deny};
         use MfaRequirement::{Exempt, Optional, Required};
 
-        // The upgrade: an admin on a non-local zone with an Optional policy is
-        // forced to Required — on Wan AND Lan.
+        // The floor: an admin on a non-local zone is forced to Required from
+        // BOTH the default Optional AND an explicit Exempt — on Wan AND Lan — so
+        // an admin can't reach a non-local surface single-factor.
         assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Wan), Allow(Required));
         assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Lan), Allow(Required));
-        // Local admin keeps Optional (the localhost setup path).
+        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Wan), Allow(Required));
+        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Lan), Allow(Required));
+        // Local admin keeps the policy's requirement (the localhost setup path).
         assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Local), Allow(Optional));
-        // A non-admin over the WAN is untouched.
+        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Local), Allow(Exempt));
+        // Non-admin roles are untouched on any zone — the floor is admin-only.
         assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "user", Wan), Allow(Optional));
-        // A deliberate Exempt is honored (no floor against self-weakening).
-        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Wan), Allow(Exempt));
+        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "user", Wan), Allow(Exempt));
         // Already-Required and Deny pass through unchanged.
         assert_eq!(enforce_admin_wan_mfa(Allow(Required), "admin", Wan), Allow(Required));
         assert_eq!(enforce_admin_wan_mfa(Deny, "admin", Wan), Deny);
@@ -1935,9 +1937,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_mac_admin_wan_exempt_override() {
-        // Admin explicitly sets MFA to Exempt on WAN — login succeeds.
-        // This is the "your funeral" override path.
+    async fn test_mac_admin_wan_exempt_is_floored_to_required() {
+        // An admin setting MFA to Exempt on WAN does NOT get an override: the
+        // admin-WAN MFA floor forces Required, so a non-enrolled admin is hard-
+        // blocked over the WAN despite the Exempt policy. (Enrolment happens over
+        // localhost, where the floor lifts.) This is the "never weaken" invariant.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         register_user(state.clone(), "admin", "password12345").await;
@@ -1957,15 +1961,15 @@ mod tests {
         };
         sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
 
-        let resp = login(
+        let err = login(
             State(state),
             Extension(crate::api::ClientIp(Some("8.8.8.8".to_string()))),
             Json(LoginRequest {
                 username: "admin".to_string(),
                 password: "password12345".to_string(),
             }),
-        ).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
+        ).await.expect_err("admin+WAN+Exempt must be floored to Required and blocked without TOTP");
+        assert_eq!(err.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
