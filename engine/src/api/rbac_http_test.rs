@@ -30,7 +30,7 @@ use tower::ServiceExt;
 ///
 /// Also writes a minimal `sakka.toml` into `tmp` so that handlers calling
 /// `SiteConfig::load` don't fail with a 500 due to a missing config file.
-async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
+pub(super) async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
     // Write a minimal sakka.toml so SiteConfig::load doesn't fail.
     std::fs::write(
         tmp.join("sakka.toml"),
@@ -54,7 +54,7 @@ async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
 
 /// Create a user with `role` and return `(user_id, raw_session_token)`.
 /// The raw token is used as `sakka_session=<token>` in the Cookie header.
-async fn create_test_user(
+pub(super) async fn create_test_user(
     pool:     &sakka_db::Pool,
     username: &str,
     role:     sakka_db::users::Role,
@@ -71,7 +71,7 @@ async fn create_test_user(
 }
 
 /// Build a POST request with a JSON body, optionally with a session cookie.
-fn post_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+pub(super) fn post_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
     let bytes = serde_json::to_vec(&body).unwrap();
     let mut builder = Request::builder()
         .method("POST")
@@ -84,7 +84,7 @@ fn post_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Requ
 }
 
 /// Build a GET request, optionally with a session cookie.
-fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
+pub(super) fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder()
         .method("GET")
         .uri(uri);
@@ -100,7 +100,7 @@ fn get_request(uri: &str, token: Option<&str>) -> Request<Body> {
 /// `_space.toml` so `ContentGraph::load` can find the space. Without the
 /// filesystem structure the graph silently skips the space and handlers
 /// return 404 even after the DB-based space gate passes.
-async fn seed_space(
+pub(super) async fn seed_space(
     pool:        &sakka_db::Pool,
     project_dir: &std::path::Path,
     slug:        &str,
@@ -143,7 +143,7 @@ async fn seed_space(
 }
 
 /// Grant a per-space role to a user.
-async fn grant_space_role(
+pub(super) async fn grant_space_role(
     pool:       &sakka_db::Pool,
     user_id:    i64,
     space_slug: &str,
@@ -155,7 +155,7 @@ async fn grant_space_role(
 }
 
 /// Build a PUT request with a JSON body, optionally with a session cookie.
-fn put_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+pub(super) fn put_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
     let bytes = serde_json::to_vec(&body).unwrap();
     let mut builder = Request::builder()
         .method("PUT")
@@ -246,7 +246,7 @@ async fn seed_post(
 /// Seed both a DB post row AND a minimal `.typ` file on disk so the content
 /// graph can find the post. Use this for tests that verify post visibility
 /// in `list_lightweight` responses (not just auth-gate status codes).
-async fn seed_post_with_file(
+pub(super) async fn seed_post_with_file(
     pool:        &sakka_db::Pool,
     project_dir: &std::path::Path,
     space:       &str,

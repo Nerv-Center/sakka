@@ -4,9 +4,15 @@
 //! 1. Protected routes reject unauthenticated requests (401)
 //! 2. Admin routes reject non-admin users (403)
 //! 3. Every registered route has a policy entry (coverage)
+//! 4. The TOP-LEVEL `app` router in serve.rs stays pinned to an explicit
+//!    allowlist of public/self-gating routes (`TOP_LEVEL_APP_ROUTES`)
 //!
 //! **If you add a new route to the router, add a corresponding entry to
 //! ROUTE_POLICIES.** The `all_routes_covered` test will fail otherwise.
+//! **If you add a new route to serve.rs's top-level `app` builder, the
+//! `top_level_app_router_is_exactly_allowlisted` test will fail until the
+//! route is classified** (governed under `/api`, or allowlisted here with a
+//! written justification).
 
 use super::*;
 use axum::body::Body;
@@ -81,7 +87,7 @@ fn test_uri(pattern: &str) -> String {
 /// POST/PUT/PATCH/DELETE requests include `Content-Type: application/json`
 /// with a `{}` body so Axum's `Json` extractor doesn't reject them with
 /// 415 before the handler (and its role check) can run.
-fn build_request(
+pub(super) fn build_request(
     method: &Method,
     path: &str,
     cookie: Option<&str>,
@@ -606,6 +612,215 @@ fn every_served_route_is_governed() {
         ungoverned.is_empty(),
         "Served routes governed by NEITHER ROUTE_POLICIES nor \
          policy::OTHER_AUTHED_ROUTES (silently ungated at runtime):\n  {ungoverned:?}"
+    );
+}
+
+// ── Top-level serve.rs router coverage ───────────────────────────────
+
+/// A route registered on serve.rs's TOP-LEVEL `app` router — the surface
+/// OUTSIDE the `/api` nest. These routes sit in front of `auth_middleware` /
+/// `enforce_policy` entirely, so each one must carry a written justification
+/// for why it is safe without session governance.
+struct TopLevelRoute {
+    method: Method,
+    path: &'static str,
+    /// Why this route is ungoverned-by-design (public or self-gating).
+    why_ungoverned: &'static str,
+}
+
+/// The complete, human-classified set of literal-path routes on the top-level
+/// `app` router (and the `crawler_routes` sub-router merged into it). All are
+/// GET + public or self-gating today. `top_level_app_router_is_exactly_allowlisted`
+/// pins the served set to EXACTLY this list, so any route added to serve.rs
+/// fails the build until a human classifies it here (or governs it under `/api`).
+///
+/// Not listed here but pinned by the same test:
+///   - `GET crawlers::HONEYPOT_PATH` (`/.well-known/traffic-advice`) — a
+///     constant, not a string literal, so the textual route extraction cannot
+///     see it; asserted separately. Deliberately public: it exists to be
+///     crawled, and a hit only feeds the honeypot IP blocklist.
+///   - `.nest("/api", ...)` — governed by `all_routes_covered`,
+///     `merged_subrouter_routes_are_exactly_allowlisted`, and
+///     `every_served_route_is_governed` above.
+///   - `.fallback_service(...)` — the published static reader site
+///     (`ServeDir` over the build output + 404.html). Public by definition:
+///     it serves only what `sakka build` rendered for anonymous readers.
+const TOP_LEVEL_APP_ROUTES: &[TopLevelRoute] = &[
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/robots.txt",
+        why_ungoverned: "public by design: dynamic robots.txt assembled from the DB \
+                         crawler policy; read-only site metadata, no user data",
+    },
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/media/{*path}",
+        why_ungoverned: "self-gating handler: serve_media canonicalizes the path \
+                         (symlink-escape regression test in api/mod.rs) and gates \
+                         private rows per-request via can_view_private_media \
+                         (session + space role), serving them Cache-Control: \
+                         private,no-store; public rows are the published site's assets",
+    },
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/_kanri",
+        why_ungoverned: "public SPA shell: serves only the embedded kanri index.html; \
+                         every data operation the SPA performs goes through /api/* \
+                         which IS policy-governed",
+    },
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/_kanri/",
+        why_ungoverned: "public SPA shell: trailing-slash variant of /_kanri; same \
+                         static-asset-only surface",
+    },
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/_kanri/{*path}",
+        why_ungoverned: "public SPA shell assets (JS/CSS/fonts) + client-side route \
+                         rewrite to index.html; no data access outside governed /api/*",
+    },
+    TopLevelRoute {
+        method: Method::GET,
+        path: "/invite/{token}",
+        why_ungoverned: "public invite landing page: serves the SPA shell via URL \
+                         rewrite; the token is only validated and redeemed through \
+                         governed /api routes (GET /api/invite/{token} is Public in \
+                         ROUTE_POLICIES, redemption runs through the auth flow)",
+    },
+];
+
+/// Slice serve.rs down to the region that builds the top-level routing
+/// surface: from the `crawler_routes` builder through the `app` builder's
+/// route section, ending at the app's first `.layer(` call. Both markers are
+/// `expect`ed — if serve.rs is restructured, this test fails loudly instead of
+/// silently scanning the wrong region.
+fn serve_rs_top_level_region() -> &'static str {
+    let source = include_str!("../serve.rs");
+    let start = source
+        .find("let crawler_routes = Router::new()")
+        .expect("serve.rs must build `crawler_routes` — update serve_rs_top_level_region()");
+    let end = start
+        + source[start..]
+            .find(".layer(")
+            .expect("the top-level `app` builder must end in .layer(...) calls");
+    &source[start..end]
+}
+
+/// serve.rs's TOP-LEVEL `app` router must serve EXACTLY the routes classified
+/// in `TOP_LEVEL_APP_ROUTES` (plus the honeypot constant, asserted here).
+///
+/// This closes the last enumeration gap: `all_routes_covered` and friends
+/// govern everything nested under `/api`, but the top-level router — mounted
+/// in front of `auth_middleware` — was previously scanned by NO test. All of
+/// its routes are GET + public/self-gating today, so there is no live hole;
+/// this gate exists so a future sensitive or mutating route added to the `app`
+/// builder FAILS THE BUILD until a human either moves it under `/api` (+ a
+/// ROUTE_POLICIES entry) or allowlists it above with a `why_ungoverned`
+/// justification.
+///
+/// Reuses the same `extract_route_methods` textual scan as the `/api` parity
+/// gates, pointed at the serve.rs region; structural pins (counts of
+/// `.route(` / `Router::new()` / `.merge(` / `.nest(` / `.fallback_service(`
+/// across the WHOLE file) catch what a literal-string scan cannot — routes
+/// with constant paths, routes appended after the `.layer(` chain, or a new
+/// router built elsewhere in serve.rs.
+#[test]
+fn top_level_app_router_is_exactly_allowlisted() {
+    let source = include_str!("../serve.rs");
+    let region = serve_rs_top_level_region();
+
+    // 0. Documentation honesty: an allowlist entry without a reason is an
+    //    undocumented hole — the exact thing this gate exists to prevent.
+    let undocumented: Vec<_> = TOP_LEVEL_APP_ROUTES
+        .iter()
+        .filter(|r| r.why_ungoverned.trim().is_empty())
+        .map(|r| (r.method.to_string(), r.path))
+        .collect();
+    assert!(
+        undocumented.is_empty(),
+        "TOP_LEVEL_APP_ROUTES entries missing a why_ungoverned reason: {undocumented:?}"
+    );
+
+    // 1. Literal-path routes served == allowlist, exactly.
+    let served = extract_route_methods(region, "let crawler_routes");
+    let allowlist: BTreeSet<(String, String)> = TOP_LEVEL_APP_ROUTES
+        .iter()
+        .map(|r| (r.method.to_string(), r.path.to_string()))
+        .collect();
+    let missing: Vec<_> = served.difference(&allowlist).collect();
+    let stale: Vec<_> = allowlist.difference(&served).collect();
+    assert!(
+        missing.is_empty() && stale.is_empty(),
+        "serve.rs top-level router out of sync with TOP_LEVEL_APP_ROUTES.\n  \
+         Route served but NOT classified — it bypasses auth_middleware/enforce_policy \
+         entirely; either move it under the /api nest (+ ROUTE_POLICIES entry) or add \
+         it to TOP_LEVEL_APP_ROUTES with a why_ungoverned justification: {missing:?}\n  \
+         Stale allowlist entry (no matching served route): {stale:?}"
+    );
+
+    // 2. Constant-path routes: exactly ONE `.route(` call in the region takes
+    //    a non-literal path, and it must be the crawler honeypot. A second
+    //    constant-path route (which the literal scan in step 1 cannot see)
+    //    changes this count and fails here.
+    let region_route_calls = region.matches(".route(").count();
+    let region_literal_calls = region.matches(".route(\"").count();
+    assert_eq!(
+        region_route_calls - region_literal_calls,
+        1,
+        "expected exactly one constant-path .route() call (the crawler honeypot) on \
+         the top-level router; a new constant-path route must be classified in \
+         TOP_LEVEL_APP_ROUTES and asserted here"
+    );
+    assert!(
+        region.contains(".route(crawlers::HONEYPOT_PATH"),
+        "the single constant-path route must be the crawler honeypot \
+         (GET sakka_security::crawlers::HONEYPOT_PATH — public trap by design; \
+         hits only feed the honeypot IP blocklist)"
+    );
+
+    // 3. Structural pins over the WHOLE of serve.rs: no routing surface may
+    //    exist outside the scanned region.
+    assert_eq!(
+        source.matches(".route(").count(),
+        region_route_calls,
+        ".route() call found in serve.rs OUTSIDE the scanned top-level region — \
+         it escapes this gate; register it inside the crawler_routes/app builders \
+         (before the .layer() chain) and classify it in TOP_LEVEL_APP_ROUTES"
+    );
+    assert_eq!(
+        source.matches("Router::new()").count(),
+        2,
+        "serve.rs must build exactly two routers (crawler_routes + app); a new \
+         router is an ungoverned routing surface until classified by this gate"
+    );
+    assert_eq!(
+        source.matches(".merge(").count(),
+        1,
+        "exactly one .merge() (crawler_routes, which this gate scans); merging \
+         another sub-router into `app` would smuggle in unclassified routes"
+    );
+    assert_eq!(
+        source.matches(".nest(").count(),
+        1,
+        "exactly one .nest() expected in serve.rs (the /api sub-router)"
+    );
+    assert!(
+        region.contains(".nest(\"/api\""),
+        "the single .nest() must mount /api — that surface is governed by \
+         ROUTE_POLICIES + OTHER_AUTHED_ROUTES via the parity tests above"
+    );
+    assert_eq!(
+        source.matches(".fallback_service(").count(),
+        1,
+        "exactly one .fallback_service() (the published static reader site — \
+         ServeDir over the build output; public by definition)"
+    );
+    assert_eq!(
+        source.matches(".route_service(").count() + source.matches(".nest_service(").count(),
+        0,
+        "no .route_service()/.nest_service() expected in serve.rs; adding one \
+         creates a routing surface this gate must be taught to classify"
     );
 }
 

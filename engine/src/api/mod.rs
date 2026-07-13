@@ -1916,6 +1916,8 @@ mod tests {
 #[cfg(test)]
 mod auth_enforcement;
 #[cfg(test)]
+mod capability_matrix_test;
+#[cfg(test)]
 mod rbac_http_test;
 
 #[cfg(test)]
