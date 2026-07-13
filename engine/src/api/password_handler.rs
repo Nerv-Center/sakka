@@ -32,8 +32,10 @@ pub struct ResetPasswordRequest {
 /// `PUT /api/auth/password`
 ///
 /// Authenticated user changes their own password. Requires the correct current
-/// password for verification. Invalidates all other active sessions so devices
-/// using the old credential are logged out.
+/// password for verification. Revokes ALL of the user's sessions — including the
+/// current device, which must sign in again with the new password — so any
+/// device using the old credential, including a stolen session cookie, is logged
+/// out.
 pub async fn change_password_handler(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -78,7 +80,12 @@ pub async fn change_password_handler(
 
     sakka_db::users::update_password_by_id(&state.pool, auth_user.id, &new_hash).await?;
 
-    // Invalidate all cached sessions for this user — other devices must re-authenticate.
+    // Revoke every session for this user. Cache-only invalidation is a no-op: the
+    // next request misses the cache and re-loads the session straight from the
+    // still-present DB row, so the DB delete is what actually logs out other
+    // devices and any attacker holding a stolen cookie. Delete the rows FIRST,
+    // then clear the cache, so a concurrent request can't re-cache a live row.
+    sakka_db::sessions::delete_for_user(&state.pool, auth_user.id).await?;
     state.session_cache.invalidate_user(auth_user.id).await;
 
     // Audit: fire-and-forget so a log failure never blocks the response.
@@ -122,7 +129,11 @@ pub async fn reset_password_handler(
 
     sakka_db::users::update_password_by_id(&state.pool, id, &new_hash).await?;
 
-    // Invalidate all cached sessions for the target user.
+    // Revoke every session for the target user: delete the DB rows (the actual
+    // logout — cache invalidation alone re-loads from the live row on the next
+    // request) then clear the cache. This is the incident-response path for a
+    // compromised account, so the attacker's session must die here, not at TTL.
+    sakka_db::sessions::delete_for_user(&state.pool, id).await?;
     state.session_cache.invalidate_user(id).await;
 
     // Audit: fire-and-forget.
@@ -325,5 +336,74 @@ mod tests {
         ).await.unwrap_err();
 
         assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    // ── session-revocation regressions (HTTP handlers) ────────────────────
+    // These exercise the actual HTTP handlers. The cache-only invalidation the
+    // handlers previously did was a no-op: the next request re-loads the session
+    // from the still-present DB row, so a stolen cookie survived a password
+    // change. The handlers must delete the DB session rows.
+
+    #[tokio::test]
+    async fn change_password_revokes_all_db_sessions() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let id = make_user(&state, "dave", "old_password123", sakka_db::users::Role::User).await;
+
+        let t1 = sakka_auth::generate_token();
+        let t2 = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &t1, id, 86400).await.unwrap();
+        sakka_db::sessions::create(&state.pool, &t2, id, 86400).await.unwrap();
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_some(),
+            "sanity: session exists before the change"
+        );
+
+        change_password_handler(
+            State(state.clone()),
+            Extension(auth_user(id, "user")),
+            Json(ChangePasswordRequest {
+                current: "old_password123".into(),
+                new:     "new_password456".into(),
+            }),
+        ).await.unwrap();
+
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_none(),
+            "session 1 must be revoked from the DB after a password change"
+        );
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &t2).await.unwrap().is_none(),
+            "session 2 must be revoked from the DB after a password change"
+        );
+    }
+
+    #[tokio::test]
+    async fn reset_password_revokes_all_target_db_sessions() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let admin_id = make_user(&state, "admin_r", "adminpass123", sakka_db::users::Role::Admin).await;
+        let user_id  = make_user(&state, "victim_r", "old_victim_pass123", sakka_db::users::Role::User).await;
+
+        let t1 = sakka_auth::generate_token();
+        let t2 = sakka_auth::generate_token();
+        sakka_db::sessions::create(&state.pool, &t1, user_id, 86400).await.unwrap();
+        sakka_db::sessions::create(&state.pool, &t2, user_id, 86400).await.unwrap();
+
+        reset_password_handler(
+            State(state.clone()),
+            Extension(auth_user(admin_id, "admin")),
+            Path(user_id),
+            Json(ResetPasswordRequest { new: "new_victim_pass456".into() }),
+        ).await.unwrap();
+
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &t1).await.unwrap().is_none(),
+            "target session 1 must be revoked after an admin reset"
+        );
+        assert!(
+            sakka_db::sessions::find_for_user(&state.pool, &t2).await.unwrap().is_none(),
+            "target session 2 must be revoked after an admin reset"
+        );
     }
 }

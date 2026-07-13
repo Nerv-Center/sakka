@@ -1862,10 +1862,14 @@ mod tests {
 
     // ── M4 regression: password reset must invalidate sessions ───
 
-    /// After resetting a user's password, all their sessions must be
-    /// deleted so stolen/cached tokens can't bypass the change.
+    /// The CLI `reset_password` must delete the user's sessions. This is a
+    /// source-grep of the CLI path only; the HTTP change/reset handlers are
+    /// covered by real behavioral tests in `password_handler::tests`
+    /// (`change_password_revokes_all_db_sessions` /
+    /// `reset_password_revokes_all_target_db_sessions`) — a source-grep can't
+    /// catch the cache-only-no-op bug that a behavioral test does.
     #[test]
-    fn regression_reset_password_invalidates_sessions() {
+    fn regression_cli_reset_password_invalidates_sessions() {
         let src = include_str!("../commands.rs");
         let fn_start = src.find("fn reset_password").expect("reset_password must exist");
         // Scope to the function body (up to the next top-level fn)
