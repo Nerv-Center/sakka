@@ -17,7 +17,7 @@ use sakka_media as media;
 use sakka_media::MediaEntry;
 use crate::serve::AppState;
 
-use super::{require_content_creator, require_owner_or_editor, require_space_write, ApiError};
+use super::{require_content_creator, require_owner_or_admin, require_space_write, ApiError};
 
 /// `GET /api/media/backends` — list available named media backends.
 ///
@@ -439,17 +439,40 @@ pub struct SpaceMediaEntry {
 /// so a non-member cannot even confirm the space exists. Scoped media is stored
 /// under the `"{space}/..."` filename prefix, mirroring how `list_admin`'s
 /// `space=` filter narrows the index.
+///
+/// `is_private` rows are filtered with the same per-space decision as the
+/// sibling `list` (GET /media) and the byte-serving gate
+/// (`can_view_private_media`): a private space's rows go to any member; a
+/// public/unlisted space's private rows go to write-role holders only. Without
+/// this, the metadata (filename/url/size/type) of files whose bytes the
+/// serving gate refuses would leak to any authenticated caller.
 pub async fn list_for_space(
     State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
     Path(space): Path<String>,
 ) -> Result<Json<Vec<SpaceMediaEntry>>, ApiError> {
 
     let config = SiteConfig::load(&state.project_dir)?;
     let prefix = format!("{}/", space);
+
+    // One decision covers every row: all listed rows share this space.
+    let can_see_private = match sakka_db::spaces::get(&state.pool, &space).await.ok().flatten() {
+        Some(s) if s.visibility == "private" => {
+            sakka_db::permissions::has_any_role_in_space(&state.pool, auth_user.id, &space)
+                .await.unwrap_or(false)
+        }
+        Some(_) => {
+            sakka_db::permissions::has_write_role_in_space(&state.pool, auth_user.id, &space)
+                .await.unwrap_or(false)
+        }
+        None => false,
+    };
+
     let rows = sakka_db::media::list_with_usernames(&state.pool, 500, 0).await?;
     let entries = rows
         .into_iter()
         .filter(|r| r.row.filename.starts_with(&prefix))
+        .filter(|r| can_see_private || !r.row.is_private)
         .map(|r| SpaceMediaEntry {
             url:          format!("{}/{}", config.media.backend_base_url(&r.row.backend), r.row.filename),
             filename:     r.row.filename,
@@ -784,12 +807,12 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    // RBAC: admin or editor can delete anything; authors can only delete their
-    // own uploads. Files not in the DB (legacy) have uploaded_by = None, which
-    // require_owner_or_editor treats as admin/editor-only.
+    // RBAC: system admins can delete anything; everyone else only their own
+    // uploads. Files not in the DB (legacy) have uploaded_by = None, which
+    // require_owner_or_admin treats as admin-only.
     let db_row = sakka_db::media::find(&state.pool, &filename).await?;
     let uploaded_by = db_row.as_ref().and_then(|row| row.uploaded_by);
-    require_owner_or_editor(&auth_user, uploaded_by)?;
+    require_owner_or_admin(&auth_user, uploaded_by)?;
 
     // Determine which backend holds this file
     let backend_name = db_row.as_ref().map(|r| r.backend.as_str()).unwrap_or(&state.default_backend);

@@ -16,7 +16,7 @@ use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
 use crate::serve::AppState;
 
-use super::{require_content_creator, require_owner_or_editor, require_space_write, validate_slug, ApiError};
+use super::{require_content_creator, require_owner_or_admin, require_space_write, validate_slug, ApiError};
 
 /// Public-facing contributor projection used by `PostInfo.last_editor`
 /// and the contributors endpoint.
@@ -858,7 +858,7 @@ pub async fn update(
     validate_slug(&slug)?;
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
-    require_owner_or_editor(&auth_user, author_id)?;
+    require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
 
     let path = state
@@ -1169,7 +1169,7 @@ pub async fn move_post(
     validate_slug(&payload.target_category)?;
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
-    require_owner_or_editor(&auth_user, author_id)?;
+    require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
     require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
 
@@ -1251,7 +1251,7 @@ pub async fn delete(
     validate_slug(&slug)?;
 
     let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
-    require_owner_or_editor(&auth_user, author_id)?;
+    require_owner_or_admin(&auth_user, author_id)?;
     require_space_write(&state.pool, &auth_user, &space).await?;
 
     let path = state

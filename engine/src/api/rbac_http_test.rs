@@ -2290,7 +2290,11 @@ async fn admin_git_remotes_route_is_wired_and_admin_gated() {
 // for an unreadable private space). The scoping contract is security-sensitive:
 //   1. a reader of space X gets X's prefix-scoped files;
 //   2. the response NEVER includes another space Y's files (cross-space leak);
-//   3. a non-member of a PRIVATE space gets 404 — not 403, not an empty 200.
+//   3. a non-member of a PRIVATE space gets 404 — not 403, not an empty 200;
+//   4. is_private rows follow the same visibility split as GET /media and the
+//      byte-serving gate (`can_view_private_media`): any member sees them in a
+//      PRIVATE space; only write-role holders see them in a public/unlisted
+//      space. A mere reader must not even learn they exist.
 
 /// Insert a media row under `{space}/{name}` (or unscoped when `space` is empty).
 async fn seed_media(pool: &sakka_db::Pool, space: &str, name: &str, is_private: bool) {
@@ -2314,8 +2318,10 @@ async fn seed_media(pool: &sakka_db::Pool, space: &str, name: &str, is_private: 
     .expect("seed_media upsert");
 }
 
-/// A reader of a public space gets that space's prefix-scoped media, and the
-/// payload never leaks a sibling space's files (cross-space isolation).
+/// A reader of a public space gets that space's prefix-scoped PUBLIC media:
+/// the payload never leaks a sibling space's files (cross-space isolation) nor
+/// the space's own is_private rows (a caller below write role must not see
+/// private metadata — same split as GET /media and the byte-serving gate).
 #[tokio::test]
 async fn space_media_reader_sees_own_space_not_others() {
     let tmp = TempDir::new().unwrap();
@@ -2323,8 +2329,9 @@ async fn space_media_reader_sees_own_space_not_others() {
     seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
     seed_space(&state.pool, &state.project_dir, "beta",  "public").await;
 
-    // alpha's files (one public, one private — both belong to the space) plus a
-    // beta file that must NOT surface, and an unscoped root file.
+    // alpha's files (one public, one private — the private one must stay hidden
+    // from a role-less caller) plus a beta file that must NOT surface, and an
+    // unscoped root file.
     seed_media(&state.pool, "alpha", "cover.png",  false).await;
     seed_media(&state.pool, "alpha", "secret.png", true).await;
     seed_media(&state.pool, "beta",  "other.png",  false).await;
@@ -2348,7 +2355,8 @@ async fn space_media_reader_sees_own_space_not_others() {
         .collect();
 
     assert!(names.contains(&"alpha/cover.png"),  "own-space file must list; got {names:?}");
-    assert!(names.contains(&"alpha/secret.png"), "own-space private file lists too; got {names:?}");
+    assert!(!names.contains(&"alpha/secret.png"),
+        "private row must be hidden from a caller below write role; got {names:?}");
     assert!(!names.contains(&"beta/other.png"),  "must NOT leak sibling space's file; got {names:?}");
     assert!(!names.contains(&"global.png"),       "unscoped root file is not space-scoped; got {names:?}");
 
@@ -2362,6 +2370,76 @@ async fn space_media_reader_sees_own_space_not_others() {
     assert_eq!(keys, ["content_type", "filename", "is_private", "size", "url"],
         "SpaceMediaEntry must expose exactly these fields (no uploader leak)");
     assert_eq!(cover["url"], "/media/alpha/cover.png");
+}
+
+/// REGRESSION (private-media metadata leak): a caller with NO role in a PUBLIC
+/// space must not see the space's is_private rows. The endpoint used to return
+/// every DB row (filename/url/size/type/privacy flag) to any authenticated
+/// user — an existence oracle and target list for files whose *bytes* the
+/// serving gate would refuse. Public rows still list; private rows are dropped,
+/// matching GET /media and `can_view_private_media`.
+#[tokio::test]
+async fn space_media_public_space_private_row_hidden_from_non_writer() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
+    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "secret.png", true).await;
+
+    // Plain authenticated user, no per-space role anywhere.
+    let (_uid, token) =
+        create_test_user(&state.pool, "rolefree", sakka_db::users::Role::User).await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/alpha/media", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK,
+        "a public space still lists (200) for any authenticated caller");
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = entries
+        .as_array().unwrap().iter()
+        .filter_map(|e| e["filename"].as_str())
+        .collect();
+
+    assert!(names.contains(&"alpha/cover.png"),
+        "public row must still list; got {names:?}");
+    assert!(!names.contains(&"alpha/secret.png"),
+        "private row must be ABSENT for a caller with no role; got {names:?}");
+}
+
+/// The flip side of the leak fix: a write-role member (author) of the same
+/// PUBLIC space DOES see its private rows — the filter mirrors GET /media and
+/// `can_view_private_media`, it must not over-hide from legitimate writers.
+#[tokio::test]
+async fn space_media_public_space_private_row_visible_to_writer() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space(&state.pool, &state.project_dir, "alpha", "public").await;
+    seed_media(&state.pool, "alpha", "cover.png",  false).await;
+    seed_media(&state.pool, "alpha", "secret.png", true).await;
+
+    let (uid, token) =
+        create_test_user(&state.pool, "wordsmith", sakka_db::users::Role::User).await;
+    grant_space_role(&state.pool, uid, "alpha", "author").await;
+
+    let resp = router(state)
+        .oneshot(get_request("/spaces/alpha/media", Some(&token)))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let body = body_bytes(resp).await;
+    let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = entries
+        .as_array().unwrap().iter()
+        .filter_map(|e| e["filename"].as_str())
+        .collect();
+
+    assert!(names.contains(&"alpha/cover.png") && names.contains(&"alpha/secret.png"),
+        "write-role member sees public AND private rows; got {names:?}");
 }
 
 /// A non-member of a PRIVATE space gets 404 (not 403, not an empty 200) — the
@@ -3781,7 +3859,7 @@ async fn hero_decorator_preview_tile_renders_with_restrictive_csp() {
 
 // ── Tests: POST/PUT/DELETE /spaces/{space}/{category}/posts write-path denial ─
 
-/// Non-owner, non-editor cannot UPDATE another author's post (owner-or-editor gate).
+/// Non-owner, non-editor cannot UPDATE another author's post (owner-or-admin gate).
 /// Regression: before the write-RBAC fix any space writer could mutate any post.
 #[tokio::test]
 async fn update_post_non_owner_non_editor_denied() {
@@ -3812,7 +3890,7 @@ async fn update_post_non_owner_non_editor_denied() {
     );
 }
 
-/// Non-owner, non-editor cannot DELETE another author's post (owner-or-editor gate).
+/// Non-owner, non-editor cannot DELETE another author's post (owner-or-admin gate).
 #[tokio::test]
 async fn delete_post_non_owner_non_editor_denied() {
     let tmp = TempDir::new().unwrap();
@@ -3842,7 +3920,7 @@ async fn delete_post_non_owner_non_editor_denied() {
     );
 }
 
-/// Non-owner, non-editor cannot MOVE another author's post (owner-or-editor gate).
+/// Non-owner, non-editor cannot MOVE another author's post (owner-or-admin gate).
 #[tokio::test]
 async fn move_post_non_owner_non_editor_denied() {
     let tmp = TempDir::new().unwrap();
@@ -3970,7 +4048,7 @@ async fn media_delete_anonymous_gets_401() {
 }
 
 /// DELETE /media/{*filename}: authenticated user who did NOT upload the file
-/// is denied by the owner-or-editor gate.
+/// is denied by the owner-or-admin gate.
 #[tokio::test]
 async fn media_delete_non_owner_denied() {
     let tmp = TempDir::new().unwrap();
@@ -3981,7 +4059,7 @@ async fn media_delete_non_owner_denied() {
         create_test_user(&state.pool, "media-thief", sakka_db::users::Role::User).await;
 
     // Seed a media row owned by uploader_id (not in the default backend, so
-    // the handler will hit require_owner_or_editor before doing any fs work).
+    // the handler will hit require_owner_or_admin before doing any fs work).
     sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
         filename:     "owned-file.jpg".to_string(),
         content_type: "image/jpeg".to_string(),
@@ -4141,7 +4219,7 @@ async fn git_diff_no_role_private_space_gets_404() {
         "git diff on private space must return 404 for user without space role");
 }
 
-// ── Tests: POST /git/restore (owner-or-editor + space-write) ──────────────────
+// ── Tests: POST /git/restore (owner-or-admin + space-write) ──────────────────
 
 /// Authenticated user with NO per-space role cannot restore a post version.
 #[tokio::test]

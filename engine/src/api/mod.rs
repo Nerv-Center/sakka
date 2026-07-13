@@ -1123,12 +1123,13 @@ pub(crate) fn require_content_creator(user: &auth::AuthUser) -> Result<(), ApiEr
     auth_core::require_content_creator(user).map_err(ApiError::from_auth)
 }
 
-/// Require ownership, editor, or admin.
-pub(crate) fn require_owner_or_editor(
+/// Require ownership or system-admin role (a per-space `editor` role does
+/// not pass — see `sakka_auth::require_owner_or_admin`).
+pub(crate) fn require_owner_or_admin(
     user: &auth::AuthUser,
     author_id: Option<i64>,
 ) -> Result<(), ApiError> {
-    auth_core::require_owner_or_editor(user, author_id).map_err(ApiError::from_auth)
+    auth_core::require_owner_or_admin(user, author_id).map_err(ApiError::from_auth)
 }
 
 /// Enforce space-level write permission for the calling user.
@@ -1300,28 +1301,28 @@ mod tests {
     }
 
     #[test]
-    fn require_owner_or_editor_admin_always_passes() {
-        assert!(require_owner_or_editor(&user("admin"), None).is_ok());
-        assert!(require_owner_or_editor(&user("admin"), Some(999)).is_ok());
+    fn require_owner_or_admin_admin_always_passes() {
+        assert!(require_owner_or_admin(&user("admin"), None).is_ok());
+        assert!(require_owner_or_admin(&user("admin"), Some(999)).is_ok());
     }
 
     #[test]
-    fn require_owner_or_editor_author_own_post() {
+    fn require_owner_or_admin_author_own_post() {
         let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
-        assert!(require_owner_or_editor(&u, Some(42)).is_ok());
+        assert!(require_owner_or_admin(&u, Some(42)).is_ok());
     }
 
     #[test]
-    fn require_owner_or_editor_author_other_post() {
+    fn require_owner_or_admin_author_other_post() {
         let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
-        assert!(require_owner_or_editor(&u, Some(99)).is_err());
+        assert!(require_owner_or_admin(&u, Some(99)).is_err());
     }
 
     #[test]
-    fn require_owner_or_editor_author_legacy_post() {
-        // Legacy posts have author_id = None — only editors/admins can touch them
+    fn require_owner_or_admin_author_legacy_post() {
+        // Legacy posts have author_id = None — only system admins can touch them
         let u = auth::AuthUser { id: 42, username: "author1".into(), role: "author".into() };
-        assert!(require_owner_or_editor(&u, None).is_err());
+        assert!(require_owner_or_admin(&u, None).is_err());
     }
 
     // ── Regression tests ──────────────────────────────────────────────
@@ -1743,7 +1744,7 @@ mod tests {
             ) {
                 let admin = user("admin");
                 prop_assert!(require_admin(&admin).is_ok());
-                prop_assert!(require_owner_or_editor(&admin, author_id).is_ok());
+                prop_assert!(require_owner_or_admin(&admin, author_id).is_ok());
             }
 
             #[test]
@@ -1752,9 +1753,9 @@ mod tests {
                 other_id in 1001i64..2000,
             ) {
                 let u = auth::AuthUser { id: own_id, username: "a".into(), role: "user".into() };
-                prop_assert!(require_owner_or_editor(&u, Some(own_id)).is_ok());
-                prop_assert!(require_owner_or_editor(&u, Some(other_id)).is_err());
-                prop_assert!(require_owner_or_editor(&u, None).is_err());
+                prop_assert!(require_owner_or_admin(&u, Some(own_id)).is_ok());
+                prop_assert!(require_owner_or_admin(&u, Some(other_id)).is_err());
+                prop_assert!(require_owner_or_admin(&u, None).is_err());
             }
 
             // ── Space permission property tests ─────────────────────

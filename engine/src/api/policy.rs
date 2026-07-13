@@ -19,7 +19,7 @@ pub(crate) enum AuthLevel {
     SpaceWrite,
     /// Space-reader of the `{space}` path param (auth required) — enforced by the middleware via `require_space_read()`.
     SpaceRead,
-    /// Gate is bespoke and stays in the handler (optional-auth, owner-or-editor,
+    /// Gate is bespoke and stays in the handler (optional-auth, owner-or-admin,
     /// body-dependent, conditional). The string names why. Must be registered in
     /// `HANDLER_GATED_TESTED` and covered by a behavioral test.
     HandlerGated(&'static str),
@@ -138,12 +138,12 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts",              auth: HandlerGated("require_content_creator + space-write") },
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-editor + space-write") },
-    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-editor + space-write") },
-    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: HandlerGated("owner-or-editor + dual space-write") },
+    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-admin + space-write") },
+    RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/{category}/posts/{slug}",       auth: HandlerGated("owner-or-admin + space-write") },
+    RoutePolicy { method: Method::POST,   path: "/spaces/{space}/{category}/posts/{slug}/move",  auth: HandlerGated("owner-or-admin + dual space-write") },
     RoutePolicy { method: Method::GET,    path: "/media",                                        auth: HandlerGated("inline private-file space-membership filter") },
     RoutePolicy { method: Method::POST,   path: "/media",                                        auth: HandlerGated("require_content_creator + conditional space-write") },
-    RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: HandlerGated("owner-or-editor on uploaded_by") },
+    RoutePolicy { method: Method::DELETE, path: "/media/{*filename}",                            auth: HandlerGated("owner-or-admin on uploaded_by") },
     RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: HandlerGated("inline space-write or upload-ownership") },
 
     // ── Protected: settings & themes ─────────────────────────────────
@@ -183,8 +183,8 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,  path: "/git/history/{space}/{category}/{slug}",             auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
     RoutePolicy { method: Method::GET,  path: "/git/version/{commit_id}/{space}/{category}/{slug}", auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
     RoutePolicy { method: Method::GET,  path: "/git/diff/{commit_id}/{space}/{category}/{slug}",    auth: HandlerGated("space-read + post-read: draft/private history is author/share-only") },
-    // POST /git/restore: HandlerGated (multi-gate: require_owner_or_editor + require_space_write).
-    RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: HandlerGated("owner-or-editor + space-write") },
+    // POST /git/restore: HandlerGated (multi-gate: require_owner_or_admin + require_space_write).
+    RoutePolicy { method: Method::POST, path: "/git/restore",                                       auth: HandlerGated("owner-or-admin + space-write") },
     RoutePolicy { method: Method::POST, path: "/git/sync",                                          auth: Admin },
     RoutePolicy { method: Method::GET,  path: "/git/config",                                        auth: Admin },
     RoutePolicy { method: Method::PUT,  path: "/git/config",                                        auth: Admin },

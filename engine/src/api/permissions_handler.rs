@@ -32,6 +32,27 @@ pub struct SetPermission {
     pub role: String,
 }
 
+/// Enforce the space's delegation role ceiling on a direct grant — the SAME
+/// check the invite-token path applies (`invitations_handler::create_for_space`
+/// via `settings::role_at_or_below`): per-space override -> global default ->
+/// "editor". Applies to every caller, exactly like the invite path; an
+/// instance admin who needs a higher grant raises the space's
+/// `space.{slug}.role_ceiling` setting first. Without this, the ceiling would
+/// only bind invitations while `set`/`invite_member` handed out any role.
+async fn check_role_ceiling(
+    state: &AppState,
+    space: &str,
+    role:  &str,
+) -> Result<(), ApiError> {
+    let ceiling = sakka_db::settings::invite_role_ceiling(&state.pool, space).await;
+    if !sakka_db::settings::role_at_or_below(role, &ceiling) {
+        return Err(ApiError::forbidden(format!(
+            "role '{role}' exceeds this space's role ceiling ('{ceiling}')"
+        )));
+    }
+    Ok(())
+}
+
 /// `GET /api/admin/spaces/:space/permissions`
 ///
 /// List all users who have an explicit permission entry for this space.
@@ -47,7 +68,9 @@ pub async fn list_for_space(
 /// `PUT /api/admin/spaces/:space/permissions/:user_id`
 ///
 /// Set (or replace) a user's role in a space (reader/author/editor/space-admin).
-/// Requires a system admin or a `space-admin` of this space.
+/// Requires a system admin or a `space-admin` of this space. The role is
+/// additionally capped by the space's delegation ceiling (see below) — a
+/// direct grant must not exceed what an invitation could confer.
 pub async fn set(
     State(state): State<Arc<AppState>>,
     Path((space, user_id)): Path<(String, i64)>,
@@ -60,6 +83,8 @@ pub async fn set(
             "space permission role must be one of: reader, author, editor, space-admin",
         ));
     }
+
+    check_role_ceiling(&state, &space, &payload.role).await?;
 
     sakka_db::permissions::set(&state.pool, user_id, &space, &payload.role).await?;
 
@@ -140,8 +165,9 @@ pub struct InviteMemberRequest {
 /// Invite a user (by username) to a space at a per-space role — the
 /// username-keyed counterpart of `set` (which takes a user_id, used by the
 /// system-admin UI). Resolves the username server-side so a space-admin needn't
-/// enumerate the user roster. System admin OR space-admin of this space only.
-/// Returns the updated member list.
+/// enumerate the user roster. System admin OR space-admin of this space only;
+/// the role is capped by the space's delegation ceiling, same as `set` and the
+/// invite-token path. Returns the updated member list.
 pub async fn invite_member(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -153,6 +179,8 @@ pub async fn invite_member(
             "space permission role must be one of: reader, author, editor, space-admin",
         ));
     }
+
+    check_role_ceiling(&state, &space, &body.role).await?;
 
     let target = sakka_db::users::find_by_username(&state.pool, &body.username)
         .await?
@@ -243,6 +271,15 @@ mod tests {
     async fn test_set_accepts_locked_model_roles() {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
+
+        // The delegation ceiling gates how HIGH a grant may go (see the
+        // ceiling tests below). Raise it so every enum value is admissible
+        // here and this test keeps exercising pure role-string validation.
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
+            "space-admin",
+        ).await.unwrap();
 
         for role in &["reader", "author", "editor", "space-admin"] {
             // Fresh target user per iteration — `set` UPSERTs so we'd see only
@@ -583,6 +620,95 @@ mod tests {
             Json(InviteMemberRequest { username: "ghost".into(), role: "author".into() }),
         ).await.unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    // ---------------------------------------------------------------
+    // 20–22. Delegation role ceiling on direct grants: `set` and
+    // `invite_member` enforce the same per-space ceiling as the
+    // invite-token path (`invitations_handler::create_for_space`) —
+    // default "editor"; an instance admin may raise it per space via
+    // the `space.{slug}.role_ceiling` setting. Without this, a
+    // space-admin blocked from *inviting* at space-admin could simply
+    // grant the same role directly.
+    // ---------------------------------------------------------------
+
+    #[tokio::test]
+    async fn set_rejects_role_above_ceiling() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let target = create_user(&state, "climber", sakka_db::users::Role::User).await;
+
+        // Default ceiling is `editor` — a space-admin grant must be refused…
+        let err = set(
+            State(state.clone()),
+            Path(("tech".to_string(), target)),
+            Json(SetPermission { role: "space-admin".to_string() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN,
+            "space-admin grant above the editor ceiling must be 403");
+
+        // …and must not have persisted anything.
+        assert!(
+            sakka_db::permissions::get(&state.pool, target, "tech").await.unwrap().is_none(),
+            "rejected grant must not persist",
+        );
+
+        // A grant at the ceiling still succeeds.
+        let entry = set(
+            State(state),
+            Path(("tech".to_string(), target)),
+            Json(SetPermission { role: "editor".to_string() }),
+        ).await.expect("editor grant at the ceiling succeeds");
+        assert_eq!(entry.0.role, "editor");
+    }
+
+    #[tokio::test]
+    async fn invite_member_rejects_role_above_ceiling() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let sa = space_member(&state, "sa", "tech", "space-admin").await;
+        create_user(&state, "newbie", sakka_db::users::Role::User).await;
+
+        let err = invite_member(
+            State(state.clone()),
+            Extension(member_auth(sa)),
+            Path("tech".to_string()),
+            Json(InviteMemberRequest { username: "newbie".into(), role: "space-admin".into() }),
+        ).await.unwrap_err();
+        assert_eq!(err.0, StatusCode::FORBIDDEN,
+            "space-admin invite above the editor ceiling must be 403");
+
+        let list = invite_member(
+            State(state),
+            Extension(member_auth(sa)),
+            Path("tech".to_string()),
+            Json(InviteMemberRequest { username: "newbie".into(), role: "editor".into() }),
+        ).await.expect("editor invite at the ceiling succeeds");
+        assert!(
+            list.0.iter().any(|m| m.username == "newbie" && m.role == "editor"),
+            "at-ceiling invite lands in the member list",
+        );
+    }
+
+    #[tokio::test]
+    async fn set_allows_space_admin_at_raised_ceiling() {
+        // Parity with the invite path: once an instance admin raises the
+        // space's ceiling, a space-admin grant goes through.
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let target = create_user(&state, "promoted", sakka_db::users::Role::User).await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_invite_key("tech", "role_ceiling"),
+            "space-admin",
+        ).await.unwrap();
+
+        let entry = set(
+            State(state),
+            Path(("tech".to_string(), target)),
+            Json(SetPermission { role: "space-admin".to_string() }),
+        ).await.expect("raised ceiling admits space-admin");
+        assert_eq!(entry.0.role, "space-admin");
     }
 
 }

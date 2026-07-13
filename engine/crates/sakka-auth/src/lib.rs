@@ -170,11 +170,12 @@ pub fn require_content_creator(user: &AuthUser) -> Result<(), AuthError> {
 
 /// Require ownership of the resource OR system-admin role.
 ///
-/// After the 5-tier → 2-tier migration `editor` is no longer a system role;
-/// editor access is a per-space role. A system-tier user who wants to edit
-/// others' posts needs an explicit `editor` per-space role in that space.
-/// This function enforces the ownership-or-admin rule at the system tier.
-pub fn require_owner_or_editor(
+/// Deliberately owner-only below the system tier: a per-space `editor` role
+/// does NOT satisfy this guard. Mutating someone else's resource on the
+/// routes gated here requires being its owner or a system admin — per-space
+/// roles govern the separate `require_space_write` check, not this one.
+/// (`editor` stopped being a system role in the 5-tier → 2-tier migration.)
+pub fn require_owner_or_admin(
     user: &AuthUser,
     author_id: Option<i64>,
 ) -> Result<(), AuthError> {
@@ -396,21 +397,21 @@ mod tests {
     }
 
     #[test]
-    fn require_owner_or_editor_admin_always() {
-        assert!(require_owner_or_editor(&user("admin"), None).is_ok());
-        assert!(require_owner_or_editor(&user("admin"), Some(999)).is_ok());
+    fn require_owner_or_admin_admin_always() {
+        assert!(require_owner_or_admin(&user("admin"), None).is_ok());
+        assert!(require_owner_or_admin(&user("admin"), Some(999)).is_ok());
     }
 
     #[test]
-    fn require_owner_or_editor_user_own_post() {
+    fn require_owner_or_admin_user_own_post() {
         let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
-        assert!(require_owner_or_editor(&u, Some(42)).is_ok());
+        assert!(require_owner_or_admin(&u, Some(42)).is_ok());
     }
 
     #[test]
-    fn require_owner_or_editor_user_other_post() {
+    fn require_owner_or_admin_user_other_post() {
         let u = AuthUser { id: 42, username: "a".into(), role: "user".into() };
-        assert!(require_owner_or_editor(&u, Some(99)).is_err());
+        assert!(require_owner_or_admin(&u, Some(99)).is_err());
     }
 
     #[test]
