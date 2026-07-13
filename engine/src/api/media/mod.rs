@@ -542,10 +542,15 @@ pub async fn upload(
             )));
         }
 
-        let content_type = field
-            .content_type()
-            .map(|ct| ct.to_string())
-            .unwrap_or_else(|| "application/octet-stream".to_string());
+        // Derive the Content-Type from the (extension-allow-listed, magic-checked
+        // below) filename rather than the client-supplied multipart field. The
+        // local serve path already ignores the stored value and uses the
+        // extension, but the S3 backend re-emits whatever is stored — so a
+        // client-chosen type (e.g. text/html on a %PDF-prefixed file) would be
+        // served back verbatim on an S3 origin. Trust the extension, not the client.
+        let content_type = mime_guess::from_path(&file_name)
+            .first_or_octet_stream()
+            .to_string();
 
         let data = field.bytes().await?;
 
