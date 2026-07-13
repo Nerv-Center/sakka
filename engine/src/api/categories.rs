@@ -61,6 +61,28 @@ fn count_posts(dir: &std::path::Path) -> usize {
         .unwrap_or(0)
 }
 
+/// Validate a category `color` at the write boundary. It is interpolated raw
+/// into an inline `style="--cat-color: {{ color }}"` on the public wiki index,
+/// where Tera's autoescape does not neutralise `; : ( )` — so an unvalidated
+/// value is a stored CSS-injection vector settable by any SpaceWrite principal.
+/// Mirrors the `bg_color` rule: a hex color or a bare CSS color name only
+/// (empty is a clear, mapped to NULL by the caller).
+fn validate_category_color(color: &str) -> Result<(), ApiError> {
+    let ok = color.is_empty()
+        || (color.starts_with('#')
+            && color.len() >= 4
+            && color.len() <= 9
+            && color[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        || color.chars().all(|c| c.is_ascii_alphabetic());
+    if ok {
+        Ok(())
+    } else {
+        Err(ApiError::bad_request(
+            "color must be a hex color like #21bc6b or a CSS color name",
+        ))
+    }
+}
+
 fn info_from_row(row: &CategoryRow, post_count: usize) -> CategoryInfo {
     CategoryInfo {
         slug: row.slug.clone(),
@@ -122,6 +144,9 @@ pub async fn create(
     if let Some(ref icon) = payload.icon {
         if !icon.is_empty() { validate_media_filename(icon)?; }
     }
+    if let Some(ref color) = payload.color {
+        validate_category_color(color)?;
+    }
 
     let row = CategoryRow {
         space: space.clone(),
@@ -176,6 +201,7 @@ pub async fn update(
         row.icon = if icon.is_empty() { None } else { Some(icon.clone()) };
     }
     if let Some(ref color) = payload.color {
+        validate_category_color(color)?;
         row.color = if color.is_empty() { None } else { Some(color.clone()) };
     }
 
@@ -515,6 +541,21 @@ mod tests {
         let moved = move_all_remaining_posts(&src, &dest).unwrap();
         assert_eq!(moved, 1);
         assert!(src.join("readme.md").exists());
+    }
+
+    #[test]
+    fn validate_rejects_css_injection_in_color() {
+        // The category color is interpolated raw into `style="--cat-color: {{ color }}"`
+        // on the public wiki index; autoescape does not cover `; : ( )`, so a value
+        // carrying those is a stored CSS-injection and must be rejected at write.
+        assert!(validate_category_color("red;background:url(https://attacker.test/x)").is_err());
+        assert!(validate_category_color("#1a2b3c;position:fixed").is_err());
+        assert!(validate_category_color("rgb(1,2,3)").is_err()); // parens not allowed, like bg_color
+        // Valid forms pass.
+        assert!(validate_category_color("#21bc6b").is_ok());
+        assert!(validate_category_color("#abc").is_ok());
+        assert!(validate_category_color("rebeccapurple").is_ok());
+        assert!(validate_category_color("").is_ok()); // empty = clear
     }
 
     // ── Handler-level guards ──────────────────────────────────────────
