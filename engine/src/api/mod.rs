@@ -15,24 +15,28 @@ use tower_governor::{
 
 use crate::serve::AppState;
 
-/// Rate-limit key extractor that uses the peer IP from `ConnectInfo`, falling
-/// back to `127.0.0.1` when the extension is absent. In production the
-/// extension is always set by `into_make_service_with_connect_info` in
-/// `serve.rs`; the fallback exists so tests using `app.oneshot(req)` don't
-/// short-circuit with `UnableToExtractKey` (which would return HTTP 500).
-/// Bucketing under loopback is fine for tests — historically loopback was
-/// exempt from rate limits anyway.
+/// Rate-limit key extractor keyed on the **real client IP** — the same
+/// XFF-aware resolution the firewall uses (`client_ip::resolve`), not the raw
+/// TCP peer. Behind a trusted reverse proxy the peer is the proxy, so keying on
+/// the peer would collapse every client into one shared bucket (per-client
+/// limits become meaningless); resolving recovers the genuine per-client
+/// address. With no trusted proxies (the default) the resolver returns the peer
+/// unchanged, so a direct client still can't dodge its bucket by sending
+/// `X-Forwarded-For`. Falls back to `127.0.0.1` when `ConnectInfo` is absent
+/// (tests using `app.oneshot(req)`), which historically shared a loopback bucket
+/// anyway.
 #[derive(Clone, Debug)]
-struct PeerIpOrLoopback;
+struct RealClientIp;
 
-impl KeyExtractor for PeerIpOrLoopback {
+impl KeyExtractor for RealClientIp {
     type Key = std::net::IpAddr;
     fn extract<T>(&self, req: &axum::http::Request<T>) -> Result<Self::Key, GovernorError> {
-        Ok(req
+        let peer = req
             .extensions()
             .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
             .map(|ci| ci.0.ip())
-            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)))
+            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        Ok(client_ip::resolve(peer, req.headers()))
     }
 }
 
@@ -199,6 +203,21 @@ pub(crate) fn local_identity(username: &str, host: &str) -> String {
     format!("{}@{}", username, h)
 }
 
+/// Whether a request is genuinely-local traffic that bypasses the firewall and
+/// reputation checks. Requires BOTH the TCP `peer` AND the `resolved` client IP
+/// to be loopback.
+///
+/// Keying the bypass on the resolved IP alone would be exploitable: a client
+/// behind a trusted proxy that forges `X-Forwarded-For: 127.0.0.1` makes the
+/// resolved IP loopback while its peer is the proxy — granting it a full
+/// firewall + reputation bypass. And a loopback reverse proxy forwarding a
+/// remote client resolves to that remote IP, so requiring the peer to also be
+/// loopback correctly denies the bypass there too. Only a direct localhost
+/// connection satisfies both.
+fn is_local_bypass(peer: std::net::IpAddr, resolved: std::net::IpAddr) -> bool {
+    peer.is_loopback() && resolved.is_loopback()
+}
+
 /// Resolve the request's IP + ClientIp injection + firewall + reputation.
 ///
 /// Rate limiting itself is handled by `tower_governor` layers configured in
@@ -233,8 +252,9 @@ async fn rate_limit_middleware(
         Some(ip.to_string())
     }));
 
-    // Loopback bypasses firewall + reputation — local admin traffic is trusted.
-    if ip.is_loopback() {
+    // Genuinely-local admin traffic bypasses firewall + reputation. See
+    // `is_local_bypass` for why both the peer and the resolved IP must be loopback.
+    if is_local_bypass(peer, ip) {
         return next.run(req).await;
     }
 
@@ -412,11 +432,14 @@ async fn auth_middleware(
         if !is_browser {
             // Gate the expensive verify behind the auth rate limiter
             // (10 req/15 min per IP) to prevent CPU exhaustion.
-            let ip = req
+            let peer = req
                 .extensions()
                 .get::<axum::extract::connect_info::ConnectInfo<std::net::SocketAddr>>()
                 .map(|ci| ci.0.ip())
                 .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+            // Key on the resolved client IP (XFF-aware) so the per-IP limit isn't
+            // shared across every client behind a reverse proxy.
+            let ip = client_ip::resolve(peer, req.headers());
 
             if !state.auth_rate_limiter.check(ip) {
                 return unauthorized_response();
@@ -560,7 +583,7 @@ pub fn router(state: ApiState) -> Router {
     let dev_mode = state.dev_mode;
     let general_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(PeerIpOrLoopback)
+            .key_extractor(RealClientIp)
             .per_millisecond(100)   // 10 tokens/sec replenish
             .burst_size(effective_burst(dev_mode, GENERAL_BURST))
             .finish()
@@ -568,7 +591,7 @@ pub fn router(state: ApiState) -> Router {
     );
     let auth_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(PeerIpOrLoopback)
+            .key_extractor(RealClientIp)
             .per_second(90)         // 1 token / 90s = ~10 / 15min sustained
             .burst_size(effective_burst(dev_mode, AUTH_BURST))
             .finish()
@@ -576,7 +599,7 @@ pub fn router(state: ApiState) -> Router {
     );
     let write_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
-            .key_extractor(PeerIpOrLoopback)
+            .key_extractor(RealClientIp)
             .per_second(1)          // 60/min sustained
             .burst_size(effective_burst(dev_mode, WRITE_BURST))
             .methods(vec![Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
@@ -1248,6 +1271,29 @@ pub(crate) fn validate_slug(s: &str) -> Result<(), ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── firewall loopback bypass (F4) ─────────────────────────────────
+
+    #[test]
+    fn loopback_bypass_requires_genuine_local_peer() {
+        use std::net::IpAddr;
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        let lo6: IpAddr = "::1".parse().unwrap();
+        let proxy: IpAddr = "10.0.0.1".parse().unwrap();
+        let remote: IpAddr = "203.0.113.9".parse().unwrap();
+
+        // Direct localhost — both peer and resolved are loopback → bypass.
+        assert!(is_local_bypass(lo, lo));
+        assert!(is_local_bypass(lo6, lo6));
+        // A trusted-range peer forging XFF:127.0.0.1 resolves to loopback, but the
+        // peer is not loopback → NO bypass (the spoof the fix closes).
+        assert!(!is_local_bypass(proxy, lo));
+        // A loopback reverse proxy forwarding a remote client: peer loopback,
+        // resolved remote → NO bypass.
+        assert!(!is_local_bypass(lo, remote));
+        // A direct remote client → no bypass.
+        assert!(!is_local_bypass(remote, remote));
+    }
 
     // ── validate_slug ─────────────────────────────────────────────────
 

@@ -522,6 +522,25 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 );
             }
         } else {
+            // A very broad trusted range (a whole /8, or 0.0.0.0/0) trusts far
+            // more than the reverse proxy: any host inside it can then forge
+            // X-Forwarded-For to spoof its client IP past the firewall / audit
+            // log. Warn so the operator narrows it to the specific proxy address.
+            for entry in &config.trusted_proxies {
+                let e = entry.trim();
+                let broad = matches!(e, "0.0.0.0/0" | "::/0")
+                    || e.split_once('/')
+                        .and_then(|(_, p)| p.parse::<u32>().ok())
+                        .is_some_and(|prefix| if e.contains(':') { prefix < 16 } else { prefix < 8 });
+                if broad {
+                    tracing::warn!(
+                        entry = %e,
+                        "trusted_proxies contains a very broad range — any host inside it can \
+                         forge X-Forwarded-For to spoof its client IP past the firewall. Trust \
+                         only the specific reverse-proxy address(es)."
+                    );
+                }
+            }
             tracing::info!(
                 "trusted_proxies configured ({} entr{}); real client IP resolved \
                  from X-Forwarded-For for those peers.",
@@ -1371,7 +1390,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     let is_public = !path.starts_with("/api/") && !path.starts_with("/_kanri");
 
                     if is_public {
-                        let ip = connect_info.0.ip().to_string();
+                        // Resolve the real client IP (XFF-aware, same as the
+                        // firewall) so the honeypot blocklist matches on the
+                        // genuine client, not the reverse proxy in front of it.
+                        let ip = crate::api::client_ip::resolve(connect_info.0.ip(), req.headers()).to_string();
 
                         // 1. Check honeypot blocklist (cached in-memory HashSet)
                         if crawlers::honeypot_active(&flags) && cc.honeypot_ips.contains(&ip) {
@@ -1739,7 +1761,9 @@ async fn honeypot_trap(
         ).into_response();
     }
 
-    let ip = addr.ip().to_string();
+    // Record the resolved client IP (XFF-aware), not the proxy peer, so the
+    // auto-block later matches the real client in the honeypot check.
+    let ip = crate::api::client_ip::resolve(addr.ip(), req.headers()).to_string();
     let ua = req.headers()
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
