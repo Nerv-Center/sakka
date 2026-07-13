@@ -34,8 +34,9 @@ pub(crate) const BLENDER_RENDER_TIMEOUT: std::time::Duration = std::time::Durati
 pub(crate) const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Run a prepared `cmd` with a hard `timeout`, killing it if it overruns, under
-/// per-subprocess confinement (`confine`; `None` = unconfined, e.g. blender for
-/// now). stdout is discarded; stderr is captured to `stderr_path` (a temp file
+/// per-subprocess confinement (`confine`; `None` = deliberately unconfined —
+/// sandbox mode Off or a documented best-effort degradation, never a default).
+/// stdout is discarded; stderr is captured to `stderr_path` (a temp file
 /// the caller owns — a file instead of a pipe avoids the buffer-deadlock a
 /// chatty tool would hit while we block on the wait). Returns `Ok(None)` when
 /// the tool overran the timeout and was killed; the caller maps that to its own

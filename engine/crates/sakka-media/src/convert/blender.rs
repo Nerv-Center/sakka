@@ -69,12 +69,19 @@ pub fn blender_variant_path(filename: &str, frame: i64, format: &str) -> String 
     }
 }
 
-/// Build blender's argument vector. `--disable-autoexec` comes FIRST so embedded
-/// Python in the `.blend` (pydrivers, auto-run startup scripts) never executes —
-/// a `.blend` is executable content, and the worker must never run a scene's
-/// code. `-f` stays LAST because it triggers the render (flags after it are
-/// ignored).
-fn blender_args(
+/// Build blender's argument vector. `--disable-autoexec` and
+/// `--factory-startup` come FIRST — before the `.blend` argument loads:
+/// autoexec-off so embedded Python in the scene (pydrivers, auto-run startup
+/// scripts) never executes — a `.blend` is executable content, and the worker
+/// must never run a scene's code — and factory-startup so no user config,
+/// startup file, or addon is read from `$HOME/.config/blender` (the
+/// confinement jail grants no `$HOME`, and user startup files are themselves
+/// executable content). `-f` stays LAST because it triggers the render (flags
+/// after it are ignored).
+///
+/// `pub(crate)` so the confinement tests (`confine.rs`) can render with the
+/// exact production arg vector.
+pub(crate) fn blender_args(
     input: &str,
     engine: Option<&str>,
     output_prefix: &str,
@@ -83,6 +90,7 @@ fn blender_args(
 ) -> Vec<String> {
     let mut args = vec![
         "--disable-autoexec".to_string(),
+        "--factory-startup".to_string(),
         "-b".to_string(),
         input.to_string(),
     ];
@@ -110,20 +118,30 @@ fn blender_args(
 /// Blender's CLI is order-sensitive.  The required sequence is:
 ///
 /// ```text
-/// blender --disable-autoexec -b <input.blend> [-E <ENGINE>] -o <outdir>/frame_ -F <FORMAT> -f <frame>
+/// blender --disable-autoexec --factory-startup -b <input.blend> [-E <ENGINE>] -o <outdir>/frame_ -F <FORMAT> -f <frame>
 /// ```
 ///
 /// `-f` must come last because it triggers the actual render; flags after
 /// `-f` are ignored.  `-o` sets the output prefix; Blender appends the
 /// zero-padded frame number and the format extension automatically.
 ///
+/// # Confinement
+///
+/// The render runs under the blender [`ConfineSpec`]: a landlock jail granting
+/// only blender's own resource dir + fontconfig RO and temp RW (CPU-only — no
+/// GPU device nodes), a scrubbed environment, and raised-but-bounded rlimits.
+/// In `enforced` mode an undiscoverable resource dir REFUSES the job (`Err`)
+/// rather than rendering unconfined; `best-effort` warns and runs unconfined.
+///
 /// # Cleanup
 ///
 /// Temp files are removed on **all** paths:
-/// - Input `.blend` is removed immediately after `.output()` returns (whether
-///   success or failure).
+/// - Input `.blend`, the stderr capture, and the per-job cache dir are removed
+///   immediately after the run returns (whether success or failure).
 /// - The output directory is removed after the bytes have been read (on
 ///   success) or after the failure branch (on non-zero exit or I/O error).
+///
+/// [`ConfineSpec`]: super::confine::ConfineSpec
 pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<RenderOutcome> {
     if !is_blender_available() {
         return Ok(RenderOutcome::ToolMissing);
@@ -131,6 +149,14 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
 
     let id = rand::random::<u64>();
     let tmp_dir = std::env::temp_dir();
+
+    // Confinement spec FIRST, before any temp file exists: in `enforced` mode
+    // with an undiscoverable blender resource dir this refuses the job — a
+    // clean Err with nothing to clean up. `None` = run unconfined (sandbox
+    // mode Off, or best-effort's documented degradation).
+    let cache_dir = tmp_dir.join(format!("baitai_blend_cache_{id}"));
+    let confine_spec = super::confine::blender_tool_spec(&cache_dir)
+        .context("blender render refused by the media sandbox")?;
 
     // src_name is informational only — it never enters a shell string, and the
     // temp input is always a fixed, server-controlled name, so it cannot escape
@@ -142,6 +168,11 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
     // temp directory so we can find the file without knowing the exact name.
     let outdir = tmp_dir.join(format!("baitai_blend_out_{id}"));
     fs::create_dir_all(&outdir).context("failed to create blender output temp dir")?;
+
+    // Per-job fontconfig/XDG cache dir: the confined child's XDG_CACHE_HOME
+    // and HOME point here (the jail grants no real $HOME). Must exist before
+    // the spawn — the landlock ruleset drops non-existent paths at build time.
+    fs::create_dir_all(&cache_dir).context("failed to create blender cache temp dir")?;
 
     fs::write(&input, blend).context("failed to write blend temp file")?;
 
@@ -162,20 +193,25 @@ pub fn render(blend: &[u8], src_name: &str, opts: &BlenderOpts) -> Result<Render
     let mut cmd = Command::new("blender");
     cmd.args(&args);
 
-    // Run with a hard timeout — a crafted .blend must not hang/peg the worker.
-    // stderr is captured (to a temp file in the helper) for diagnostics.
-    //
-    // TODO(slice 2): confine blender like the clean tools. Blender's footprint is
-    // wider (it needs its datafiles/resource dir RO, /etc/fonts, and a writable
-    // fontconfig cache) and needs `--factory-startup` + /dev denial, so it is
-    // left UNCONFINED (`None`) here rather than jailed with the clean-tool spec,
-    // which would break it. Its existing `--disable-autoexec` + timeout still apply.
+    // Run with a hard timeout — a crafted .blend must not hang/peg the worker —
+    // and under the blender confinement spec. stderr is captured (to a temp
+    // file in the helper) for diagnostics. Together with `--disable-autoexec`
+    // + `--factory-startup` in the args, a hostile .blend gets no scene
+    // Python, no user config, no network, no GPU nodes, and no filesystem
+    // reach beyond temp + blender's own read-only resources.
     let stderr_path = tmp_dir.join(format!("baitai_blend_err_{id}.log"));
-    let run_res = super::run_with_timeout(cmd, super::BLENDER_RENDER_TIMEOUT, &stderr_path, None);
+    let run_res = super::run_with_timeout(
+        cmd,
+        super::BLENDER_RENDER_TIMEOUT,
+        &stderr_path,
+        confine_spec.as_ref(),
+    );
 
-    // Remove temp input + stderr on all paths, exactly mirroring transcode().
+    // Remove temp input + stderr + the per-job cache dir on all paths, exactly
+    // mirroring transcode().
     let _ = fs::remove_file(&input);
     let _ = fs::remove_file(&stderr_path);
+    let _ = fs::remove_dir_all(&cache_dir);
 
     let out = match run_res.context("failed to spawn blender")? {
         Some(out) => out,
@@ -244,15 +280,44 @@ mod tests {
     #[test]
     fn blender_args_disable_autoexec_first_and_render_last() {
         let a = blender_args("/tmp/in.blend", Some("CYCLES"), "/tmp/frame_", "PNG", "3");
-        // autoexec must be disabled BEFORE the file loads, or embedded Python runs.
+        // autoexec must be disabled BEFORE the file loads, or embedded Python
+        // runs; factory-startup sits beside it (no user config/startup files).
         assert_eq!(a[0], "--disable-autoexec");
-        assert_eq!(a[1], "-b");
-        assert_eq!(a[2], "/tmp/in.blend");
+        assert_eq!(a[1], "--factory-startup");
+        assert_eq!(a[2], "-b");
+        assert_eq!(a[3], "/tmp/in.blend");
         // -f must be the final flag pair (it triggers the render).
         assert_eq!(a[a.len() - 2], "-f");
         assert_eq!(a[a.len() - 1], "3");
         // engine is passed through when present.
         assert!(a.windows(2).any(|w| w == ["-E", "CYCLES"]));
+    }
+
+    #[test]
+    fn blender_args_factory_startup_and_disable_autoexec_before_scene_load() {
+        // Slice 2 of the render sandbox: blender must run with BOTH
+        //   --disable-autoexec  (embedded Python in the .blend never executes)
+        //   --factory-startup   (no $HOME/.config/blender read — the jail does
+        //                        not grant $HOME, and user startup .blend/scripts
+        //                        are themselves executable content)
+        // and both must be parsed BEFORE the .blend file argument loads.
+        let a = blender_args("/tmp/in.blend", Some("CYCLES"), "/tmp/frame_", "PNG", "3");
+        let load = a
+            .iter()
+            .position(|s| s == "/tmp/in.blend")
+            .expect("input file must be in the arg vector");
+        let factory = a
+            .iter()
+            .position(|s| s == "--factory-startup")
+            .expect("--factory-startup must be present (confined blender must not read user config)");
+        let autoexec = a
+            .iter()
+            .position(|s| s == "--disable-autoexec")
+            .expect("--disable-autoexec must be present");
+        assert!(factory < load, "--factory-startup must precede the .blend load");
+        assert!(autoexec < load, "--disable-autoexec must precede the .blend load");
+        // -f stays LAST (it triggers the render; flags after it are ignored).
+        assert_eq!(a[a.len() - 2], "-f");
     }
 
     #[test]
