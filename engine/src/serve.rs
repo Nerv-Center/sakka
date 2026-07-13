@@ -1272,6 +1272,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let robots_state = state.clone();
         let media_state = state.clone();
         let crawler_cache = state.crawler_cache.clone();
+        // The firewall + general rate limit wrap the whole app (see
+        // `apply_global_limits` below), so keep a handle to the state after
+        // `router()` consumes it.
+        let global_limit_state = state.clone();
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
@@ -1462,6 +1466,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             .layer(CompressionLayer::new())
             .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
             .layer(TraceLayer::new_for_http());
+
+        // Wrap the whole app (public reader + /media + /api) with the IP firewall
+        // + reputation and the general per-IP rate limit, so a blocklisted or
+        // geo-blocked IP is denied the public surface too, not only /api. These
+        // sit outermost so a blocked IP is rejected before any other work.
+        let app = api::apply_global_limits(app, global_limit_state);
 
         // When no api_token_hash is configured, the auth middleware injects a
         // synthetic `__dev__` admin user for unauthenticated requests

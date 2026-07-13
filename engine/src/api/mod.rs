@@ -581,14 +581,9 @@ pub fn router(state: ApiState) -> Router {
     // bucket across all workers; inflate the burst so legitimate write-heavy
     // flows aren't throttled. Production (dev_mode off) keeps the base budget.
     let dev_mode = state.dev_mode;
-    let general_governor = std::sync::Arc::new(
-        GovernorConfigBuilder::default()
-            .key_extractor(RealClientIp)
-            .per_millisecond(100)   // 10 tokens/sec replenish
-            .burst_size(effective_burst(dev_mode, GENERAL_BURST))
-            .finish()
-            .expect("governor general config: non-zero quota"),
-    );
+    // The firewall + general per-IP rate limit are applied to the WHOLE app (not
+    // just /api) by `apply_global_limits` in serve.rs, so a blocklisted or
+    // rate-limited IP is denied the public reader site and /media too.
     let auth_governor = std::sync::Arc::new(
         GovernorConfigBuilder::default()
             .key_extractor(RealClientIp)
@@ -1038,13 +1033,35 @@ pub fn router(state: ApiState) -> Router {
         .method_not_allowed_fallback(|| async { unauthorized_response() })
         // 2 MB default body limit (media upload overrides to 55 MB above)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
-        // ClientIp injection + firewall + IP reputation (no rate limit — see
-        // below). Loopback bypasses firewall/reputation as before.
-        .layer(middleware::from_fn_with_state(state.clone(), rate_limit_middleware))
-        // General per-IP rate limit: 600 burst / 10 tokens/sec replenish. This
-        // is the outermost layer so it sees every request first.
-        .layer(GovernorLayer::new(general_governor.clone()))
+        // NOTE: the ClientIp injection + firewall + reputation and the general
+        // per-IP rate limit are NOT applied here — they wrap the whole app via
+        // `apply_global_limits` (serve.rs) so they cover the public reader site
+        // and /media, not only /api. The auth-tier and write-tier governors above
+        // stay route-scoped.
         .with_state(state)
+}
+
+/// Wrap the WHOLE application (not just `/api`) with the global network
+/// controls: ClientIp injection + the IP firewall + reputation check, plus the
+/// general per-IP rate limit. `serve.rs` applies this to the outer app so a
+/// blocklisted, geo-blocked, or rate-limited IP is denied the public reader site
+/// and `/media` too — matching an operator's intent when they block an IP or a
+/// country ("deny my site", not "deny /api"). The general governor sits
+/// outermost (rate limit first), then the firewall, then the routes.
+pub(crate) fn apply_global_limits(app: Router, state: ApiState) -> Router {
+    let general_governor = std::sync::Arc::new(
+        GovernorConfigBuilder::default()
+            .key_extractor(RealClientIp)
+            .per_millisecond(100)   // 10 tokens/sec replenish
+            .burst_size(effective_burst(state.dev_mode, GENERAL_BURST))
+            .finish()
+            .expect("governor general config: non-zero quota"),
+    );
+    app
+        // ClientIp injection + firewall + reputation (inner of the two).
+        .layer(middleware::from_fn_with_state(state, rate_limit_middleware))
+        // General per-IP rate limit, outermost so it sees every request first.
+        .layer(GovernorLayer::new(general_governor))
 }
 
 #[derive(Debug)]
@@ -1293,6 +1310,53 @@ mod tests {
         assert!(!is_local_bypass(lo, remote));
         // A direct remote client → no bypass.
         assert!(!is_local_bypass(remote, remote));
+    }
+
+    /// The firewall must gate the PUBLIC surface (reader + /media), not only
+    /// /api — `apply_global_limits` wraps the whole app. A blocklisted IP is
+    /// denied /media; a non-blocklisted IP is served.
+    #[tokio::test]
+    async fn firewall_gates_the_public_surface_not_just_api() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use axum::http::Request;
+        use axum::routing::get;
+        use std::net::SocketAddr;
+        use tower::ServiceExt; // oneshot
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
+
+        // Seed the firewall cache to block 9.9.9.9.
+        *state.firewall_cache.write().await =
+            sakka_db::firewall::FirewallSnapshot::from_lists(&[], &["9.9.9.9".to_string()]);
+
+        // Outer-app shape: a public /media route + an /api route, wrapped by the
+        // global limits exactly as serve.rs wraps the real app.
+        let app = apply_global_limits(
+            Router::new()
+                .route("/media/{*path}", get(|| async { "media-bytes" }))
+                .route("/api/ping", get(|| async { "pong" })),
+            state.clone(),
+        );
+
+        let get_from = |path: &'static str, ip: &'static str| {
+            let app = app.clone();
+            async move {
+                let req = Request::builder()
+                    .uri(path)
+                    .extension(ConnectInfo(format!("{ip}:40000").parse::<SocketAddr>().unwrap()))
+                    .body(Body::empty())
+                    .unwrap();
+                app.oneshot(req).await.unwrap().status()
+            }
+        };
+
+        // The blocklisted IP is denied the PUBLIC /media surface, not just /api.
+        assert_eq!(get_from("/media/x.png", "9.9.9.9").await, StatusCode::FORBIDDEN);
+        // A non-blocklisted IP is served /media.
+        assert_eq!(get_from("/media/x.png", "1.2.3.4").await, StatusCode::OK);
     }
 
     // ── validate_slug ─────────────────────────────────────────────────

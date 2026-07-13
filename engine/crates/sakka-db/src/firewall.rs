@@ -100,6 +100,15 @@ impl FirewallSnapshot {
         }
     }
 
+    /// Build a snapshot from explicit allow/block lists (exact IPs or CIDRs).
+    /// The parsing mirrors [`load`]; useful for constructing a known snapshot
+    /// without a database round-trip (e.g. seeding a firewall state in tests).
+    pub fn from_lists(allow: &[String], block: &[String]) -> Self {
+        let (allow_exact, allow_cidrs) = parse_ip_list(allow);
+        let (block_exact, block_cidrs) = parse_ip_list(block);
+        Self { allow_exact, allow_cidrs, block_exact, block_cidrs }
+    }
+
     /// Load a fresh snapshot from the firewall database.
     pub async fn load(pool: &Pool) -> Result<Self> {
         let allow_rows = sqlx::query_scalar::<_, String>(&q("SELECT ip FROM allowlist"))
