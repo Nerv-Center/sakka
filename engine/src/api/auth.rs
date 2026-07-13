@@ -121,6 +121,31 @@ async fn setup_token_matches(hash: Option<String>, token: Option<&str>) -> bool 
 // MAC enforcement
 // ---------------------------------------------------------------------------
 
+/// The admin-WAN MFA floor. An admin authenticating from a non-local zone must
+/// complete MFA even when the MAC policy only marks it `Optional`. This must be
+/// applied on EVERY interactive login path (password, passkey, OIDC) so none
+/// becomes an MFA-free side door to an admin session over the WAN. Non-admin
+/// roles and local-zone logins keep the policy's requirement unchanged.
+///
+/// A deliberate `Exempt` is intentionally left as-is: there is no floor against
+/// an admin choosing to weaken their own posture, only against the *default*
+/// `Optional` silently permitting an MFA-free admin WAN login. (A policy that
+/// sets admin+WAN to `Exempt` is a separate, audited decision.)
+pub(crate) fn enforce_admin_wan_mfa(
+    decision: MacDecision,
+    role: &str,
+    zone: sakka_auth::NetworkZone,
+) -> MacDecision {
+    match decision {
+        MacDecision::Allow(MfaRequirement::Optional)
+            if role == "admin" && zone != sakka_auth::NetworkZone::Local =>
+        {
+            MacDecision::Allow(MfaRequirement::Required)
+        }
+        other => other,
+    }
+}
+
 /// Enforce MAC policy. Returns the MFA requirement on success, or an
 /// ApiError on denial. Call this before creating a session.
 async fn enforce_mac(
@@ -131,18 +156,11 @@ async fn enforce_mac(
 ) -> Result<MfaRequirement, ApiError> {
     let config = sakka_db::mac::load_config(pool).await.unwrap_or_default();
     let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
-    match config.evaluate(user_id, role, zone) {
-        MacDecision::Allow(mfa) => {
-            // Admin accounts always require MFA on non-local zones. If the
-            // MAC policy says Optional, upgrade to Required. Non-enrolled
-            // admins are hard-blocked — initial setup must happen via
-            // localhost where MFA is Exempt by default.
-            if role == "admin" && mfa == MfaRequirement::Optional && zone != sakka_auth::NetworkZone::Local {
-                Ok(MfaRequirement::Required)
-            } else {
-                Ok(mfa)
-            }
-        }
+    // Non-enrolled admins on a non-local zone are hard-blocked downstream (the
+    // Required requirement demands an enrolled TOTP); initial setup happens via
+    // localhost where MFA is Exempt by default.
+    match enforce_admin_wan_mfa(config.evaluate(user_id, role, zone), role, zone) {
+        MacDecision::Allow(mfa) => Ok(mfa),
         MacDecision::Deny => Err(ApiError(
             StatusCode::FORBIDDEN,
             format!("login from {zone} is not allowed for this account"),
@@ -753,6 +771,27 @@ pub async fn me(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn admin_wan_mfa_floor_upgrades_only_admin_optional_nonlocal() {
+        use sakka_auth::NetworkZone::{Lan, Local, Wan};
+        use MacDecision::{Allow, Deny};
+        use MfaRequirement::{Exempt, Optional, Required};
+
+        // The upgrade: an admin on a non-local zone with an Optional policy is
+        // forced to Required — on Wan AND Lan.
+        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Wan), Allow(Required));
+        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Lan), Allow(Required));
+        // Local admin keeps Optional (the localhost setup path).
+        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "admin", Local), Allow(Optional));
+        // A non-admin over the WAN is untouched.
+        assert_eq!(enforce_admin_wan_mfa(Allow(Optional), "user", Wan), Allow(Optional));
+        // A deliberate Exempt is honored (no floor against self-weakening).
+        assert_eq!(enforce_admin_wan_mfa(Allow(Exempt), "admin", Wan), Allow(Exempt));
+        // Already-Required and Deny pass through unchanged.
+        assert_eq!(enforce_admin_wan_mfa(Allow(Required), "admin", Wan), Allow(Required));
+        assert_eq!(enforce_admin_wan_mfa(Deny, "admin", Wan), Deny);
+    }
 
     /// Extract AuthResponse from an axum::response::Response body.
     async fn auth_response_from(resp: axum::response::Response) -> AuthResponse {

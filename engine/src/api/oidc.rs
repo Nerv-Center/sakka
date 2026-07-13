@@ -466,7 +466,16 @@ pub async fn callback(
     };
     let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
     let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
-    match mac_config.evaluate(user_id, &user_row.role, zone) {
+    // Apply the same admin-WAN MFA floor the password path enforces: an admin on
+    // a non-local zone with an Optional policy is upgraded to Required. Without
+    // this, OIDC is an MFA-free side door to an admin session over the WAN — the
+    // exact case password/passkey login blocks.
+    let decision = super::auth::enforce_admin_wan_mfa(
+        mac_config.evaluate(user_id, &user_row.role, zone),
+        &user_row.role,
+        zone,
+    );
+    match decision {
         MacDecision::Deny => {
             return Redirect::to("/_kanri/login?oidc_error=zone_denied");
         }
