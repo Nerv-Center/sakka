@@ -207,21 +207,29 @@ pub fn is_variant_path(name: &str) -> bool {
         && !rest.starts_with('.')
 }
 
-/// Map a media path to its canonical (original) filename candidates when the
-/// path refers to a variant produced by the convert pipeline.
+/// Map a media path to the media-row filename candidates the privacy gate must
+/// check, in priority order.
 ///
-/// Variants (`.avif`, `.webp`, `.jxl`) are derived from `.png` or `.jpg`
-/// originals; the source extension isn't recoverable from the variant alone,
-/// so this returns both candidates. Callers (e.g. the `serve_media` privacy
-/// gate) try each in turn.
+/// For a `.avif`/`.webp`/`.jxl` path the **literal path comes first**: such a
+/// file can be an uploaded ORIGINAL carrying its own (possibly `is_private`)
+/// media row, not only a variant derived from a `.png`/`.jpg` original. If the
+/// literal path is omitted, the gate looks up only the `.png`/`.jpg` originals,
+/// misses the real row for an uploaded `.webp`/`.avif` original, and falls
+/// through to serve it with no privacy check. The `.png`/`.jpg` candidates
+/// follow for the derived-variant case (the source extension isn't recoverable
+/// from a variant alone). Callers try each in turn and stop at the first row.
 ///
-/// For non-variant paths, returns a single-element vec with the path itself.
+/// For any other path, returns a single-element vec with the path itself.
 pub fn canonical_filename_for_variant(path: &str) -> Vec<String> {
     let lower = path.to_ascii_lowercase();
     for variant_ext in &[".avif", ".webp", ".jxl"] {
         if lower.ends_with(variant_ext) {
             let stem = &path[..path.len() - variant_ext.len()];
-            return vec![format!("{}.png", stem), format!("{}.jpg", stem)];
+            return vec![
+                path.to_string(),
+                format!("{}.png", stem),
+                format!("{}.jpg", stem),
+            ];
         }
     }
     vec![path.to_string()]
@@ -564,26 +572,40 @@ mod canonical_variant_tests {
     }
 
     #[test]
-    fn avif_variant_returns_png_and_jpg_candidates() {
+    fn avif_variant_returns_literal_then_png_and_jpg_candidates() {
+        // Literal first so an uploaded `.avif` ORIGINAL's own (private) row is
+        // found by the gate; the .png/.jpg originals follow for true variants.
         assert_eq!(
             canonical_filename_for_variant("notes/cover.avif"),
-            vec!["notes/cover.png".to_string(), "notes/cover.jpg".to_string()]
+            vec![
+                "notes/cover.avif".to_string(),
+                "notes/cover.png".to_string(),
+                "notes/cover.jpg".to_string(),
+            ]
         );
     }
 
     #[test]
-    fn webp_variant_returns_png_and_jpg_candidates() {
+    fn webp_variant_returns_literal_then_png_and_jpg_candidates() {
         assert_eq!(
             canonical_filename_for_variant("blog/photo.webp"),
-            vec!["blog/photo.png".to_string(), "blog/photo.jpg".to_string()]
+            vec![
+                "blog/photo.webp".to_string(),
+                "blog/photo.png".to_string(),
+                "blog/photo.jpg".to_string(),
+            ]
         );
     }
 
     #[test]
-    fn jxl_variant_returns_png_and_jpg_candidates() {
+    fn jxl_variant_returns_literal_then_png_and_jpg_candidates() {
         assert_eq!(
             canonical_filename_for_variant("notes/cover.jxl"),
-            vec!["notes/cover.png".to_string(), "notes/cover.jpg".to_string()]
+            vec![
+                "notes/cover.jxl".to_string(),
+                "notes/cover.png".to_string(),
+                "notes/cover.jpg".to_string(),
+            ]
         );
     }
 
@@ -591,7 +613,11 @@ mod canonical_variant_tests {
     fn unscoped_variant_resolves() {
         assert_eq!(
             canonical_filename_for_variant("photo.avif"),
-            vec!["photo.png".to_string(), "photo.jpg".to_string()]
+            vec![
+                "photo.avif".to_string(),
+                "photo.png".to_string(),
+                "photo.jpg".to_string(),
+            ]
         );
     }
 

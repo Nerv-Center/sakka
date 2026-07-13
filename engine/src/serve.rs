@@ -2206,6 +2206,63 @@ mod serve_media_gate_tests {
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
     }
 
+    /// A private `.webp`/`.avif` ORIGINAL (not a derived variant) carries its own
+    /// `is_private` media row. Before the fix the serve gate resolved the request
+    /// to `.png`/`.jpg` candidates only, missed the real `.webp` row, and served
+    /// the private bytes to anyone. The gate must look up the literal path too.
+    #[tokio::test]
+    async fn private_webp_original_404s_for_anon() {
+        let tmp = TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        let space_row = sakka_db::spaces::SpaceRow {
+            slug:             "secret".into(),
+            name:             "Secret".into(),
+            description:      None,
+            theme:            None,
+            space_type:       "wiki".into(),
+            layout:           None,
+            cover:            None,
+            cover_remix_id:   None,
+            visibility:       "private".into(),
+            default_visibility: None,
+            default_license:  None,
+            sort_order:       0,
+            backend_name:     None,
+            git_remote:       None,
+            sections_json:    None,
+            cover_video:      None,
+            card_label:       None,
+            accent_color:     None,
+            card_source:      None,
+            card_animation:   None,
+        };
+        sakka_db::spaces::insert(&state.pool, &space_row).await.unwrap();
+
+        // A `.webp` uploaded as an ORIGINAL (its own row), not a derived variant.
+        let media_dir = tmp.path().join("media").join("secret");
+        std::fs::create_dir_all(&media_dir).unwrap();
+        std::fs::write(media_dir.join("hidden.webp"), b"webp-bytes").unwrap();
+        sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+            filename:     "secret/hidden.webp".into(),
+            content_type: "image/webp".into(),
+            size:         10,
+            sha256:       "deadbeef".into(),
+            uploaded_at:  1000,
+            uploaded_by:  None,
+            backend:      "local".into(),
+            is_private:   true,
+            probe_json:   None,
+        }).await.unwrap();
+
+        // Anonymous request for the private original must 404, not serve bytes.
+        let res = serve_media(
+            axum::extract::State(state),
+            axum::extract::Path("secret/hidden.webp".to_string()),
+            anon_request(),
+        ).await.into_response();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
     /// Build a GET request carrying a `sakka_session` cookie for `user_id`.
     ///
     /// Creates a real DB session so `try_extract_auth` resolves the user.
