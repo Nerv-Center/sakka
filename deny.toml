@@ -15,6 +15,17 @@ ignore = [
     { id = "RUSTSEC-2025-0141", reason = "bincode via syntect (Typst dep), no action possible" },
     { id = "RUSTSEC-2024-0436", reason = "paste via hayagriva (Typst dep), no action possible" },
     { id = "RUSTSEC-2024-0320", reason = "yaml-rust via syntect (Typst dep), no action possible" },
+    # quick-xml 0.38.4 DoS pair (fixed only in quick-xml >=0.41): pulled by
+    # citationberg (Typst/hayagriva) and rust-s3/aws-creds, all at latest release
+    # and still pinning ^0.38. DoS-only, and in sakka these parse only trusted
+    # XML (S3 responses; sandboxed Typst CSL), so the trigger is unreachable.
+    # Revisit when rust-s3/citationberg adopt quick-xml 0.41.
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml quadratic-attr DoS; via citationberg/rust-s3, no upstream fix on ^0.38, trusted-XML-only in sakka" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml namespace-alloc DoS; via citationberg/rust-s3, no upstream fix on ^0.38, trusted-XML-only in sakka" },
+    # Font-shaping crates via Typst/resvg — unmaintained (author moved to
+    # harfrust), which Typst has not adopted yet. No vulnerability, no replacement.
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained via Typst/resvg, no replacement adopted upstream" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained via Typst/resvg, no replacement adopted upstream" },
 ]
 
 # License checks
