@@ -14,7 +14,7 @@
             {% for link in links %}
             <a href="{{ link.url }}" class="contacts-link" target="_blank" rel="noopener noreferrer">
                 {% if link.icon %}
-                    {% if link.icon is starting_with("/media/") or link.icon is starting_with("http") %}
+                    {% if link.icon is starting_with(pat="/media/") or link.icon is starting_with(pat="http") %}
                     <img class="contacts-icon" src="{{ link.icon }}" alt="" loading="lazy">
                     {% else %}
                     <span class="contact-icon contact-icon--{{ link.icon }}"></span>

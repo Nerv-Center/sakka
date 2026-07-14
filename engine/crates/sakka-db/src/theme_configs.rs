@@ -16,7 +16,7 @@ use super::{q, Pool};
 /// Returns `None` if no override exists (caller should use code default).
 pub async fn get(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<Option<Value>> {
     let row: Option<(String,)> = sqlx::query_as(
-        &q("SELECT config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
+        crate::sq("SELECT config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
     )
     .bind(theme)
     .bind(scope)
@@ -33,7 +33,7 @@ pub async fn get(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<Opt
 /// Get all config entries for a theme within a single scope.
 pub async fn get_scope(pool: &Pool, theme: &str, scope: &str) -> Result<Vec<(String, Value)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        &q("SELECT key, config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 ORDER BY key"),
+        crate::sq("SELECT key, config FROM theme_configs WHERE theme_slug = $1 AND scope = $2 ORDER BY key"),
     )
     .bind(theme)
     .bind(scope)
@@ -74,7 +74,7 @@ pub async fn get_many_for_key(
             clauses.join(" OR "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<_, (String, String, String)>(&sql);
+        let mut query = sqlx::query_as::<_, (String, String, String)>(sqlx::AssertSqlSafe(sql));
         query = query.bind(key);
         for (theme, scope) in chunk {
             query = query.bind(theme).bind(scope);
@@ -97,7 +97,7 @@ pub async fn set(
     let now = chrono::Utc::now().timestamp();
     let json_str = serde_json::to_string(config)?;
     sqlx::query(
-        &q("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+        crate::sq("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
             VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT(theme_slug, scope, key)
             DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at"),
@@ -120,7 +120,7 @@ pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
     for (scope, key, config) in &rows {
         let json_str = serde_json::to_string(config)?;
         sqlx::query(
-            &q("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
+            crate::sq("INSERT INTO theme_configs (theme_slug, scope, key, config, updated_at)
                 VALUES ($1, $2, $3, $4, $5)
                 ON CONFLICT(theme_slug, scope, key)
                 DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at"),
@@ -140,7 +140,7 @@ pub async fn copy_theme(pool: &Pool, from: &str, to: &str) -> Result<u64> {
 /// Delete a single config entry.
 pub async fn delete(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<bool> {
     let result = sqlx::query(
-        &q("DELETE FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
+        crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1 AND scope = $2 AND key = $3"),
     )
     .bind(theme)
     .bind(scope)
@@ -152,7 +152,7 @@ pub async fn delete(pool: &Pool, theme: &str, scope: &str, key: &str) -> Result<
 
 /// Delete all config entries for a theme (all scopes).
 pub async fn delete_theme(pool: &Pool, theme: &str) -> Result<u64> {
-    let result = sqlx::query(&q("DELETE FROM theme_configs WHERE theme_slug = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM theme_configs WHERE theme_slug = $1"))
         .bind(theme)
         .execute(pool)
         .await?;
@@ -162,7 +162,7 @@ pub async fn delete_theme(pool: &Pool, theme: &str) -> Result<u64> {
 /// Returns all configs for a theme as (scope, key, config) tuples.
 async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<(String, String, Value)>> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(
-        &q("SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1"),
+        crate::sq("SELECT scope, key, config FROM theme_configs WHERE theme_slug = $1"),
     )
     .bind(theme)
     .fetch_all(pool)

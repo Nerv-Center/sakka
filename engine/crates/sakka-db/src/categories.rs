@@ -1,4 +1,4 @@
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CategoryRow {
@@ -13,7 +13,7 @@ pub struct CategoryRow {
 
 pub async fn list(pool: &Pool, space: &str) -> Result<Vec<CategoryRow>, sqlx::Error> {
     sqlx::query_as::<_, CategoryRow>(
-        &q("SELECT space, slug, name, description, icon, color, sort_order
+        crate::sq("SELECT space, slug, name, description, icon, color, sort_order
          FROM categories WHERE space = $1 ORDER BY sort_order, name"),
     )
     .bind(space)
@@ -27,7 +27,7 @@ pub async fn get(
     slug: &str,
 ) -> Result<Option<CategoryRow>, sqlx::Error> {
     sqlx::query_as::<_, CategoryRow>(
-        &q("SELECT space, slug, name, description, icon, color, sort_order
+        crate::sq("SELECT space, slug, name, description, icon, color, sort_order
          FROM categories WHERE space = $1 AND slug = $2"),
     )
     .bind(space)
@@ -38,7 +38,7 @@ pub async fn get(
 
 pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("INSERT INTO categories (space, slug, name, description, icon, color, sort_order)
+        crate::sq("INSERT INTO categories (space, slug, name, description, icon, color, sort_order)
          VALUES ($1, $2, $3, $4, $5, $6, $7)"),
     )
     .bind(&row.space)
@@ -60,7 +60,7 @@ pub async fn update(
     row: &CategoryRow,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("UPDATE categories SET name = $1, description = $2, icon = $3, color = $4, sort_order = $5
+        crate::sq("UPDATE categories SET name = $1, description = $2, icon = $3, color = $4, sort_order = $5
          WHERE space = $6 AND slug = $7"),
     )
     .bind(&row.name)
@@ -76,7 +76,7 @@ pub async fn update(
 }
 
 pub async fn delete(pool: &Pool, space: &str, slug: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("DELETE FROM categories WHERE space = $1 AND slug = $2"))
+    sqlx::query(crate::sq("DELETE FROM categories WHERE space = $1 AND slug = $2"))
         .bind(space)
         .bind(slug)
         .execute(pool)
@@ -90,7 +90,7 @@ pub async fn rename(
     old_slug: &str,
     new_slug: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("UPDATE categories SET slug = $1 WHERE space = $2 AND slug = $3"))
+    sqlx::query(crate::sq("UPDATE categories SET slug = $1 WHERE space = $2 AND slug = $3"))
         .bind(new_slug)
         .bind(space)
         .bind(old_slug)
@@ -101,7 +101,7 @@ pub async fn rename(
 
 /// Delete all categories for a space (used when deleting the space).
 pub async fn delete_all_for_space(pool: &Pool, space: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("DELETE FROM categories WHERE space = $1"))
+    sqlx::query(crate::sq("DELETE FROM categories WHERE space = $1"))
         .bind(space)
         .execute(pool)
         .await?;
@@ -114,7 +114,7 @@ pub async fn move_to_space(
     old_space: &str,
     new_space: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("UPDATE categories SET space = $1 WHERE space = $2"))
+    sqlx::query(crate::sq("UPDATE categories SET space = $1 WHERE space = $2"))
         .bind(new_space)
         .bind(old_space)
         .execute(pool)
@@ -124,7 +124,7 @@ pub async fn move_to_space(
 
 pub async fn exists(pool: &Pool, space: &str, slug: &str) -> Result<bool, sqlx::Error> {
     let row: (i32,) =
-        sqlx::query_as(&q("SELECT COUNT(*) FROM categories WHERE space = $1 AND slug = $2"))
+        sqlx::query_as(crate::sq("SELECT COUNT(*) FROM categories WHERE space = $1 AND slug = $2"))
             .bind(space)
             .bind(slug)
             .fetch_one(pool)
@@ -134,7 +134,7 @@ pub async fn exists(pool: &Pool, space: &str, slug: &str) -> Result<bool, sqlx::
 
 /// Count categories in a space.
 pub async fn count(pool: &Pool, space: &str) -> Result<i64, sqlx::Error> {
-    let row: (i64,) = sqlx::query_as(&q("SELECT COUNT(*) FROM categories WHERE space = $1"))
+    let row: (i64,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM categories WHERE space = $1"))
         .bind(space)
         .fetch_one(pool)
         .await?;

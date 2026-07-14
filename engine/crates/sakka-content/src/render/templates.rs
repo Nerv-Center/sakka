@@ -453,14 +453,14 @@ mod render_tests {
 
         // Differentiated bodies — each tile's own face: a cover img, a looping
         // muted video with poster, and (cover-less) the og accent-fill fallback.
-        // (card_visual.src is a whole-path variable, so Tera autoescapes `/` to
-        // `&#x2F;` — assert the escaped form.)
-        assert!(out.contains(r#"src="&#x2F;media&#x2F;p.jpg""#), "cover face missing:\n{out}");
+        // (card_visual.src is a whole-path variable; Tera leaves `/` unescaped
+        // — only `< > & " '` are escaped — so assert the raw-slash form.)
+        assert!(out.contains(r#"src="/media/p.jpg""#), "cover face missing:\n{out}");
         assert!(
-            out.contains(r#"src="&#x2F;media&#x2F;m.webm""#) && out.contains("loop muted playsinline"),
+            out.contains(r#"src="/media/m.webm""#) && out.contains("loop muted playsinline"),
             "video face missing:\n{out}"
         );
-        assert!(out.contains(r#"poster="&#x2F;media&#x2F;m.jpg""#), "video poster missing:\n{out}");
+        assert!(out.contains(r#"poster="/media/m.jpg""#), "video poster missing:\n{out}");
 
         // The og tile (cover-less) carries the og face — CSS swaps the cropped
         // image for an accent fill + a corner monogram (data-mono). Every tile
@@ -594,10 +594,10 @@ mod render_tests {
         assert!(out.contains("space-card--editorial"), "editorial card missing:\n{out}");
         assert!(out.contains("Bare Essay"), "name slot missing:\n{out}");
         // href is composed from site.base_url + base_path (map indexing worked).
-        // Tera autoescapes `/` to `&#x2F;` inside the .html attribute — the same
-        // escaping the former bespoke partials produced; assert the escaped form.
+        // Tera leaves `/` unescaped inside the .html attribute (only `< > & " '`
+        // are escaped); assert the raw-slash form.
         assert!(
-            out.contains("href=\"https:&#x2F;&#x2F;x.test&#x2F;b&#x2F;bare/\""),
+            out.contains("href=\"https://x.test/b/bare/\""),
             "href should compose base_url + base_path (Tera-escaped):\n{out}"
         );
         // Empty description → no desc span; null latest → no latest_title span.

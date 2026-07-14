@@ -46,7 +46,7 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
     // author_id is included in INSERT but intentionally excluded from the
     // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
     sqlx::query(
-        &q("INSERT INTO posts
+        crate::sq("INSERT INTO posts
          (space, category, slug, title, date, summary, draft, sticky,
           visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
@@ -96,7 +96,7 @@ pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
 }
 
 pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
-    sqlx::query(&q("DELETE FROM posts WHERE space = $1 AND category = $2 AND slug = $3"))
+    sqlx::query(crate::sq("DELETE FROM posts WHERE space = $1 AND category = $2 AND slug = $3"))
         .bind(space)
         .bind(category)
         .bind(slug)
@@ -109,7 +109,7 @@ pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Res
 /// Update the category slug for all posts in a space when a category is renamed.
 pub async fn rename_category(pool: &Pool, space: &str, old_cat: &str, new_cat: &str) -> Result<u64> {
     let result = sqlx::query(
-        &q("UPDATE posts SET category = $1 WHERE space = $2 AND category = $3")
+        crate::sq("UPDATE posts SET category = $1 WHERE space = $2 AND category = $3")
     )
         .bind(new_cat)
         .bind(space)
@@ -122,7 +122,7 @@ pub async fn rename_category(pool: &Pool, space: &str, old_cat: &str, new_cat: &
 /// Move all posts from one space/category to another space/category.
 pub async fn move_category_posts(pool: &Pool, from_space: &str, from_cat: &str, to_space: &str, to_cat: &str) -> Result<u64> {
     let result = sqlx::query(
-        &q("UPDATE posts SET space = $1, category = $2 WHERE space = $3 AND category = $4")
+        crate::sq("UPDATE posts SET space = $1, category = $2 WHERE space = $3 AND category = $4")
     )
         .bind(to_space)
         .bind(to_cat)
@@ -135,7 +135,7 @@ pub async fn move_category_posts(pool: &Pool, from_space: &str, from_cat: &str, 
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
-        &q("SELECT * FROM posts ORDER BY date DESC LIMIT $1 OFFSET $2"),
+        crate::sq("SELECT * FROM posts ORDER BY date DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -150,7 +150,7 @@ pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRo
 /// by the unauthenticated `GET /posts` feed.
 pub async fn list_public(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
-        &q("SELECT p.* FROM posts p
+        crate::sq("SELECT p.* FROM posts p
             JOIN spaces s ON s.slug = p.space
             WHERE p.draft = FALSE
               AND p.visibility != 'private'
@@ -181,7 +181,7 @@ pub async fn list_in_space(
     offset: i64,
 ) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
-        &q("SELECT * FROM posts
+        crate::sq("SELECT * FROM posts
             WHERE space = $1
             ORDER BY date DESC
             LIMIT $2 OFFSET $3"),
@@ -205,7 +205,7 @@ pub async fn find_author_id(
     slug: &str,
 ) -> Result<Option<i64>> {
     let row: Option<(Option<i64>,)> = sqlx::query_as(
-        &q("SELECT author_id FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+        crate::sq("SELECT author_id FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space)
     .bind(category)
@@ -256,7 +256,7 @@ pub async fn find_author_ids(
         );
         let sql = q(&raw);
         let mut query =
-            sqlx::query_as::<_, (String, String, String, Option<i64>)>(&sql);
+            sqlx::query_as::<_, (String, String, String, Option<i64>)>(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
@@ -279,7 +279,7 @@ pub async fn find_title(
     slug: &str,
 ) -> Result<Option<String>> {
     let row: Option<(String,)> = sqlx::query_as(
-        &q("SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+        crate::sq("SELECT title FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space)
     .bind(category)
@@ -321,7 +321,7 @@ pub async fn find_titles(
         );
         let sql = q(&raw);
         let mut query =
-            sqlx::query_as::<_, (String, String, String, String)>(&sql);
+            sqlx::query_as::<_, (String, String, String, String)>(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
@@ -355,7 +355,7 @@ pub async fn find_post_metadata(
     // 0001_posts.sql in both migration trees.  Decode as i64 and convert
     // to bool here for a portable tuple-style read.
     let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(
-        &q("SELECT visibility, draft, author_id FROM posts
+        crate::sq("SELECT visibility, draft, author_id FROM posts
              WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space)
@@ -405,7 +405,7 @@ pub async fn find_post_metadata_many(
         let mut query = sqlx::query_as::<
             _,
             (String, String, String, String, i64, Option<i64>),
-        >(&sql);
+        >(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
         }
@@ -433,7 +433,7 @@ pub async fn list_tags(pool: &Pool) -> Result<Vec<(String, i64)>> {
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 
-    let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
         .await?;
     Ok(rows)
@@ -468,7 +468,7 @@ pub async fn list_tags_public(pool: &Pool) -> Result<Vec<(String, i64)>> {
                  GROUP BY t.tag \
                  ORDER BY t.tag");
 
-    let rows: Vec<(String, i64)> = sqlx::query_as(&sql)
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
         .await?;
     Ok(rows)
@@ -589,7 +589,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     // Fetch all current DB mtimes in a single query.
     let db_mtimes: HashMap<(String, String, String), i64> = {
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-            &q("SELECT space, category, slug, file_mtime FROM posts"),
+            crate::sq("SELECT space, category, slug, file_mtime FROM posts"),
         )
         .fetch_all(pool)
         .await?;
@@ -603,7 +603,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
     // without an N+1 query inside the loop.
     let space_codenames: HashMap<String, Option<String>> = {
         let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            &q("SELECT slug, git_remote FROM spaces"),
+            crate::sq("SELECT slug, git_remote FROM spaces"),
         )
         .fetch_all(pool)
         .await?;
@@ -749,7 +749,7 @@ pub async fn walk_ancestors(
         // Fetch this node's row. If the row doesn't exist (dangling pointer),
         // terminate — don't include the missing node in the chain.
         let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-            &q("SELECT parent_category, parent_slug
+            crate::sq("SELECT parent_category, parent_slug
                   FROM posts
                  WHERE space = $1 AND category = $2 AND slug = $3"),
         )
@@ -793,7 +793,7 @@ pub async fn children_of(
     parent_slug: &str,
 ) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
-        &q("SELECT * FROM posts
+        crate::sq("SELECT * FROM posts
              WHERE space = $1
                AND parent_category = $2
                AND parent_slug = $3"),
@@ -823,7 +823,7 @@ pub async fn cascade_slug_rename(
     new_slug: &str,
 ) -> Result<()> {
     sqlx::query(
-        &q("UPDATE posts
+        crate::sq("UPDATE posts
               SET parent_slug = $1
             WHERE space = $2
               AND parent_category = $3
@@ -851,7 +851,7 @@ pub async fn orphan_children(
     parent_slug: &str,
 ) -> Result<()> {
     sqlx::query(
-        &q("UPDATE posts
+        crate::sq("UPDATE posts
               SET parent_category = NULL,
                   parent_slug     = NULL
             WHERE space = $1
@@ -878,7 +878,7 @@ pub async fn cascade_category_rename(
     new_category: &str,
 ) -> Result<()> {
     sqlx::query(
-        &q("UPDATE posts
+        crate::sq("UPDATE posts
               SET parent_category = $1
             WHERE space = $2
               AND parent_category = $3"),
@@ -2227,12 +2227,12 @@ mod tests {
         cascade_slug_rename(&pool, "docs", "reference", "api", "api-v2").await.unwrap();
 
         let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
-            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
+            crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(auth_row, (Some("reference".to_string()), Some("api-v2".to_string())));
 
         let users_row: (Option<String>, Option<String>) = sqlx::query_as(
-            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='users'"),
+            crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='users'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(users_row, (Some("reference".to_string()), Some("api-v2".to_string())));
     }
@@ -2249,7 +2249,7 @@ mod tests {
         orphan_children(&pool, "docs", "reference", "api").await.unwrap();
 
         let auth_row: (Option<String>, Option<String>) = sqlx::query_as(
-            &q("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
+            crate::sq("SELECT parent_category, parent_slug FROM posts WHERE space='docs' AND category='reference' AND slug='auth'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(auth_row, (None, None));
     }
@@ -2276,12 +2276,12 @@ mod tests {
 
         // Both posts with parent_category="reference" should now have parent_category="reference-v2"
         let row: (Option<String>,) = sqlx::query_as(
-            &q("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='auth-guide'"),
+            crate::sq("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='auth-guide'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(row.0.as_deref(), Some("reference-v2"));
 
         let row: (Option<String>,) = sqlx::query_as(
-            &q("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='another'"),
+            crate::sq("SELECT parent_category FROM posts WHERE space='docs' AND category='guides' AND slug='another'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(row.0.as_deref(), Some("reference-v2"));
     }
@@ -2298,13 +2298,13 @@ mod tests {
 
         // docs row updated
         let docs_row: (Option<String>,) = sqlx::query_as(
-            &q("SELECT parent_category FROM posts WHERE space='docs' AND slug='doc-guide'"),
+            crate::sq("SELECT parent_category FROM posts WHERE space='docs' AND slug='doc-guide'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(docs_row.0.as_deref(), Some("reference-v2"));
 
         // blog row NOT updated (different space)
         let blog_row: (Option<String>,) = sqlx::query_as(
-            &q("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
+            crate::sq("SELECT parent_category FROM posts WHERE space='blog' AND slug='blog-guide'"),
         ).fetch_one(&pool).await.unwrap();
         assert_eq!(blog_row.0.as_deref(), Some("reference"));
     }

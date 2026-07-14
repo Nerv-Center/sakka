@@ -13,11 +13,11 @@ sentry  = ["dep:sentry"]
 log     = ["dep:tracing"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 
 # Optional backends
-sentry  = { version = "0.35", optional = true, default-features = false, features = ["backtrace", "contexts", "reqwest", "rustls"] }
-tracing = { version = "0.1", optional = true }
+sentry  = { version = "0.48", optional = true, default-features = false, features = ["backtrace", "contexts", "reqwest", "rustls"] }
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
-toml = "0.8"
+toml = { workspace = true }

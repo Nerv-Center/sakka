@@ -1,10 +1,10 @@
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 /// Retrieve the base32-encoded TOTP secret for a user, if enrolled.
 pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
     let row: Option<(String,)> =
-        sqlx::query_as(&q("SELECT secret FROM user_totp WHERE user_id = $1"))
+        sqlx::query_as(crate::sq("SELECT secret FROM user_totp WHERE user_id = $1"))
             .bind(user_id)
             .fetch_optional(pool)
             .await?;
@@ -15,7 +15,7 @@ pub async fn get_secret(pool: &Pool, user_id: i64) -> Result<Option<String>> {
 pub async fn set_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
+        crate::sq("INSERT INTO user_totp (user_id, secret, created_at) VALUES ($1, $2, $3)
          ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at"),
     )
     .bind(user_id)
@@ -28,7 +28,7 @@ pub async fn set_secret(pool: &Pool, user_id: i64, secret: &str) -> Result<()> {
 
 /// Remove the TOTP enrolment for a user. No-op if the user has no TOTP.
 pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
-    sqlx::query(&q("DELETE FROM user_totp WHERE user_id = $1"))
+    sqlx::query(crate::sq("DELETE FROM user_totp WHERE user_id = $1"))
         .bind(user_id)
         .execute(pool)
         .await?;
@@ -37,7 +37,7 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
 
 /// Returns `true` if the user has a TOTP secret enrolled.
 pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
-    let row: (i64,) = sqlx::query_as(&q("SELECT COUNT(*) FROM user_totp WHERE user_id = $1"))
+    let row: (i64,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM user_totp WHERE user_id = $1"))
         .bind(user_id)
         .fetch_one(pool)
         .await?;

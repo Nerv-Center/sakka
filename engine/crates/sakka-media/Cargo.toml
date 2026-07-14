@@ -14,18 +14,18 @@ path = "src/lib.rs"
 [dependencies]
 sakka-content = { path = "../sakka-content" }
 
-sha2          = "0.11"
-image         = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
+sha2          = { workspace = true }
+image         = { workspace = true, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
 webp          = "0.3"
 zune-jpegxl   = "0.5"
 zune-core     = "0.5"
-serde       = { version = "1", features = ["derive"] }
-serde_json  = "1"
-anyhow      = "1"
-rand        = "0.10.0"
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+anyhow      = { workspace = true }
+rand        = { workspace = true }
 wait-timeout = "0.2"
 async-trait = "0.1"
-tokio       = { version = "1", features = ["fs"] }
+tokio       = { workspace = true, features = ["fs"] }
 
 rust-s3 = { version = "0.37", optional = true, default-features = false, features = ["tokio-rustls-tls"] }
 
@@ -34,13 +34,13 @@ rust-s3 = { version = "0.37", optional = true, default-features = false, feature
 # setrlimit(2) and the non-destructive landlock-availability probe syscall.
 # Always present on Linux (not feature-gated) — confinement is a security floor.
 [target.'cfg(target_os = "linux")'.dependencies]
-landlock = "0.4"
+landlock = { workspace = true }
 libc     = "0.2"
 
 [dev-dependencies]
-tokio    = { version = "1", features = ["rt", "macros"] }
-tempfile = "3"
-proptest = "1"
+tokio    = { workspace = true, features = ["rt", "macros"] }
+tempfile = { workspace = true }
+proptest = { workspace = true }
 
 [package.metadata.cargo-machete]
 ignored = ["rust-s3"]

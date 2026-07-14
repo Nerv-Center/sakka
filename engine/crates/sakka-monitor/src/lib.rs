@@ -80,7 +80,7 @@ mod sentry_backend {
             sentry::with_scope(
                 |scope| {
                     if let Some(ctx) = context {
-                        scope.set_extra("context", serde_json::json!(ctx).into());
+                        scope.set_extra("context", ctx.into());
                     }
                 },
                 || sentry::capture_message(message, sentry::Level::Error),
@@ -88,7 +88,11 @@ mod sentry_backend {
         }
 
         fn flush(&self) {
-            sentry::flush(Some(std::time::Duration::from_secs(2)));
+            // sentry 0.48 removed the free `sentry::flush`; flush through the
+            // current hub's client instead (no-op when uninitialised).
+            if let Some(client) = sentry::Hub::current().client() {
+                client.flush(Some(std::time::Duration::from_secs(2)));
+            }
         }
     }
 }

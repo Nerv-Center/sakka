@@ -150,7 +150,7 @@ pub fn compile_typst(
 
     let doc = result.output.map_err(format_typst_error)?;
 
-    let html = typst_html::html(&doc)
+    let html = typst_html::html(&doc, &typst_html::HtmlOptions::default())
         .map_err(|errs| {
             let msgs: Vec<String> = errs.iter().map(format_diagnostic).collect();
             anyhow!("{}", msgs.join("\n"))
@@ -193,7 +193,7 @@ fn format_diagnostic(d: &typst::diag::SourceDiagnostic) -> String {
     if d.hints.is_empty() {
         d.message.to_string()
     } else {
-        let hints: Vec<&str> = d.hints.iter().map(|h| h.as_str()).collect();
+        let hints: Vec<&str> = d.hints.iter().map(|h| h.v.as_str()).collect();
         format!("{} (hint: {})", d.message, hints.join("; "))
     }
 }

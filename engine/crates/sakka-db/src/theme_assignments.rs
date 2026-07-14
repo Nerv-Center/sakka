@@ -6,7 +6,7 @@
 
 use anyhow::Result;
 
-use super::{q, Pool};
+use super::Pool;
 
 /// The slug of the built-in read-only theme.
 pub const BUILTIN_THEME: &str = "vanilla-base";
@@ -17,7 +17,7 @@ const FALLBACK_THEME: &str = BUILTIN_THEME;
 /// Returns `None` if no assignment exists.
 pub async fn get(pool: &Pool, scope: &str) -> Result<Option<String>> {
     let row: Option<(String,)> = sqlx::query_as(
-        &q("SELECT theme_slug FROM theme_assignments WHERE scope = $1"),
+        crate::sq("SELECT theme_slug FROM theme_assignments WHERE scope = $1"),
     )
     .bind(scope)
     .fetch_optional(pool)
@@ -37,7 +37,7 @@ pub async fn resolve(pool: &Pool, scope: &str) -> Result<String> {
 pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO theme_assignments (scope, theme_slug, updated_at)
+        crate::sq("INSERT INTO theme_assignments (scope, theme_slug, updated_at)
             VALUES ($1, $2, $3)
             ON CONFLICT(scope)
             DO UPDATE SET theme_slug = excluded.theme_slug, updated_at = excluded.updated_at"),
@@ -52,7 +52,7 @@ pub async fn set(pool: &Pool, scope: &str, theme_slug: &str) -> Result<()> {
 
 /// Delete a scope assignment (reverts to default fallback).
 pub async fn delete(pool: &Pool, scope: &str) -> Result<bool> {
-    let result = sqlx::query(&q("DELETE FROM theme_assignments WHERE scope = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM theme_assignments WHERE scope = $1"))
         .bind(scope)
         .execute(pool)
         .await?;
@@ -62,7 +62,7 @@ pub async fn delete(pool: &Pool, scope: &str) -> Result<bool> {
 /// List all scopes assigned to a specific theme.
 pub async fn list_for_theme(pool: &Pool, theme_slug: &str) -> Result<Vec<String>> {
     let rows: Vec<(String,)> = sqlx::query_as(
-        &q("SELECT scope FROM theme_assignments WHERE theme_slug = $1 ORDER BY scope"),
+        crate::sq("SELECT scope FROM theme_assignments WHERE theme_slug = $1 ORDER BY scope"),
     )
     .bind(theme_slug)
     .fetch_all(pool)
@@ -78,7 +78,7 @@ pub async fn get_default(pool: &Pool) -> Result<String> {
 /// List all assignments as (scope, theme_slug) pairs.
 pub async fn get_all(pool: &Pool) -> Result<Vec<(String, String)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        &q("SELECT scope, theme_slug FROM theme_assignments ORDER BY scope"),
+        crate::sq("SELECT scope, theme_slug FROM theme_assignments ORDER BY scope"),
     )
     .fetch_all(pool)
     .await?;
@@ -105,7 +105,7 @@ pub async fn migrate_space_themes(pool: &Pool) -> Result<bool> {
         }
         set(pool, &scope, theme).await?;
         // Null out the space's theme column.
-        sqlx::query(&q("UPDATE spaces SET theme = NULL WHERE slug = $1"))
+        sqlx::query(crate::sq("UPDATE spaces SET theme = NULL WHERE slug = $1"))
             .bind(&sr.slug)
             .execute(pool)
             .await?;

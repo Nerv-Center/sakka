@@ -1,6 +1,6 @@
 
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuditRow {
@@ -63,7 +63,7 @@ pub async fn log(
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO audit_log
+        crate::sq("INSERT INTO audit_log
          (user_id, action, resource_type, resource_id, detail, ip_addr, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)"),
     )
@@ -82,7 +82,7 @@ pub async fn log(
 /// List all events, newest first. Use `limit`/`offset` for pagination.
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        &q("SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"),
+        crate::sq("SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -98,7 +98,7 @@ pub async fn list_for_user(
     offset:  i64,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        &q("SELECT * FROM audit_log
+        crate::sq("SELECT * FROM audit_log
          WHERE user_id = $1
          ORDER BY created_at DESC, id DESC
          LIMIT $2 OFFSET $3"),
@@ -117,7 +117,7 @@ pub async fn list_for_resource(
     resource_id:   &str,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        &q("SELECT * FROM audit_log
+        crate::sq("SELECT * FROM audit_log
          WHERE resource_type = $1 AND resource_id = $2
          ORDER BY created_at DESC, id DESC"),
     )
@@ -132,7 +132,7 @@ pub async fn list_for_resource(
 /// Returns the number of rows deleted.
 pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
     let cutoff = chrono::Utc::now().timestamp() - (retention_days * 86400);
-    let result = sqlx::query(&q("DELETE FROM audit_log WHERE created_at < $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM audit_log WHERE created_at < $1"))
         .bind(cutoff)
         .execute(pool)
         .await?;
@@ -283,7 +283,7 @@ mod tests {
         // Insert entries with artificially old timestamps (91 days ago)
         let old_ts = chrono::Utc::now().timestamp() - (91 * 86400);
         sqlx::query(
-            &q("INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)"),
+            crate::sq("INSERT INTO audit_log (user_id, action, created_at) VALUES ($1, $2, $3)"),
         )
         .bind(uid)
         .bind(actions::POST_CREATE)

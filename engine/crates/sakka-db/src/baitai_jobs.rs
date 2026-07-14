@@ -7,7 +7,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{q, Pool};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct JobRow {
@@ -57,7 +57,7 @@ const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
 pub async fn video_variant_manifest(
     pool: &Pool,
 ) -> Result<std::collections::HashMap<String, bool>> {
-    let rows = sqlx::query_as::<_, (String, Option<String>)>(&q(
+    let rows = sqlx::query_as::<_, (String, Option<String>)>(crate::sq(
         "SELECT media_filename, params_json FROM baitai_jobs \
          WHERE kind = 'video' AND status = 'done' ORDER BY created_at, id",
     ))
@@ -131,7 +131,7 @@ pub async fn enqueue_with_refs(
     outputs_json: Option<&str>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
-    let id = sqlx::query_scalar::<_, i64>(&q(
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, created_by_key, download_url, outputs_json)
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10, $11)
@@ -156,7 +156,7 @@ pub async fn enqueue_with_refs(
 /// Count a user's not-yet-finished jobs (pending or processing). Basis for the
 /// per-user enqueue quota that bounds queue/worker flooding.
 pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(&q(
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(
         "SELECT COUNT(*) FROM baitai_jobs \
          WHERE created_by = $1 AND status IN ('pending', 'processing')",
     ))
@@ -172,7 +172,7 @@ pub async fn count_pending_for_user(pool: &Pool, user_id: i64) -> Result<i64> {
 /// id space from `created_by` (a Sakka user id), so this never cross-counts with
 /// [`count_pending_for_user`]. Backed by the `(created_by_key, status)` index.
 pub async fn count_pending_for_creator_key(pool: &Pool, key_id: i64) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(&q(
+    let n = sqlx::query_scalar::<_, i64>(crate::sq(
         "SELECT COUNT(*) FROM baitai_jobs \
          WHERE created_by_key = $1 AND status IN ('pending', 'processing')",
     ))
@@ -241,7 +241,7 @@ pub async fn claim_next(
         kind_clause,
     );
 
-    let mut query = sqlx::query_as::<_, JobRow>(&sql)
+    let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql))
         .bind(token_id)
         .bind(now)
         .bind(cutoff);
@@ -256,7 +256,7 @@ pub async fn claim_next(
 /// No-op if the job is not currently `processing`.
 pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET progress=$1, claimed_at=$2
           WHERE id=$3 AND status='processing'",
     ))
@@ -271,7 +271,7 @@ pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
 /// Mark a job done.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1
           WHERE id=$2 AND status='processing'",
     ))
@@ -339,7 +339,7 @@ pub async fn mark_failed_detailed(
     let error_log_json = serde_json::to_string(&entries)?;
 
     // 3. Same transition as mark_failed, plus error_log; guarded on processing.
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
@@ -367,7 +367,7 @@ pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -
 
 /// Fetch one job by id.
 pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
-    let row = sqlx::query_as::<_, JobRow>(&q("SELECT * FROM baitai_jobs WHERE id=$1"))
+    let row = sqlx::query_as::<_, JobRow>(crate::sq("SELECT * FROM baitai_jobs WHERE id=$1"))
         .bind(id)
         .fetch_optional(pool)
         .await?;
@@ -376,7 +376,7 @@ pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
 
 /// Most recent jobs first (for the admin queue page in a later increment).
 pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
-    let rows = sqlx::query_as::<_, JobRow>(&q(
+    let rows = sqlx::query_as::<_, JobRow>(crate::sq(
         "SELECT * FROM baitai_jobs ORDER BY created_at DESC, id DESC LIMIT $1",
     ))
     .bind(limit)
@@ -395,7 +395,7 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
 /// `canceled`. Net: the result is discarded and the status is authoritative
 /// immediately.
 pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(&q(
+    let res = sqlx::query(crate::sq(
         "UPDATE baitai_jobs
             SET status='canceled', claimed_by=NULL, claimed_at=NULL
           WHERE id=$1 AND status IN ('pending','processing')",
@@ -411,7 +411,7 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
 /// `true` only if a failed job with this id was reset — guarded so it never
 /// resurrects a `pending`/`processing`/`done` job. Used by the admin retry action.
 pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(&q(
+    let res = sqlx::query(crate::sq(
         "UPDATE baitai_jobs
             SET status='pending', attempts=0, progress=0,
                 claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL
@@ -670,7 +670,7 @@ mod tests {
 
         // Backdate claimed_at well past the lease window to simulate a dead worker.
         let stale = chrono::Utc::now().timestamp() - LEASE - 100;
-        sqlx::query(&q("UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2"))
+        sqlx::query(crate::sq("UPDATE baitai_jobs SET claimed_at=$1 WHERE id=$2"))
             .bind(stale)
             .bind(id)
             .execute(&pool)

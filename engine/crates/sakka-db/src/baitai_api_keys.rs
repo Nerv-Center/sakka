@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 
-use super::{q, Pool};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct BaitaiApiKey {
@@ -22,7 +22,7 @@ pub struct BaitaiApiKey {
 /// Returns the new id.
 pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
-    let id = sqlx::query_scalar::<_, i64>(&q(
+    let id = sqlx::query_scalar::<_, i64>(crate::sq(
         "INSERT INTO baitai_api_keys (key_hash, role, label, created_at) \
          VALUES ($1, $2, $3, $4) RETURNING id",
     ))
@@ -37,7 +37,7 @@ pub async fn create(pool: &Pool, key_hash: &str, role: &str, label: &str) -> Res
 
 /// Find a non-revoked key by its hash.
 pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<BaitaiApiKey>> {
-    let row = sqlx::query_as::<_, BaitaiApiKey>(&q(
+    let row = sqlx::query_as::<_, BaitaiApiKey>(crate::sq(
         "SELECT * FROM baitai_api_keys WHERE key_hash = $1 AND revoked = $2",
     ))
     .bind(key_hash)
@@ -50,7 +50,7 @@ pub async fn find_by_hash(pool: &Pool, key_hash: &str) -> Result<Option<BaitaiAp
 /// Bump `last_used_at` to now (called on each authenticated request).
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2"))
+    sqlx::query(crate::sq("UPDATE baitai_api_keys SET last_used_at = $1 WHERE id = $2"))
         .bind(now)
         .bind(id)
         .execute(pool)
@@ -82,7 +82,7 @@ mod tests {
         assert!(find_by_hash(&pool, "live").await.unwrap().is_some());
         assert!(find_by_hash(&pool, "ghost").await.unwrap().is_none());
         // Revoke and confirm it disappears from lookups.
-        sqlx::query(&q("UPDATE baitai_api_keys SET revoked = $1 WHERE key_hash = $2"))
+        sqlx::query(crate::sq("UPDATE baitai_api_keys SET revoked = $1 WHERE key_hash = $2"))
             .bind(true)
             .bind("live")
             .execute(&pool)

@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 /// Get a single preference value for a user.
 pub async fn get(pool: &Pool, user_id: i64, key: &str) -> Result<Option<String>> {
     let row = sqlx::query_scalar::<_, String>(
-        &q("SELECT value FROM user_preferences WHERE user_id = $1 AND key = $2"),
+        crate::sq("SELECT value FROM user_preferences WHERE user_id = $1 AND key = $2"),
     )
     .bind(user_id)
     .bind(key)
@@ -18,7 +18,7 @@ pub async fn get(pool: &Pool, user_id: i64, key: &str) -> Result<Option<String>>
 /// Get all preferences for a user as a key-value map.
 pub async fn get_all(pool: &Pool, user_id: i64) -> Result<HashMap<String, String>> {
     let rows = sqlx::query_as::<_, (String, String)>(
-        &q("SELECT key, value FROM user_preferences WHERE user_id = $1"),
+        crate::sq("SELECT key, value FROM user_preferences WHERE user_id = $1"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -29,7 +29,7 @@ pub async fn get_all(pool: &Pool, user_id: i64) -> Result<HashMap<String, String
 /// Set a single preference value for a user (upsert).
 pub async fn set(pool: &Pool, user_id: i64, key: &str, value: &str) -> Result<()> {
     sqlx::query(
-        &q("INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
+        crate::sq("INSERT INTO user_preferences (user_id, key, value) VALUES ($1, $2, $3)
          ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value"),
     )
     .bind(user_id)
@@ -54,7 +54,7 @@ pub async fn set_batch(
 
 /// Delete a single preference.
 pub async fn delete(pool: &Pool, user_id: i64, key: &str) -> Result<()> {
-    sqlx::query(&q("DELETE FROM user_preferences WHERE user_id = $1 AND key = $2"))
+    sqlx::query(crate::sq("DELETE FROM user_preferences WHERE user_id = $1 AND key = $2"))
         .bind(user_id)
         .bind(key)
         .execute(pool)

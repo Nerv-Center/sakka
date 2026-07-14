@@ -1,4 +1,4 @@
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct GitRemoteRow {
@@ -13,7 +13,7 @@ pub struct GitRemoteRow {
 
 pub async fn list(pool: &Pool) -> Result<Vec<GitRemoteRow>, sqlx::Error> {
     sqlx::query_as::<_, GitRemoteRow>(
-        &q("SELECT codename, remote_url, auth_method, username, token,
+        crate::sq("SELECT codename, remote_url, auth_method, username, token,
                 created_at, updated_at
          FROM git_remotes ORDER BY codename"),
     )
@@ -23,7 +23,7 @@ pub async fn list(pool: &Pool) -> Result<Vec<GitRemoteRow>, sqlx::Error> {
 
 pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sqlx::Error> {
     sqlx::query_as::<_, GitRemoteRow>(
-        &q("SELECT codename, remote_url, auth_method, username, token,
+        crate::sq("SELECT codename, remote_url, auth_method, username, token,
                 created_at, updated_at
          FROM git_remotes WHERE codename = $1"),
     )
@@ -34,7 +34,7 @@ pub async fn get(pool: &Pool, codename: &str) -> Result<Option<GitRemoteRow>, sq
 
 pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("INSERT INTO git_remotes (codename, remote_url, auth_method, username, token,
+        crate::sq("INSERT INTO git_remotes (codename, remote_url, auth_method, username, token,
                 created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)"),
     )
@@ -52,7 +52,7 @@ pub async fn insert(pool: &Pool, row: &GitRemoteRow) -> Result<(), sqlx::Error> 
 
 pub async fn update(pool: &Pool, codename: &str, row: &GitRemoteRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("UPDATE git_remotes SET remote_url = $1, auth_method = $2,
+        crate::sq("UPDATE git_remotes SET remote_url = $1, auth_method = $2,
                 username = $3, token = $4, updated_at = $5
          WHERE codename = $6"),
     )
@@ -68,7 +68,7 @@ pub async fn update(pool: &Pool, codename: &str, row: &GitRemoteRow) -> Result<(
 }
 
 pub async fn delete(pool: &Pool, codename: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("DELETE FROM git_remotes WHERE codename = $1"))
+    sqlx::query(crate::sq("DELETE FROM git_remotes WHERE codename = $1"))
         .bind(codename)
         .execute(pool)
         .await?;
@@ -81,7 +81,7 @@ pub async fn list_with_counts(pool: &Pool) -> Result<Vec<(GitRemoteRow, i64)>, s
     // SQLx doesn't natively support FromRow for joined results with extra columns,
     // so we fetch raw rows and map manually.
     let rows = sqlx::query_as::<_, (String, String, String, String, String, i64, i64, i64)>(
-        &q("SELECT gr.codename, gr.remote_url, gr.auth_method, gr.username, gr.token,
+        crate::sq("SELECT gr.codename, gr.remote_url, gr.auth_method, gr.username, gr.token,
                 gr.created_at, gr.updated_at, COUNT(s.slug) AS assigned_spaces
          FROM git_remotes gr
          LEFT JOIN spaces s ON s.git_remote = gr.codename
@@ -100,7 +100,7 @@ pub async fn list_with_counts(pool: &Pool) -> Result<Vec<(GitRemoteRow, i64)>, s
 /// Count how many spaces reference this codename.
 pub async fn assigned_space_count(pool: &Pool, codename: &str) -> Result<i64, sqlx::Error> {
     let row: (i64,) = sqlx::query_as(
-        &q("SELECT COUNT(*) FROM spaces WHERE git_remote = $1"),
+        crate::sq("SELECT COUNT(*) FROM spaces WHERE git_remote = $1"),
     )
     .bind(codename)
     .fetch_one(pool)
@@ -112,7 +112,7 @@ pub async fn assigned_space_count(pool: &Pool, codename: &str) -> Result<i64, sq
 /// Called before deleting a codename so spaces fall back to local-only.
 pub async fn unassign_spaces(pool: &Pool, codename: &str) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
-        &q("UPDATE spaces SET git_remote = NULL WHERE git_remote = $1"),
+        crate::sq("UPDATE spaces SET git_remote = NULL WHERE git_remote = $1"),
     )
     .bind(codename)
     .execute(pool)

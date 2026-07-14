@@ -1,4 +1,4 @@
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct Remix {
@@ -12,7 +12,7 @@ pub struct Remix {
 
 pub async fn list_for_file(pool: &Pool, filename: &str) -> Result<Vec<Remix>, sqlx::Error> {
     sqlx::query_as::<_, Remix>(
-        &q("SELECT id, filename, label, transforms, created_at, updated_at
+        crate::sq("SELECT id, filename, label, transforms, created_at, updated_at
             FROM media_remixes WHERE filename = $1 ORDER BY label ASC, id ASC"),
     )
     .bind(filename)
@@ -22,7 +22,7 @@ pub async fn list_for_file(pool: &Pool, filename: &str) -> Result<Vec<Remix>, sq
 
 pub async fn get(pool: &Pool, id: i64) -> Result<Option<Remix>, sqlx::Error> {
     sqlx::query_as::<_, Remix>(
-        &q("SELECT id, filename, label, transforms, created_at, updated_at
+        crate::sq("SELECT id, filename, label, transforms, created_at, updated_at
             FROM media_remixes WHERE id = $1"),
     )
     .bind(id)
@@ -43,7 +43,7 @@ pub async fn create(
 ) -> Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
+        crate::sq("INSERT INTO media_remixes (filename, label, transforms, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5)
             RETURNING id"),
     )
@@ -64,7 +64,7 @@ pub async fn update(
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let result = sqlx::query(
-        &q("UPDATE media_remixes SET label = $1, transforms = $2, updated_at = $3
+        crate::sq("UPDATE media_remixes SET label = $1, transforms = $2, updated_at = $3
             WHERE id = $4"),
     )
     .bind(label)
@@ -77,7 +77,7 @@ pub async fn update(
 }
 
 pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(&q("DELETE FROM media_remixes WHERE id = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM media_remixes WHERE id = $1"))
         .bind(id)
         .execute(pool)
         .await?;
@@ -87,7 +87,7 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<bool, sqlx::Error> {
 /// Find spaces that reference a given remix ID (for usage tracking).
 pub async fn spaces_using_remix(pool: &Pool, remix_id: i64) -> Result<Vec<String>, sqlx::Error> {
     let rows = sqlx::query_scalar::<_, String>(
-        &q("SELECT slug FROM spaces WHERE cover_remix_id = $1 ORDER BY name"),
+        crate::sq("SELECT slug FROM spaces WHERE cover_remix_id = $1 ORDER BY name"),
     )
     .bind(remix_id)
     .fetch_all(pool)

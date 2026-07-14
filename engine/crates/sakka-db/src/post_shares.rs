@@ -6,7 +6,7 @@
 //! or explicit revocation.
 
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 /// Share a draft post with a specific user.
 pub async fn add(
@@ -16,7 +16,7 @@ pub async fn add(
     post_slug:     &str,
     user_id:       i64,
 ) -> Result<()> {
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "INSERT INTO post_shares (space_slug, category_slug, post_slug, user_id)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (space_slug, category_slug, post_slug, user_id) DO NOTHING",
@@ -38,7 +38,7 @@ pub async fn remove(
     post_slug:     &str,
     user_id:       i64,
 ) -> Result<()> {
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "DELETE FROM post_shares
          WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3 AND user_id = $4",
     ))
@@ -59,7 +59,7 @@ pub async fn is_shared_with(
     post_slug:     &str,
     user_id:       i64,
 ) -> Result<bool> {
-    let row: (i64,) = sqlx::query_as(&q(
+    let row: (i64,) = sqlx::query_as(crate::sq(
         "SELECT COUNT(*) FROM post_shares
          WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3 AND user_id = $4",
     ))
@@ -82,7 +82,7 @@ pub async fn shared_keys_for_user(
     space_slug: &str,
     user_id:    i64,
 ) -> Result<std::collections::HashSet<(String, String)>> {
-    let rows: Vec<(String, String)> = sqlx::query_as(&q(
+    let rows: Vec<(String, String)> = sqlx::query_as(crate::sq(
         "SELECT category_slug, post_slug FROM post_shares
          WHERE space_slug = $1 AND user_id = $2",
     ))
@@ -100,7 +100,7 @@ pub async fn remove_all_for_post(
     category_slug: &str,
     post_slug:     &str,
 ) -> Result<()> {
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "DELETE FROM post_shares
          WHERE space_slug = $1 AND category_slug = $2 AND post_slug = $3",
     ))
@@ -119,7 +119,7 @@ pub async fn list_users_for_post(
     category_slug: &str,
     post_slug:     &str,
 ) -> Result<Vec<(i64, String)>> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(&q(
+    let rows: Vec<(i64, String)> = sqlx::query_as(crate::sq(
         "SELECT ps.user_id, u.username
          FROM post_shares ps
          JOIN users u ON u.id = ps.user_id

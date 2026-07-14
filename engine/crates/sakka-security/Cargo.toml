@@ -8,23 +8,23 @@ publish = false
 workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2  = "0.11"
-hmac  = "0.13"
-chrono = "0.4"
-zeroize = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2  = { workspace = true }
+hmac  = { workspace = true }
+chrono = { workspace = true }
+zeroize = { workspace = true }
 
 # HTTP requests for provider APIs and blocklist fetching
-ureq = "3"
+ureq = { workspace = true }
 
 # GeoIP MMDB reader
-maxminddb = "0.27"
+maxminddb = "0.29"
 
 # Security headers
 http = "1"
-url = "2"
+url = { workspace = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "rt", "time", "sync"] }
-proptest = "1"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "rt", "time", "sync"] }
+proptest = { workspace = true }

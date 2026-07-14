@@ -55,7 +55,7 @@ pub async fn create(
     let now = chrono::Utc::now().timestamp();
 
     let id = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+        crate::sq("INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id"),
     )
@@ -87,7 +87,7 @@ pub async fn create_first_admin(
 
     let now = chrono::Utc::now().timestamp();
     let claimed = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO bootstrap_claim (id, claimed_at)
+        crate::sq("INSERT INTO bootstrap_claim (id, claimed_at)
          VALUES (1, $1)
          ON CONFLICT(id) DO NOTHING
          RETURNING id"),
@@ -102,7 +102,7 @@ pub async fn create_first_admin(
     }
 
     let user_id = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO users (username, password_hash, role, created_at, updated_at)
+        crate::sq("INSERT INTO users (username, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, 'admin', $3, $4)
          RETURNING id"),
     )
@@ -118,7 +118,7 @@ pub async fn create_first_admin(
 }
 
 pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {
-    let row = sqlx::query_as::<_, UserRow>(&q("SELECT * FROM users WHERE id = $1"))
+    let row = sqlx::query_as::<_, UserRow>(crate::sq("SELECT * FROM users WHERE id = $1"))
         .bind(id)
         .fetch_optional(pool)
         .await?;
@@ -126,7 +126,7 @@ pub async fn find_by_id(pool: &Pool, id: i64) -> Result<Option<UserRow>> {
 }
 
 pub async fn find_by_username(pool: &Pool, username: &str) -> Result<Option<UserRow>> {
-    let row = sqlx::query_as::<_, UserRow>(&q("SELECT * FROM users WHERE username = $1"))
+    let row = sqlx::query_as::<_, UserRow>(crate::sq("SELECT * FROM users WHERE username = $1"))
         .bind(username)
         .fetch_optional(pool)
         .await?;
@@ -135,7 +135,7 @@ pub async fn find_by_username(pool: &Pool, username: &str) -> Result<Option<User
 
 pub async fn list(pool: &Pool) -> Result<Vec<UserRow>> {
     let rows = sqlx::query_as::<_, UserRow>(
-        &q("SELECT * FROM users ORDER BY created_at ASC"),
+        crate::sq("SELECT * FROM users ORDER BY created_at ASC"),
     )
     .fetch_all(pool)
     .await?;
@@ -145,7 +145,7 @@ pub async fn list(pool: &Pool) -> Result<Vec<UserRow>> {
 /// Paginated user list.
 pub async fn list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<UserRow>> {
     let rows = sqlx::query_as::<_, UserRow>(
-        &q("SELECT * FROM users ORDER BY created_at ASC LIMIT $1 OFFSET $2"),
+        crate::sq("SELECT * FROM users ORDER BY created_at ASC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -156,7 +156,7 @@ pub async fn list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<
 
 /// Total number of users (for pagination metadata).
 pub async fn count(pool: &Pool) -> Result<i64> {
-    let count = sqlx::query_scalar::<_, i64>(&q("SELECT COUNT(*) FROM users"))
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM users"))
         .fetch_one(pool)
         .await?;
     Ok(count)
@@ -165,7 +165,7 @@ pub async fn count(pool: &Pool) -> Result<i64> {
 /// Number of users with the admin role.
 pub async fn count_admins(pool: &Pool) -> Result<i64> {
     let count = sqlx::query_scalar::<_, i64>(
-        &q("SELECT COUNT(*) FROM users WHERE role = $1"),
+        crate::sq("SELECT COUNT(*) FROM users WHERE role = $1"),
     )
     .bind(Role::Admin.as_str())
     .fetch_one(pool)
@@ -175,7 +175,7 @@ pub async fn count_admins(pool: &Pool) -> Result<i64> {
 
 pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("UPDATE users SET role = $1, updated_at = $2 WHERE id = $3"))
+    sqlx::query(crate::sq("UPDATE users SET role = $1, updated_at = $2 WHERE id = $3"))
         .bind(role.as_str())
         .bind(now)
         .bind(id)
@@ -185,7 +185,7 @@ pub async fn update_role(pool: &Pool, id: i64, role: Role) -> Result<()> {
 }
 
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
-    sqlx::query(&q("DELETE FROM users WHERE id = $1"))
+    sqlx::query(crate::sq("DELETE FROM users WHERE id = $1"))
         .bind(id)
         .execute(pool)
         .await?;
@@ -202,7 +202,7 @@ pub async fn update_password(
 ) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
     let rows = sqlx::query(
-        &q("UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3"),
+        crate::sq("UPDATE users SET password_hash = $1, updated_at = $2 WHERE username = $3"),
     )
     .bind(new_hash)
     .bind(now)
@@ -222,7 +222,7 @@ pub async fn update_password_by_id(
 ) -> Result<bool> {
     let now = chrono::Utc::now().timestamp();
     let rows = sqlx::query(
-        &q("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3"),
+        crate::sq("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3"),
     )
     .bind(new_hash)
     .bind(now)
@@ -237,7 +237,7 @@ pub async fn update_password_by_id(
 /// Defaults to `false` (privacy-by-default). When `true`, this user's edits
 /// surface in public contributor stacks; when `false`, they remain hidden.
 pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> Result<()> {
-    sqlx::query(&q("UPDATE users SET public_contributions = $1 WHERE id = $2"))
+    sqlx::query(crate::sq("UPDATE users SET public_contributions = $1 WHERE id = $2"))
         .bind(opted_in as i64)
         .bind(id)
         .execute(pool)
@@ -251,7 +251,7 @@ pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> R
 /// nonexistent ids by treating "missing" differently from "opted out").
 pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
     let row: Option<(i64,)> = sqlx::query_as(
-        &q("SELECT public_contributions FROM users WHERE id = $1"),
+        crate::sq("SELECT public_contributions FROM users WHERE id = $1"),
     )
     .bind(id)
     .fetch_optional(pool)
@@ -281,7 +281,7 @@ pub async fn public_contributor_ids(
             placeholders.join(", "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<_, (i64,)>(&sql);
+        let mut query = sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(sql));
         for &id in chunk {
             query = query.bind(id);
         }

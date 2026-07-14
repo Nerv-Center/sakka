@@ -1,6 +1,6 @@
 //! Per-post access control: bit index assignment and user bitmask management.
 
-use super::{Pool, q};
+use super::Pool;
 
 /// Assign a `bit_index` to a post if it doesn't already have one.
 /// Returns the (possibly pre-existing) bit_index.
@@ -23,7 +23,7 @@ pub async fn ensure_bit_index(
 
     // Check if already assigned
     let existing: Option<(i64,)> = sqlx::query_as(
-        &q("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3 AND bit_index IS NOT NULL"),
+        crate::sq("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3 AND bit_index IS NOT NULL"),
     )
     .bind(space).bind(category).bind(slug)
     .fetch_optional(&mut *tx)
@@ -36,13 +36,13 @@ pub async fn ensure_bit_index(
     }
 
     // Assign next available index (atomic within this transaction)
-    let max: (Option<i64>,) = sqlx::query_as(&q("SELECT MAX(bit_index) FROM posts"))
+    let max: (Option<i64>,) = sqlx::query_as(crate::sq("SELECT MAX(bit_index) FROM posts"))
         .fetch_one(&mut *tx)
         .await?;
     let next = max.0.map_or(0, |m| m + 1);
 
     sqlx::query(
-        &q("UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
+        crate::sq("UPDATE posts SET bit_index = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
     )
     .bind(next).bind(space).bind(category).bind(slug)
     .execute(&mut *tx)
@@ -60,7 +60,7 @@ pub async fn get_bit_index(
     slug: &str,
 ) -> Result<Option<u32>, sqlx::Error> {
     let row: Option<(Option<i64>,)> = sqlx::query_as(
-        &q("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+        crate::sq("SELECT bit_index FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space).bind(category).bind(slug)
     .fetch_optional(pool)
@@ -77,7 +77,7 @@ pub async fn ensure_share_nonce(
     slug: &str,
 ) -> Result<String, sqlx::Error> {
     let existing: Option<(Option<String>,)> = sqlx::query_as(
-        &q("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+        crate::sq("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space).bind(category).bind(slug)
     .fetch_optional(pool)
@@ -89,7 +89,7 @@ pub async fn ensure_share_nonce(
 
     let nonce = sakka_auth::generate_token();
     sqlx::query(
-        &q("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
+        crate::sq("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
     )
     .bind(&nonce).bind(space).bind(category).bind(slug)
     .execute(pool)
@@ -107,7 +107,7 @@ pub async fn rotate_share_nonce(
 ) -> Result<String, sqlx::Error> {
     let nonce = sakka_auth::generate_token();
     sqlx::query(
-        &q("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
+        crate::sq("UPDATE posts SET share_nonce = $1 WHERE space = $2 AND category = $3 AND slug = $4"),
     )
     .bind(&nonce).bind(space).bind(category).bind(slug)
     .execute(pool)
@@ -119,7 +119,7 @@ pub async fn rotate_share_nonce(
 /// Get the user's post_access bitmask.
 pub async fn get_user_mask(pool: &Pool, user_id: i64) -> Result<Vec<u8>, sqlx::Error> {
     let row: Option<(Option<Vec<u8>>,)> = sqlx::query_as(
-        &q("SELECT post_access FROM users WHERE id = $1"),
+        crate::sq("SELECT post_access FROM users WHERE id = $1"),
     )
     .bind(user_id)
     .fetch_optional(pool)
@@ -136,7 +136,7 @@ pub async fn grant(
 ) -> Result<(), sqlx::Error> {
     let mask = get_user_mask(pool, user_id).await?;
     let new_mask = sakka_auth::bitfield::set_bit(&mask, bit_index);
-    sqlx::query(&q("UPDATE users SET post_access = $1 WHERE id = $2"))
+    sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
         .bind(&new_mask).bind(user_id)
         .execute(pool)
         .await?;
@@ -152,7 +152,7 @@ pub async fn revoke(
     let mask = get_user_mask(pool, user_id).await?;
     let new_mask = sakka_auth::bitfield::clear_bit(&mask, bit_index);
     let blob: Option<&[u8]> = if new_mask.is_empty() { None } else { Some(&new_mask) };
-    sqlx::query(&q("UPDATE users SET post_access = $1 WHERE id = $2"))
+    sqlx::query(crate::sq("UPDATE users SET post_access = $1 WHERE id = $2"))
         .bind(blob).bind(user_id)
         .execute(pool)
         .await?;
@@ -186,7 +186,7 @@ pub async fn get_share_nonce(
     slug: &str,
 ) -> Result<Option<String>, sqlx::Error> {
     let row: Option<(Option<String>,)> = sqlx::query_as(
-        &q("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
+        crate::sq("SELECT share_nonce FROM posts WHERE space = $1 AND category = $2 AND slug = $3"),
     )
     .bind(space)
     .bind(category)
@@ -199,7 +199,7 @@ pub async fn get_share_nonce(
 /// List all users that have a non-NULL post_access bitmask.
 pub async fn list_users_with_grants(pool: &Pool) -> Result<Vec<(i64, String, Option<Vec<u8>>)>, sqlx::Error> {
     sqlx::query_as(
-        &q("SELECT id, username, post_access FROM users WHERE post_access IS NOT NULL"),
+        crate::sq("SELECT id, username, post_access FROM users WHERE post_access IS NOT NULL"),
     )
     .fetch_all(pool)
     .await

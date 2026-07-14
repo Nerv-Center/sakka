@@ -250,8 +250,29 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
             )));
         }
 
-        // Zip-slip gate #1: the crate's own guard rejects absolute paths, drive
-        // prefixes, embedded NULs, and any `..` that escapes the root.
+        // Zip-slip gate #0: refuse entries whose *raw* name is absolute or
+        // carries a `..` traversal segment, before any extraction. As of zip 8,
+        // `enclosed_name` (gate #1) no longer *rejects* these — it silently
+        // sanitizes them (strips a leading '/' and drops '..' parts), which would
+        // accept a hostile archive rather than refuse it. A well-formed theme
+        // package only ever uses relative, non-traversing paths, so fail closed
+        // here instead of trusting the crate's normalization to stay strict
+        // across versions.
+        let raw_name = entry.name();
+        let is_absolute = raw_name.starts_with('/')
+            || raw_name.starts_with('\\')
+            || raw_name.as_bytes().get(1) == Some(&b':'); // drive prefix, e.g. C:\
+        if is_absolute
+            || raw_name.split(|c| c == '/' || c == '\\').any(|seg| seg == "..")
+        {
+            return Err(ImportError::BadArchive(format!(
+                "Archive entry has an absolute or traversal path: '{raw_name}'"
+            )));
+        }
+
+        // Zip-slip gate #1: `enclosed_name` normalizes the (now known-relative)
+        // entry to a path that stays within the root — defense in depth behind
+        // gate #0. `None` still means a name it cannot make safe at all.
         let rel = entry.enclosed_name().ok_or_else(|| {
             ImportError::BadArchive(format!(
                 "Archive entry escapes the extraction root: '{}'",

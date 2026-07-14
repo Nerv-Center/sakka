@@ -7,6 +7,10 @@
        (the per-theme "house" face). `card_style_default` is the theme's declared
        default (the cascade root); two legacy section values are aliased so
        existing homepages don't shift. #}
+    {# tera 2.0 errors when indexing an undefined value (1.x returned undefined),
+       so default the theme-provided maps to empty when a caller omits them. #}
+    {% set catalog = catalog | default(value={}) %}
+    {% set card_specs = card_specs | default(value={}) %}
     {% set default_style = card_style_default | default(value="dominant") %}
     {% set raw = section.card_style | default(value="") %}
     {% if raw == "" or raw == "standard" %}{% set cs = default_style %}

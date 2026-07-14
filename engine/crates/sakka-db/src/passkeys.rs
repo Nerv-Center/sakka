@@ -1,5 +1,5 @@
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 use webauthn_rs::prelude::{DiscoverableKey, Passkey};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -15,7 +15,7 @@ pub struct PasskeyRow {
 /// List all passkey rows for a user (for display in the profile UI).
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<PasskeyRow>> {
     Ok(sqlx::query_as::<_, PasskeyRow>(
-        &q("SELECT id, user_id, credential_json, name, created_at, last_used_at
+        crate::sq("SELECT id, user_id, credential_json, name, created_at, last_used_at
            FROM passkeys WHERE user_id = $1 ORDER BY created_at ASC"),
     )
     .bind(user_id)
@@ -36,7 +36,7 @@ pub async fn insert(
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
     let id = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
+        crate::sq("INSERT INTO passkeys (user_id, credential_json, name, created_at, cred_id)
          VALUES ($1, $2, $3, $4, $5) RETURNING id"),
     )
     .bind(user_id)
@@ -51,7 +51,7 @@ pub async fn insert(
 
 /// Delete a passkey row, enforcing that it belongs to `user_id`.
 pub async fn delete(pool: &Pool, id: i64, user_id: i64) -> Result<bool> {
-    let rows = sqlx::query(&q("DELETE FROM passkeys WHERE id = $1 AND user_id = $2"))
+    let rows = sqlx::query(crate::sq("DELETE FROM passkeys WHERE id = $1 AND user_id = $2"))
         .bind(id)
         .bind(user_id)
         .execute(pool)
@@ -64,7 +64,7 @@ pub async fn delete(pool: &Pool, id: i64, user_id: i64) -> Result<bool> {
 /// Enforces ownership: the passkey must belong to `user_id`.
 pub async fn update_last_used(pool: &Pool, id: i64, user_id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("UPDATE passkeys SET last_used_at = $1 WHERE id = $2 AND user_id = $3"))
+    sqlx::query(crate::sq("UPDATE passkeys SET last_used_at = $1 WHERE id = $2 AND user_id = $3"))
         .bind(now)
         .bind(id)
         .bind(user_id)
@@ -109,7 +109,7 @@ pub async fn find_row_id_by_cred_id(
 ) -> Result<Option<i64>> {
     let hex = cred_id_to_hex(cred_id);
     let row: Option<(i64,)> = sqlx::query_as(
-        &q("SELECT id FROM passkeys WHERE cred_id = $1 AND user_id = $2"),
+        crate::sq("SELECT id FROM passkeys WHERE cred_id = $1 AND user_id = $2"),
     )
     .bind(&hex)
     .bind(user_id)

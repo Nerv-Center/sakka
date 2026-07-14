@@ -3797,8 +3797,9 @@ mod scope_threading_tests {
         assert!(html.contains("Hello World") && html.contains("item-title"), "title slot");
         assert!(html.contains("rust") && html.contains("item-eyebrow"), "first tag -> kicker");
         assert!(html.contains("A first post.") && html.contains("item-desc"), "summary slot");
-        // The cover slot renders the post media (Tera autoescapes the `/` in the
-        // src to &#x2F;, same as card.html — assert the class + the filename).
+        // The cover slot renders the post media. Tera's HTML autoescape leaves
+        // `/` unescaped (only `< > & " '` are escaped), so the src keeps raw
+        // slashes — same as card.html — assert the class + the filename.
         assert!(html.contains("item-media") && html.contains("c.jpg"), "cover media");
     }
 
@@ -3953,8 +3954,8 @@ mod scope_threading_tests {
         );
         // The in-progress CSS is inlined so the live edit styles the section.
         assert!(html.contains(distinctive), "the given section CSS is inlined into the preview");
-        // Tera autoescapes '/' to '&#x2F;' in attribute values; assert the
-        // filename fragment rather than the raw URL string.
+        // Tera does not escape '/' in attribute values (only `< > & " '`);
+        // assert the filename fragment rather than the raw URL string.
         let has_title = html.contains("Hello World") || html.contains("item-title");
         assert!(has_title, "renders a sample post title or its item-title slot");
         // The preview is self-contained — no links to the static build output.
@@ -4391,9 +4392,10 @@ mod scope_threading_tests {
     /// it) must normalize to the same src instead of the 404ing
     /// `/media/media/…` double prefix that made mascots invisibly break.
     /// `hero_image` is normalized server-side (`normalize_media_src`) and the
-    /// template renders it through a single `{{ img }}` interpolation, so Tera's
-    /// autoescape turns every `/` in the resolved src into `&#x2F;` — same as
-    /// `item.cover` and the card-visual `src` elsewhere in this file.
+    /// template renders it through a single `{{ img }}` interpolation. Tera's
+    /// autoescape leaves `/` unescaped (only `< > & " '` are escaped), so the
+    /// resolved src keeps raw slashes — same as `item.cover` and the
+    /// card-visual `src` elsewhere in this file.
     #[test]
     fn hero_mascot_src_tolerates_media_prefixed_values() {
         let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4407,12 +4409,12 @@ mod scope_threading_tests {
             });
             let html = render_hero_fragment(&themes, "vanilla-base", &props).unwrap();
             assert!(
-                html.contains("&#x2F;media&#x2F;test-mascot.png"),
+                html.contains("/media/test-mascot.png"),
                 "stored {stored:?} must render the media-relative src (Tera-escaped); got: {}",
                 html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(120)]).unwrap_or("<no mascot>"),
             );
             assert!(
-                !html.contains("media&#x2F;media"),
+                !html.contains("media/media"),
                 "stored {stored:?} must not double the /media prefix"
             );
         }
@@ -4442,16 +4444,16 @@ mod scope_threading_tests {
         // An S3/CDN absolute URL passes through unchanged — no /media/ prefix.
         let html = render_src("https://cdn.example.com/x.png");
         assert!(
-            html.contains("src=\"https:&#x2F;&#x2F;cdn.example.com&#x2F;x.png\""),
+            html.contains("src=\"https://cdn.example.com/x.png\""),
             "absolute URL must render verbatim (Tera-escaped), no /media/ prefix; got: {}",
             html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
         );
-        assert!(!html.contains("media&#x2F;https"), "must not prefix /media/ onto an absolute URL");
+        assert!(!html.contains("media/https"), "must not prefix /media/ onto an absolute URL");
 
         // A bare local filename still gets the /media/ prefix.
         let html = render_src("mascot.png");
         assert!(
-            html.contains("src=\"&#x2F;media&#x2F;mascot.png\""),
+            html.contains("src=\"/media/mascot.png\""),
             "bare filename must still resolve to /media/mascot.png; got: {}",
             html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
         );
@@ -4459,7 +4461,7 @@ mod scope_threading_tests {
         // An already-rooted path passes through unchanged too.
         let html = render_src("/custom/x.png");
         assert!(
-            html.contains("src=\"&#x2F;custom&#x2F;x.png\""),
+            html.contains("src=\"/custom/x.png\""),
             "rooted path must pass through unchanged; got: {}",
             html.split("mascot-photo").nth(1).map(|s| &s[..s.len().min(160)]).unwrap_or("<no mascot>"),
         );

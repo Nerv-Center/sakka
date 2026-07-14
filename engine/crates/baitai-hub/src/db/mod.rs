@@ -35,6 +35,15 @@ pub fn q(sql: &str) -> String {
     out
 }
 
+/// Like [`q`], but wraps the SQL in sqlx's `AssertSqlSafe` marker so it
+/// satisfies the `SqlSafeStr` bound `sqlx::query*` gained in 0.9. `q` only
+/// rewrites `$N` placeholders (values are always `.bind()`-ed), so the produced
+/// string is a trusted, parameterized query.
+#[inline]
+pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(q(sql))
+}
+
 /// Open (creating if needed) the hub DB at `db_path` and run migrations.
 pub async fn init(db_path: &Path) -> Result<Pool> {
     let options = SqliteConnectOptions::new()

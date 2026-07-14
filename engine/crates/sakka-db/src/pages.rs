@@ -1,4 +1,4 @@
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct Page {
@@ -32,7 +32,7 @@ pub struct PageSummary {
 
 pub async fn list(pool: &Pool) -> Result<Vec<PageSummary>, sqlx::Error> {
     sqlx::query_as::<_, PageSummary>(
-        &q("SELECT id, slug, title, mode, layout, in_nav, nav_order, template, created_at, updated_at
+        crate::sq("SELECT id, slug, title, mode, layout, in_nav, nav_order, template, created_at, updated_at
             FROM pages ORDER BY nav_order ASC, title ASC"),
     )
     .fetch_all(pool)
@@ -41,7 +41,7 @@ pub async fn list(pool: &Pool) -> Result<Vec<PageSummary>, sqlx::Error> {
 
 pub async fn get_by_slug(pool: &Pool, slug: &str) -> Result<Option<Page>, sqlx::Error> {
     sqlx::query_as::<_, Page>(
-        &q("SELECT id, slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at
+        crate::sq("SELECT id, slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at
             FROM pages WHERE slug = $1"),
     )
     .bind(slug)
@@ -52,7 +52,7 @@ pub async fn get_by_slug(pool: &Pool, slug: &str) -> Result<Option<Page>, sqlx::
 /// Load all pages (with body) for the build pipeline.
 pub async fn list_full(pool: &Pool) -> Result<Vec<Page>, sqlx::Error> {
     sqlx::query_as::<_, Page>(
-        &q("SELECT id, slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at
+        crate::sq("SELECT id, slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at
             FROM pages ORDER BY nav_order ASC, title ASC"),
     )
     .fetch_all(pool)
@@ -73,7 +73,7 @@ pub async fn create(
 ) -> Result<i64, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let row = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO pages (slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at)
+        crate::sq("INSERT INTO pages (slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING id"),
     )
@@ -104,7 +104,7 @@ pub async fn update(
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     let result = sqlx::query(
-        &q("UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
+        crate::sq("UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
             in_nav = $5, nav_order = $6, updated_at = $7
             WHERE slug = $8"),
     )
@@ -122,7 +122,7 @@ pub async fn update(
 }
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(&q("DELETE FROM pages WHERE slug = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM pages WHERE slug = $1"))
         .bind(slug)
         .execute(pool)
         .await?;

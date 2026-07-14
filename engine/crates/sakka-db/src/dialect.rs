@@ -35,6 +35,16 @@ pub fn q(sql: &str) -> String {
     out
 }
 
+/// Like [`q`], but wraps the dialect-adjusted SQL in sqlx's `AssertSqlSafe`
+/// marker so it satisfies the `SqlSafeStr` bound that `sqlx::query*` gained in
+/// 0.9. `q` only rewrites `$N` placeholders and never interpolates values (every
+/// value is passed through `.bind()`), so the produced string is a trusted,
+/// parameterized query and asserting it SQL-safe is sound.
+#[inline]
+pub fn sq(sql: &str) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(q(sql))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

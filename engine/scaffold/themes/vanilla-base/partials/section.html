@@ -27,7 +27,7 @@
       {%- set_global value = "" %}
       {%- if slot.source == "title" %}{% set_global value = post.title %}
       {%- elif slot.source == "summary" %}{% set_global value = post.summary | default(value="") %}
-      {%- elif slot.source == "tags" %}{% set_global value = post.tags.0 | default(value="") %}
+      {%- elif slot.source == "tags" %}{% set_global value = post.tags[0] | default(value="") %}
       {%- elif slot.source == "date" %}{% set_global value = post.date %}
       {%- elif slot.source == "read_time" %}{% set_global value = post.read_time %}
       {%- elif slot.source == "space_name" %}{% set_global value = post.space_name | default(value="") %}

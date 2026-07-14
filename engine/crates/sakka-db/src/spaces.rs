@@ -1,4 +1,4 @@
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpaceRow {
@@ -35,7 +35,7 @@ pub struct SpaceRow {
 
 pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
-        &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
+        crate::sq("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
                 card_label, accent_color, card_source, card_animation
@@ -47,7 +47,7 @@ pub async fn list(pool: &Pool) -> Result<Vec<SpaceRow>, sqlx::Error> {
 
 pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Error> {
     sqlx::query_as::<_, SpaceRow>(
-        &q("SELECT slug, name, description, theme, space_type, layout, sections_json,
+        crate::sq("SELECT slug, name, description, theme, space_type, layout, sections_json,
                 cover, cover_remix_id, visibility, default_visibility,
                 default_license, sort_order, backend_name, git_remote, cover_video,
                 card_label, accent_color, card_source, card_animation
@@ -60,7 +60,7 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
 
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
+        crate::sq("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_remix_id, visibility,
             default_visibility, default_license, sort_order, backend_name, git_remote,
             cover_video, card_label, accent_color, card_source, card_animation)
@@ -93,7 +93,7 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
 
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
     sqlx::query(
-        &q("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
+        crate::sq("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7,
             cover_remix_id = $8, visibility = $9, default_visibility = $10,
             default_license = $11, sort_order = $12, backend_name = $13,
@@ -127,7 +127,7 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
 }
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("DELETE FROM spaces WHERE slug = $1"))
+    sqlx::query(crate::sq("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
         .execute(pool)
         .await?;
@@ -135,7 +135,7 @@ pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
 }
 
 pub async fn rename(pool: &Pool, old_slug: &str, new_slug: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(&q("UPDATE spaces SET slug = $1 WHERE slug = $2"))
+    sqlx::query(crate::sq("UPDATE spaces SET slug = $1 WHERE slug = $2"))
         .bind(new_slug)
         .bind(old_slug)
         .execute(pool)
@@ -149,7 +149,7 @@ pub async fn update_cover_refs(
     old_name: &str,
     new_name: &str,
 ) -> Result<u64, sqlx::Error> {
-    let result = sqlx::query(&q("UPDATE spaces SET cover = $1 WHERE cover = $2"))
+    let result = sqlx::query(crate::sq("UPDATE spaces SET cover = $1 WHERE cover = $2"))
         .bind(new_name)
         .bind(old_name)
         .execute(pool)
@@ -158,7 +158,7 @@ pub async fn update_cover_refs(
 }
 
 pub async fn exists(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
-    let row: (i32,) = sqlx::query_as(&q("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
+    let row: (i32,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
         .bind(slug)
         .fetch_one(pool)
         .await?;

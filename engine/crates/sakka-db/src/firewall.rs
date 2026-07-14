@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::FromRow;
-use super::{Pool, q};
+use super::Pool;
 
 /// Initialize the firewall database.
 #[cfg(feature = "sqlite")]
@@ -111,10 +111,10 @@ impl FirewallSnapshot {
 
     /// Load a fresh snapshot from the firewall database.
     pub async fn load(pool: &Pool) -> Result<Self> {
-        let allow_rows = sqlx::query_scalar::<_, String>(&q("SELECT ip FROM allowlist"))
+        let allow_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM allowlist"))
             .fetch_all(pool)
             .await?;
-        let block_rows = sqlx::query_scalar::<_, String>(&q("SELECT ip FROM blocklist"))
+        let block_rows = sqlx::query_scalar::<_, String>(crate::sq("SELECT ip FROM blocklist"))
             .fetch_all(pool)
             .await?;
 
@@ -192,7 +192,7 @@ pub struct BlockEntry {
 pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, AllowEntry>(
-        &q("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
     )
     .bind(ip)
     .bind(note)
@@ -202,7 +202,7 @@ pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> 
 }
 
 pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
-    let result = sqlx::query(&q("DELETE FROM allowlist WHERE ip = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM allowlist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
         .await?;
@@ -211,7 +211,7 @@ pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
 
 pub async fn allow_list(pool: &Pool) -> Result<Vec<AllowEntry>> {
     let rows = sqlx::query_as::<_, AllowEntry>(
-        &q("SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC"),
     )
     .fetch_all(pool)
     .await?;
@@ -221,7 +221,7 @@ pub async fn allow_list(pool: &Pool) -> Result<Vec<AllowEntry>> {
 pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
     // Check exact match first
     let exact = sqlx::query_scalar::<_, i64>(
-        &q("SELECT COUNT(*) FROM allowlist WHERE ip = $1"),
+        crate::sq("SELECT COUNT(*) FROM allowlist WHERE ip = $1"),
     )
     .bind(ip)
     .fetch_one(pool)
@@ -233,7 +233,7 @@ pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
     // Check CIDR ranges — load all entries and check in Rust
     // (SQLite can't do CIDR matching natively)
     let entries = sqlx::query_scalar::<_, String>(
-        &q("SELECT ip FROM allowlist WHERE ip LIKE '%/%'"),
+        crate::sq("SELECT ip FROM allowlist WHERE ip LIKE '%/%'"),
     )
     .fetch_all(pool)
     .await?;
@@ -255,7 +255,7 @@ pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
 pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlockEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, BlockEntry>(
-        &q("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, created_at"),
+        crate::sq("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, created_at"),
     )
     .bind(ip)
     .bind(reason)
@@ -265,7 +265,7 @@ pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlockEntry
 }
 
 pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
-    let result = sqlx::query(&q("DELETE FROM blocklist WHERE ip = $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM blocklist WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
         .await?;
@@ -274,7 +274,7 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
 
 pub async fn block_list(pool: &Pool) -> Result<Vec<BlockEntry>> {
     let rows = sqlx::query_as::<_, BlockEntry>(
-        &q("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
     )
     .fetch_all(pool)
     .await?;
@@ -283,7 +283,7 @@ pub async fn block_list(pool: &Pool) -> Result<Vec<BlockEntry>> {
 
 pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
     let exact = sqlx::query_scalar::<_, i64>(
-        &q("SELECT COUNT(*) FROM blocklist WHERE ip = $1"),
+        crate::sq("SELECT COUNT(*) FROM blocklist WHERE ip = $1"),
     )
     .bind(ip)
     .fetch_one(pool)
@@ -293,7 +293,7 @@ pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
     }
 
     let entries = sqlx::query_scalar::<_, String>(
-        &q("SELECT ip FROM blocklist WHERE ip LIKE '%/%'"),
+        crate::sq("SELECT ip FROM blocklist WHERE ip LIKE '%/%'"),
     )
     .fetch_all(pool)
     .await?;
@@ -336,7 +336,7 @@ pub async fn log_block(
     country: Option<&str>,
 ) -> Result<()> {
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "INSERT INTO connection_log (ip, reason, score, provider, country) \
          VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT(ip, reason) DO UPDATE SET \
@@ -360,7 +360,7 @@ pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u
         .unwrap()
         .format("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
-    let result = sqlx::query(&q("DELETE FROM connection_log WHERE last_seen < $1"))
+    let result = sqlx::query(crate::sq("DELETE FROM connection_log WHERE last_seen < $1"))
         .bind(&cutoff)
         .execute(pool)
         .await?;
@@ -370,7 +370,7 @@ pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u
 /// Paginated connection log, most recent first.
 pub async fn log_list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
     let rows = sqlx::query_as::<_, ConnectionLogEntry>(
-        &q("SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
+        crate::sq("SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
          FROM connection_log
          ORDER BY last_seen DESC
          LIMIT $1 OFFSET $2"),
@@ -384,7 +384,7 @@ pub async fn log_list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<Connec
 
 /// Total number of entries in the connection log.
 pub async fn log_count(pool: &Pool) -> Result<i64> {
-    let count = sqlx::query_scalar::<_, i64>(&q("SELECT COUNT(*) FROM connection_log"))
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM connection_log"))
         .fetch_one(pool)
         .await?;
     Ok(count)
@@ -397,13 +397,13 @@ pub async fn move_block_to_allow(pool: &Pool, ip: &str) -> Result<AllowEntry> {
 
     let mut tx = pool.begin().await?;
 
-    sqlx::query(&q("DELETE FROM blocklist WHERE ip = $1"))
+    sqlx::query(crate::sq("DELETE FROM blocklist WHERE ip = $1"))
         .bind(ip)
         .execute(&mut *tx)
         .await?;
 
     let row = sqlx::query_as::<_, AllowEntry>(
-        &q("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
     )
     .bind(ip)
     .bind("Moved from blocklist")

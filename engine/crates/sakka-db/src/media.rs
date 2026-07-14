@@ -24,7 +24,7 @@ pub async fn upsert(
     row: &MediaRow,
 ) -> Result<()> {
     sqlx::query(
-        &q("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
+        crate::sq("INSERT INTO media (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT(filename) DO UPDATE SET
              content_type = excluded.content_type,
@@ -48,7 +48,7 @@ pub async fn upsert(
 }
 
 pub async fn find(pool: &Pool, filename: &str) -> Result<Option<MediaRow>> {
-    let row = sqlx::query_as::<_, MediaRow>(&q("SELECT * FROM media WHERE filename = $1"))
+    let row = sqlx::query_as::<_, MediaRow>(crate::sq("SELECT * FROM media WHERE filename = $1"))
         .bind(filename)
         .fetch_optional(pool)
         .await?;
@@ -74,7 +74,7 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
             placeholders.join(", "),
         );
         let sql = q(&raw);
-        let mut query = sqlx::query_as::<_, MediaRow>(&sql);
+        let mut query = sqlx::query_as::<_, MediaRow>(sqlx::AssertSqlSafe(sql));
         for name in chunk {
             query = query.bind(name);
         }
@@ -88,7 +88,7 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
 /// Toggle the `is_private` flag for a media file by canonical filename.
 /// Affects zero rows if the file doesn't exist (no error).
 pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Result<()> {
-    sqlx::query(&q("UPDATE media SET is_private = $1 WHERE filename = $2"))
+    sqlx::query(crate::sq("UPDATE media SET is_private = $1 WHERE filename = $2"))
         .bind(is_private as i64)
         .bind(filename)
         .execute(pool)
@@ -99,7 +99,7 @@ pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Re
 /// Set the `probe_json` column for a media file identified by canonical filename.
 /// Affects zero rows if the file does not exist (no error).
 pub async fn set_probe_json(pool: &Pool, filename: &str, probe_json: &str) -> Result<()> {
-    sqlx::query(&q("UPDATE media SET probe_json = $1 WHERE filename = $2"))
+    sqlx::query(crate::sq("UPDATE media SET probe_json = $1 WHERE filename = $2"))
         .bind(probe_json)
         .bind(filename)
         .execute(pool)
@@ -109,7 +109,7 @@ pub async fn set_probe_json(pool: &Pool, filename: &str, probe_json: &str) -> Re
 
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        &q("SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2"),
+        crate::sq("SELECT * FROM media ORDER BY uploaded_at DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -125,7 +125,7 @@ pub async fn list_by_uploader(
     offset: i64,
 ) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        &q("SELECT * FROM media WHERE uploaded_by = $1 ORDER BY uploaded_at DESC LIMIT $2 OFFSET $3"),
+        crate::sq("SELECT * FROM media WHERE uploaded_by = $1 ORDER BY uploaded_at DESC LIMIT $2 OFFSET $3"),
     )
     .bind(user_id)
     .bind(limit)
@@ -148,7 +148,7 @@ pub async fn list_with_usernames(
     offset: i64,
 ) -> Result<Vec<MediaRowWithUser>> {
     let rows = sqlx::query_as::<_, (String, String, i64, String, i64, Option<i64>, String, bool, Option<String>)>(
-        &q("SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
+        crate::sq("SELECT m.filename, m.content_type, m.size, m.sha256, m.uploaded_at, m.uploaded_by,
                 m.backend, m.is_private, COALESCE(u.display_name, u.username) AS uploader_name
          FROM media m
          LEFT JOIN users u ON u.id = m.uploaded_by
@@ -178,7 +178,7 @@ pub async fn list_with_usernames(
 /// per filesystem entry).
 pub async fn list_private(pool: &Pool) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        &q("SELECT * FROM media WHERE is_private = 1"),
+        crate::sq("SELECT * FROM media WHERE is_private = 1"),
     )
     .fetch_all(pool)
     .await?;
@@ -187,7 +187,7 @@ pub async fn list_private(pool: &Pool) -> Result<Vec<MediaRow>> {
 
 pub async fn list_by_backend(pool: &Pool, backend: &str) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        &q("SELECT * FROM media WHERE backend = $1 ORDER BY filename"),
+        crate::sq("SELECT * FROM media WHERE backend = $1 ORDER BY filename"),
     )
     .bind(backend)
     .fetch_all(pool)
@@ -201,7 +201,7 @@ pub async fn delete(
     executor: impl sqlx::Executor<'_, Database = crate::Db>,
     filename: &str,
 ) -> Result<()> {
-    sqlx::query(&q("DELETE FROM media WHERE filename = $1"))
+    sqlx::query(crate::sq("DELETE FROM media WHERE filename = $1"))
         .bind(filename)
         .execute(executor)
         .await?;
@@ -259,7 +259,7 @@ pub async fn move_rows(pool: &Pool, moves: &[(String, MediaRow)]) -> Result<()> 
 /// contains rows, preventing double-import across server restarts.
 pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()> {
     // Skip if we already have rows — idempotent on restart.
-    let count: i64 = sqlx::query_scalar(&q("SELECT COUNT(*) FROM media"))
+    let count: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM media"))
         .fetch_one(pool)
         .await?;
     if count > 0 {
@@ -706,7 +706,7 @@ mod tests {
         let uid = make_user(&pool, "alice").await;
 
         // Set a display name on the user.
-        sqlx::query(&q("UPDATE users SET display_name = $1 WHERE id = $2"))
+        sqlx::query(crate::sq("UPDATE users SET display_name = $1 WHERE id = $2"))
             .bind("Alice W.")
             .bind(uid)
             .execute(&pool)

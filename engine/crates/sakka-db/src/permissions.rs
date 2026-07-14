@@ -1,5 +1,5 @@
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SpacePermission {
@@ -16,7 +16,7 @@ pub async fn set(
     role:       &str,
 ) -> Result<()> {
     sqlx::query(
-        &q("INSERT INTO space_permissions (user_id, space_slug, role)
+        crate::sq("INSERT INTO space_permissions (user_id, space_slug, role)
          VALUES ($1, $2, $3)
          ON CONFLICT(user_id, space_slug) DO UPDATE SET role = excluded.role"),
     )
@@ -34,7 +34,7 @@ pub async fn get(
     space_slug: &str,
 ) -> Result<Option<SpacePermission>> {
     let row = sqlx::query_as::<_, SpacePermission>(
-        &q("SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
+        crate::sq("SELECT * FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
     )
     .bind(user_id)
     .bind(space_slug)
@@ -45,7 +45,7 @@ pub async fn get(
 
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<SpacePermission>> {
     let rows = sqlx::query_as::<_, SpacePermission>(
-        &q("SELECT * FROM space_permissions WHERE user_id = $1 ORDER BY space_slug ASC"),
+        crate::sq("SELECT * FROM space_permissions WHERE user_id = $1 ORDER BY space_slug ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -58,7 +58,7 @@ pub async fn list_for_space(
     space_slug: &str,
 ) -> Result<Vec<SpacePermission>> {
     let rows = sqlx::query_as::<_, SpacePermission>(
-        &q("SELECT * FROM space_permissions WHERE space_slug = $1 ORDER BY user_id ASC"),
+        crate::sq("SELECT * FROM space_permissions WHERE space_slug = $1 ORDER BY user_id ASC"),
     )
     .bind(space_slug)
     .fetch_all(pool)
@@ -80,7 +80,7 @@ pub struct SpaceMember {
 /// recipient suggestions, scoped to one space — never the global user roster.
 pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMember>> {
     let rows = sqlx::query_as::<_, SpaceMember>(
-        &q("SELECT sp.user_id AS user_id, u.username AS username, sp.role AS role \
+        crate::sq("SELECT sp.user_id AS user_id, u.username AS username, sp.role AS role \
             FROM space_permissions sp JOIN users u ON u.id = sp.user_id \
             WHERE sp.space_slug = $1 ORDER BY u.username ASC"),
     )
@@ -92,7 +92,7 @@ pub async fn list_members(pool: &Pool, space_slug: &str) -> Result<Vec<SpaceMemb
 
 pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
     sqlx::query(
-        &q("DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
+        crate::sq("DELETE FROM space_permissions WHERE user_id = $1 AND space_slug = $2"),
     )
     .bind(user_id)
     .bind(space_slug)
@@ -102,7 +102,7 @@ pub async fn delete(pool: &Pool, user_id: i64, space_slug: &str) -> Result<()> {
 }
 
 pub async fn delete_all_for_user(pool: &Pool, user_id: i64) -> Result<()> {
-    sqlx::query(&q("DELETE FROM space_permissions WHERE user_id = $1"))
+    sqlx::query(crate::sq("DELETE FROM space_permissions WHERE user_id = $1"))
         .bind(user_id)
         .execute(pool)
         .await?;

@@ -691,7 +691,7 @@ fn minify_js_file(path: &Path) {
     let source_type = oxc::span::SourceType::mjs();
     let ret = oxc::parser::Parser::new(&allocator, source_text, source_type).parse();
 
-    if ret.errors.is_empty() {
+    if ret.diagnostics.is_empty() {
         let mut program = ret.program;
         let options = oxc::minifier::MinifierOptions {
             mangle: Some(oxc::mangler::MangleOptions::default()),

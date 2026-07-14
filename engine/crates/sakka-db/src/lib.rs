@@ -6,7 +6,7 @@ use anyhow::Result;
 use {std::time::Duration, sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions}};
 
 pub mod dialect;
-pub use dialect::q;
+pub use dialect::{q, sq};
 
 /// True when `e` is (or wraps) a database unique-constraint violation. Lets a
 /// caller map a write race — e.g. two registrations inserting the same username

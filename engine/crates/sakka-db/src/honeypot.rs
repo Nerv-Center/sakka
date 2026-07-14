@@ -1,11 +1,11 @@
-use super::{Pool, q};
+use super::Pool;
 
 /// Record a honeypot hit for the given IP. Upserts: first hit inserts,
 /// subsequent hits increment the counter and update last_seen.
 pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Error> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
+        crate::sq("INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
          VALUES ($1, $2, 1, $3, $4)
          ON CONFLICT(ip) DO UPDATE SET
             hits = hits + 1,
@@ -23,7 +23,7 @@ pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Err
 
 /// Check if an IP has been caught by the honeypot.
 pub async fn is_blocked(pool: &Pool, ip: &str) -> bool {
-    sqlx::query_scalar::<_, i32>(&q("SELECT 1 FROM honeypot_hits WHERE ip = $1"))
+    sqlx::query_scalar::<_, i32>(crate::sq("SELECT 1 FROM honeypot_hits WHERE ip = $1"))
         .bind(ip)
         .fetch_optional(pool)
         .await
@@ -34,7 +34,7 @@ pub async fn is_blocked(pool: &Pool, ip: &str) -> bool {
 
 /// Load all blocked IPs as a set (for in-memory cache).
 pub async fn blocked_ip_set(pool: &Pool) -> Result<std::collections::HashSet<String>, sqlx::Error> {
-    let ips: Vec<(String,)> = sqlx::query_as(&q("SELECT ip FROM honeypot_hits"))
+    let ips: Vec<(String,)> = sqlx::query_as(crate::sq("SELECT ip FROM honeypot_hits"))
         .fetch_all(pool)
         .await?;
     Ok(ips.into_iter().map(|(ip,)| ip).collect())
@@ -43,7 +43,7 @@ pub async fn blocked_ip_set(pool: &Pool) -> Result<std::collections::HashSet<Str
 /// List all blocked IPs (for admin UI / debugging).
 pub async fn list_blocked(pool: &Pool) -> Result<Vec<HoneypotEntry>, sqlx::Error> {
     sqlx::query_as::<_, HoneypotEntry>(
-        &q("SELECT ip, user_agent, hits, first_seen, last_seen
+        crate::sq("SELECT ip, user_agent, hits, first_seen, last_seen
          FROM honeypot_hits ORDER BY last_seen DESC"),
     )
     .fetch_all(pool)
@@ -53,7 +53,7 @@ pub async fn list_blocked(pool: &Pool) -> Result<Vec<HoneypotEntry>, sqlx::Error
 /// Paginated blocked IPs list.
 pub async fn list_blocked_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<HoneypotEntry>, sqlx::Error> {
     sqlx::query_as::<_, HoneypotEntry>(
-        &q("SELECT ip, user_agent, hits, first_seen, last_seen
+        crate::sq("SELECT ip, user_agent, hits, first_seen, last_seen
          FROM honeypot_hits ORDER BY last_seen DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
@@ -64,7 +64,7 @@ pub async fn list_blocked_paginated(pool: &Pool, limit: i64, offset: i64) -> Res
 
 /// Total number of honeypot entries (for pagination metadata).
 pub async fn count(pool: &Pool) -> Result<i64, sqlx::Error> {
-    let c = sqlx::query_scalar::<_, i64>(&q("SELECT COUNT(*) FROM honeypot_hits"))
+    let c = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM honeypot_hits"))
         .fetch_one(pool)
         .await?;
     Ok(c)
@@ -72,7 +72,7 @@ pub async fn count(pool: &Pool) -> Result<i64, sqlx::Error> {
 
 /// Remove an IP from the blocklist (admin action).
 pub async fn unblock(pool: &Pool, ip: &str) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query(&q("DELETE FROM honeypot_hits WHERE ip = $1"))
+    let res = sqlx::query(crate::sq("DELETE FROM honeypot_hits WHERE ip = $1"))
         .bind(ip)
         .execute(pool)
         .await?;
@@ -83,7 +83,7 @@ pub async fn unblock(pool: &Pool, ip: &str) -> Result<bool, sqlx::Error> {
 /// Returns the number of rows deleted.
 pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64, sqlx::Error> {
     let cutoff = chrono::Utc::now().timestamp() - retention_days * 86_400;
-    let res = sqlx::query(&q("DELETE FROM honeypot_hits WHERE last_seen < $1"))
+    let res = sqlx::query(crate::sq("DELETE FROM honeypot_hits WHERE last_seen < $1"))
         .bind(cutoff)
         .execute(pool)
         .await?;
@@ -191,7 +191,7 @@ mod tests {
 
         // Backdate the first entry to 60 days ago
         let old_ts = chrono::Utc::now().timestamp() - 60 * 86_400;
-        sqlx::query(&q("UPDATE honeypot_hits SET last_seen = $1 WHERE ip = $2"))
+        sqlx::query(crate::sq("UPDATE honeypot_hits SET last_seen = $1 WHERE ip = $2"))
             .bind(old_ts)
             .bind("1.1.1.1")
             .execute(&pool)

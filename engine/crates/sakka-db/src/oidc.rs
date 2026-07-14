@@ -18,7 +18,7 @@ pub async fn find_by_subject(
     subject:  &str,
 ) -> Result<Option<i64>> {
     let row: Option<(i64,)> = sqlx::query_as(
-        &q("SELECT user_id FROM oidc_identities WHERE provider = $1 AND subject = $2"),
+        crate::sq("SELECT user_id FROM oidc_identities WHERE provider = $1 AND subject = $2"),
     )
     .bind(provider)
     .bind(subject)
@@ -36,7 +36,7 @@ pub async fn link(
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO oidc_identities (user_id, provider, subject, created_at) VALUES ($1, $2, $3, $4)"),
+        crate::sq("INSERT INTO oidc_identities (user_id, provider, subject, created_at) VALUES ($1, $2, $3, $4)"),
     )
     .bind(user_id)
     .bind(provider)
@@ -50,7 +50,7 @@ pub async fn link(
 /// List all OIDC identities linked to a user.
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<OidcIdentityRow>> {
     let rows = sqlx::query_as::<_, OidcIdentityRow>(
-        &q("SELECT * FROM oidc_identities WHERE user_id = $1 ORDER BY created_at ASC"),
+        crate::sq("SELECT * FROM oidc_identities WHERE user_id = $1 ORDER BY created_at ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -70,7 +70,7 @@ pub async fn providers_for_users(pool: &Pool, user_ids: &[i64]) -> Result<std::c
         placeholders.join(", "),
     );
     let sql = q(&raw);
-    let mut query = sqlx::query_as::<_, (i64, String)>(&sql);
+    let mut query = sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql));
     for &id in user_ids {
         query = query.bind(id);
     }
@@ -85,7 +85,7 @@ pub async fn providers_for_users(pool: &Pool, user_ids: &[i64]) -> Result<std::c
 /// Unlink a provider from a user (remove the identity row).
 pub async fn unlink(pool: &Pool, user_id: i64, provider: &str) -> Result<bool> {
     let result = sqlx::query(
-        &q("DELETE FROM oidc_identities WHERE user_id = $1 AND provider = $2"),
+        crate::sq("DELETE FROM oidc_identities WHERE user_id = $1 AND provider = $2"),
     )
     .bind(user_id)
     .bind(provider)

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiTokenRow {
@@ -28,7 +28,7 @@ pub async fn create(
     let now = chrono::Utc::now().timestamp();
 
     let id = sqlx::query_scalar::<_, i64>(
-        &q("INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
+        crate::sq("INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id"),
     )
@@ -52,7 +52,7 @@ pub async fn find_by_hash(
     let now = chrono::Utc::now().timestamp();
 
     let row = sqlx::query_as::<_, ApiTokenRow>(
-        &q("SELECT * FROM api_tokens
+        crate::sq("SELECT * FROM api_tokens
          WHERE token_hash = $1
            AND (expires_at IS NULL OR expires_at > $2)"),
     )
@@ -66,7 +66,7 @@ pub async fn find_by_hash(
 
 pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>> {
     let rows = sqlx::query_as::<_, ApiTokenRow>(
-        &q("SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC"),
+        crate::sq("SELECT * FROM api_tokens WHERE user_id = $1 ORDER BY created_at ASC"),
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -77,7 +77,7 @@ pub async fn list_for_user(pool: &Pool, user_id: i64) -> Result<Vec<ApiTokenRow>
 /// Update last_used_at to now. Called on each successful authenticated request.
 pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("UPDATE api_tokens SET last_used_at = $1 WHERE id = $2"))
+    sqlx::query(crate::sq("UPDATE api_tokens SET last_used_at = $1 WHERE id = $2"))
         .bind(now)
         .bind(id)
         .execute(pool)
@@ -91,7 +91,7 @@ pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
 /// every poll / progress post).
 pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option<i64>> {
     let ts = sqlx::query_scalar::<_, Option<i64>>(
-        &q("SELECT MAX(last_used_at) FROM api_tokens WHERE scope = $1"),
+        crate::sq("SELECT MAX(last_used_at) FROM api_tokens WHERE scope = $1"),
     )
     .bind(scope)
     .fetch_one(pool)
@@ -100,7 +100,7 @@ pub async fn latest_used_at_for_scope(pool: &Pool, scope: &str) -> Result<Option
 }
 
 pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
-    sqlx::query(&q("DELETE FROM api_tokens WHERE id = $1"))
+    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE id = $1"))
         .bind(id)
         .execute(pool)
         .await?;
@@ -109,7 +109,7 @@ pub async fn delete(pool: &Pool, id: i64) -> Result<()> {
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1"))
+    sqlx::query(crate::sq("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at <= $1"))
         .bind(now)
         .execute(pool)
         .await?;

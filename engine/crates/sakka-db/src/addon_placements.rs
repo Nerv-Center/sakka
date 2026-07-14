@@ -9,7 +9,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::{q, Pool};
+use super::Pool;
 
 /// One placed addon instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub async fn place(
 ) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     let params_json = serde_json::to_string(params)?;
-    sqlx::query(&q(
+    sqlx::query(crate::sq(
         "INSERT INTO addon_placements (scope, slot_id, addon_id, params, updated_at)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT(scope, slot_id, addon_id)
@@ -53,7 +53,7 @@ pub async fn place(
 
 /// Remove a placement. Returns true when a row was deleted.
 pub async fn remove(pool: &Pool, scope: &str, slot_id: &str, addon_id: &str) -> Result<bool> {
-    let result = sqlx::query(&q(
+    let result = sqlx::query(crate::sq(
         "DELETE FROM addon_placements WHERE scope = $1 AND slot_id = $2 AND addon_id = $3",
     ))
     .bind(scope)
@@ -71,7 +71,7 @@ pub async fn remove(pool: &Pool, scope: &str, slot_id: &str, addon_id: &str) -> 
 /// NB: ordering is currently alphabetical by `addon_id` within a slot; an
 /// explicit stacking order for multiple addons on one slot is a future refinement.
 pub async fn list_for_scope(pool: &Pool, scope: &str) -> Result<Vec<AddonPlacement>> {
-    let rows: Vec<(String, String, String, String)> = sqlx::query_as(&q(
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(crate::sq(
         "SELECT scope, slot_id, addon_id, params FROM addon_placements
          WHERE scope = $1 ORDER BY slot_id, addon_id",
     ))

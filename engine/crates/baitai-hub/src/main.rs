@@ -53,7 +53,7 @@ enum KeysCommand {
 
 /// Generate a random API key of the form `bk_<48 alphanumerics>`.
 fn generate_key() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let suffix: String = rand::rng()
         .sample_iter(rand::distr::Alphanumeric)
         .take(48)

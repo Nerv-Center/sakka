@@ -62,7 +62,7 @@ pub async fn enqueue(
     outputs_json: Option<&str>,
 ) -> Result<i64> {
     let now = chrono::Utc::now().timestamp();
-    let id = sqlx::query_scalar::<_, i64>(&q(
+    let id = sqlx::query_scalar::<_, i64>(super::sq(
         "INSERT INTO baitai_jobs
             (media_filename, space, backend, kind, quality, params_json, status, progress, attempts, created_at, created_by, download_url, outputs_json)
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', 0, 0, $7, $8, $9, $10)
@@ -87,7 +87,7 @@ pub async fn enqueue(
 /// per-submit-key queue quota. `created_by` is the submitting key's id. Backed
 /// by the `(created_by, status)` index.
 pub async fn count_pending_for_creator(pool: &Pool, created_by: i64) -> Result<i64> {
-    let n = sqlx::query_scalar::<_, i64>(&q(
+    let n = sqlx::query_scalar::<_, i64>(super::sq(
         "SELECT COUNT(*) FROM baitai_jobs WHERE created_by = $1 AND status IN ('pending', 'processing')",
     ))
     .bind(created_by)
@@ -141,7 +141,9 @@ pub async fn claim_next(
     );
     let sql = q(&sql); // rewrite $N → ? (bound to a variable so the &str outlives the query)
 
-    let mut query = sqlx::query_as::<_, JobRow>(&sql).bind(key_id).bind(now).bind(cutoff);
+    // Dynamically composed above (kind_clause/outer_cutoff are trusted, not user
+    // data — every value is bound below), so assert it SQL-safe for sqlx 0.9.
+    let mut query = sqlx::query_as::<_, JobRow>(sqlx::AssertSqlSafe(sql)).bind(key_id).bind(now).bind(cutoff);
     for k in kinds {
         query = query.bind(k);
     }
@@ -153,7 +155,7 @@ pub async fn claim_next(
 /// Update progress and renew the lease. No-op unless the job is `processing`.
 pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q(
+    sqlx::query(super::sq(
         "UPDATE baitai_jobs SET progress=$1, claimed_at=$2 WHERE id=$3 AND status='processing'",
     ))
     .bind(percent)
@@ -167,7 +169,7 @@ pub async fn set_progress(pool: &Pool, id: i64, percent: i64) -> Result<()> {
 /// Mark a job done. No-op unless it is `processing`.
 pub async fn mark_done(pool: &Pool, id: i64) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q(
+    sqlx::query(super::sq(
         "UPDATE baitai_jobs SET status='done', progress=100, completed_at=$1 WHERE id=$2 AND status='processing'",
     ))
     .bind(now)
@@ -225,7 +227,7 @@ pub async fn mark_failed_detailed(
     }
     let error_log_json = serde_json::to_string(&entries)?;
 
-    sqlx::query(&q(
+    sqlx::query(super::sq(
         "UPDATE baitai_jobs
             SET attempts = attempts + 1,
                 last_error = $1,
@@ -251,7 +253,7 @@ pub async fn mark_failed(pool: &Pool, id: i64, error: &str, max_attempts: i64) -
 
 /// Fetch one job by id.
 pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
-    let row = sqlx::query_as::<_, JobRow>(&q("SELECT * FROM baitai_jobs WHERE id=$1"))
+    let row = sqlx::query_as::<_, JobRow>(super::sq("SELECT * FROM baitai_jobs WHERE id=$1"))
         .bind(id)
         .fetch_optional(pool)
         .await?;
@@ -260,7 +262,7 @@ pub async fn get(pool: &Pool, id: i64) -> Result<Option<JobRow>> {
 
 /// Most recent jobs first (admin queue).
 pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
-    let rows = sqlx::query_as::<_, JobRow>(&q(
+    let rows = sqlx::query_as::<_, JobRow>(super::sq(
         "SELECT * FROM baitai_jobs ORDER BY created_at DESC, id DESC LIMIT $1",
     ))
     .bind(limit)
@@ -273,7 +275,7 @@ pub async fn list_recent(pool: &Pool, limit: i64) -> Result<Vec<JobRow>> {
 /// `canceled`. A processing job's later `mark_done`/`mark_failed` no-op via the
 /// status guards.
 pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(&q(
+    let res = sqlx::query(super::sq(
         "UPDATE baitai_jobs SET status='canceled', claimed_by=NULL, claimed_at=NULL
           WHERE id=$1 AND status IN ('pending','processing')",
     ))
@@ -286,7 +288,7 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
 /// Reset a terminally-`failed` job to `pending`. Returns `true` only if a failed
 /// job was reset (never resurrects pending/processing/done).
 pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
-    let res = sqlx::query(&q(
+    let res = sqlx::query(super::sq(
         "UPDATE baitai_jobs
             SET status='pending', attempts=0, progress=0,
                 claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL
@@ -390,7 +392,7 @@ mod tests {
         let id = enqueue_simple(&pool).await;
         // Claim, then force the lease stale.
         claim_next(&pool, kid, LEASE, &[]).await.unwrap().unwrap();
-        sqlx::query(&q("UPDATE baitai_jobs SET claimed_at = 1 WHERE id = $1"))
+        sqlx::query(crate::db::sq("UPDATE baitai_jobs SET claimed_at = 1 WHERE id = $1"))
             .bind(id).execute(&pool).await.unwrap();
         // A fresh claim reclaims it (lease expired).
         let reclaimed = claim_next(&pool, kid, LEASE, &[]).await.unwrap().expect("reclaim");

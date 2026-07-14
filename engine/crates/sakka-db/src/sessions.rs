@@ -1,6 +1,6 @@
 use anyhow::Result;
 use sakka_auth::sha256_hex;
-use super::{Pool, q};
+use super::Pool;
 
 /// Create a session for `user_id` that expires in `ttl_secs` seconds.
 /// Only the sha256 hash of `token` is stored — never the raw token.
@@ -15,7 +15,7 @@ pub async fn create(
     let expires_at = now + ttl_secs;
 
     sqlx::query(
-        &q("INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)"),
+        crate::sq("INSERT INTO sessions (token, created_at, expires_at, user_id) VALUES ($1, $2, $3, $4)"),
     )
     .bind(&hash)
     .bind(now)
@@ -34,7 +34,7 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
     let now = chrono::Utc::now().timestamp();
 
     let row: Option<(i64,)> = sqlx::query_as(
-        &q("SELECT user_id FROM sessions
+        crate::sq("SELECT user_id FROM sessions
          WHERE token = $1 AND expires_at > $2 AND user_id IS NOT NULL"),
     )
     .bind(&hash)
@@ -48,7 +48,7 @@ pub async fn find_for_user(pool: &Pool, token: &str) -> Result<Option<i64>> {
 /// Delete a specific session by raw token (for logout).
 pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
     let hash = sha256_hex(token);
-    sqlx::query(&q("DELETE FROM sessions WHERE token = $1"))
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE token = $1"))
         .bind(&hash)
         .execute(pool)
         .await?;
@@ -57,7 +57,7 @@ pub async fn delete(pool: &Pool, token: &str) -> Result<()> {
 
 /// Delete ALL sessions for a specific user (password change, account lockout).
 pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
-    sqlx::query(&q("DELETE FROM sessions WHERE user_id = $1"))
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE user_id = $1"))
         .bind(user_id)
         .execute(pool)
         .await?;
@@ -66,7 +66,7 @@ pub async fn delete_for_user(pool: &Pool, user_id: i64) -> Result<()> {
 
 pub async fn delete_expired(pool: &Pool) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
-    sqlx::query(&q("DELETE FROM sessions WHERE expires_at <= $1"))
+    sqlx::query(crate::sq("DELETE FROM sessions WHERE expires_at <= $1"))
         .bind(now)
         .execute(pool)
         .await?;

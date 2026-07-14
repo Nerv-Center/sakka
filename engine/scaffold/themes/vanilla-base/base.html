@@ -60,17 +60,17 @@
         </a>
         <ul>
         {% if nav_blogs | length == 1 %}
-            <li><a href="{{ site.base_url }}{{ nav_blogs.0.base_path }}/">{{ nav_blogs.0.name }} <span class="nav-type">blog</span></a></li>
+            <li><a href="{{ site.base_url }}{{ nav_blogs[0].base_path }}/">{{ nav_blogs[0].name }} <span class="nav-type">blog</span></a></li>
         {% elif nav_blogs | length > 1 %}
             <li><a href="{{ site.base_url }}/blogs/">Blogs</a></li>
         {% endif %}
         {% if nav_wikis | length == 1 %}
-            <li><a href="{{ site.base_url }}{{ nav_wikis.0.base_path }}/">{{ nav_wikis.0.name }} <span class="nav-type">wiki</span></a></li>
+            <li><a href="{{ site.base_url }}{{ nav_wikis[0].base_path }}/">{{ nav_wikis[0].name }} <span class="nav-type">wiki</span></a></li>
         {% elif nav_wikis | length > 1 %}
             <li><a href="{{ site.base_url }}/wikis/">Wikis</a></li>
         {% endif %}
         {% if nav_notes | length == 1 %}
-            <li><a href="{{ site.base_url }}{{ nav_notes.0.base_path }}/">{{ nav_notes.0.name }} <span class="nav-type">notes</span></a></li>
+            <li><a href="{{ site.base_url }}{{ nav_notes[0].base_path }}/">{{ nav_notes[0].name }} <span class="nav-type">notes</span></a></li>
         {% elif nav_notes | length > 1 %}
             <li><a href="{{ site.base_url }}/notes/">Notes</a></li>
         {% endif %}

@@ -15,11 +15,11 @@ path = "src/lib.rs"
 sakka-content = { path = "../sakka-content" }
 
 git2   = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
-chrono = "0.4"
-anyhow = "1"
-serde  = { version = "1", features = ["derive"] }
-tokio  = { version = "1", features = ["rt", "sync", "time"] }
+chrono = { workspace = true }
+anyhow = { workspace = true }
+serde  = { workspace = true }
+tokio  = { workspace = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
-tokio    = { version = "1", features = ["rt", "macros", "sync", "time"] }
-tempfile = "3"
+tokio    = { workspace = true, features = ["rt", "macros", "sync", "time"] }
+tempfile = { workspace = true }

@@ -7,7 +7,7 @@
 //! `last_seen`, and an incrementing `edit_count`.
 
 use anyhow::Result;
-use super::{Pool, q};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ContributorRow {
@@ -42,7 +42,7 @@ pub async fn record_edit(
     // placeholder number across positions does not re-use the same bind slot.
     // Binding twice keeps the query portable across SQLite and PostgreSQL.
     sqlx::query(
-        &q("INSERT INTO post_contributors
+        crate::sq("INSERT INTO post_contributors
             (space, category, slug, identity, user_id, display_name,
              first_seen, last_seen, edit_count)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)
@@ -86,7 +86,7 @@ pub async fn record_edit_from_git(
     count:        i64,
 ) -> Result<()> {
     sqlx::query(
-        &q("INSERT INTO post_contributors
+        crate::sq("INSERT INTO post_contributors
             (space, category, slug, identity, user_id, display_name,
              first_seen, last_seen, edit_count)
          VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8)
@@ -123,7 +123,7 @@ pub async fn list_for_post(
     slug:     &str,
 ) -> Result<Vec<ContributorRow>> {
     let rows = sqlx::query_as::<_, ContributorRow>(
-        &q("SELECT space, category, slug, identity, user_id, display_name,
+        crate::sq("SELECT space, category, slug, identity, user_id, display_name,
                    first_seen, last_seen, edit_count
             FROM post_contributors
             WHERE space = $1 AND category = $2 AND slug = $3
@@ -143,7 +143,7 @@ pub async fn list_for_identity(
     identity: &str,
 ) -> Result<Vec<ContributorRow>> {
     let rows = sqlx::query_as::<_, ContributorRow>(
-        &q("SELECT space, category, slug, identity, user_id, display_name,
+        crate::sq("SELECT space, category, slug, identity, user_id, display_name,
                    first_seen, last_seen, edit_count
             FROM post_contributors
             WHERE identity = $1

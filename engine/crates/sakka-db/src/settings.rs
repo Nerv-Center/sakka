@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use super::{Pool, q};
+use super::Pool;
 pub use sakka_content::config::SiteOverrides;
 
 pub const REGISTRATION_OPEN: &str = "registration_open";
@@ -194,7 +194,7 @@ pub async fn seed_site_settings(
     ];
     for (key, val) in str_entries {
         sqlx::query(
-            &q("UPDATE settings SET value = $1, updated_at = $2 WHERE key = $3 AND updated_at = 0"),
+            crate::sq("UPDATE settings SET value = $1, updated_at = $2 WHERE key = $3 AND updated_at = 0"),
         )
         .bind(*val)
         .bind(now)
@@ -207,7 +207,7 @@ pub async fn seed_site_settings(
 
 pub async fn get(pool: &Pool, key: &str) -> Result<Option<String>> {
     let row: Option<(String,)> =
-        sqlx::query_as(&q("SELECT value FROM settings WHERE key = $1"))
+        sqlx::query_as(crate::sq("SELECT value FROM settings WHERE key = $1"))
             .bind(key)
             .fetch_optional(pool)
             .await?;
@@ -217,7 +217,7 @@ pub async fn get(pool: &Pool, key: &str) -> Result<Option<String>> {
 pub async fn set(pool: &Pool, key: &str, value: &str) -> Result<()> {
     let now = chrono::Utc::now().timestamp();
     sqlx::query(
-        &q("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+        crate::sq("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"),
     )
     .bind(key)
@@ -229,7 +229,7 @@ pub async fn set(pool: &Pool, key: &str, value: &str) -> Result<()> {
 }
 
 pub async fn delete(pool: &Pool, key: &str) -> Result<()> {
-    sqlx::query(&q("DELETE FROM settings WHERE key = $1"))
+    sqlx::query(crate::sq("DELETE FROM settings WHERE key = $1"))
         .bind(key)
         .execute(pool)
         .await?;
@@ -243,7 +243,7 @@ pub async fn set_batch(pool: &Pool, entries: &[(&str, &str)]) -> Result<usize> {
     let mut count = 0usize;
     for (key, value) in entries {
         sqlx::query(
-            &q("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
+            crate::sq("INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"),
         )
         .bind(*key)
@@ -259,7 +259,7 @@ pub async fn set_batch(pool: &Pool, entries: &[(&str, &str)]) -> Result<usize> {
 
 pub async fn get_all(pool: &Pool) -> Result<HashMap<String, String>> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as(&q("SELECT key, value FROM settings ORDER BY key ASC"))
+        sqlx::query_as(crate::sq("SELECT key, value FROM settings ORDER BY key ASC"))
             .fetch_all(pool)
             .await?;
     Ok(rows.into_iter().collect())
@@ -414,7 +414,7 @@ pub async fn crawler_policy(pool: &Pool) -> String {
 /// Returns a map of key→value for the crawler namespace.
 pub async fn crawler_custom_flags(pool: &Pool) -> HashMap<String, String> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        &q("SELECT key, value FROM settings WHERE key LIKE 'crawler.%'")
+        crate::sq("SELECT key, value FROM settings WHERE key LIKE 'crawler.%'")
     )
         .fetch_all(pool)
         .await
@@ -430,7 +430,7 @@ pub async fn canary_secret(pool: &Pool) -> String {
             return secret;
         }
     // Auto-generate a random secret
-    use rand::Rng;
+    use rand::RngExt;
     let secret: String = rand::rng()
         .sample_iter(&rand::distr::Alphanumeric)
         .take(48)
