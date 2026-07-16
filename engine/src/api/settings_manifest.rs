@@ -11,8 +11,9 @@
 //! unrepresentable by construction rather than a matter of remembering to
 //! update every call site.
 //!
-//! Only instance-scope entries are declared so far; space- and user-scope
-//! entries are added alongside these in a later task.
+//! Covers all three scopes: instance (site-wide defaults), space (per-space
+//! overrides, three of which inherit an instance default when unset), and
+//! user (per-user editor/appearance preferences).
 
 /// Which axis of the product a setting belongs to. Determines which store
 /// backs the value and who may read/write it.
@@ -145,8 +146,8 @@ fn json_array(v: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The full settings manifest. Instance-scope entries only for now — a
-/// later task adds space- and user-scope entries alongside these.
+/// The full settings manifest: every instance, space, and user setting the
+/// scoped settings API knows about.
 pub static MANIFEST: &[SettingDef] = &[
     // --- general ---
     SettingDef { key: "site.title", section: "general", legacy_field: Some("title"), ..BASE },
@@ -359,6 +360,173 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "media.convert.video.max_height", section: "media", ty: SettingType::UInt { max: u32::MAX as u64 },
         legacy_field: Some("media_convert_video_max_height"), ..BASE
     },
+
+    // === space scope ===
+    // All space settings live on typed `spaces` table columns and are
+    // narrowed through `SpaceSettingsUpdate` (space-admin territory — no
+    // infra fields). `legacy_field` mirrors that struct's field name.
+    SettingDef {
+        key: "name", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        flags: &[SettingFlag::Required], legacy_field: Some("name"), ..BASE
+    },
+    SettingDef {
+        key: "description", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("description"), ..BASE
+    },
+    SettingDef {
+        key: "visibility", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        ty: SettingType::Enum { allowed: &["public", "unlisted", "private"] },
+        legacy_field: Some("visibility"), ..BASE
+    },
+    SettingDef {
+        key: "theme", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("theme"), inherits_instance: Some("site.default_theme"), ..BASE
+    },
+    SettingDef {
+        key: "default_visibility", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        ty: SettingType::Enum { allowed: &["public", "unlisted"] },
+        legacy_field: Some("default_visibility"), inherits_instance: Some("site.default_visibility"), ..BASE
+    },
+    SettingDef {
+        key: "default_license", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("default_license"), inherits_instance: Some("site.default_license"), ..BASE
+    },
+    SettingDef {
+        key: "layout", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("layout"), ..BASE
+    },
+    SettingDef {
+        key: "sections", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        ty: SettingType::Json, validate: Some(json_array), legacy_field: Some("sections"), ..BASE
+    },
+    SettingDef {
+        key: "cover", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("cover"), ..BASE
+    },
+    SettingDef {
+        key: "cover_remix_id", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        ty: SettingType::Int, legacy_field: Some("cover_remix_id"), ..BASE
+    },
+    SettingDef {
+        key: "cover_video", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("cover_video"), ..BASE
+    },
+    SettingDef {
+        key: "card_label", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("card_label"), ..BASE
+    },
+    SettingDef {
+        key: "accent_color", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("accent_color"), ..BASE
+    },
+    SettingDef {
+        key: "card_source", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("card_source"), ..BASE
+    },
+    SettingDef {
+        key: "card_animation", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
+        legacy_field: Some("card_animation"), ..BASE
+    },
+
+    // === user scope ===
+    // Per-user preferences, stored as a free-form key/value map (`UserPref`)
+    // keyed by the exact kebab-case wire strings the editor's settings
+    // dialog and appearance panel already read/write — see
+    // `EditorSettingsDialog.vue`'s `PREF_KEYS` map and `storage-keys.ts`'s
+    // `ADMIN_*`/`EDITOR_THEME_OVERRIDE` entries. Server-side type-tightening
+    // of the enum-ish string prefs (e.g. `sidebar-side`, `admin-theme-mode`)
+    // is deferred to the sub-project that rebuilds those controls; this
+    // manifest's job for now is making key *existence* checkable.
+
+    // --- editor-layout ---
+    SettingDef {
+        key: "sidebar-side", scope: SettingScope::User, section: "editor-layout", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "sidebar-mode", scope: SettingScope::User, section: "editor-layout", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "split-locked", scope: SettingScope::User, section: "editor-layout",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "split-ratio", scope: SettingScope::User, section: "editor-layout",
+        ty: SettingType::Float { min: 0.0, max: 1.0 }, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "preview-layout", scope: SettingScope::User, section: "editor-layout", store: Store::UserPref, ..BASE
+    },
+
+    // --- editor ---
+    SettingDef {
+        key: "word-wrap", scope: SettingScope::User, section: "editor",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "font-size", scope: SettingScope::User, section: "editor",
+        ty: SettingType::UInt { max: 255 }, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "line-numbers", scope: SettingScope::User, section: "editor",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "tab-size", scope: SettingScope::User, section: "editor",
+        ty: SettingType::UInt { max: 255 }, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "show-whitespace", scope: SettingScope::User, section: "editor",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "vim-mode", scope: SettingScope::User, section: "editor",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "spell-check", scope: SettingScope::User, section: "editor",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "autosave-interval", scope: SettingScope::User, section: "editor",
+        ty: SettingType::UInt { max: u64::MAX }, store: Store::UserPref, ..BASE
+    },
+
+    // --- accessibility ---
+    SettingDef {
+        key: "tab-moves-focus", scope: SettingScope::User, section: "accessibility",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-reduce-motion", scope: SettingScope::User, section: "accessibility",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-contrast", scope: SettingScope::User, section: "accessibility", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-focus-ring", scope: SettingScope::User, section: "accessibility", store: Store::UserPref, ..BASE
+    },
+
+    // --- appearance ---
+    SettingDef {
+        key: "admin-theme-seed", scope: SettingScope::User, section: "appearance", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-theme-mode", scope: SettingScope::User, section: "appearance", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-rail-style", scope: SettingScope::User, section: "appearance", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-font-display", scope: SettingScope::User, section: "appearance", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "admin-bg-preset", scope: SettingScope::User, section: "appearance", store: Store::UserPref, ..BASE
+    },
+    SettingDef {
+        key: "editor-theme-override", scope: SettingScope::User, section: "appearance",
+        store: Store::UserPref, ..BASE
+    },
 ];
 
 #[cfg(test)]
@@ -392,6 +560,20 @@ mod tests {
                 SettingScope::User => d.store == Store::UserPref,
             };
             assert!(ok, "{} store/scope mismatch", d.key);
+        }
+    }
+    #[test]
+    fn dual_scope_keys_link_to_real_instance_keys() {
+        let pairs: Vec<_> = MANIFEST.iter().filter_map(|d| d.inherits_instance.map(|i| (d.key, i))).collect();
+        assert_eq!(pairs.len(), 3);
+        for (k, inst) in pairs {
+            assert!(find(SettingScope::Instance, inst).is_some(), "{k} inherits missing instance key {inst}");
+        }
+    }
+    #[test]
+    fn user_prefs_cover_the_known_frontend_keys() {
+        for k in ["sidebar-side","split-ratio","vim-mode","autosave-interval","admin-theme-mode","editor-theme-override"] {
+            assert!(find(SettingScope::User, k).is_some(), "missing user pref {k}");
         }
     }
 }
