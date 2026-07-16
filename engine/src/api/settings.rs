@@ -740,22 +740,27 @@ base_url = "http://localhost"
     }
 }
 
-// ── update_settings: video transcoding fields round-trip ─────────────
+// ── Shared test fixtures ──────────────────────────────────────────────
 //
-// Verify that PUTting the five media.convert.video.* fields persists them
-// and that GET /settings reflects them back via runtime_settings.
+// `admin_auth`/`admin_state` back both this file's own tests and
+// `settings_scoped.rs`'s read-engine tests (`crate::api::settings::
+// tests_support::admin_state`) — kept `pub(crate)` here since this module
+// already owns the `AppState` + minimal `sakka.toml` fixture pattern every
+// settings test needs; a second copy in `settings_scoped.rs` would be the
+// exact hand-maintained duplication the manifest itself exists to avoid.
 
 #[cfg(test)]
-mod video_transcoding_settings_tests {
-    use super::*;
-    use axum::http::HeaderMap;
-    use crate::api::auth::AuthUser;
+pub(crate) mod tests_support {
+    use std::sync::Arc;
 
-    fn admin_auth() -> AuthUser {
+    use crate::api::auth::AuthUser;
+    use crate::serve::AppState;
+
+    pub(crate) fn admin_auth() -> AuthUser {
         AuthUser { id: 1, username: "admin".to_string(), role: "admin".to_string() }
     }
 
-    async fn admin_state(tmp: &std::path::Path) -> Arc<AppState> {
+    pub(crate) async fn admin_state(tmp: &std::path::Path) -> Arc<AppState> {
         let state = crate::api::posts::tests::make_state(tmp).await;
         std::fs::write(
             state.project_dir.join("sakka.toml"),
@@ -766,6 +771,18 @@ base_url = "http://localhost"
         ).unwrap();
         state
     }
+}
+
+// ── update_settings: video transcoding fields round-trip ─────────────
+//
+// Verify that PUTting the five media.convert.video.* fields persists them
+// and that GET /settings reflects them back via runtime_settings.
+
+#[cfg(test)]
+mod video_transcoding_settings_tests {
+    use super::*;
+    use super::tests_support::{admin_auth, admin_state};
+    use axum::http::HeaderMap;
 
     #[tokio::test]
     async fn video_fields_persist_and_round_trip() {

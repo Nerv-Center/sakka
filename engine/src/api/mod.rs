@@ -142,6 +142,7 @@ pub mod packages;
 pub mod posts;
 pub mod settings;
 pub mod settings_manifest;
+pub mod settings_scoped;
 pub mod stats;
 pub mod spaces;
 pub mod tags;

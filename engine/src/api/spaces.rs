@@ -72,7 +72,14 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
     }
 }
 
-async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
+/// Resolve a space's theme OVERRIDE (not the effective theme — no "default"
+/// fallback): `None` means the space has no `theme_assignments` row and
+/// inherits the instance default. `spaces.theme` is not the source of truth
+/// (see `sakka_db::theme_assignments::migrate_space_themes`); this is the
+/// one place both the space settings write path and the scoped-settings read
+/// engine (`settings_scoped::read_space`) resolve a space's theme, so the
+/// `space.{slug}` scope string only ever gets built in one place.
+pub(crate) async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
     sakka_db::theme_assignments::get(pool, &format!("space.{slug}"))
         .await.ok().flatten()
 }
