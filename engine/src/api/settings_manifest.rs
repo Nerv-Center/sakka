@@ -1,0 +1,397 @@
+//! Declarative settings manifest: the single source of truth for every
+//! instance/space/user-scoped setting — its key, storage backend, value
+//! type, and access flags.
+//!
+//! This is a pure data module (no axum/db dependencies) so it can be unit
+//! tested in isolation and consumed by both the validation/API layer and
+//! the codegen pipeline that emits the frontend's typed client. A setting
+//! that isn't declared here doesn't exist to the scoped settings API —
+//! the class of bug where a control silently drops its value on save
+//! (hand-maintained parallel lists falling out of sync) becomes
+//! unrepresentable by construction rather than a matter of remembering to
+//! update every call site.
+//!
+//! Only instance-scope entries are declared so far; space- and user-scope
+//! entries are added alongside these in a later task.
+
+/// Which axis of the product a setting belongs to. Determines which store
+/// backs the value and who may read/write it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingScope {
+    /// An instance-wide default.
+    Instance,
+    /// A per-space override.
+    Space,
+    /// A per-user preference.
+    User,
+}
+
+/// The physical storage backend a setting's value lives in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Store {
+    /// The instance key/value settings table.
+    Kv,
+    /// `sakka.toml` — process config read at startup; changes need a
+    /// restart to take effect (see `SettingFlag::RestartRequired`).
+    Toml,
+    /// A typed column on the `spaces` table.
+    SpaceColumn,
+    /// A typed column on the per-user preferences table.
+    UserPref,
+}
+
+/// The shape a setting's value takes, and the constraints its type implies.
+#[derive(Debug, Clone, Copy)]
+pub enum SettingType {
+    Bool,
+    /// Unsigned integer; inclusive upper bound (lower bound is always 0).
+    UInt { max: u64 },
+    Int,
+    /// Floating point; inclusive bounds on both ends.
+    Float { min: f64, max: f64 },
+    Str,
+    /// One of a fixed set of string values.
+    Enum { allowed: &'static [&'static str] },
+    /// A JSON-shaped value; further constraints (if any) live in
+    /// `SettingDef::validate`.
+    Json,
+}
+
+/// Access/behavior flags orthogonal to a setting's type and storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingFlag {
+    /// Write-only: never returned by a GET, always excluded from exports.
+    Secret,
+    /// Changing this value has no effect until the process restarts.
+    RestartRequired,
+    /// Only visible/settable to an authenticated admin — anonymous callers
+    /// never see even a default value (fingerprinting risk).
+    AdminPrivate,
+    /// Not exposed through any settings API — server-managed only.
+    Internal,
+    /// Must always hold a value; clearing it is rejected.
+    Required,
+}
+
+/// One declared setting: its key, scope, storage, type, and access rules.
+///
+/// `SettingDef` values only ever exist as `const`/`static` data (see
+/// `MANIFEST`) — there's no runtime construction path, so every field is
+/// `'static`.
+#[derive(Debug, Clone, Copy)]
+pub struct SettingDef {
+    /// Canonical dotted key, e.g. `"site.title"`. Stable API surface —
+    /// renaming a key here is a breaking change for its store scope.
+    pub key: &'static str,
+    pub scope: SettingScope,
+    /// UI grouping only; has no bearing on storage or validation.
+    pub section: &'static str,
+    pub ty: SettingType,
+    pub flags: &'static [SettingFlag],
+    pub store: Store,
+    /// The pre-manifest field name this key replaces, if any — lets a
+    /// one-time migration gate assert every legacy key survived the move.
+    pub legacy_field: Option<&'static str>,
+    /// For space-scope keys only: the instance key this setting inherits
+    /// from when no space-level override is set.
+    pub inherits_instance: Option<&'static str>,
+    /// Extra validation beyond what `ty` alone expresses (e.g. "is this
+    /// string valid JSON matching a particular shape").
+    pub validate: Option<fn(&serde_json::Value) -> Result<(), String>>,
+}
+
+impl SettingDef {
+    /// Whether this setting carries a given access/behavior flag.
+    pub fn has(&self, f: SettingFlag) -> bool {
+        self.flags.contains(&f)
+    }
+}
+
+/// Look up a manifest entry by scope and key.
+///
+/// `O(n)` linear scan — the manifest is small (tens of entries, growing to
+/// low hundreds) and lookups aren't a hot path, so a `HashMap` index would
+/// be premature.
+pub fn find(scope: SettingScope, key: &str) -> Option<&'static SettingDef> {
+    MANIFEST.iter().find(|d| d.scope == scope && d.key == key)
+}
+
+/// Default field values for a one-line manifest entry — combined with
+/// struct-update syntax (`..BASE`) so each row below only spells out what
+/// differs from an instance-scope, `Str`-typed, unflagged, KV-stored
+/// setting.
+const BASE: SettingDef = SettingDef {
+    key: "",
+    scope: SettingScope::Instance,
+    section: "general",
+    ty: SettingType::Str,
+    flags: &[],
+    store: Store::Kv,
+    legacy_field: None,
+    inherits_instance: None,
+    validate: None,
+};
+
+/// Validates `site.custom_snippets` / `site.nav_links`: the stored string
+/// must itself be a JSON-encoded array — matches the current
+/// `update_settings` handling, which `serde_json::from_str`s the payload
+/// into a `Vec<serde_json::Value>` before persisting it.
+fn json_array(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a JSON-encoded string")?;
+    let parsed: serde_json::Value = serde_json::from_str(s).map_err(|e| format!("invalid JSON: {e}"))?;
+    if !parsed.is_array() {
+        return Err("expected a JSON array".into());
+    }
+    Ok(())
+}
+
+/// The full settings manifest. Instance-scope entries only for now — a
+/// later task adds space- and user-scope entries alongside these.
+pub static MANIFEST: &[SettingDef] = &[
+    // --- general ---
+    SettingDef { key: "site.title", section: "general", legacy_field: Some("title"), ..BASE },
+    SettingDef { key: "site.description", section: "general", legacy_field: Some("description"), ..BASE },
+    SettingDef { key: "site.locale", section: "general", legacy_field: Some("locale"), ..BASE },
+    SettingDef { key: "site.date_format", section: "general", legacy_field: Some("date_format"), ..BASE },
+
+    // --- infra ---
+    SettingDef {
+        key: "base_url", section: "infra",
+        flags: &[SettingFlag::RestartRequired], store: Store::Toml,
+        legacy_field: Some("base_url"), ..BASE
+    },
+    SettingDef {
+        key: "editor.tinymist_lsp", section: "infra", ty: SettingType::Bool,
+        flags: &[SettingFlag::RestartRequired], store: Store::Toml,
+        legacy_field: Some("editor_tinymist_lsp"), ..BASE
+    },
+
+    // --- registration ---
+    SettingDef {
+        key: "registration_open", section: "registration", ty: SettingType::Bool,
+        flags: &[SettingFlag::AdminPrivate], legacy_field: Some("registration_open"), ..BASE
+    },
+    SettingDef {
+        key: "default_role", section: "registration",
+        ty: SettingType::Enum { allowed: &["admin", "editor", "author"] },
+        flags: &[SettingFlag::AdminPrivate], legacy_field: Some("default_role"), ..BASE
+    },
+    SettingDef {
+        key: "invite_ttl_hours", section: "registration",
+        ty: SettingType::UInt { max: u64::MAX },
+        flags: &[SettingFlag::AdminPrivate], legacy_field: Some("invite_ttl_hours"), ..BASE
+    },
+
+    // --- content ---
+    SettingDef { key: "site.default_theme", section: "content", legacy_field: Some("default_theme"), ..BASE },
+    SettingDef {
+        key: "site.posts_per_page", section: "content", ty: SettingType::UInt { max: u64::MAX },
+        legacy_field: Some("posts_per_page"), ..BASE
+    },
+    SettingDef { key: "site.default_license", section: "content", legacy_field: Some("default_license"), ..BASE },
+    SettingDef {
+        key: "site.default_visibility", section: "content",
+        ty: SettingType::Enum { allowed: &["public", "unlisted"] },
+        legacy_field: Some("default_visibility"), ..BASE
+    },
+    SettingDef {
+        key: "site.show_license_footer", section: "content", ty: SettingType::Bool,
+        legacy_field: Some("show_license_footer"), ..BASE
+    },
+    SettingDef {
+        key: "site.show_license_badge", section: "content", ty: SettingType::Bool,
+        legacy_field: Some("show_license_badge"), ..BASE
+    },
+    SettingDef { key: "site.homepage_theme", section: "content", legacy_field: Some("homepage_theme"), ..BASE },
+
+    // --- branding ---
+    SettingDef {
+        key: "site.admin_bar_style", section: "branding",
+        ty: SettingType::Enum { allowed: &["floating", "strip"] },
+        legacy_field: Some("admin_bar_style"), ..BASE
+    },
+    SettingDef {
+        key: "site.custom_snippets", section: "branding", ty: SettingType::Json,
+        validate: Some(json_array), legacy_field: Some("custom_snippets"), ..BASE
+    },
+    SettingDef {
+        key: "site.nav_links", section: "branding", ty: SettingType::Json,
+        validate: Some(json_array), legacy_field: Some("nav_links"), ..BASE
+    },
+    SettingDef { key: "site.footer_text", section: "branding", legacy_field: Some("footer_text"), ..BASE },
+    SettingDef { key: "header.logo_url", section: "branding", legacy_field: Some("logo_url"), ..BASE },
+    SettingDef {
+        key: "header.logo_position", section: "branding",
+        ty: SettingType::Enum { allowed: &["left", "right", ""] },
+        legacy_field: Some("logo_position"), ..BASE
+    },
+    SettingDef {
+        key: "header.logo_size", section: "branding",
+        ty: SettingType::Enum { allowed: &["small", "medium", "large", ""] },
+        legacy_field: Some("logo_size"), ..BASE
+    },
+    SettingDef {
+        key: "header.show_title", section: "branding", ty: SettingType::Bool,
+        legacy_field: Some("show_title"), ..BASE
+    },
+
+    // --- crawler ---
+    SettingDef {
+        key: "crawler.policy", section: "crawler",
+        ty: SettingType::Enum { allowed: &["open", "standard", "restrictive", "lockdown", "custom"] },
+        legacy_field: Some("crawler_policy"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.seo_index", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_seo_index"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.ai_robots", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_ai_robots"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.ai_403", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_ai_403"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.ai_xrobots", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_ai_xrobots"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.honeypot", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_honeypot"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.tarpit", section: "crawler", ty: SettingType::Bool,
+        legacy_field: Some("crawler_tarpit"), ..BASE
+    },
+    SettingDef {
+        key: "crawler.canary_secret", section: "crawler",
+        flags: &[SettingFlag::Secret, SettingFlag::Internal], ..BASE
+    },
+
+    // --- integrations (IP reputation, GeoIP) ---
+    SettingDef {
+        key: "security.ip_reputation_enabled", section: "integrations", ty: SettingType::Bool,
+        legacy_field: Some("ip_reputation_enabled"), ..BASE
+    },
+    SettingDef {
+        key: "security.ip_reputation_threshold", section: "integrations", ty: SettingType::UInt { max: 255 },
+        legacy_field: Some("ip_reputation_threshold"), ..BASE
+    },
+    SettingDef {
+        key: "security.abuseipdb_key", section: "integrations",
+        flags: &[SettingFlag::Secret], legacy_field: Some("abuseipdb_key"), ..BASE
+    },
+    SettingDef { key: "security.crowdsec_url", section: "integrations", legacy_field: Some("crowdsec_url"), ..BASE },
+    SettingDef {
+        key: "security.crowdsec_key", section: "integrations",
+        flags: &[SettingFlag::Secret], legacy_field: Some("crowdsec_key"), ..BASE
+    },
+    SettingDef {
+        key: "security.block_tor", section: "integrations", ty: SettingType::Bool,
+        legacy_field: Some("block_tor"), ..BASE
+    },
+    SettingDef {
+        key: "security.block_vpn", section: "integrations", ty: SettingType::Bool,
+        legacy_field: Some("block_vpn"), ..BASE
+    },
+    SettingDef {
+        key: "security.getipintel_email", section: "integrations",
+        flags: &[SettingFlag::Secret], legacy_field: Some("getipintel_email"), ..BASE
+    },
+    SettingDef { key: "geoip.mmdb_path", section: "integrations", legacy_field: Some("geoip_path"), ..BASE },
+    SettingDef {
+        key: "geoip.blocked_countries", section: "integrations",
+        legacy_field: Some("geoip_blocked_countries"), ..BASE
+    },
+    SettingDef {
+        key: "geoip.allowed_countries", section: "integrations",
+        legacy_field: Some("geoip_allowed_countries"), ..BASE
+    },
+
+    // --- security ---
+    // `validate` for the MAC config JSON shape is ported from the legacy
+    // handler in a later task, not this one.
+    SettingDef {
+        key: "security.mac_config", section: "security", ty: SettingType::Json,
+        flags: &[SettingFlag::Secret], legacy_field: Some("mac_config"), ..BASE
+    },
+
+    // --- media ---
+    SettingDef {
+        key: "media.convert.webp", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_webp"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.avif", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_avif"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.jxl", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_jxl"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.quality", section: "media", ty: SettingType::UInt { max: 255 },
+        legacy_field: Some("media_convert_quality"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video_thumbnails", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_video_thumbnails"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video.normalize", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_video_normalize"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video.optimize", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_video_optimize"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video.crf", section: "media", ty: SettingType::UInt { max: 255 },
+        legacy_field: Some("media_convert_video_crf"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video.av1", section: "media", ty: SettingType::Bool,
+        legacy_field: Some("media_convert_video_av1"), ..BASE
+    },
+    SettingDef {
+        key: "media.convert.video.max_height", section: "media", ty: SettingType::UInt { max: u32::MAX as u64 },
+        legacy_field: Some("media_convert_video_max_height"), ..BASE
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_unique_per_scope() {
+        let mut seen = std::collections::HashSet::new();
+        for d in MANIFEST {
+            assert!(seen.insert((d.scope, d.key)), "duplicate manifest key: {:?} {}", d.scope, d.key);
+        }
+    }
+    #[test]
+    fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {
+        for d in MANIFEST {
+            if d.has(SettingFlag::Secret) || d.has(SettingFlag::RestartRequired) {
+                assert_eq!(d.scope, SettingScope::Instance, "{}", d.key);
+            }
+            if d.store == Store::Toml {
+                assert!(d.has(SettingFlag::RestartRequired), "TOML key {} must be restart-flagged", d.key);
+            }
+        }
+    }
+    #[test]
+    fn stores_match_scopes() {
+        for d in MANIFEST {
+            let ok = match d.scope {
+                SettingScope::Instance => matches!(d.store, Store::Kv | Store::Toml),
+                SettingScope::Space => d.store == Store::SpaceColumn,
+                SettingScope::User => d.store == Store::UserPref,
+            };
+            assert!(ok, "{} store/scope mismatch", d.key);
+        }
+    }
+}

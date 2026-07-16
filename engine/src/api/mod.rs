@@ -141,6 +141,7 @@ pub mod media_cap_handler;
 pub mod packages;
 pub mod posts;
 pub mod settings;
+pub mod settings_manifest;
 pub mod stats;
 pub mod spaces;
 pub mod tags;
