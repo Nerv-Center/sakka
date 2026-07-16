@@ -2,11 +2,13 @@
 //! instance/space/user-scoped setting — its key, storage backend, value
 //! type, and access flags.
 //!
-//! This is a pure data module (no axum/db dependencies) so it can be unit
-//! tested in isolation and consumed by both the validation/API layer and
-//! the codegen pipeline that emits the frontend's typed client. A setting
-//! that isn't declared here doesn't exist to the scoped settings API —
-//! the class of bug where a control silently drops its value on save
+//! This module is dependency-free (no axum/db, just `serde_json`) so both
+//! the manifest data and its `validate_patch` validation engine can be unit
+//! tested in isolation. Future endpoint handlers wrap `validate_patch` with
+//! the axum/db plumbing that actually persists a value; a separate codegen
+//! pipeline consumes the manifest data to emit the frontend's typed client.
+//! A setting that isn't declared here doesn't exist to the scoped settings
+//! API — the class of bug where a control silently drops its value on save
 //! (hand-maintained parallel lists falling out of sync) becomes
 //! unrepresentable by construction rather than a matter of remembering to
 //! update every call site.
@@ -537,6 +539,127 @@ pub static MANIFEST: &[SettingDef] = &[
     },
 ];
 
+/// One key/value pair from an incoming PATCH request, resolved against the
+/// manifest and coerced to its canonical string encoding — the same shape
+/// every store (`Kv`, `SpaceColumn`, `UserPref`) persists. `value: None`
+/// means "clear this space-level override back to its inherited instance
+/// default" (see `SettingDef::inherits_instance`); it only ever occurs for
+/// a `SettingScope::Space` key that isn't `SettingFlag::Required`.
+#[derive(Debug)]
+pub struct ValidatedEntry {
+    pub def: &'static SettingDef,
+    pub value: Option<String>,
+}
+
+/// Human-readable description of a `SettingType`'s accepted shape, used to
+/// build the `"'{key}': expected {type}"` error. Bounds/allowed values are
+/// baked into the description itself, since an out-of-range number or a
+/// not-in-enum string is reported the same way as a shape mismatch — both
+/// are just "not a valid value of this type".
+fn describe_type(ty: &SettingType) -> String {
+    match ty {
+        SettingType::Bool => "bool".to_string(),
+        SettingType::UInt { max } => format!("uint (0..={max})"),
+        SettingType::Int => "int".to_string(),
+        SettingType::Float { min, max } => format!("float ({min}..={max})"),
+        SettingType::Str => "string".to_string(),
+        SettingType::Enum { allowed } => format!("one of {allowed:?}"),
+        SettingType::Json => "a JSON-encoded string".to_string(),
+    }
+}
+
+/// Coerces a JSON value to `ty`'s canonical string encoding, applying
+/// bounds/membership checks along the way. `None` covers every failure mode
+/// (wrong JSON shape, out-of-range number, not-in-enum string) — the caller
+/// turns that into a single `"expected {type}"` error, since `describe_type`
+/// already spells out the bound/allowed values for whichever went wrong.
+///
+/// Bool/UInt/Int/Float accept both the native JSON shape and its string
+/// encoding (`true`/`"true"`, `14`/`"14"`) — user-pref callers send
+/// everything as strings today. Str/Enum/Json only ever accept a JSON
+/// string; a JSON object/array/number/bool is always a type mismatch there.
+fn coerce(ty: &SettingType, value: &serde_json::Value) -> Option<String> {
+    match ty {
+        SettingType::Bool => {
+            let b = match value {
+                serde_json::Value::Bool(b) => Some(*b),
+                serde_json::Value::String(s) if s == "true" => Some(true),
+                serde_json::Value::String(s) if s == "false" => Some(false),
+                _ => None,
+            }?;
+            Some(if b { "true" } else { "false" }.to_string())
+        }
+        SettingType::UInt { max } => {
+            let n = match value {
+                serde_json::Value::Number(n) => n.as_u64(),
+                serde_json::Value::String(s) => s.parse::<u64>().ok(),
+                _ => None,
+            }?;
+            (n <= *max).then(|| n.to_string())
+        }
+        SettingType::Int => {
+            let n = match value {
+                serde_json::Value::Number(n) => n.as_i64(),
+                serde_json::Value::String(s) => s.parse::<i64>().ok(),
+                _ => None,
+            }?;
+            Some(n.to_string())
+        }
+        SettingType::Float { min, max } => {
+            let f = match value {
+                serde_json::Value::Number(n) => n.as_f64(),
+                serde_json::Value::String(s) => s.parse::<f64>().ok(),
+                _ => None,
+            }?;
+            (!f.is_nan() && !f.is_infinite() && f >= *min && f <= *max).then(|| f.to_string())
+        }
+        SettingType::Str | SettingType::Json => value.as_str().map(String::from),
+        SettingType::Enum { allowed } => {
+            let s = value.as_str()?;
+            allowed.contains(&s).then(|| s.to_string())
+        }
+    }
+}
+
+/// Validates an entire PATCH body against the manifest for `scope`,
+/// resolving each key to a `ValidatedEntry` (a canonical string, or `None`
+/// to clear a space override back to its inherited default).
+///
+/// Fails fast on the first invalid entry, rejecting the whole request
+/// together — matching the legacy `update_settings` handler's all-or-nothing
+/// behavior. This function is pure (no I/O, no db) so every future
+/// instance/space/user endpoint can share it: resolve the patch, decide
+/// what to persist, then let the caller perform the actual write.
+pub fn validate_patch(
+    scope: SettingScope,
+    patch: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Vec<ValidatedEntry>, String> {
+    let mut out = Vec::with_capacity(patch.len());
+    for (key, value) in patch {
+        let def = find(scope, key).ok_or_else(|| format!("unknown setting '{key}' for scope {scope:?}"))?;
+        if def.has(SettingFlag::Internal) {
+            return Err(format!("'{key}' is not writable"));
+        }
+        if def.has(SettingFlag::Secret) {
+            return Err(format!("'{key}' is a secret — use the secrets endpoint"));
+        }
+        if value.is_null() {
+            if scope == SettingScope::Space && !def.has(SettingFlag::Required) {
+                out.push(ValidatedEntry { def, value: None });
+                continue;
+            }
+            return Err(format!("'{key}': null is not allowed"));
+        }
+        let canonical =
+            coerce(&def.ty, value).ok_or_else(|| format!("'{key}': expected {}", describe_type(&def.ty)))?;
+        if let Some(validate_fn) = def.validate {
+            validate_fn(value).map_err(|msg| format!("'{key}': {msg}"))?;
+        }
+        out.push(ValidatedEntry { def, value: Some(canonical) });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +706,87 @@ mod tests {
         for k in ["sidebar-side","split-ratio","vim-mode","autosave-interval","admin-theme-mode","editor-theme-override","editor_fab_visible"] {
             assert!(find(SettingScope::User, k).is_some(), "missing user pref {k}");
         }
+    }
+
+    #[test]
+    fn unknown_key_rejected() {
+        let mut m = serde_json::Map::new();
+        m.insert("nope".into(), serde_json::json!(true));
+        let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
+        assert!(err.contains("unknown setting"), "{err}");
+    }
+
+    #[test]
+    fn secret_via_patch_rejected() {
+        let mut m = serde_json::Map::new();
+        m.insert("security.abuseipdb_key".into(), serde_json::json!("k"));
+        assert!(validate_patch(SettingScope::Instance, &m).unwrap_err().contains("secrets endpoint"));
+    }
+
+    #[test]
+    fn internal_key_rejected() {
+        let mut m = serde_json::Map::new();
+        m.insert("crawler.canary_secret".into(), serde_json::json!("x"));
+        let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
+        assert!(err.contains("not writable"), "{err}");
+    }
+
+    #[test]
+    fn enum_and_uint_bounds_enforced() {
+        let mut m = serde_json::Map::new();
+        m.insert("default_role".into(), serde_json::json!("root"));
+        assert!(validate_patch(SettingScope::Instance, &m).is_err());
+
+        m.clear();
+        m.insert("media.convert.quality".into(), serde_json::json!(256));
+        assert!(validate_patch(SettingScope::Instance, &m).is_err());
+
+        m.clear();
+        m.insert("media.convert.quality".into(), serde_json::json!(255));
+        let v = validate_patch(SettingScope::Instance, &m).unwrap();
+        assert_eq!(v[0].value, Some("255".to_string()));
+    }
+
+    #[test]
+    fn bool_accepts_json_bool_and_string() {
+        let mut m = serde_json::Map::new();
+        m.insert("registration_open".into(), serde_json::json!(true));
+        let v = validate_patch(SettingScope::Instance, &m).unwrap();
+        assert_eq!(v[0].value, Some("true".to_string()));
+
+        m.clear();
+        m.insert("registration_open".into(), serde_json::json!("true"));
+        let v = validate_patch(SettingScope::Instance, &m).unwrap();
+        assert_eq!(v[0].value, Some("true".to_string()));
+    }
+
+    #[test]
+    fn null_clears_space_override_but_not_required() {
+        let mut m = serde_json::Map::new();
+        m.insert("description".into(), serde_json::Value::Null);
+        let v = validate_patch(SettingScope::Space, &m).unwrap();
+        assert!(v[0].value.is_none());
+        m.clear();
+        m.insert("name".into(), serde_json::Value::Null);
+        assert!(validate_patch(SettingScope::Space, &m).is_err()); // Required
+    }
+
+    #[test]
+    fn json_validator_runs() {
+        let mut m = serde_json::Map::new();
+        m.insert("site.nav_links".into(), serde_json::json!("{not json"));
+        assert!(validate_patch(SettingScope::Instance, &m).is_err());
+
+        m.clear();
+        m.insert("site.nav_links".into(), serde_json::json!("[]"));
+        assert!(validate_patch(SettingScope::Instance, &m).is_ok());
+    }
+
+    #[test]
+    fn wrong_scope_rejected() {
+        let mut m = serde_json::Map::new();
+        m.insert("site.title".into(), serde_json::json!("Hello"));
+        let err = validate_patch(SettingScope::User, &m).unwrap_err();
+        assert!(err.contains("unknown setting"), "{err}");
     }
 }
