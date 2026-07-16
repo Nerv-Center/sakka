@@ -449,9 +449,11 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "split-locked", scope: SettingScope::User, section: "editor-layout",
         ty: SettingType::Bool, store: Store::UserPref, ..BASE
     },
+    // UI (`EditorSettingsDialog.vue`) clamps to 15–85; the bound here is the looser
+    // percentage domain so legacy fractional values are never rejected.
     SettingDef {
         key: "split-ratio", scope: SettingScope::User, section: "editor-layout",
-        ty: SettingType::Float { min: 0.0, max: 1.0 }, store: Store::UserPref, ..BASE
+        ty: SettingType::Float { min: 0.0, max: 100.0 }, store: Store::UserPref, ..BASE
     },
     SettingDef {
         key: "preview-layout", scope: SettingScope::User, section: "editor-layout", store: Store::UserPref, ..BASE
@@ -497,14 +499,15 @@ pub static MANIFEST: &[SettingDef] = &[
         ty: SettingType::Bool, store: Store::UserPref, ..BASE
     },
     SettingDef {
-        key: "admin-reduce-motion", scope: SettingScope::User, section: "accessibility",
-        ty: SettingType::Bool, store: Store::UserPref, ..BASE
-    },
-    SettingDef {
         key: "admin-contrast", scope: SettingScope::User, section: "accessibility", store: Store::UserPref, ..BASE
     },
     SettingDef {
         key: "admin-focus-ring", scope: SettingScope::User, section: "accessibility", store: Store::UserPref, ..BASE
+    },
+    // Tri-state ('auto' | 'on' | 'off'), not a plain toggle — see useAdminTheme.ts's
+    // `AdminReduceMotion` type. `ty` defaults to `Str` via `..BASE`.
+    SettingDef {
+        key: "admin-reduce-motion", scope: SettingScope::User, section: "accessibility", store: Store::UserPref, ..BASE
     },
 
     // --- appearance ---
@@ -526,6 +529,11 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "editor-theme-override", scope: SettingScope::User, section: "appearance",
         store: Store::UserPref, ..BASE
+    },
+    // ProfilePage's "Show 'New post' button on site" toggle (the public-page FAB).
+    SettingDef {
+        key: "editor_fab_visible", scope: SettingScope::User, section: "appearance",
+        ty: SettingType::Bool, store: Store::UserPref, ..BASE
     },
 ];
 
@@ -572,7 +580,7 @@ mod tests {
     }
     #[test]
     fn user_prefs_cover_the_known_frontend_keys() {
-        for k in ["sidebar-side","split-ratio","vim-mode","autosave-interval","admin-theme-mode","editor-theme-override"] {
+        for k in ["sidebar-side","split-ratio","vim-mode","autosave-interval","admin-theme-mode","editor-theme-override","editor_fab_visible"] {
             assert!(find(SettingScope::User, k).is_some(), "missing user pref {k}");
         }
     }
