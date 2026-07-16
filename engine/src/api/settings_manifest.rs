@@ -789,4 +789,36 @@ mod tests {
         let err = validate_patch(SettingScope::User, &m).unwrap_err();
         assert!(err.contains("unknown setting"), "{err}");
     }
+
+    // Not in the brief's Step-1 list, but Float and Int are otherwise
+    // untouched by every test above — and NaN/infinite rejection (an
+    // explicit coercion requirement) has no coverage without this.
+    #[test]
+    fn float_bounds_and_nan_rejected() {
+        let mut m = serde_json::Map::new();
+        m.insert("split-ratio".into(), serde_json::json!(50));
+        let v = validate_patch(SettingScope::User, &m).unwrap();
+        assert_eq!(v[0].value, Some("50".to_string()));
+
+        m.clear();
+        m.insert("split-ratio".into(), serde_json::json!(150));
+        assert!(validate_patch(SettingScope::User, &m).is_err());
+
+        m.clear();
+        m.insert("split-ratio".into(), serde_json::json!("NaN"));
+        assert!(validate_patch(SettingScope::User, &m).is_err());
+    }
+
+    #[test]
+    fn int_accepts_json_number_and_numeric_string() {
+        let mut m = serde_json::Map::new();
+        m.insert("cover_remix_id".into(), serde_json::json!(5));
+        let v = validate_patch(SettingScope::Space, &m).unwrap();
+        assert_eq!(v[0].value, Some("5".to_string()));
+
+        m.clear();
+        m.insert("cover_remix_id".into(), serde_json::json!("-3"));
+        let v = validate_patch(SettingScope::Space, &m).unwrap();
+        assert_eq!(v[0].value, Some("-3".to_string()));
+    }
 }
