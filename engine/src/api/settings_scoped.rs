@@ -540,11 +540,14 @@ fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
 /// one `Secret`-flagged instance key directly via `sakka_db::settings`,
 /// bypassing the generic instance PATCH entirely (see `ensure_settable_secret`).
 ///
-/// `security.mac_config` gets one extra shape check before the write, ported
-/// verbatim from `settings.rs`'s legacy `update_settings` handler (same
-/// parse target, same error message): `MacConfig` gates the MAC WAN-MFA
-/// floor (`sakka_auth::mac::MacConfig::evaluate`), so a malformed value must
-/// be rejected here rather than stored and discovered at the next login.
+/// `security.mac_config` gets one extra shape check before the write:
+/// `MacConfig` gates the MAC WAN-MFA floor
+/// (`sakka_auth::mac::MacConfig::evaluate`), so a malformed value must be
+/// rejected here rather than stored and discovered at the next login. The
+/// error message is a bare "invalid mac_config JSON" — the serde parse
+/// detail (which echoes fragments of the submitted JSON back to the caller)
+/// is deliberately dropped rather than surfaced, matching this endpoint's
+/// posture as the ONLY writable path for this secret.
 ///
 /// Returns a fresh instance `ScopeSettings` so the caller sees the updated
 /// `secrets_set` fingerprint — the value just written never appears in the
@@ -557,18 +560,18 @@ pub async fn put_instance_secret(
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
 
-    // --- MAC config --- (ported verbatim from settings.rs's update_settings)
-    if key == "security.mac_config" {
-        let _: sakka_auth::mac::MacConfig = serde_json::from_str(&body.value)
-            .map_err(|e| ApiError::bad_request(format!("invalid mac_config JSON: {e}")))?;
-    }
+    // --- MAC config ---
+    if key == "security.mac_config"
+        && serde_json::from_str::<sakka_auth::mac::MacConfig>(&body.value).is_err() {
+            return Err(ApiError::bad_request("invalid mac_config JSON"));
+        }
 
     sakka_db::settings::set(&state.pool, &key, &body.value).await?;
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        None, None, None, None,
+        Some("setting"), Some(&key), None, None,
     ).await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
@@ -592,7 +595,7 @@ pub async fn delete_instance_secret(
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
-        None, None, None, None,
+        Some("setting"), Some(&key), None, None,
     ).await;
 
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
@@ -1822,7 +1825,7 @@ mod http_tests {
     }
 
     #[tokio::test]
-    async fn put_instance_secret_mac_config_invalid_json_rejected_with_ported_message() {
+    async fn put_instance_secret_mac_config_invalid_json_rejected_with_sanitized_message() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = admin_state(tmp.path()).await;
 
@@ -1834,8 +1837,9 @@ mod http_tests {
         ).await.unwrap_err();
 
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-        assert!(err.1.starts_with("invalid mac_config JSON:"),
-            "must match settings.rs's legacy update_settings error message verbatim: {}", err.1);
+        // Bare message — no serde parse detail (which would otherwise echo
+        // fragments of the submitted JSON back to the caller).
+        assert_eq!(err.1, "invalid mac_config JSON");
         assert!(
             sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap().is_none(),
             "a rejected mac_config must not be persisted",
@@ -1905,11 +1909,17 @@ mod http_tests {
             e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
         );
         assert!(entry.is_some(), "PUT must write a settings.update audit entry for the acting admin");
+        let entry = entry.unwrap();
+        // Key names are public manifest constants, not secrets — recording
+        // which key rotated improves incident attribution ("which secret
+        // rotated") without disclosing the value itself.
+        assert_eq!(entry.resource_type.as_deref(), Some("setting"));
+        assert_eq!(entry.resource_id.as_deref(), Some("security.abuseipdb_key"));
 
         // Belt-and-suspenders: nothing on the row, in any field, carries the
         // secret — not just the detail/resource_id fields a narrower check
         // might think to look at.
-        let row_debug = format!("{:?}", entry.unwrap());
+        let row_debug = format!("{:?}", entry);
         assert!(!row_debug.contains(secret_value), "audit row must never contain the secret value: {row_debug}");
     }
 
@@ -1928,12 +1938,14 @@ mod http_tests {
         ).await.unwrap();
 
         let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
-        assert!(
-            log.iter().any(|e|
-                e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
-            ),
-            "DELETE must write a settings.update audit entry for the acting admin",
+        let entry = log.iter().find(|e|
+            e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
         );
+        assert!(entry.is_some(), "DELETE must write a settings.update audit entry for the acting admin");
+        let entry = entry.unwrap();
+        assert_eq!(entry.resource_type.as_deref(), Some("setting"));
+        assert_eq!(entry.resource_id.as_deref(), Some("security.abuseipdb_key"),
+            "DELETE must record which key was cleared, for incident attribution");
     }
 }
 
@@ -2063,10 +2075,18 @@ mod parity_gates {
             // `validate` function accepts, and `crawler.policy` must land
             // on "custom" specifically — every other `crawler.*` key swept
             // up below is rejected by `check_crawler_cross_field` unless
-            // `crawler.policy == "custom"` is set in the same patch.
+            // `crawler.policy == "custom"` is set in the same patch. The
+            // space-scope card/media keys below carry their own `validate`
+            // hooks (added alongside the `update_settings`/`SpaceSettingsUpdate`
+            // deletion, porting `spaces.rs`'s legacy field checks) that the
+            // generic `Str => "x"` sample would fail.
             let sample: serde_json::Value = match def.key {
                 "site.custom_snippets" | "site.nav_links" | "sections" => serde_json::json!("[]"),
                 "crawler.policy" => serde_json::json!("custom"),
+                "accent_color" => serde_json::json!("#21bc6b"),
+                "card_source" => serde_json::json!("auto"),
+                "card_animation" => serde_json::json!("drift"),
+                "cover" | "cover_video" => serde_json::json!("photo.jpg"),
                 _ => match def.ty {
                     SettingType::Bool => serde_json::json!(true),
                     SettingType::UInt { .. } => serde_json::json!(1),

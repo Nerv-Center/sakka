@@ -148,6 +148,114 @@ fn json_array(v: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
+// ── Space-scope field validators ────────────────────────────────────────
+//
+// `spaces.rs`'s legacy `update()`/`update_settings` handlers ran these same
+// checks inline before persisting a space row. They're pure (no `state`, no
+// cross-field context — unlike `settings_scoped.rs`'s `check_crawler_cross_field`,
+// which needs a loaded setting and so lives in the apply layer instead), so
+// they belong here as ordinary manifest `validate` hooks: the single path
+// every space-scope write goes through (`validate_patch`), rather than logic
+// a handler could forget to call.
+
+/// Pure path-traversal / shape check for a media filename (e.g. `photo.jpg`
+/// or `space/photo.jpg`) — rejects empty strings, path traversal, null
+/// bytes, backslashes, and values without a file extension. Shared by
+/// `mod.rs`'s `validate_media_filename` (the `ApiError`-flavored wrapper
+/// every media upload/rename/cover-set call site uses) and this manifest's
+/// own `cover`/`cover_video` validate hook below, so there is exactly one
+/// place that knows which filenames are safe rather than two independently
+/// -maintained copies of a path-traversal check. Lives here (not `mod.rs`)
+/// because this module is dependency-free (no axum/`ApiError`) by design —
+/// `mod.rs` delegates to it, not the other way around.
+pub(crate) fn is_safe_media_filename(s: &str) -> bool {
+    !s.is_empty()
+        && !s.contains('\0')
+        && !s.contains('\\')
+        && !s.contains("..")
+        && !s.starts_with('/')
+        && s.contains('.')
+        && s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+}
+
+/// Validates `cover`/`cover_video` (space scope): a non-empty value must
+/// pass `is_safe_media_filename`. An empty string is a no-op — space scope's
+/// clear-to-inherit convention — matching the legacy handlers'
+/// `if !cover.is_empty() { validate_media_filename(&cover)?; }` guard, which
+/// never called the check at all for an empty value.
+fn media_filename(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() || is_safe_media_filename(s) {
+        Ok(())
+    } else {
+        Err(format!("invalid media filename: '{s}'"))
+    }
+}
+
+/// Validates `card_label` (space scope): 40 characters or fewer. Ported from
+/// `spaces.rs`'s legacy `check_card_identity`.
+fn card_label(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.chars().count() > 40 {
+        Err("card_label must be 40 characters or fewer".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Validates `accent_color` (space scope): empty (clear) or a 3/6-digit hex
+/// color led by `#`. Ported from `spaces.rs`'s legacy `check_card_identity`.
+fn accent_color(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() {
+        return Ok(());
+    }
+    let ok = s.strip_prefix('#')
+        .filter(|h| h.len() == 3 || h.len() == 6)
+        .is_some_and(|h| h.chars().all(|c| c.is_ascii_hexdigit()));
+    if ok { Ok(()) } else { Err("accent_color must be a hex color like #21bc6b".to_string()) }
+}
+
+/// Validates `card_source` (space scope): empty (clear) or a known
+/// `CARD_SOURCES` catalog value. Ported from `spaces.rs`'s legacy
+/// `check_card_source`.
+fn card_source(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() || sakka_content::content::space::CARD_SOURCES.contains(&s) {
+        Ok(())
+    } else {
+        Err("card_source must be one of: auto, og, video, animation".to_string())
+    }
+}
+
+/// Validates `card_animation` (space scope): empty (clear) or a known
+/// `CARD_ANIMATIONS` catalog value. Ported from `spaces.rs`'s legacy
+/// `check_card_source`.
+fn card_animation(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a string")?;
+    if s.is_empty() || sakka_content::content::space::CARD_ANIMATIONS.contains(&s) {
+        Ok(())
+    } else {
+        Err("card_animation is not a known animation".to_string())
+    }
+}
+
+/// Validates `sections` (space scope): the stored string must deserialize
+/// into a `Vec<Section>` that passes the engine's own `validate_sections`
+/// (known section types, in-range allocation props) — not just "is this
+/// JSON-encoded array" (`json_array`'s shape-only check, still used by the
+/// unrelated instance-scope `site.custom_snippets`/`site.nav_links` keys).
+/// Ported from `spaces.rs`'s legacy `check_sections`, so the scoped PATCH
+/// endpoint can't persist a `sections_json` blob the theme engine doesn't
+/// understand — the exact regression `check_sections` itself was written to
+/// close for the legacy handlers.
+fn sections_shape(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a JSON-encoded string")?;
+    let sections: Vec<sakka_content::content::space::Section> = serde_json::from_str(s)
+        .map_err(|e| format!("invalid sections JSON: {e}"))?;
+    sakka_content::content::space::validate_sections(&sections)
+}
+
 /// The full settings manifest: every instance, space, and user setting the
 /// scoped settings API knows about.
 pub static MANIFEST: &[SettingDef] = &[
@@ -315,8 +423,12 @@ pub static MANIFEST: &[SettingDef] = &[
     },
 
     // --- security ---
-    // `validate` for the MAC config JSON shape is ported from the legacy
-    // handler in a later task, not this one.
+    // No `validate` hook here by design: `security.mac_config` is
+    // `Secret`-flagged, so `validate_patch` rejects it outright before any
+    // per-key `validate` fn would ever run — the write-only secrets endpoint
+    // (`put_instance_secret` in `settings_scoped.rs`) is the ONLY path that
+    // can set it, and that's where the MAC config JSON shape check lives. A
+    // manifest `validate` hook here would be dead code.
     SettingDef {
         key: "security.mac_config", section: "security", ty: SettingType::Json,
         flags: &[SettingFlag::Secret], legacy_field: Some("mac_config"), ..BASE
@@ -366,8 +478,10 @@ pub static MANIFEST: &[SettingDef] = &[
 
     // === space scope ===
     // All space settings live on typed `spaces` table columns and are
-    // narrowed through `SpaceSettingsUpdate` (space-admin territory — no
-    // infra fields). `legacy_field` mirrors that struct's field name.
+    // space-admin territory — no infra fields (`git_remote`, `backend_name`,
+    // `space_type` stay system-admin-only via `PUT /spaces/{slug}`).
+    // `legacy_field` mirrors the deleted `SpaceSettingsUpdate` struct's field
+    // name, from before these fields moved into the manifest.
     SettingDef {
         key: "name", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
         flags: &[SettingFlag::Required], legacy_field: Some("name"), ..BASE
@@ -400,11 +514,11 @@ pub static MANIFEST: &[SettingDef] = &[
     },
     SettingDef {
         key: "sections", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        ty: SettingType::Json, validate: Some(json_array), legacy_field: Some("sections"), ..BASE
+        ty: SettingType::Json, validate: Some(sections_shape), legacy_field: Some("sections"), ..BASE
     },
     SettingDef {
         key: "cover", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("cover"), ..BASE
+        validate: Some(media_filename), legacy_field: Some("cover"), ..BASE
     },
     SettingDef {
         key: "cover_remix_id", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
@@ -412,23 +526,23 @@ pub static MANIFEST: &[SettingDef] = &[
     },
     SettingDef {
         key: "cover_video", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("cover_video"), ..BASE
+        validate: Some(media_filename), legacy_field: Some("cover_video"), ..BASE
     },
     SettingDef {
         key: "card_label", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("card_label"), ..BASE
+        validate: Some(card_label), legacy_field: Some("card_label"), ..BASE
     },
     SettingDef {
         key: "accent_color", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("accent_color"), ..BASE
+        validate: Some(accent_color), legacy_field: Some("accent_color"), ..BASE
     },
     SettingDef {
         key: "card_source", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("card_source"), ..BASE
+        validate: Some(card_source), legacy_field: Some("card_source"), ..BASE
     },
     SettingDef {
         key: "card_animation", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("card_animation"), ..BASE
+        validate: Some(card_animation), legacy_field: Some("card_animation"), ..BASE
     },
 
     // === user scope ===
@@ -952,6 +1066,115 @@ mod tests {
         m.insert("cover_remix_id".into(), serde_json::json!("-3"));
         let v = validate_patch(SettingScope::Space, &m).unwrap();
         assert_eq!(v[0].value, Some("-3".to_string()));
+    }
+
+    // ── space-scope field validators (ported from spaces.rs's legacy
+    //    check_sections/check_card_identity/check_card_source/
+    //    validate_media_filename as part of the update_settings/
+    //    SpaceSettingsUpdate deletion) ──────────────────────────────────
+
+    /// Regression: before these `validate` hooks existed, `cover`/`cover_video`
+    /// had no shape check on the scoped Space PATCH path at all — a
+    /// space-admin (or a hijacked space-admin session) could write a
+    /// path-traversal payload straight into the `spaces` table via
+    /// `PATCH /settings/space/{slug}`, even though the legacy
+    /// `PUT /spaces/{slug}/settings` handler always rejected it.
+    #[test]
+    fn cover_rejects_path_traversal_and_accepts_safe_filenames() {
+        let mut m = serde_json::Map::new();
+        m.insert("cover".into(), serde_json::json!("../../etc/passwd"));
+        let err = validate_patch(SettingScope::Space, &m).unwrap_err();
+        assert!(err.contains("cover"), "{err}");
+
+        m.clear();
+        m.insert("cover_video".into(), serde_json::json!("..\\..\\windows\\win.ini"));
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+
+        m.clear();
+        m.insert("cover".into(), serde_json::json!("poster.jpg"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+
+        // Empty is a no-op (space scope's clear-to-inherit convention) — the
+        // legacy handlers never even called `validate_media_filename` for it.
+        m.clear();
+        m.insert("cover".into(), serde_json::json!(""));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+    }
+
+    #[test]
+    fn card_label_rejects_over_length() {
+        let mut m = serde_json::Map::new();
+        m.insert("card_label".into(), serde_json::json!("x".repeat(41)));
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+
+        m.clear();
+        m.insert("card_label".into(), serde_json::json!("x".repeat(40)));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+    }
+
+    #[test]
+    fn accent_color_requires_hex_shape_or_empty() {
+        let mut m = serde_json::Map::new();
+        m.insert("accent_color".into(), serde_json::json!("not-a-color"));
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+
+        m.clear();
+        m.insert("accent_color".into(), serde_json::json!("#21bc6b"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+
+        m.clear();
+        m.insert("accent_color".into(), serde_json::json!("#fff"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+
+        m.clear();
+        m.insert("accent_color".into(), serde_json::json!(""));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+    }
+
+    #[test]
+    fn card_source_and_animation_reject_unknown_values() {
+        let mut m = serde_json::Map::new();
+        m.insert("card_source".into(), serde_json::json!("garbage"));
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+        m.clear();
+        m.insert("card_source".into(), serde_json::json!("OG")); // case-sensitive
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+        m.clear();
+        m.insert("card_source".into(), serde_json::json!("og"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+
+        m.clear();
+        m.insert("card_animation".into(), serde_json::json!("nonexistent-fx"));
+        assert!(validate_patch(SettingScope::Space, &m).is_err());
+        m.clear();
+        m.insert("card_animation".into(), serde_json::json!("aurora"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+    }
+
+    /// Regression: `sections` used to only check "is this a JSON-encoded
+    /// array" (`json_array`, still shared with the unrelated instance-scope
+    /// `site.custom_snippets`/`site.nav_links` keys) — an unknown section
+    /// type or an out-of-range prop would pass straight through to
+    /// `sections_json`, the exact class of bug `spaces.rs`'s `check_sections`
+    /// was written to close for the legacy handlers.
+    #[test]
+    fn sections_rejects_unknown_type_and_accepts_known_ones() {
+        let mut m = serde_json::Map::new();
+        m.insert("sections".into(), serde_json::json!(r#"[{"type":"post_carousel"}]"#));
+        let err = validate_patch(SettingScope::Space, &m).unwrap_err();
+        assert!(err.contains("sections"), "{err}");
+
+        m.clear();
+        m.insert("sections".into(), serde_json::json!(r#"[{"type":"post_grid","limit":0}]"#));
+        assert!(validate_patch(SettingScope::Space, &m).is_err(), "limit=0 is out of range");
+
+        m.clear();
+        m.insert("sections".into(), serde_json::json!(r#"[{"type":"masthead"}]"#));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok());
+
+        m.clear();
+        m.insert("sections".into(), serde_json::json!("[]"));
+        assert!(validate_patch(SettingScope::Space, &m).is_ok(), "empty sections array is valid");
     }
 
     #[test]

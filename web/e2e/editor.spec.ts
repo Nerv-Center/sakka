@@ -956,14 +956,14 @@ test.describe('Editor settings dialog', () => {
     await wordWrapRow.getByRole('switch').click()
     await page.waitForTimeout(1000)  // intentional: debounced preference save
 
-    const res = await apiFetch('/user/preferences')
-    const data = await res.json() as { preferences: Record<string, string> }
-    expect(data.preferences['word-wrap']).toBe('1')
+    const res = await apiFetch('/settings/user')
+    const data = await res.json() as { values: Record<string, string> }
+    expect(data.values['word-wrap']).toBe('1')
 
     // Reset the preference.
-    await apiFetch('/user/preferences', {
-      method: 'PUT',
-      body: JSON.stringify({ preferences: { 'word-wrap': '0' } }),
+    await apiFetch('/settings/user', {
+      method: 'PATCH',
+      body: JSON.stringify({ 'word-wrap': '0' }),
     }).catch(() => {})
   })
 })

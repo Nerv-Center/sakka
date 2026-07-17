@@ -111,7 +111,6 @@ pub mod honeypot_handler;
 pub mod invitations_handler;
 pub mod oidc;
 pub mod permissions_handler;
-pub mod preferences_handler;
 pub mod profile_handler;
 pub mod totp_handler;
 pub mod users_handler;
@@ -742,7 +741,6 @@ pub fn router(state: ApiState) -> Router {
     let protected = Router::new()
         .route("/spaces", post(spaces::create))
         .route("/spaces/{space}", axum::routing::put(spaces::update))
-        .route("/spaces/{space}/settings", axum::routing::put(spaces::update_settings))
         .route(
             "/spaces/{space}/categories",
             post(categories::create),
@@ -799,7 +797,6 @@ pub fn router(state: ApiState) -> Router {
             "/media/visibility/{*path}",
             axum::routing::put(media::set_visibility),
         )
-        .route("/settings", axum::routing::put(settings::update_settings))
         .route("/settings/instance", get(settings_scoped::get_instance_settings).patch(settings_scoped::patch_instance_settings))
         .route("/settings/instance/secrets/{key}", axum::routing::put(settings_scoped::put_instance_secret).delete(settings_scoped::delete_instance_secret))
         .route("/settings/user", get(settings_scoped::get_user_settings).patch(settings_scoped::patch_user_settings))
@@ -885,7 +882,6 @@ pub fn router(state: ApiState) -> Router {
         .route("/theme-assignments", axum::routing::put(theme_assignments_handler::set_assignment))
         .route("/theme-assignments/{scope}", axum::routing::delete(theme_assignments_handler::delete_assignment))
         .route("/theme-configs/{scope}/{key}", axum::routing::put(theme_configs_handler::set_config))
-        .route("/user/preferences", get(preferences_handler::get_preferences).put(preferences_handler::update_preferences))
         .route("/profile", axum::routing::patch(profile_handler::update_profile))
         .route("/admin/settings/export",        get(settings::export_settings))
         .route("/admin/settings/import",        post(settings::import_settings))
@@ -1245,15 +1241,16 @@ pub(crate) async fn require_space_admin(
 /// bytes, and values that lack a file extension — which catches emoji,
 /// random unicode, and other non-path data that would produce broken
 /// `/media/…` URLs and potential injection vectors.
+///
+/// Delegates the character-level check to
+/// `settings_manifest::is_safe_media_filename` — the settings manifest's
+/// `cover`/`cover_video` (space scope) validate hook needs the identical
+/// check, and that module is deliberately dependency-free (no axum/
+/// `ApiError`), so the pure predicate lives there and this is a thin
+/// `ApiError`-flavored wrapper around it rather than two independently
+/// -maintained copies of a path-traversal check.
 pub(crate) fn validate_media_filename(s: &str) -> Result<(), ApiError> {
-    if s.is_empty()
-        || s.contains('\0')
-        || s.contains('\\')
-        || s.contains("..")
-        || s.starts_with('/')
-        || !s.contains('.')
-        || !s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
-    {
+    if !settings_manifest::is_safe_media_filename(s) {
         return Err(ApiError::bad_request(format!(
             "Invalid media filename: '{s}'"
         )));

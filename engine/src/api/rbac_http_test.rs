@@ -167,6 +167,19 @@ pub(super) fn put_request(uri: &str, token: Option<&str>, body: serde_json::Valu
     builder.body(Body::from(bytes)).unwrap()
 }
 
+/// Build a PATCH request with a JSON body, optionally with a session cookie.
+pub(super) fn patch_request(uri: &str, token: Option<&str>, body: serde_json::Value) -> Request<Body> {
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        builder = builder.header("cookie", format!("sakka_session={t}"));
+    }
+    builder.body(Body::from(bytes)).unwrap()
+}
+
 /// Seed a minimal post row in the DB.
 /// Note: the content graph loads from the filesystem. A DB-only post is
 /// invisible to the graph, so tests that verify draft visibility via
@@ -4467,7 +4480,7 @@ mod enforce_policy_tests {
     use axum::{
         http::StatusCode,
         middleware,
-        routing::{get, post, put},
+        routing::{get, patch, post},
         Router,
     };
     use tower::ServiceExt;
@@ -4482,8 +4495,8 @@ mod enforce_policy_tests {
         let inner = Router::new()
             // Admin-level: POST /home-sections/preview
             .route("/home-sections/preview", post(ok))
-            // SpaceAdmin-level: PUT /spaces/{space}/settings
-            .route("/spaces/{space}/settings", put(ok))
+            // SpaceAdmin-level: PATCH /settings/space/{space}
+            .route("/settings/space/{space}", patch(ok))
             // SpaceAdmin-level: POST /spaces/{space}/invitations
             .route("/spaces/{space}/invitations", post(ok))
             // SpaceAdmin-level: POST /spaces/{space}/members
@@ -4546,8 +4559,8 @@ mod enforce_policy_tests {
         ).await;
         let app = enforce_app(state).await;
 
-        let req = put_request(
-            "/api/spaces/myspace/settings", Some(&token), serde_json::json!({}),
+        let req = patch_request(
+            "/api/settings/space/myspace", Some(&token), serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
@@ -4567,8 +4580,8 @@ mod enforce_policy_tests {
         grant_space_role(&state.pool, uid, "myspace2", "space-admin").await;
         let app = enforce_app(state).await;
 
-        let req = put_request(
-            "/api/spaces/myspace2/settings", Some(&token), serde_json::json!({}),
+        let req = patch_request(
+            "/api/settings/space/myspace2", Some(&token), serde_json::json!({}),
         );
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(
@@ -4713,8 +4726,8 @@ mod enforce_policy_tests {
         );
     }
 
-    /// A reader (member, below space-admin) of a space is denied PUT
-    /// /spaces/{space}/settings → 403.
+    /// A reader (member, below space-admin) of a space is denied PATCH
+    /// /settings/space/{space} → 403.
     #[tokio::test]
     async fn space_settings_reader_member_gets_403() {
         let tmp = TempDir::new().unwrap();
@@ -4726,8 +4739,8 @@ mod enforce_policy_tests {
         grant_space_role(&state.pool, uid, "myspace2", "reader").await;
         let app = enforce_app(state).await;
 
-        let req = put_request(
-            "/api/spaces/myspace2/settings",
+        let req = patch_request(
+            "/api/settings/space/myspace2",
             Some(&token),
             serde_json::json!({ "name": "Hacked" }),
         );
@@ -4738,9 +4751,9 @@ mod enforce_policy_tests {
         );
     }
 
-    /// A user who is space-admin of space A is denied PUT /spaces/{B}/settings
-    /// → 403.  The middleware must not let a space-admin of one space act on
-    /// another space.
+    /// A user who is space-admin of space A is denied PATCH
+    /// /settings/space/{B} → 403.  The middleware must not let a space-admin
+    /// of one space act on another space.
     #[tokio::test]
     async fn space_settings_cross_space_admin_gets_403() {
         let tmp = TempDir::new().unwrap();
@@ -4755,8 +4768,8 @@ mod enforce_policy_tests {
         let app = enforce_app(state).await;
 
         // Attempt to update space-b — a different space.
-        let req = put_request(
-            "/api/spaces/space-b/settings",
+        let req = patch_request(
+            "/api/settings/space/space-b",
             Some(&token),
             serde_json::json!({ "name": "Trespass" }),
         );

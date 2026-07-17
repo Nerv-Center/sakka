@@ -64,77 +64,6 @@ pub struct SettingsResponse {
     pub runtime_settings: std::collections::HashMap<String, String>,
 }
 
-#[derive(Deserialize, Default)]
-pub struct UpdateSettings {
-    // Mutable site settings (stored in DB)
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub default_theme: Option<String>,
-    pub posts_per_page: Option<usize>,
-    pub locale: Option<String>,
-    pub date_format: Option<String>,
-    pub default_license: Option<String>,
-    pub default_visibility: Option<String>,
-    // Infrastructure settings (stored in sakka.toml — require restart)
-    pub base_url: Option<String>,
-    pub editor_tinymist_lsp: Option<bool>,
-    // Runtime settings (stored in DB)
-    pub registration_open: Option<bool>,
-    pub default_role: Option<String>,
-    pub invite_ttl_hours: Option<u64>,
-    // Reader experience settings (stored in DB)
-    pub admin_bar_style: Option<String>,
-    pub show_license_footer: Option<bool>,
-    pub show_license_badge: Option<bool>,
-    pub homepage_theme: Option<String>,
-    pub custom_snippets: Option<String>,
-    // Custom navigation links (JSON array, stored in DB)
-    pub nav_links: Option<String>,
-    // Footer text (stored in DB)
-    pub footer_text: Option<String>,
-    // Header branding (stored in DB)
-    pub logo_url: Option<String>,
-    pub logo_position: Option<String>,
-    pub logo_size: Option<String>,
-    pub show_title: Option<bool>,
-    // Crawler defense (stored in DB)
-    pub crawler_policy: Option<String>,
-    // Custom crawler flags (only stored when policy = "custom")
-    pub crawler_seo_index: Option<bool>,
-    pub crawler_ai_robots: Option<bool>,
-    pub crawler_ai_403: Option<bool>,
-    pub crawler_ai_xrobots: Option<bool>,
-    pub crawler_honeypot: Option<bool>,
-    pub crawler_tarpit: Option<bool>,
-    // IP reputation
-    pub ip_reputation_enabled: Option<bool>,
-    pub ip_reputation_threshold: Option<u8>,
-    pub abuseipdb_key: Option<String>,
-    pub crowdsec_url: Option<String>,
-    pub crowdsec_key: Option<String>,
-    pub block_tor: Option<bool>,
-    pub block_vpn: Option<bool>,
-    pub getipintel_email: Option<String>,
-    // GeoIP
-    pub geoip_path: Option<String>,
-    pub geoip_blocked_countries: Option<String>,
-    pub geoip_allowed_countries: Option<String>,
-    // Security — MAC config (JSON, stored in DB)
-    pub mac_config: Option<String>,
-    // Media conversion — image
-    pub media_convert_webp: Option<bool>,
-    pub media_convert_avif: Option<bool>,
-    pub media_convert_jxl: Option<bool>,
-    pub media_convert_quality: Option<u8>,
-    pub media_convert_video_thumbnails: Option<bool>,
-    // Media conversion — video transcoding
-    pub media_convert_video_normalize: Option<bool>,
-    pub media_convert_video_optimize: Option<bool>,
-    pub media_convert_video_crf: Option<u8>,
-    pub media_convert_video_av1: Option<bool>,
-    pub media_convert_video_max_height: Option<u32>,
-}
-
 pub async fn get_settings(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
@@ -182,264 +111,6 @@ pub async fn get_settings(
         themes,
         project_root_uri,
         runtime_settings: filter_secret_keys(runtime_settings, is_admin),
-    }))
-}
-
-pub async fn update_settings(
-    State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
-    Json(payload): Json<UpdateSettings>,
-) -> Result<Json<SettingsResponse>, ApiError> {
-    use sakka_db::settings as s;
-
-    // --- Mutable site settings → DB ---
-    if let Some(title) = payload.title {
-        s::set(&state.pool, s::SITE_TITLE, &title).await?;
-    }
-    if let Some(desc) = payload.description {
-        s::set(&state.pool, s::SITE_DESCRIPTION, &desc).await?;
-    }
-    if let Some(theme) = payload.default_theme {
-        s::set(&state.pool, s::SITE_DEFAULT_THEME, &theme).await?;
-    }
-    if let Some(per_page) = payload.posts_per_page {
-        s::set(&state.pool, s::SITE_POSTS_PER_PAGE, &per_page.to_string()).await?;
-    }
-    if let Some(locale) = payload.locale {
-        let val = if locale.is_empty() { "" } else { &locale };
-        s::set(&state.pool, s::SITE_LOCALE, val).await?;
-    }
-    if let Some(date_format) = payload.date_format {
-        let val = if date_format.is_empty() { "" } else { &date_format };
-        s::set(&state.pool, s::SITE_DATE_FORMAT, val).await?;
-    }
-    if let Some(license) = payload.default_license {
-        let val = if license.is_empty() { "" } else { &license };
-        s::set(&state.pool, s::SITE_DEFAULT_LICENSE, val).await?;
-    }
-    if let Some(visibility) = payload.default_visibility {
-        let val = if visibility.is_empty() { "" } else { &visibility };
-        s::set(&state.pool, s::SITE_DEFAULT_VISIBILITY, val).await?;
-    }
-
-    // --- Infrastructure settings → TOML (require restart to take full effect) ---
-    let needs_toml_save = payload.base_url.is_some()
-        || payload.editor_tinymist_lsp.is_some();
-
-    if needs_toml_save {
-        let mut config = SiteConfig::load(&state.project_dir)?;
-        if let Some(base_url) = payload.base_url {
-            config.base_url = base_url;
-        }
-        if let Some(v) = payload.editor_tinymist_lsp {
-            config.editor.tinymist_lsp = v;
-        }
-        config.save(&state.project_dir)?;
-    }
-
-    // --- Runtime settings → DB ---
-    if let Some(open) = payload.registration_open {
-        s::set(
-            &state.pool,
-            s::REGISTRATION_OPEN,
-            if open { "true" } else { "false" },
-        ).await?;
-    }
-    if let Some(role) = payload.default_role
-        && matches!(role.as_str(), "admin" | "editor" | "author") {
-            s::set(&state.pool, s::DEFAULT_ROLE, &role).await?;
-        }
-    if let Some(ttl) = payload.invite_ttl_hours {
-        s::set(&state.pool, s::INVITE_TTL_HOURS, &ttl.to_string()).await?;
-    }
-    if let Some(style) = payload.admin_bar_style
-        && matches!(style.as_str(), "floating" | "strip") {
-            s::set(&state.pool, s::ADMIN_BAR_STYLE, &style).await?;
-        }
-    if let Some(v) = payload.show_license_footer {
-        s::set(&state.pool, s::SHOW_LICENSE_FOOTER, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.show_license_badge {
-        s::set(&state.pool, s::SHOW_LICENSE_BADGE, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(ref theme) = payload.homepage_theme {
-        s::set(&state.pool, s::HOMEPAGE_THEME, theme).await?;
-    }
-    // --- Custom nav links ---
-    if let Some(ref links_json) = payload.nav_links {
-        let _: Vec<serde_json::Value> = serde_json::from_str(links_json)
-            .map_err(|e| ApiError::bad_request(format!("invalid nav links JSON: {e}")))?;
-        s::set(&state.pool, s::NAV_LINKS, links_json).await?;
-    }
-    // --- Footer text ---
-    if let Some(ref text) = payload.footer_text {
-        s::set(&state.pool, s::SITE_FOOTER_TEXT, text).await?;
-    }
-    // --- Header branding ---
-    if let Some(ref url) = payload.logo_url {
-        s::set(&state.pool, s::HEADER_LOGO_URL, url).await?;
-    }
-    if let Some(ref pos) = payload.logo_position
-        && matches!(pos.as_str(), "left" | "right" | "") {
-            s::set(&state.pool, s::HEADER_LOGO_POSITION, pos).await?;
-        }
-    if let Some(ref size) = payload.logo_size
-        && matches!(size.as_str(), "small" | "medium" | "large" | "") {
-            s::set(&state.pool, s::HEADER_LOGO_SIZE, size).await?;
-        }
-    if let Some(v) = payload.show_title {
-        s::set(&state.pool, s::HEADER_SHOW_TITLE, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(ref snippets_json) = payload.custom_snippets {
-        // Validate JSON structure
-        let parsed: Vec<serde_json::Value> = serde_json::from_str(snippets_json)
-            .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
-        // If custom JS is not allowed, filter out JS snippets before saving
-        let config = SiteConfig::load(&state.project_dir)?;
-        let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
-            parsed.iter().collect()
-        } else {
-            parsed.iter().filter(|s| s["type"].as_str() != Some("js")).collect()
-        };
-        let json = serde_json::to_string(&filtered)
-            .map_err(|e| ApiError::bad_request(format!("failed to serialize snippets: {e}")))?;
-        s::set(&state.pool, s::SITE_CUSTOM_SNIPPETS, &json).await?;
-    }
-    if let Some(ref policy) = payload.crawler_policy
-        && matches!(policy.as_str(), "open" | "standard" | "restrictive" | "lockdown" | "custom") {
-            s::set(&state.pool, s::CRAWLER_POLICY, policy).await?;
-        }
-    // Store custom crawler flags when policy is "custom"
-    let is_custom = payload.crawler_policy.as_deref() == Some("custom");
-    if is_custom {
-        let bool_str = |v: bool| if v { "true" } else { "false" };
-        if let Some(v) = payload.crawler_seo_index {
-            s::set(&state.pool, s::CRAWLER_SEO_INDEX, bool_str(v)).await?;
-        }
-        if let Some(v) = payload.crawler_ai_robots {
-            s::set(&state.pool, s::CRAWLER_AI_ROBOTS, bool_str(v)).await?;
-        }
-        if let Some(v) = payload.crawler_ai_403 {
-            s::set(&state.pool, s::CRAWLER_AI_403, bool_str(v)).await?;
-        }
-        if let Some(v) = payload.crawler_ai_xrobots {
-            s::set(&state.pool, s::CRAWLER_AI_XROBOTS, bool_str(v)).await?;
-        }
-        if let Some(v) = payload.crawler_honeypot {
-            s::set(&state.pool, s::CRAWLER_HONEYPOT, bool_str(v)).await?;
-        }
-        if let Some(v) = payload.crawler_tarpit {
-            s::set(&state.pool, s::CRAWLER_TARPIT, bool_str(v)).await?;
-        }
-    }
-    // IP reputation settings
-    if let Some(v) = payload.ip_reputation_enabled {
-        s::set(&state.pool, s::IP_REPUTATION_ENABLED, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.ip_reputation_threshold {
-        s::set(&state.pool, s::IP_REPUTATION_THRESHOLD, &v.to_string()).await?;
-    }
-    if let Some(ref v) = payload.abuseipdb_key {
-        s::set(&state.pool, s::IP_REPUTATION_ABUSEIPDB_KEY, v).await?;
-    }
-    if let Some(ref v) = payload.crowdsec_url {
-        s::set(&state.pool, s::IP_REPUTATION_CROWDSEC_URL, v).await?;
-    }
-    if let Some(ref v) = payload.crowdsec_key {
-        s::set(&state.pool, s::IP_REPUTATION_CROWDSEC_KEY, v).await?;
-    }
-    if let Some(v) = payload.block_tor {
-        s::set(&state.pool, s::IP_REPUTATION_BLOCK_TOR, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.block_vpn {
-        s::set(&state.pool, s::IP_REPUTATION_BLOCK_VPN, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(ref v) = payload.getipintel_email {
-        s::set(&state.pool, s::IP_REPUTATION_GETIPINTEL_EMAIL, v).await?;
-    }
-    if let Some(ref v) = payload.geoip_path {
-        s::set(&state.pool, "geoip.mmdb_path", v).await?;
-    }
-    if let Some(ref v) = payload.geoip_blocked_countries {
-        s::set(&state.pool, "geoip.blocked_countries", v).await?;
-    }
-    if let Some(ref v) = payload.geoip_allowed_countries {
-        s::set(&state.pool, "geoip.allowed_countries", v).await?;
-    }
-
-    // --- MAC config ---
-    if let Some(ref raw) = payload.mac_config {
-        let _: sakka_auth::mac::MacConfig = serde_json::from_str(raw)
-            .map_err(|e| ApiError::bad_request(format!("invalid mac_config JSON: {e}")))?;
-        s::set(&state.pool, s::MAC_CONFIG, raw).await?;
-    }
-
-    // --- Media conversion ---
-    if let Some(v) = payload.media_convert_webp {
-        s::set(&state.pool, s::MEDIA_CONVERT_WEBP, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_avif {
-        s::set(&state.pool, s::MEDIA_CONVERT_AVIF, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_jxl {
-        s::set(&state.pool, s::MEDIA_CONVERT_JXL, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_quality {
-        s::set(&state.pool, s::MEDIA_CONVERT_QUALITY, &v.to_string()).await?;
-    }
-    if let Some(v) = payload.media_convert_video_thumbnails {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_video_normalize {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_NORMALIZE, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_video_optimize {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_OPTIMIZE, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_video_crf {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_CRF, &v.to_string()).await?;
-    }
-    if let Some(v) = payload.media_convert_video_av1 {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_AV1, if v { "true" } else { "false" }).await?;
-    }
-    if let Some(v) = payload.media_convert_video_max_height {
-        s::set(&state.pool, s::MEDIA_CONVERT_VIDEO_MAX_HEIGHT, &v.to_string()).await?;
-    }
-
-    let _ = sakka_db::audit::log(
-        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
-        sakka_db::audit::actions::SETTINGS_UPDATE,
-        None, None, None, None,
-    ).await;
-
-    // Re-read to return current state
-    let config = SiteConfig::load(&state.project_dir)?;
-    let overrides = s::get_site_overrides(&state.pool).await?;
-    let public_config = SiteConfigPublic {
-        title:          overrides.title.unwrap_or_else(|| config.title.clone()),
-        base_url:       config.base_url.clone(),
-        description:    overrides.description.or_else(|| config.description.clone()),
-        default_theme:  overrides.default_theme.or_else(|| config.default_theme.clone()),
-        posts_per_page: overrides.posts_per_page.or(config.posts_per_page),
-        locale:         overrides.locale.or_else(|| config.locale.clone()),
-        date_format:    overrides.date_format.or_else(|| config.date_format.clone()),
-        default_license: overrides.default_license,
-        default_visibility: overrides.default_visibility,
-        editor:         config.editor.clone(),
-        allow_custom_js: config.security.allow_custom_js,
-        show_license_footer: overrides.show_license_footer.unwrap_or(true),
-        show_license_badge:  overrides.show_license_badge.unwrap_or(true),
-    };
-
-    let themes = list_themes(&state.project_dir);
-    let runtime_settings = s::get_all(&state.pool).await.unwrap_or_default();
-
-    Ok(Json(SettingsResponse {
-        config: public_config,
-        themes,
-        // update_settings is admin-gated; safe to include the URI here.
-        project_root_uri: Some(path_to_file_uri(&state.project_dir)),
-        runtime_settings,
     }))
 }
 
@@ -1324,8 +995,17 @@ base_url = "http://localhost"
 #[cfg(test)]
 mod private_runtime_keys_tests {
     use super::*;
+    use super::tests_support::admin_auth;
+    use crate::api::settings_scoped::{patch_instance_settings, put_instance_secret, SecretBody};
+    use axum::extract::Path;
     use axum::http::HeaderMap;
 
+    /// Seed through the real scoped write paths — `patch_instance_settings`
+    /// for the plain runtime key, `put_instance_secret` for the true secret
+    /// — rather than poking the KV store directly, so this module proves
+    /// `get_settings`' filtering holds for values written the way an admin
+    /// actually writes them (the production replacements for the deleted
+    /// `UpdateSettings`/`update_settings`).
     async fn seeded_state(tmp: &std::path::Path) -> Arc<AppState> {
         let state = crate::api::posts::tests::make_state(tmp).await;
         std::fs::write(
@@ -1335,8 +1015,18 @@ title = "Test"
 base_url = "http://localhost"
 "#,
         ).unwrap();
-        sakka_db::settings::set(&state.pool, "registration_open", "false").await.unwrap();
-        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "s3cret").await.unwrap();
+
+        let mut patch = serde_json::Map::new();
+        patch.insert("registration_open".to_string(), serde_json::json!(false));
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
+        ).await.unwrap();
+        let _ = put_instance_secret(
+            axum::extract::State(state.clone()), Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: "s3cret".to_string() }),
+        ).await.unwrap();
+
         state
     }
 
@@ -1407,8 +1097,17 @@ title = "Test"
 base_url = "http://localhost"
 "#,
         ).unwrap();
-        sakka_db::settings::set(&state.pool, "registration_open", "true").await.unwrap();
-        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "s3cret").await.unwrap();
+
+        let mut patch = serde_json::Map::new();
+        patch.insert("registration_open".to_string(), serde_json::json!(true));
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
+        ).await.unwrap();
+        let _ = put_instance_secret(
+            axum::extract::State(state.clone()), Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: "s3cret".to_string() }),
+        ).await.unwrap();
 
         let resp = get_settings(axum::extract::State(state), HeaderMap::new())
             .await.unwrap();
@@ -1455,15 +1154,18 @@ base_url = "http://localhost"
     }
 }
 
-// ── update_settings: video transcoding fields round-trip ─────────────
+// ── patch_instance_settings: video transcoding fields round-trip ─────
 //
-// Verify that PUTting the five media.convert.video.* fields persists them
-// and that GET /settings reflects them back via runtime_settings.
+// Verify that PATCHing the five media.convert.video.* manifest keys through
+// the scoped instance API persists them and that GET /settings (the
+// surviving legacy read handler) reflects them back via runtime_settings —
+// proving the two endpoints agree on the same underlying KV rows.
 
 #[cfg(test)]
 mod video_transcoding_settings_tests {
     use super::*;
     use super::tests_support::{admin_auth, admin_state};
+    use crate::api::settings_scoped::patch_instance_settings;
     use axum::http::HeaderMap;
 
     #[tokio::test]
@@ -1471,21 +1173,20 @@ mod video_transcoding_settings_tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = admin_state(tmp.path()).await;
 
-        // PUT the five video transcoding fields
-        let _ = update_settings(
+        // PATCH the five video transcoding fields, manifest-keyed.
+        let mut patch = serde_json::Map::new();
+        patch.insert("media.convert.video.normalize".to_string(), serde_json::json!(false));
+        patch.insert("media.convert.video.optimize".to_string(), serde_json::json!(false));
+        patch.insert("media.convert.video.crf".to_string(), serde_json::json!(28));
+        patch.insert("media.convert.video.av1".to_string(), serde_json::json!(true));
+        patch.insert("media.convert.video.max_height".to_string(), serde_json::json!(720));
+        let _ = patch_instance_settings(
             axum::extract::State(state.clone()),
             Extension(admin_auth()),
-            Json(UpdateSettings {
-                media_convert_video_normalize: Some(false),
-                media_convert_video_optimize: Some(false),
-                media_convert_video_crf: Some(28),
-                media_convert_video_av1: Some(true),
-                media_convert_video_max_height: Some(720),
-                ..Default::default()
-            }),
+            Json(patch),
         ).await.unwrap();
 
-        // GET reflects them via runtime_settings
+        // GET (the surviving legacy handler) reflects them via runtime_settings.
         let resp = get_settings(
             axum::extract::State(state.clone()),
             {
@@ -1524,28 +1225,22 @@ mod video_transcoding_settings_tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = admin_state(tmp.path()).await;
 
-        // First PUT: set crf=18
-        let _ = update_settings(
-            axum::extract::State(state.clone()),
-            Extension(admin_auth()),
-            Json(UpdateSettings {
-                media_convert_video_crf: Some(18),
-                ..Default::default()
-            }),
+        // First PATCH: set crf=18
+        let mut patch = serde_json::Map::new();
+        patch.insert("media.convert.video.crf".to_string(), serde_json::json!(18));
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
         ).await.unwrap();
 
-        // Second PUT: change only av1 — crf must stay 18
-        let _ = update_settings(
-            axum::extract::State(state.clone()),
-            Extension(admin_auth()),
-            Json(UpdateSettings {
-                media_convert_video_av1: Some(true),
-                ..Default::default()
-            }),
+        // Second PATCH: change only av1 — crf must stay 18
+        let mut patch = serde_json::Map::new();
+        patch.insert("media.convert.video.av1".to_string(), serde_json::json!(true));
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
         ).await.unwrap();
 
         let crf = sakka_db::settings::get(&state.pool, "media.convert.video.crf")
             .await.unwrap();
-        assert_eq!(crf.as_deref(), Some("18"), "crf must not be overwritten by an unrelated PUT");
+        assert_eq!(crf.as_deref(), Some("18"), "crf must not be overwritten by an unrelated PATCH");
     }
 }
