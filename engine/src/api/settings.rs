@@ -10,6 +10,8 @@ use crate::api::auth::AuthUser;
 use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
+use super::settings_manifest::{find, SettingFlag, SettingScope, Store, MANIFEST};
+use super::settings_scoped::{apply_toml_field, toml_field};
 use super::ApiError;
 
 /// Key prefixes that contain secrets and must never appear in the
@@ -478,8 +480,50 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 }
 
 // ── Settings export / import ────────────────────────────────────────
+//
+// v1 (legacy) exported a flat, unfiltered `settings: HashMap<String,String>`
+// dump of the KV store — every `Secret`-flagged key's raw value (the
+// AbuseIPDB/CrowdSec API keys, the MAC config, the crawler canary secret)
+// went out in plain text on every export, undoing the settings UI's
+// write-only promise for those fields (see the `secrets_never_appear_in_export`
+// parity gate in `settings_scoped.rs`, red-first proof of this bug). Import
+// had the mirror-image hole: `set_batch` writes whatever keys it's handed,
+// so an import could smuggle a `Secret`/`Internal` key past the dedicated
+// write-only secrets endpoints entirely.
+//
+// v2 closes both, and scopes the export to exactly the manifest's
+// Instance-scope keys rather than a raw `sakka_db::settings::get_all` dump.
+// The KV `settings` table is a shared bucket several unrelated features
+// write into (layout.*, component.*, contacts.*, home.sections, the invite
+// policy cascade, and plain historical cruft like `site.font_url` — none of
+// them ever part of the legacy `UpdateSettings` struct this sub-project
+// replaces, each with its own dedicated config endpoint already). A raw
+// dump would carry all of that along, and since none of it has a manifest
+// entry, a v2 import validating "every key must be a known Instance key"
+// would then reject re-importing the server's own export — on every
+// instance, not just an aged one, since several of those keys are seeded by
+// migrations from day one. Scoping the export to the manifest keeps
+// export/import a closed, self-consistent loop: `settings` is every
+// non-`Secret`/`Internal` `Store::Kv` instance key, `infra` is the two
+// `Store::Toml` ones (`base_url`, `editor.tinymist_lsp` — v1 never captured
+// either, so restoring a v1 export could never bring them back). v1 imports
+// are still accepted for continuity, with `Secret`/`Internal` keys stripped
+// rather than smuggled through.
 
-const EXPORT_VERSION: u32 = 1;
+const EXPORT_VERSION: u32 = 2;
+
+/// True when `key` names a manifest-declared Instance-scope setting flagged
+/// `Secret` or `Internal` — never allowed to be written by an import. A key
+/// the manifest doesn't declare at all (the many `sakka_db::settings`
+/// constants — component config, layout, contacts — not yet migrated onto
+/// the manifest) is untouched by this check; only a key the manifest
+/// positively flags is excluded. Used by `import_v1`'s stripping pass;
+/// `export_settings`/`import_v2` instead walk `MANIFEST` directly, since
+/// both only ever deal in manifest-declared keys to begin with.
+fn is_secret_or_internal(key: &str) -> bool {
+    find(SettingScope::Instance, key)
+        .is_some_and(|def| def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal))
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct SettingsExport {
@@ -487,20 +531,55 @@ pub struct SettingsExport {
     pub version: u32,
     /// ISO-8601 timestamp of when the export was created.
     pub exported_at: String,
-    /// All exportable settings as key-value pairs.
+    /// Every non-`Secret`/`Internal` `Store::Kv` Instance-scope manifest key
+    /// that currently holds a value — never a raw secret value, and never a
+    /// key the manifest doesn't declare (see the module-level comment above
+    /// for why the export doesn't just dump the whole KV table).
     pub settings: HashMap<String, String>,
+    /// The `Store::Toml` instance keys (`base_url`, `editor.tinymist_lsp`),
+    /// as canonical strings. Absent from a v1 export.
+    pub infra: HashMap<String, String>,
 }
 
 pub async fn export_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<SettingsExport>, ApiError> {
-    let all = sakka_db::settings::get_all(&state.pool).await?;
+    let kv = sakka_db::settings::get_all(&state.pool).await?;
+    let config = SiteConfig::load(&state.project_dir)?;
+
+    let mut settings = HashMap::new();
+    let mut infra = HashMap::new();
+    for def in MANIFEST.iter().filter(|d| d.scope == SettingScope::Instance) {
+        if def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal) {
+            continue;
+        }
+        match def.store {
+            Store::Kv => {
+                if let Some(value) = kv.get(def.key) {
+                    settings.insert(def.key.to_string(), value.clone());
+                }
+            }
+            // Reuses `settings_scoped`'s `toml_field` so there's exactly one
+            // place that knows which keys are TOML-backed and how to read
+            // them off a loaded `SiteConfig`.
+            Store::Toml => {
+                if let Some(value) = toml_field(def.key, &config) {
+                    infra.insert(def.key.to_string(), value);
+                }
+            }
+            // `settings_manifest::stores_match_scopes` guarantees an
+            // Instance-scope entry is never SpaceColumn/UserPref-backed.
+            Store::SpaceColumn | Store::UserPref => {}
+        }
+    }
+
     let now = chrono::Utc::now().to_rfc3339();
 
     Ok(Json(SettingsExport {
         version: EXPORT_VERSION,
         exported_at: now,
-        settings: all,
+        settings,
+        infra,
     }))
 }
 
@@ -508,11 +587,19 @@ pub async fn export_settings(
 pub struct SettingsImport {
     pub version: u32,
     pub settings: HashMap<String, String>,
+    /// Only ever present on a v2 payload; a v1 payload has no `infra` field
+    /// at all, which deserializes to an empty map here.
+    #[serde(default)]
+    pub infra: HashMap<String, String>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct ImportResult {
     pub imported: usize,
+    /// v1 only: how many `Secret`/`Internal`-flagged keys were stripped
+    /// rather than written. Always 0 for v2 — a v2 import rejects the whole
+    /// request instead of silently dropping offending keys.
+    pub skipped_secrets: usize,
 }
 
 pub async fn import_settings(
@@ -520,32 +607,351 @@ pub async fn import_settings(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
-    if payload.version != EXPORT_VERSION {
-        return Err(ApiError::bad_request(format!(
-            "unsupported export version {} (expected {})",
-            payload.version, EXPORT_VERSION
-        )));
-    }
+    let result = match payload.version {
+        EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra).await?,
+        1 => import_v1(&state, payload.settings).await?,
+        v => return Err(ApiError::bad_request(format!(
+            "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
+        ))),
+    };
 
-    if payload.settings.is_empty() {
-        return Err(ApiError::bad_request("no settings to import"));
-    }
-
-    let entries: Vec<(&str, &str)> = payload
-        .settings
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
-
-    let detail = format!("imported {} settings", imported);
+    let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
         sakka_db::audit::actions::SETTINGS_UPDATE,
         None, None, Some(&detail), None,
     ).await;
 
-    Ok(Json(ImportResult { imported }))
+    Ok(Json(result))
+}
+
+/// v1 (legacy) import: the same free-form KV batch write as before, except
+/// any key the manifest flags `Secret`/`Internal` is stripped before the
+/// write instead of smuggled through — closing the gap the write-only
+/// secrets endpoints exist to close. A key the manifest doesn't declare at
+/// all still passes through unfiltered (legacy tolerance: inert data, not a
+/// disclosure risk).
+async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Result<ImportResult, ApiError> {
+    if settings.is_empty() {
+        return Err(ApiError::bad_request("no settings to import"));
+    }
+
+    let mut skipped_secrets = 0usize;
+    let mut entries: Vec<(&str, &str)> = Vec::with_capacity(settings.len());
+    for (key, value) in &settings {
+        if is_secret_or_internal(key) {
+            skipped_secrets += 1;
+        } else {
+            entries.push((key.as_str(), value.as_str()));
+        }
+    }
+
+    let imported = sakka_db::settings::set_batch(&state.pool, &entries).await?;
+    Ok(ImportResult { imported, skipped_secrets })
+}
+
+/// v2 import: validate the entire payload against the manifest before
+/// writing anything. An unknown key or a `Secret`/`Internal` key rejects the
+/// whole request with a 400 naming every offender, rather than silently
+/// dropping it (v1's tolerance) or partially applying the good keys.
+async fn import_v2(
+    state: &AppState,
+    settings: HashMap<String, String>,
+    infra: HashMap<String, String>,
+) -> Result<ImportResult, ApiError> {
+    if settings.is_empty() && infra.is_empty() {
+        return Err(ApiError::bad_request("no settings to import"));
+    }
+
+    let mut unknown: Vec<&str> = Vec::new();
+    let mut secret: Vec<&str> = Vec::new();
+    for key in settings.keys() {
+        match find(SettingScope::Instance, key) {
+            None => unknown.push(key.as_str()),
+            Some(def) if def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal) => {
+                secret.push(key.as_str());
+            }
+            Some(_) => {}
+        }
+    }
+    if !unknown.is_empty() {
+        unknown.sort_unstable();
+        return Err(ApiError::bad_request(format!(
+            "unknown setting key(s): {}", unknown.join(", "),
+        )));
+    }
+    if !secret.is_empty() {
+        secret.sort_unstable();
+        return Err(ApiError::bad_request(format!(
+            "secret/internal setting key(s) cannot be imported — use the secrets endpoint: {}",
+            secret.join(", "),
+        )));
+    }
+
+    let mut unknown_infra: Vec<&str> = Vec::new();
+    for key in infra.keys() {
+        let is_toml_key = find(SettingScope::Instance, key).is_some_and(|def| def.store == Store::Toml);
+        if !is_toml_key {
+            unknown_infra.push(key.as_str());
+        }
+    }
+    if !unknown_infra.is_empty() {
+        unknown_infra.sort_unstable();
+        return Err(ApiError::bad_request(format!(
+            "unknown infra key(s): {}", unknown_infra.join(", "),
+        )));
+    }
+
+    // Every key validated — now write. `settings` (Kv) and `infra` (Toml)
+    // are disjoint stores; an I/O error on either surfaces via `?` before
+    // the next step runs, so there's no interleaved half-write between them.
+    if !settings.is_empty() {
+        let entries: Vec<(&str, &str)> = settings.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        sakka_db::settings::set_batch(&state.pool, &entries).await?;
+    }
+    if !infra.is_empty() {
+        let mut config = SiteConfig::load(&state.project_dir)?;
+        for (key, value) in &infra {
+            apply_toml_field(key, value, &mut config);
+        }
+        config.save(&state.project_dir)?;
+    }
+
+    Ok(ImportResult { imported: settings.len() + infra.len(), skipped_secrets: 0 })
+}
+
+// ── Settings export/import v2: secrets excluded, TOML infra covered ────
+//
+// v1 leaked every `Secret`-flagged key's raw value into `export_settings`'s
+// output and let `import_settings` write a `Secret`/`Internal` key straight
+// into the KV store, bypassing the write-only secrets endpoints entirely.
+// These tests pin v2's fix: exports never carry a secret value, a v2 import
+// rejects a payload naming any disallowed key without writing anything, and
+// a v1 import still round-trips but silently strips secrets instead of
+// smuggling them through.
+
+#[cfg(test)]
+mod export_import_v2_tests {
+    use super::*;
+    use super::tests_support::{admin_auth, admin_state};
+
+    #[tokio::test]
+    async fn export_v2_excludes_all_secret_keys_and_includes_infra() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let secret_defs: Vec<_> = MANIFEST.iter()
+            .filter(|d| d.scope == SettingScope::Instance
+                && (d.has(SettingFlag::Secret) || d.has(SettingFlag::Internal)))
+            .collect();
+        assert_eq!(secret_defs.len(), 5, "secret/internal manifest key count drifted — update this pin if intentional");
+        for def in &secret_defs {
+            sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
+        }
+        sakka_db::settings::set(&state.pool, "site.title", "Public Title").await.unwrap();
+
+        let export = export_settings(axum::extract::State(state)).await.unwrap().0;
+        assert_eq!(export.version, 2);
+
+        for def in &secret_defs {
+            assert!(export.settings.get(def.key).is_none(), "'{}' leaked into export.settings", def.key);
+        }
+        let dump = serde_json::to_string(&export.settings).unwrap();
+        assert!(!dump.contains("sekrit-"), "a secret value leaked into export.settings: {dump}");
+
+        assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Public Title"));
+
+        // admin_state's sakka.toml sets base_url and omits [editor], so
+        // tinymist_lsp falls back to EditorConfig::default() (true).
+        assert_eq!(export.infra.get("base_url").map(String::as_str), Some("http://localhost"));
+        assert_eq!(export.infra.get("editor.tinymist_lsp").map(String::as_str), Some("true"));
+    }
+
+    #[tokio::test]
+    async fn v2_import_round_trips_kv_and_toml_values() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        sakka_db::settings::set(&state.pool, "site.title", "Original Title").await.unwrap();
+        {
+            let mut config = SiteConfig::load(&state.project_dir).unwrap();
+            config.base_url = "https://export-test.example".to_string();
+            config.save(&state.project_dir).unwrap();
+        }
+
+        let export = export_settings(axum::extract::State(state.clone())).await.unwrap().0;
+        assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Original Title"));
+        assert_eq!(export.infra.get("base_url").map(String::as_str), Some("https://export-test.example"));
+
+        // Wipe both values so the import below has something to restore.
+        sakka_db::settings::set(&state.pool, "site.title", "Wiped").await.unwrap();
+        {
+            let mut config = SiteConfig::load(&state.project_dir).unwrap();
+            config.base_url = "https://wiped.example".to_string();
+            config.save(&state.project_dir).unwrap();
+        }
+
+        let payload = SettingsImport {
+            version: EXPORT_VERSION,
+            settings: export.settings.clone(),
+            infra: export.infra.clone(),
+        };
+        let result = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+        assert_eq!(result.0.skipped_secrets, 0);
+        assert_eq!(result.0.imported, export.settings.len() + export.infra.len());
+
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
+            Some("Original Title"),
+            "KV value must be restored by the v2 import",
+        );
+        let config = SiteConfig::load(&state.project_dir).unwrap();
+        assert_eq!(config.base_url, "https://export-test.example", "TOML value must be restored by the v2 import");
+    }
+
+    #[tokio::test]
+    async fn v2_import_rejects_unknown_key_and_writes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        // `site.title` is migration-seeded (empty string), not absent — capture
+        // the baseline rather than assuming `None`, so this proves "unchanged
+        // by the rejected import" rather than "happens to still be unset".
+        let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+
+        let mut settings = HashMap::new();
+        settings.insert("nope".to_string(), "x".to_string());
+        settings.insert("site.title".to_string(), "Should Not Persist".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new() };
+
+        let err = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("nope"), "error must name the offending key: {}", err.1);
+
+        assert!(sakka_db::settings::get(&state.pool, "nope").await.unwrap().is_none());
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+            "no partial import: a valid key alongside a rejected one must not be written",
+        );
+    }
+
+    #[tokio::test]
+    async fn v2_import_rejects_secret_key_and_writes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+
+        let mut settings = HashMap::new();
+        settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
+        settings.insert("site.title".to_string(), "Should Not Persist".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new() };
+
+        let err = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("security.abuseipdb_key"), "error must name the offending key: {}", err.1);
+
+        assert!(sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none());
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+            "no partial import: a valid key alongside a rejected secret must not be written",
+        );
+    }
+
+    #[tokio::test]
+    async fn v2_import_rejects_unknown_infra_key() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let mut infra = HashMap::new();
+        infra.insert("not.a.toml.key".to_string(), "x".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings: HashMap::new(), infra };
+
+        let err = import_settings(
+            axum::extract::State(state), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+    }
+
+    #[tokio::test]
+    async fn v1_import_strips_secret_keys_and_reports_skipped() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let mut settings = HashMap::new();
+        settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
+        settings.insert("site.title".to_string(), "V1 Title".to_string());
+        let payload = SettingsImport { version: 1, settings, infra: HashMap::new() };
+
+        let result = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+        assert_eq!(result.0.imported, 1, "only the non-secret key counts as imported");
+        assert_eq!(result.0.skipped_secrets, 1);
+
+        assert!(
+            sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+            "v1 import must strip secret keys rather than write them",
+        );
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
+            Some("V1 Title"),
+        );
+    }
+
+    #[tokio::test]
+    async fn v1_import_tolerates_unknown_keys() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let mut settings = HashMap::new();
+        settings.insert("totally.unknown.junk".to_string(), "value".to_string());
+        let payload = SettingsImport { version: 1, settings, infra: HashMap::new() };
+
+        let result = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+        assert_eq!(result.0.imported, 1, "unknown keys are legacy-tolerated, not rejected");
+        assert_eq!(result.0.skipped_secrets, 0);
+
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "totally.unknown.junk").await.unwrap().as_deref(),
+            Some("value"),
+        );
+    }
+
+    #[test]
+    fn settings_import_deserializes_v1_payload_without_infra_field() {
+        let json = r#"{"version":1,"settings":{"site.title":"Legacy"}}"#;
+        let parsed: SettingsImport = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.version, 1);
+        assert!(parsed.infra.is_empty(), "a v1 payload has no infra field — must default to empty, not fail to parse");
+    }
+
+    #[tokio::test]
+    async fn import_settings_rejects_unrecognized_version() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+
+        let mut settings = HashMap::new();
+        settings.insert("site.title".to_string(), "x".to_string());
+        let payload = SettingsImport { version: 3, settings, infra: HashMap::new() };
+
+        let err = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+            "an unrecognized version must reject before writing anything",
+        );
+    }
 }
 
 // ── /api/settings: project_root_uri leak regression ─────────────────

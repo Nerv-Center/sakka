@@ -123,7 +123,11 @@ async fn read_instance(state: &AppState, include_private: bool) -> Result<ScopeS
 /// the same canonical-string encoding every other store persists, so
 /// `decode` can type them uniformly with the `Kv`-backed keys instead of
 /// building `serde_json::Value`s by hand for just these two.
-fn toml_field(key: &str, config: &SiteConfig) -> Option<String> {
+///
+/// `pub(crate)`: also reused by `settings::export_settings` to build the
+/// export's `infra` map — one place owns the key→field mapping instead of a
+/// second hand-maintained copy.
+pub(crate) fn toml_field(key: &str, config: &SiteConfig) -> Option<String> {
     match key {
         "base_url" => Some(config.base_url.clone()),
         "editor.tinymist_lsp" => Some(config.editor.tinymist_lsp.to_string()),
@@ -350,7 +354,11 @@ async fn check_crawler_cross_field(state: &AppState, entries: &[ValidatedEntry])
 /// `SiteConfig` — the write-side dual of `toml_field`. Ports the
 /// `base_url`/`editor.tinymist_lsp` mutation out of `settings.rs`'s
 /// `update_settings` verbatim.
-fn apply_toml_field(key: &str, value: &str, config: &mut SiteConfig) {
+///
+/// `pub(crate)`: also reused by `settings::import_settings`'s v2 path to
+/// apply the export's `infra` map through the same load/mutate/save
+/// semantics the scoped PATCH engine uses.
+pub(crate) fn apply_toml_field(key: &str, value: &str, config: &mut SiteConfig) {
     match key {
         "base_url" => config.base_url = value.to_string(),
         "editor.tinymist_lsp" => config.editor.tinymist_lsp = value == "true",
@@ -2051,15 +2059,13 @@ mod parity_gates {
             "a secret value leaked into get_settings runtime_settings: {runtime_dump}");
     }
 
-    /// Documents a live settings-export disclosure bug: `export_settings`
-    /// (in `settings.rs`) dumps `sakka_db::settings::get_all` unfiltered, so
-    /// every `Secret`-flagged key's raw value is present in the exported
-    /// JSON today. This test stays `#[ignore]`d until `export_settings`
-    /// filters `Secret` keys out of its output the same way every other
-    /// read surface already does — removing the `#[ignore]` attribute at
-    /// that point turns it into the regression test proving the fix holds.
+    /// Regression test for a settings-export disclosure bug: `export_settings`
+    /// (in `settings.rs`) used to dump `sakka_db::settings::get_all`
+    /// unfiltered, so every `Secret`-flagged key's raw value was present in
+    /// the exported JSON. Export v2 filters every `Secret`/`Internal`-flagged
+    /// manifest key out of `settings` — this test pins that filtering so the
+    /// disclosure can never silently come back.
     #[tokio::test]
-    #[ignore = "red until settings export v2 lands — export currently leaks secrets"]
     async fn secrets_never_appear_in_export() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = admin_state(tmp.path()).await;
