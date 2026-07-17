@@ -499,8 +499,9 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 // ones (`base_url`, `editor.tinymist_lsp` — v1 never captured either, so
 // restoring a v1 export could never bring them back). A v2 import validates
 // every `settings`/`infra` key against the manifest before writing
-// anything: unknown key or secret/internal key → 400 naming the offenders,
-// nothing partially written on rejection.
+// anything: an unknown key, a secret/internal key, or a `settings` key
+// that's actually `Store::Toml`-backed (belongs in `infra` instead) → 400
+// naming the offenders, nothing partially written on rejection.
 //
 // The KV `settings` table is also a shared bucket several unrelated
 // features write into (layout.*, component.*, contacts.*, home.sections,
@@ -546,13 +547,15 @@ fn is_secret_or_internal(key: &str) -> bool {
 }
 
 /// True when `key` matches the legacy `SECRET_KEY_PREFIXES` list — the
-/// defense-in-depth check `export_settings`/`import_v2` apply to `extra` on
-/// top of `is_secret_or_internal`/manifest membership. Every prefix in that
-/// list currently also has a manifest `Secret`/`Internal` entry (so this is
-/// redundant with `is_secret_or_internal` today), but the two checks guard
-/// against different failure modes: this one still catches a key if it were
-/// ever removed from the manifest, or renamed there, without the prefix
-/// list being updated to match.
+/// defense-in-depth check `export_settings` applies on top of manifest
+/// membership, and both tolerant (non-manifest-validated) import paths OR
+/// in on top of `is_secret_or_internal`: `import_v1`'s stripping pass over
+/// the whole `settings` map, and `import_v2`'s stripping pass over `extra`.
+/// Every prefix in that list currently also has a manifest `Secret`/
+/// `Internal` entry (so this is redundant with `is_secret_or_internal`
+/// today), but the two checks guard against different failure modes: this
+/// one still catches a key if it were ever removed from the manifest, or
+/// renamed there, without the prefix list being updated to match.
 fn is_legacy_secret_prefixed(key: &str) -> bool {
     SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
 }
@@ -700,11 +703,15 @@ pub async fn import_settings(
 }
 
 /// v1 (legacy) import: the same free-form KV batch write as before, except
-/// any key the manifest flags `Secret`/`Internal` is stripped before the
-/// write instead of smuggled through — closing the gap the write-only
-/// secrets endpoints exist to close. A key the manifest doesn't declare at
-/// all still passes through unfiltered (legacy tolerance: inert data, not a
-/// disclosure risk).
+/// any key the manifest flags `Secret`/`Internal`, or that matches the
+/// legacy `SECRET_KEY_PREFIXES` list, is stripped before the write instead
+/// of smuggled through — closing the gap the write-only secrets endpoints
+/// exist to close. Same OR as `import_v2`'s `extra`-map stripping pass, so
+/// both tolerant (non-manifest-validated) import paths carry identical
+/// defense against a key that's removed from the manifest, or renamed
+/// there, without the prefix list being updated to match. A key neither
+/// check catches still passes through unfiltered (legacy tolerance: inert
+/// data, not a disclosure risk).
 async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Result<ImportResult, ApiError> {
     if settings.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
@@ -713,7 +720,7 @@ async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Resul
     let mut skipped_secrets = 0usize;
     let mut entries: Vec<(&str, &str)> = Vec::with_capacity(settings.len());
     for (key, value) in &settings {
-        if is_secret_or_internal(key) {
+        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
             skipped_secrets += 1;
         } else {
             entries.push((key.as_str(), value.as_str()));
@@ -725,9 +732,12 @@ async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Resul
 }
 
 /// v2 import: validate `settings`/`infra` against the manifest before
-/// writing anything. An unknown key or a `Secret`/`Internal` key rejects the
-/// whole request with a 400 naming every offender, rather than silently
-/// dropping it (v1's tolerance) or partially applying the good keys.
+/// writing anything. An unknown key, a `Secret`/`Internal` key, or a
+/// `settings` key that's actually `Store::Toml`-backed (it belongs in
+/// `infra`, not `settings` — writing it here would land an inert orphan KV
+/// row `export_settings` never reads back) rejects the whole request with a
+/// 400 naming every offender, rather than silently dropping it (v1's
+/// tolerance) or partially applying the good keys.
 ///
 /// `extra` sits outside that strict loop entirely — it's never checked
 /// against the manifest (doing so would reject it wholesale, since by
@@ -752,11 +762,21 @@ async fn import_v2(
 
     let mut unknown: Vec<&str> = Vec::new();
     let mut secret: Vec<&str> = Vec::new();
+    let mut wrong_store: Vec<&str> = Vec::new();
     for key in settings.keys() {
         match find(SettingScope::Instance, key) {
             None => unknown.push(key.as_str()),
             Some(def) if def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal) => {
                 secret.push(key.as_str());
+            }
+            // A manifest key that exists but isn't `Store::Kv` (today: the
+            // two `Store::Toml` keys, `base_url`/`editor.tinymist_lsp`)
+            // doesn't belong in `settings` at all — writing it here would
+            // land an inert orphan KV row that `export_settings` never
+            // reads back (it walks `MANIFEST` per-store, not the raw KV
+            // table), since the real value lives in `infra` instead.
+            Some(def) if def.store != Store::Kv => {
+                wrong_store.push(key.as_str());
             }
             Some(_) => {}
         }
@@ -772,6 +792,12 @@ async fn import_v2(
         return Err(ApiError::bad_request(format!(
             "secret/internal setting key(s) cannot be imported — use the secrets endpoint: {}",
             secret.join(", "),
+        )));
+    }
+    if !wrong_store.is_empty() {
+        wrong_store.sort_unstable();
+        return Err(ApiError::bad_request(format!(
+            "setting key(s) belong in `infra`, not `settings`: {}", wrong_store.join(", "),
         )));
     }
 
@@ -996,6 +1022,41 @@ mod export_import_v2_tests {
         );
     }
 
+    /// A `Store::Toml` manifest key (`base_url`/`editor.tinymist_lsp`)
+    /// placed in `settings` instead of `infra` used to pass validation
+    /// silently and land as an inert orphan KV row — `export_settings`
+    /// would never read it back, since it walks `MANIFEST` per-store, so
+    /// the value would just sit there unreachable. Must 400 naming the key
+    /// and write nothing, the same as the unknown/secret cases above.
+    #[tokio::test]
+    async fn v2_import_rejects_toml_backed_key_inside_settings_and_writes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        // Bystander key baseline — proves this key is unchanged by the
+        // rejected import, not just that `base_url` itself wasn't written.
+        let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+
+        let mut settings = HashMap::new();
+        settings.insert("base_url".to_string(), "https://x".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+
+        let err = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("base_url"), "error must name the offending key: {}", err.1);
+        assert!(err.1.contains("infra"), "error should point the caller at infra: {}", err.1);
+
+        assert!(
+            sakka_db::settings::get(&state.pool, "base_url").await.unwrap().is_none(),
+            "a Store::Toml key must never be written as an inert orphan KV row",
+        );
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+            "no partial import: a bystander key must be unchanged by the rejected import",
+        );
+    }
+
     #[tokio::test]
     async fn v2_import_rejects_unknown_infra_key() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -1010,6 +1071,37 @@ mod export_import_v2_tests {
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+    }
+
+    /// Cross-map proof, not just per-map: an otherwise-valid `settings` key
+    /// must not be written when `infra` fails validation in the *same*
+    /// request. The per-map tests above (`v2_import_rejects_unknown_key_...`,
+    /// `..._rejects_secret_key_...`) only ever combine a bad key with a good
+    /// key *inside* `settings`; this proves the "validate everything, then
+    /// write" ordering actually spans `settings`/`infra` as two separate
+    /// maps, not just two entries of one map.
+    #[tokio::test]
+    async fn v2_import_rejects_invalid_infra_key_and_writes_nothing_from_valid_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let title_before = sakka_db::settings::get(&state.pool, "site.title").await.unwrap();
+
+        let mut settings = HashMap::new();
+        settings.insert("site.title".to_string(), "Should Not Persist".to_string());
+        let mut infra = HashMap::new();
+        infra.insert("not.a.toml.key".to_string(), "x".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra, extra: HashMap::new() };
+
+        let err = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
+            "no partial import: a valid `settings` key must not be written when `infra` fails validation",
+        );
     }
 
     /// `extra` gets v1-style tolerance, not v2-style strict rejection — but
