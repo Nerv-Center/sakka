@@ -969,4 +969,22 @@ mod tests {
         let flags: Vec<&str> = canary["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
         assert_eq!(flags, vec!["secret", "internal"]);
     }
+
+    #[test]
+    fn uint_max_is_f64_exact_or_sentinel() {
+        // f64 (every JS/TS consumer's number type) represents integers exactly
+        // only up to 2^53; a UInt max in (2^53, u64::MAX) would silently lose
+        // precision on the wire instead of round-tripping, so every bound must
+        // either be the omitted u64::MAX sentinel or fit in that exact range.
+        const MAX_SAFE_INTEGER: u64 = 1 << 53;
+        for d in MANIFEST {
+            if let SettingType::UInt { max } = d.ty {
+                assert!(
+                    max == u64::MAX || max <= MAX_SAFE_INTEGER,
+                    "{}: UInt max {max} is neither the u64::MAX sentinel nor <= 2^53 (f64-exact)",
+                    d.key
+                );
+            }
+        }
+    }
 }
