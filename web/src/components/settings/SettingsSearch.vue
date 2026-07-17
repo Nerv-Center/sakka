@@ -19,6 +19,8 @@ export interface SettingsSearchEntry {
   id: string
   /** The rail section that hosts this setting. */
   sectionId: string
+  /** Human-readable section name for display and search matching; falls back to `sectionId` when omitted. */
+  sectionLabel?: string
   label: string
   description?: string
   /** Extra search terms not visible in the label/description. */
@@ -30,6 +32,8 @@ export interface SettingsSearchEntry {
 const props = defineProps<{
   index: SettingsSearchEntry[]
   placeholder?: string
+  /** Text for the idle-state keyboard-shortcut chip, e.g. "Ctrl K". Omit while no global shortcut is wired — the chip must never advertise a keybinding that doesn't actually work. */
+  shortcutHint?: string
 }>()
 
 const emit = defineEmits<{ jump: [entry: SettingsSearchEntry] }>()
@@ -43,7 +47,7 @@ const results = computed<SettingsSearchEntry[]>(() => {
   if (!q) return []
   return props.index
     .filter((entry) => {
-      const haystack = [entry.label, entry.description ?? '', ...(entry.keywords ?? []), entry.sectionId]
+      const haystack = [entry.label, entry.description ?? '', ...(entry.keywords ?? []), entry.sectionLabel ?? entry.sectionId]
         .join(' ')
         .toLowerCase()
       return haystack.includes(q)
@@ -121,6 +125,11 @@ function onKeydown(event: KeyboardEvent) {
         @keydown.escape="query = ''"
         @keydown="onKeydown"
       >
+      <span
+        v-if="shortcutHint"
+        data-testid="settings-search-shortcut-hint"
+        class="ml-auto shrink-0 text-[10px] py-[1px] px-1.5 rounded shadow-[inset_0_0_0_1px_#cdd6f440]"
+      >{{ shortcutHint }}</span>
     </div>
 
     <div
@@ -129,6 +138,15 @@ function onKeydown(event: KeyboardEvent) {
              bg-admin-surface text-admin-fg border border-admin-border rounded-[9px]
              shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
     >
+      <div class="flex justify-end px-3 pt-[7px]">
+        <span
+          data-testid="settings-search-esc-hint"
+          class="text-[10px] text-admin-muted py-[1px] px-1.5 rounded shadow-[inset_0_0_0_1px_var(--admin-border)]"
+        >esc</span>
+      </div>
+
+      <slot name="results-header" :count="results.length" :query="query" />
+
       <button
         v-for="(hit, idx) in displayResults"
         :id="`search-hit-${hit.entry.id}`"
@@ -143,7 +161,7 @@ function onKeydown(event: KeyboardEvent) {
         @click="selectResult(hit.entry)"
       >
         <span class="truncate">{{ hit.before }}<mark v-if="hit.match" class="bg-transparent text-admin-accent font-semibold">{{ hit.match }}</mark>{{ hit.after }}</span>
-        <span class="path text-admin-muted text-[11.5px] shrink-0">{{ hit.entry.sectionId }}</span>
+        <span class="path text-admin-muted text-[11.5px] shrink-0">{{ hit.entry.sectionLabel ?? hit.entry.sectionId }}</span>
         <span
           v-if="hit.entry.typeChip"
           class="ty ml-auto text-[10px] text-admin-muted py-[1px] px-1.5 rounded shadow-[inset_0_0_0_1px_var(--admin-border)] shrink-0"

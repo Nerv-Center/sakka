@@ -38,6 +38,17 @@ describe('SettingsSearch', () => {
     expect(w.find('[data-testid="search-hit-font-size"]').exists()).toBe(false)
   })
 
+  it('matches a query against sectionLabel even when sectionId would not match', async () => {
+    // "bot protection" (space) only matches the human-readable sectionLabel;
+    // the raw sectionId "bot-protection" (hyphen) never contains that substring.
+    const withLabel: SettingsSearchEntry[] = [
+      { id: 'rate-limit', sectionId: 'bot-protection', sectionLabel: 'Bot protection', label: 'Rate limit' },
+    ]
+    const w = mount(SettingsSearch, { props: { index: withLabel } })
+    await w.find('[data-testid="settings-search-input"]').setValue('bot protection')
+    expect(w.find('[data-testid="search-hit-rate-limit"]').exists()).toBe(true)
+  })
+
   it('caps results at 12', async () => {
     const big: SettingsSearchEntry[] = Array.from({ length: 15 }, (_, i) => ({
       id: `s${i}`, sectionId: 'general', label: `Setting ${i}`, keywords: ['widget'],
@@ -103,6 +114,15 @@ describe('SettingsSearch', () => {
     expect(hit.text()).toContain('10–24 px') // typeChip
   })
 
+  it('renders sectionLabel in the path cell instead of sectionId when given', async () => {
+    const withLabel: SettingsSearchEntry[] = [
+      { id: 'rate-limit', sectionId: 'bot-protection', sectionLabel: 'Bot protection', label: 'Rate limit' },
+    ]
+    const w = mount(SettingsSearch, { props: { index: withLabel } })
+    await w.find('[data-testid="settings-search-input"]').setValue('rate limit')
+    expect(w.find('[data-testid="search-hit-rate-limit"] .path').text()).toBe('Bot protection')
+  })
+
   it('wraps the matched substring of the label in a <mark>', async () => {
     const w = mount(SettingsSearch, { props: { index } })
     await w.find('[data-testid="settings-search-input"]').setValue('Font')
@@ -116,5 +136,16 @@ describe('SettingsSearch', () => {
     const hit = w.find('[data-testid="search-hit-editor-theme"]')
     expect(hit.find('mark').exists()).toBe(false)
     expect(hit.text()).toContain('Editor theme')
+  })
+
+  it('passes the result count and current query to the results-header scoped slot', async () => {
+    const w = mount(SettingsSearch, {
+      props: { index },
+      slots: {
+        'results-header': `<template #results-header="{ count, query }"><div data-testid="results-header">{{ count }} results for "{{ query }}"</div></template>`,
+      },
+    })
+    await w.find('[data-testid="settings-search-input"]').setValue('font') // matches font-size, font-display, editor-theme (via keyword)
+    expect(w.find('[data-testid="results-header"]').text()).toBe('3 results for "font"')
   })
 })

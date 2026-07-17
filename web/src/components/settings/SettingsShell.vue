@@ -28,6 +28,8 @@ defineProps<{
   footLabel?: string
   /** Omit to hide the search box entirely. */
   searchIndex?: SettingsSearchEntry[]
+  /** Text for the search box's idle-state keyboard-shortcut chip, e.g. "Ctrl K". Passed through to SettingsSearch, which renders it only when given — omit while no global shortcut is wired. */
+  shortcutHint?: string
 }>()
 
 const emit = defineEmits<{ navigate: [id: string]; jump: [entry: SettingsSearchEntry] }>()
@@ -41,6 +43,7 @@ const emit = defineEmits<{ navigate: [id: string]; jump: [entry: SettingsSearchE
       <SettingsSearch
         v-if="searchIndex"
         :index="searchIndex"
+        :shortcut-hint="shortcutHint"
         @jump="emit('jump', $event)"
       />
 

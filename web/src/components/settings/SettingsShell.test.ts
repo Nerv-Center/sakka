@@ -70,4 +70,10 @@ describe('SettingsShell', () => {
     await input.trigger('keydown', { key: 'Enter' })
     expect(w.emitted('jump')?.[0]).toEqual([index[0]])
   })
+
+  it('omits the search box shortcut-hint chip when shortcutHint is not given', () => {
+    const index: SettingsSearchEntry[] = [{ id: 'font-size', sectionId: 'editor', label: 'Font size' }]
+    const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
+    expect(w.find('[data-testid="settings-search-shortcut-hint"]').exists()).toBe(false)
+  })
 })
