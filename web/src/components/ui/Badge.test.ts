@@ -11,4 +11,11 @@ describe('Badge', () => {
     // class would silently drop its opacity and render invisible text.
     expect(w.classes()).toContain('badge--warning')
   })
+
+  it('renders the orange variant via the plain bg/text utility classes', () => {
+    const w = mount(Badge, { props: { variant: 'orange' }, slots: { default: 'restrictive' } })
+    expect(w.text()).toBe('restrictive')
+    expect(w.classes()).toContain('bg-orange-50')
+    expect(w.classes()).toContain('text-orange-600')
+  })
 })

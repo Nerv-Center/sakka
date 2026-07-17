@@ -80,28 +80,31 @@ const PRESET_TIERS = computed<Record<Exclude<TierName, 'custom'>, TierDef>>(() =
 
 const PRESET_ORDER: (Exclude<TierName, 'custom'>)[] = ['open', 'standard', 'restrictive', 'lockdown']
 
-// Nearest Badge.vue variant for each tier's existing badgeClass color.
-// Badge.vue ships no 'orange' variant, so 'restrictive' (bg-orange-50) maps
-// to 'red' — the nearest warm/danger hue available now that 'warning'
-// (amber) is claimed by 'standard'; this collapses restrictive/lockdown to
-// the same badge color (see task report). 'custom' maps to 'indigo', which
-// matches --admin-accent's own fallback (#4f46e5 = Tailwind indigo-600),
-// the token the hand-rolled custom badge used directly.
+// Exact Badge.vue variant for each tier's original badgeClass color.
+// 'custom' maps to 'indigo', which matches --admin-accent's own fallback
+// (#4f46e5 = Tailwind indigo-600), the token the hand-rolled custom badge
+// used directly.
 const TIER_BADGE_VARIANT: Record<TierName, string> = {
   open: 'emerald',
   standard: 'warning',
-  restrictive: 'red',
+  restrictive: 'orange',
   lockdown: 'red',
   custom: 'indigo',
 }
 
 // RadioCardOption[] for the tier picker — presets sourced from PRESET_TIERS,
 // custom appended with its own (non-PRESET_TIERS) copy, matching what the
-// hand-rolled custom card rendered.
+// hand-rolled custom card rendered. Standard's label carries a "— default"
+// suffix: it's the policy new instances start on, a distinct signal from
+// the amber "Recommended" badge next to it. RadioCardOption has no separate
+// slot for a label-adjacent annotation, so it's folded into the label
+// string itself.
 const tierOptions = computed<RadioCardOption[]>(() => [
   ...PRESET_ORDER.map(tier => ({
     value: tier,
-    label: PRESET_TIERS.value[tier].label,
+    label: tier === 'standard'
+      ? `${PRESET_TIERS.value[tier].label} — ${t('settings.botProtectionSettings.defaultLabel')}`
+      : PRESET_TIERS.value[tier].label,
     desc: PRESET_TIERS.value[tier].desc,
     badge: PRESET_TIERS.value[tier].badge,
     badgeVariant: TIER_BADGE_VARIANT[tier],
@@ -115,10 +118,10 @@ const tierOptions = computed<RadioCardOption[]>(() => [
   },
 ])
 
-// Detail-grid rows for the selected tier card (#detail slot). 'custom' has
-// no equivalent grid — its card carries only label/desc/badge, same as the
-// hand-rolled version it replaces — so this returns empty and the slot
-// renders nothing for it.
+// Detail-grid rows for a preset tier card (#detail slot). 'custom' has no
+// equivalent grid — its card carries only label/desc/badge — so this stays
+// guarded defensively; the #detail template branches around 'custom'
+// entirely and shows the live flag count for it instead.
 function tierDetails(value: string): TierDef['details'] {
   if (value === 'custom') return []
   return PRESET_TIERS.value[value as Exclude<TierName, 'custom'>].details
@@ -335,7 +338,10 @@ function formatTime(ts: number) {
           @update:model-value="selectTier"
         >
           <template #detail="{ option }">
-            <div class="grid grid-cols-2 gap-3">
+            <p v-if="option.value === 'custom'" class="text-xs text-admin-muted">
+              {{ customFlagCount }} {{ customFlagCount !== 1 ? t('settings.botProtectionSettings.protectionsActive.plural') : t('settings.botProtectionSettings.protectionsActive.singular') }}
+            </p>
+            <div v-else class="grid grid-cols-2 gap-3">
               <div v-for="d in tierDetails(option.value)" :key="d.label" class="text-xs">
                 <div class="text-admin-muted mb-0.5">{{ d.label }}</div>
                 <div class="font-medium" :class="d.cls">{{ d.value }}</div>
