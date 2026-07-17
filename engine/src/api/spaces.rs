@@ -72,7 +72,14 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
     }
 }
 
-async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
+/// Resolve a space's theme OVERRIDE (not the effective theme — no "default"
+/// fallback): `None` means the space has no `theme_assignments` row and
+/// inherits the instance default. `spaces.theme` is not the source of truth
+/// (see `sakka_db::theme_assignments::migrate_space_themes`); this is the
+/// one place both the space settings write path and the scoped-settings read
+/// engine (`settings_scoped::read_space`) resolve a space's theme, so the
+/// `space.{slug}` scope string only ever gets built in one place.
+pub(crate) async fn resolve_space_theme(pool: &sakka_db::Pool, slug: &str) -> Option<String> {
     sakka_db::theme_assignments::get(pool, &format!("space.{slug}"))
         .await.ok().flatten()
 }
@@ -458,134 +465,6 @@ pub async fn update(
     Ok(Json(space_info_from_row(row, theme)))
 }
 
-/// Narrow payload for the per-space space-admin settings endpoint.
-///
-/// Intentionally omits `git_remote`, `backend_name`, and `space_type` — these
-/// are infrastructure fields that only a system admin may change via the full
-/// `PUT /api/spaces/{slug}` endpoint. The exclusion is structural (not a
-/// runtime gate): a per-space space-admin's request body is parsed into this
-/// type, so it is UNCOMPILABLE to include those fields in such a request.
-#[derive(Deserialize, Default)]
-pub struct SpaceSettingsUpdate {
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub visibility: Option<String>,
-    pub theme: Option<String>,
-    pub default_visibility: Option<String>,
-    pub default_license: Option<String>,
-    // Presentation: how this space's card/landing render. Space-admin territory —
-    // it affects only this space's own look, never infrastructure.
-    pub layout: Option<String>,
-    pub sections: Option<Vec<Section>>,
-    pub cover: Option<String>,
-    pub cover_remix_id: Option<i64>,
-    pub cover_video: Option<String>,
-    pub card_label: Option<String>,
-    pub accent_color: Option<String>,
-    pub card_source: Option<String>,
-    pub card_animation: Option<String>,
-}
-
-/// `PUT /api/spaces/{slug}/settings`
-///
-/// A per-space space-admin (or system admin) updates their OWN space's everyday
-/// settings — identity (name, description, visibility, theme, defaults) and
-/// presentation (layout, cover image/video/display, custom card composition).
-/// Infrastructure fields (`git_remote`, `backend_name`) and `space_type` are
-/// intentionally absent from `SpaceSettingsUpdate`; they can only be changed
-/// via the full `PUT /api/spaces/{slug}` (system admin only).
-pub async fn update_settings(
-    State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
-    Path(space): Path<String>,
-    Json(payload): Json<SpaceSettingsUpdate>,
-) -> Result<Json<SpaceInfo>, ApiError> {
-    validate_slug(&space)?;
-
-    let mut row = sakka_db::spaces::get(&state.pool, &space)
-        .await?
-        .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
-
-    // Apply only the narrow set of everyday fields.
-    if let Some(name) = payload.name { row.name = name; }
-    if let Some(desc) = payload.description {
-        row.description = if desc.is_empty() { None } else { Some(desc) };
-    }
-    if let Some(theme) = payload.theme {
-        let scope = format!("space.{}", space);
-        if theme.is_empty() {
-            sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
-        } else {
-            sakka_db::theme_assignments::set(&state.pool, &scope, &theme).await?;
-        }
-    }
-    if let Some(vis) = payload.visibility
-        && sakka_content::content::space::SPACE_VISIBILITIES.contains(&vis.as_str()) {
-            row.visibility = vis;
-        }
-    if let Some(dv) = payload.default_visibility {
-        row.default_visibility = if dv.is_empty() { None } else { Some(dv) };
-    }
-    if let Some(dl) = payload.default_license {
-        row.default_license = if dl.is_empty() { None } else { Some(dl) };
-    }
-    // Presentation fields — same clear-on-empty semantics as the full handler.
-    if let Some(layout) = payload.layout {
-        row.layout = if layout.is_empty() { None } else { Some(layout) };
-    }
-    if let Some(sections) = payload.sections {
-        check_sections(&sections)?;
-        row.sections_json = if sections.is_empty() {
-            None
-        } else {
-            serde_json::to_string(&sections).ok()
-        };
-    }
-    if let Some(cover) = payload.cover {
-        if !cover.is_empty() { validate_media_filename(&cover)?; }
-        row.cover = if cover.is_empty() { None } else { Some(cover) };
-    }
-    if let Some(rid) = payload.cover_remix_id {
-        row.cover_remix_id = if rid <= 0 { None } else { Some(rid) };
-    }
-    if let Some(cv) = payload.cover_video {
-        if !cv.is_empty() { validate_media_filename(&cv)?; }
-        row.cover_video = if cv.is_empty() { None } else { Some(cv) };
-    }
-    check_card_identity(payload.card_label.as_deref(), payload.accent_color.as_deref())?;
-    check_card_source(payload.card_source.as_deref(), payload.card_animation.as_deref())?;
-    if let Some(l) = payload.card_label {
-        row.card_label = if l.trim().is_empty() { None } else { Some(l.trim().to_string()) };
-    }
-    if let Some(a) = payload.accent_color {
-        row.accent_color = if a.is_empty() { None } else { Some(a) };
-    }
-    if let Some(cs) = payload.card_source {
-        row.card_source = if cs.is_empty() { None } else { Some(cs) };
-    }
-    if let Some(ca) = payload.card_animation {
-        row.card_animation = if ca.is_empty() { None } else { Some(ca) };
-    }
-
-    sakka_db::spaces::update(&state.pool, &space, &row).await?;
-
-    state.commit_queue.commit(format!("Update space settings {}", space)).await;
-    state.build_queue.build_background();
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let space_audit = space.clone();
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::SPACE_UPDATE,
-            Some("space"), Some(&space_audit), None, None,
-        ).await;
-    });
-
-    let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    Ok(Json(space_info_from_row(row, theme)))
-}
-
 /// `GET /api/spaces/section-types` — the space landing-page section vocabulary
 /// for the Portal editor. Static metadata, same shape as the home-sections
 /// catalog. Two types: `posts` — a post collection whose arrangement is a
@@ -661,7 +540,18 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+    use crate::api::settings_scoped::patch_space_settings;
     use tempfile::TempDir;
+
+    /// Build a manifest-keyed PATCH body the way a real `patch_space_settings`
+    /// caller would — same shape as `settings_scoped.rs::http_tests::patch_body`.
+    fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in pairs {
+            m.insert((*k).to_string(), v.clone());
+        }
+        m
+    }
 
     #[test]
     fn check_card_source_allowlists_known_values() {
@@ -788,7 +678,7 @@ mod tests {
         assert_eq!(resp2.0.cover.as_deref(), Some("poster.jpg"));
     }
 
-    // ── update_settings tests ─────────────────────────────────────────
+    // ── patch_space_settings tests (scoped API replacing update_settings) ──
 
     #[tokio::test]
     async fn space_admin_can_update_own_space_settings() {
@@ -803,23 +693,22 @@ mod tests {
             .await
             .unwrap();
 
-        let resp = update_settings(
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                name: Some("Updated Name".to_string()),
-                description: Some("A new desc".to_string()),
-                default_license: Some("CC-BY-4.0".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[
+                ("name", serde_json::json!("Updated Name")),
+                ("description", serde_json::json!("A new desc")),
+                ("default_license", serde_json::json!("CC-BY-4.0")),
+            ])),
         )
         .await
         .expect("space-admin update must succeed");
 
-        assert_eq!(resp.0.name, "Updated Name");
-        assert_eq!(resp.0.description, Some("A new desc".to_string()));
-        assert_eq!(resp.0.default_license, Some("CC-BY-4.0".to_string()));
+        assert_eq!(resp.0.settings.values["name"], serde_json::json!("Updated Name"));
+        assert_eq!(resp.0.settings.values["description"], serde_json::json!("A new desc"));
+        assert_eq!(resp.0.settings.values["default_license"], serde_json::json!("CC-BY-4.0"));
     }
 
     /// Presentation fields (layout, cover image/video) are settable by a PLAIN
@@ -838,48 +727,45 @@ mod tests {
             .await
             .unwrap();
 
-        let resp = update_settings(
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                layout: Some("magazine".to_string()),
-                cover: Some("poster.jpg".to_string()),
-                cover_video: Some("loop.webm".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[
+                ("layout", serde_json::json!("magazine")),
+                ("cover", serde_json::json!("poster.jpg")),
+                ("cover_video", serde_json::json!("loop.webm")),
+            ])),
         )
         .await
         .expect("space-admin presentation update must succeed");
 
-        assert_eq!(resp.0.layout.as_deref(), Some("magazine"));
-        assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"));
-        assert_eq!(resp.0.cover_video.as_deref(), Some("loop.webm"));
+        assert_eq!(resp.0.settings.values["layout"], serde_json::json!("magazine"));
+        assert_eq!(resp.0.settings.values["cover"], serde_json::json!("poster.jpg"));
+        assert_eq!(resp.0.settings.values["cover_video"], serde_json::json!("loop.webm"));
 
-        // Empty string clears, same as the full handler.
-        let resp = update_settings(
+        // null clears, matching the scoped API's clear-to-inherit convention
+        // (the legacy handler used an empty string for the same outcome).
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                cover_video: Some(String::new()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[("cover_video", serde_json::Value::Null)])),
         )
         .await
         .expect("clearing presentation must succeed");
-        assert_eq!(resp.0.cover_video, None);
-        assert_eq!(resp.0.cover.as_deref(), Some("poster.jpg"), "untouched fields persist");
+        assert!(resp.0.settings.values.get("cover_video").is_none());
+        assert_eq!(resp.0.settings.values["cover"], serde_json::json!("poster.jpg"), "untouched fields persist");
 
-        // A malicious media path is rejected at the boundary.
-        let err = update_settings(
+        // A malicious media path is rejected at the boundary — the manifest's
+        // `cover`/`cover_video` validate hook (ported from the legacy
+        // handler's `validate_media_filename` call as part of this migration,
+        // since the scoped write path had no equivalent check before this).
+        let err = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                cover: Some("../../etc/passwd".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[("cover", serde_json::json!("../../etc/passwd"))])),
         )
         .await
         .unwrap_err();
@@ -904,11 +790,11 @@ mod tests {
             .unwrap();
 
         // Space starts on a named preset…
-        let _ = update_settings(
+        let _ = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { layout: Some("magazine".into()), ..Default::default() }),
+            Json(patch_body(&[("layout", serde_json::json!("magazine"))])),
         )
         .await
         .expect("preset update must succeed");
@@ -918,39 +804,56 @@ mod tests {
             { "type": "post_grid", "limit": 6 },
         ]))
         .unwrap();
+        let sections_json = serde_json::to_string(&sections).unwrap();
 
         // …then the editor saves explicit sections and clears the preset in
-        // one call, leaving a single source of truth.
-        let resp = update_settings(
+        // one call — null clears (the scoped API's convention; the legacy
+        // handler used an empty string for the same outcome) — leaving a
+        // single source of truth.
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { sections: Some(sections), layout: Some(String::new()), ..Default::default() }),
+            Json(patch_body(&[
+                ("sections", serde_json::json!(sections_json)),
+                ("layout", serde_json::Value::Null),
+            ])),
         )
         .await
         .expect("space-admin sections update must succeed");
 
-        let got = resp.0.sections.as_ref().expect("sections returned");
+        assert_eq!(
+            resp.0.settings.values["sections"], serde_json::json!(sections_json),
+            "sections round-trip through the PATCH response",
+        );
+        assert!(resp.0.settings.values.get("layout").is_none(), "explicit sections clear the preset");
+
+        // Persisted, not just echoed — reconstruct the typed SpaceInfo the
+        // same way the deleted handler's own response did, off the freshly
+        // re-fetched row.
+        let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
+        let stored = row.sections_json.clone().expect("sections_json persisted");
+        assert!(stored.contains("post_grid"));
+        let info = space_info_from_row(row, None);
+        let got = info.sections.as_ref().expect("sections returned");
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].section_type, "masthead");
         assert_eq!(got[1].section_type, "post_grid");
-        assert_eq!(resp.0.layout, None, "explicit sections clear the preset");
 
-        // Persisted, not just echoed.
-        let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
-        let stored = row.sections_json.expect("sections_json persisted");
-        assert!(stored.contains("post_grid"));
-
-        // Empty list clears back to NULL (preset fallback path).
-        let resp = update_settings(
+        // null clears sections back to NULL (preset fallback path) — the
+        // legacy handler special-cased an empty array for this same outcome;
+        // the scoped API's only clearing mechanism is null (already proven
+        // above for `layout`), so an empty-array PATCH instead persists a
+        // literal `"[]"` rather than falling back to the preset.
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { sections: Some(vec![]), ..Default::default() }),
+            Json(patch_body(&[("sections", serde_json::Value::Null)])),
         )
         .await
         .expect("clearing sections must succeed");
-        assert!(resp.0.sections.is_none());
+        assert!(resp.0.settings.values.get("sections").is_none());
         let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
         assert!(row.sections_json.is_none());
     }
@@ -965,35 +868,39 @@ mod tests {
         sakka_db::permissions::set(&state.pool, sa_id, &space_slug, "space-admin").await.unwrap();
 
         // Valid: label + hex accent persist.
-        let resp = update_settings(
+        let resp = patch_space_settings(
             State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                card_label: Some("Chapter 1".into()),
-                accent_color: Some("#21bc6b".into()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[
+                ("card_label", serde_json::json!("Chapter 1")),
+                ("accent_color", serde_json::json!("#21bc6b")),
+            ])),
         ).await.expect("valid card identity must save");
-        assert_eq!(resp.0.card_label.as_deref(), Some("Chapter 1"));
-        assert_eq!(resp.0.accent_color.as_deref(), Some("#21bc6b"));
+        assert_eq!(resp.0.settings.values["card_label"], serde_json::json!("Chapter 1"));
+        assert_eq!(resp.0.settings.values["accent_color"], serde_json::json!("#21bc6b"));
 
-        // Empty clears to NULL.
-        let resp = update_settings(
+        // null clears (the scoped API's clear-to-inherit convention; the
+        // legacy handler used an empty string for the same outcome).
+        let resp = patch_space_settings(
             State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { accent_color: Some(String::new()), ..Default::default() }),
+            Json(patch_body(&[("accent_color", serde_json::Value::Null)])),
         ).await.expect("clear must save");
-        assert!(resp.0.accent_color.is_none());
+        assert!(resp.0.settings.values.get("accent_color").is_none());
 
-        // Invalid hex rejected.
-        let err = update_settings(
+        // Invalid hex rejected — the manifest's `accent_color` validate hook
+        // (ported from the legacy handler's `check_card_identity` as part of
+        // this migration).
+        let err = patch_space_settings(
             State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { accent_color: Some("not-a-color".into()), ..Default::default() }),
+            Json(patch_body(&[("accent_color", serde_json::json!("not-a-color"))])),
         ).await.unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
 
-        // Over-length label rejected.
-        let err = update_settings(
+        // Over-length label rejected — the manifest's `card_label` validate
+        // hook (ported from the legacy handler's `check_card_identity` as
+        // part of this migration).
+        let err = patch_space_settings(
             State(state.clone()), Extension(user_auth(sa_id)), Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { card_label: Some("x".repeat(41)), ..Default::default() }),
+            Json(patch_body(&[("card_label", serde_json::json!("x".repeat(41)))])),
         ).await.unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
@@ -1012,11 +919,17 @@ mod tests {
             serde_json::json!([{ "type": "post_carousel" }]),
         )
         .unwrap();
-        let err = update_settings(
+        let unknown_json = serde_json::to_string(&unknown).unwrap();
+        // The manifest's `sections` validate hook (upgraded from a
+        // shape-only "is this a JSON array" check to the engine's own
+        // `validate_sections` as part of this migration) is what catches
+        // this now — previously the scoped PATCH endpoint had no equivalent
+        // to `check_sections` and would have accepted this payload.
+        let err = patch_space_settings(
             State(state.clone()),
             Extension(admin_auth(admin_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate { sections: Some(unknown.clone()), ..Default::default() }),
+            Json(patch_body(&[("sections", serde_json::json!(unknown_json))])),
         )
         .await
         .unwrap_err();
@@ -1106,28 +1019,32 @@ mod tests {
         let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
         let space_slug = create_space_as_admin(&state, admin_id, "adminspace").await;
 
-        let resp = update_settings(
+        let resp = patch_space_settings(
             State(state.clone()),
             Extension(admin_auth(admin_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                name: Some("Admin Updated".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[("name", serde_json::json!("Admin Updated"))])),
         )
         .await
         .expect("system admin must be able to update space settings");
 
-        assert_eq!(resp.0.name, "Admin Updated");
+        assert_eq!(resp.0.settings.values["name"], serde_json::json!("Admin Updated"));
     }
 
     #[tokio::test]
-    async fn space_settings_update_clears_override_when_sent_empty() {
-        // Regression: sending Some("") for default_license / default_visibility
-        // must clear the existing DB override (set the column to NULL).
-        // Previously the frontend omitted empty values entirely (undefined →
-        // omitted by JSON.stringify), so the backend's `if let Some(…)` branch
-        // never fired and the old value stayed in the DB.
+    async fn space_settings_update_clears_override_when_sent_null() {
+        // Regression: sending `null` for default_license / default_visibility
+        // must clear the existing DB override (set the column to NULL). The
+        // legacy handler used an empty string for this same outcome
+        // (`Some("")`); the scoped API's clearing mechanism is `null` instead
+        // — the frontend adapter that still exposes the old field names
+        // translates `''` to `null` before calling the scoped PATCH for
+        // exactly this reason, so `null` is what a real save actually sends
+        // today. Previously (legacy) the frontend omitted empty values
+        // entirely (undefined → omitted by JSON.stringify), so the backend's
+        // `if let Some(…)` branch never fired and the old value stayed in the
+        // DB — this test originally pinned that the explicit-empty-string
+        // case (as opposed to an omitted field) still clears.
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let admin_id = create_user(&state, "sysadmin", sakka_db::users::Role::Admin).await;
@@ -1150,19 +1067,18 @@ mod tests {
             .await
             .unwrap();
 
-        // Call update_settings with empty strings — the backend must clear both columns.
-        let _ = update_settings(
+        // Call patch_space_settings with null — the backend must clear both columns.
+        let _ = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                default_visibility: Some("".to_string()),
-                default_license: Some("".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[
+                ("default_visibility", serde_json::Value::Null),
+                ("default_license", serde_json::Value::Null),
+            ])),
         )
         .await
-        .expect("clearing overrides via empty string must succeed");
+        .expect("clearing overrides via null must succeed");
 
         // Re-fetch from DB: both columns must be None (cleared).
         let after = sakka_db::spaces::get(&state.pool, &space_slug)
@@ -1172,12 +1088,12 @@ mod tests {
 
         assert!(
             after.default_license.is_none(),
-            "default_license must be cleared when sent as empty string; got {:?}",
+            "default_license must be cleared when sent as null; got {:?}",
             after.default_license,
         );
         assert!(
             after.default_visibility.is_none(),
-            "default_visibility must be cleared when sent as empty string; got {:?}",
+            "default_visibility must be cleared when sent as null; got {:?}",
             after.default_visibility,
         );
     }
@@ -1210,15 +1126,12 @@ mod tests {
             .unwrap();
 
         // The space-admin renames the space — nothing else.
-        // We re-fetch from DB below, so the returned SpaceInfo is intentionally discarded.
-        let _ = update_settings(
+        // We re-fetch from DB below, so the returned response is intentionally discarded.
+        let _ = patch_space_settings(
             State(state.clone()),
             Extension(user_auth(sa_id)),
             Path(space_slug.clone()),
-            Json(SpaceSettingsUpdate {
-                name: Some("Renamed".to_string()),
-                ..Default::default()
-            }),
+            Json(patch_body(&[("name", serde_json::json!("Renamed"))])),
         )
         .await
         .expect("space-admin settings update must succeed");

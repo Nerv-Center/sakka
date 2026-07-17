@@ -29,9 +29,9 @@ const { isDirty, takeSnapshot } = useFormSnapshot(() => [
 async function loadSettings() {
   const settings = await getSettings()
   const rs = settings.runtime_settings ?? {}
-  abuseipdbKey.value = rs['ip_reputation.abuseipdb_key'] ?? ''
-  crowdsecUrl.value = rs['ip_reputation.crowdsec_url'] ?? ''
-  crowdsecKey.value = rs['ip_reputation.crowdsec_key'] ?? ''
+  abuseipdbKey.value = rs['security.abuseipdb_key'] ?? ''
+  crowdsecUrl.value = rs['security.crowdsec_url'] ?? ''
+  crowdsecKey.value = rs['security.crowdsec_key'] ?? ''
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
   getipintelEmail.value = rs['security.getipintel_email'] ?? ''
   takeSnapshot()
@@ -45,6 +45,7 @@ async function saveSettings() {
     abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
     crowdsec_key: crowdsecKey.value || undefined,
+    geoip_path: geoipPath.value || undefined,
     getipintel_email: getipintelEmail.value || undefined,
   }
   await updateSettings(payload)
@@ -65,6 +66,7 @@ async function saveSettings() {
           v-model="abuseipdbKey"
           type="password"
           class="input-base mt-1"
+          data-testid="abuseipdb-key"
           :placeholder="t('settings.integrationsSettings.abuseipdb.apiKeyPlaceholder')"
           autocomplete="off"
         >
@@ -86,6 +88,7 @@ async function saveSettings() {
             v-model="crowdsecUrl"
             type="text"
             class="input-base mt-1"
+            data-testid="crowdsec-url"
             :placeholder="t('settings.integrationsSettings.crowdsec.apiUrlPlaceholder')"
             autocomplete="off"
           >
@@ -95,6 +98,7 @@ async function saveSettings() {
             v-model="crowdsecKey"
             type="password"
             class="input-base mt-1"
+            data-testid="crowdsec-key"
             :placeholder="t('settings.integrationsSettings.crowdsec.bouncerKeyPlaceholder')"
             autocomplete="off"
           >
@@ -113,6 +117,7 @@ async function saveSettings() {
           v-model="geoipPath"
           type="text"
           class="input-base mt-1"
+          data-testid="geoip-mmdb-path"
           :placeholder="t('settings.integrationsSettings.geoip.mmdbPathPlaceholder')"
           autocomplete="off"
         >
@@ -134,6 +139,7 @@ async function saveSettings() {
           v-model="getipintelEmail"
           type="email"
           class="input-base mt-1"
+          data-testid="getipintel-email"
           :placeholder="t('settings.integrationsSettings.getipintel.emailPlaceholder')"
           autocomplete="off"
         >

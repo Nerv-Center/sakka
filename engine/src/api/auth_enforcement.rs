@@ -41,12 +41,12 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
     })
 }
 
-/// Create a user with the given role and return a raw session token.
-async fn create_user_session(
+/// Create a user with the given role and return `(user_id, raw_session_token)`.
+async fn create_user_session_with_id(
     pool: &sakka_db::Pool,
     username: &str,
     role: sakka_db::users::Role,
-) -> String {
+) -> (i64, String) {
     let hash = auth::hash_password("test-password-12345").expect("hash");
     let id = sakka_db::users::create(pool, username, &hash, role)
         .await
@@ -55,7 +55,36 @@ async fn create_user_session(
     sakka_db::sessions::create(pool, &token, id, 604800)
         .await
         .expect("create session");
-    token
+    (id, token)
+}
+
+/// Create a user with the given role and return a raw session token. Thin
+/// wrapper over `create_user_session_with_id` for the (common) case where
+/// the caller only needs the token, not the id.
+async fn create_user_session(
+    pool: &sakka_db::Pool,
+    username: &str,
+    role: sakka_db::users::Role,
+) -> String {
+    create_user_session_with_id(pool, username, role).await.1
+}
+
+/// Seed a bare space DB row — no filesystem `_space.toml`. The space-settings
+/// endpoint (`settings_scoped::{get,patch}_space_settings`) and the
+/// `require_space_admin` permission check it's gated by are both DB-only (no
+/// `ContentGraph`/filesystem lookup), unlike most other space-scoped routes,
+/// so this is sufficient for router-level tests of that endpoint.
+async fn seed_space_row(pool: &sakka_db::Pool, slug: &str) {
+    sakka_db::spaces::insert(pool, &sakka_db::spaces::SpaceRow {
+        slug: slug.into(), name: slug.into(), description: None,
+        theme: None, space_type: "blog".into(),
+        layout: None, sections_json: None, cover: None,
+        cover_remix_id: None,
+        visibility: "public".into(), default_visibility: None,
+        default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+        cover_video: None, card_label: None, accent_color: None,
+        card_source: None, card_animation: None,
+    }).await.expect("seed_space_row");
 }
 
 /// Convert an Axum route pattern to a concrete URI for testing.
@@ -288,6 +317,69 @@ async fn space_routes_reject_non_member() {
     assert!(failures.is_empty(),
         "Space-scoped routes returning success to a non-member:\n  {}",
         failures.join("\n  "));
+}
+
+// ── Space-scoped settings: real handler + real middleware ─────────────
+//
+// `space_routes_reject_non_member` above already proves every SpaceAdmin
+// route (including this one) denies a non-member at the literal `{space}`
+// path. These two go further for `/settings/space/{space}` specifically:
+// a real seeded space, a real granted `space-admin` role, and — for the
+// success case — proof the request actually reached the real handler and
+// persisted (not just that the gate returned 2xx).
+
+/// A plain authenticated user with no role on the space must be denied the
+/// SpaceAdmin-gated space-settings PATCH.
+#[tokio::test]
+async fn space_settings_patch_non_member_gets_403() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space_row(&state.pool, "settings-outsider-space").await;
+    let token = create_user_session(&state.pool, "settings-outsider", sakka_db::users::Role::User).await;
+    let app = router(state);
+
+    let req = build_request(&Method::PATCH, "/settings/space/settings-outsider-space", Some(&token));
+    let resp = app.oneshot(req).await.unwrap();
+
+    assert_eq!(
+        resp.status(), StatusCode::FORBIDDEN,
+        "non-member must be denied the space-settings PATCH",
+    );
+}
+
+/// A user granted the `space-admin` role on that exact space passes the
+/// policy gate and reaches the real handler, which persists the patch.
+#[tokio::test]
+async fn space_settings_patch_space_admin_gets_200_and_persists() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    seed_space_row(&state.pool, "settings-admin-space").await;
+    let (user_id, token) = create_user_session_with_id(
+        &state.pool, "settings-spaceadmin", sakka_db::users::Role::User,
+    ).await;
+    sakka_db::permissions::set(&state.pool, user_id, "settings-admin-space", "space-admin")
+        .await
+        .expect("grant space-admin role");
+    let app = router(state.clone());
+
+    let req = Request::builder()
+        .method(Method::PATCH)
+        .uri("/settings/space/settings-admin-space")
+        .header("cookie", format!("sakka_session={token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"description":"granted"}"#))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+
+    assert_eq!(
+        resp.status(), StatusCode::OK,
+        "space-admin of the target space must pass the policy gate to the real handler",
+    );
+    let row = sakka_db::spaces::get(&state.pool, "settings-admin-space").await.unwrap().unwrap();
+    assert_eq!(
+        row.description.as_deref(), Some("granted"),
+        "the patch must actually persist through the real handler, not just pass the gate",
+    );
 }
 
 /// Routes whose gate is bespoke (HandlerGated) and which HAVE a behavioral test

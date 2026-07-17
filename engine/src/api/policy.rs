@@ -107,8 +107,8 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     // section-/card-/home-preview siblings): theme-scoped, sample-data-only render
     // — no real or cross-space content is reachable, so there is no per-resource
     // authz to enforce. Consumed by BOTH the system-admin home editor AND per-space
-    // portal editors (space-admins, gated by require_space_admin on PUT
-    // /spaces/{space}/settings); an Admin gate here would lock space-admins out of
+    // portal editors (space-admins, gated by SpaceAdmin on PATCH
+    // /settings/space/{space}); an Admin gate here would lock space-admins out of
     // previewing their own space hero.
     RoutePolicy { method: Method::POST,   path: "/themes/{name}/hero-preview",           auth: Auth  },
     RoutePolicy { method: Method::GET,  path: "/themes/{name}/background",           auth: Public },
@@ -133,7 +133,6 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: content management ────────────────────────────────
     RoutePolicy { method: Method::POST,   path: "/spaces",                                       auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}",                               auth: Admin },
-    RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/settings",                      auth: SpaceAdmin },
     RoutePolicy { method: Method::POST,   path: "/spaces/{space}/categories",                    auth: SpaceWrite },
     RoutePolicy { method: Method::PUT,    path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
     RoutePolicy { method: Method::DELETE, path: "/spaces/{space}/categories/{slug}",             auth: SpaceWrite },
@@ -147,7 +146,23 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::PUT,    path: "/media/visibility/{*path}",                     auth: HandlerGated("inline space-write or upload-ownership") },
 
     // ── Protected: settings & themes ─────────────────────────────────
-    RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Admin },
+    // Scoped settings API (manifest-driven): instance scope is Admin-gated
+    // (GET returns secrets_set — an existence-fingerprint of configured
+    // secrets — and AdminPrivate keys like registration_open); user scope is
+    // Auth-only, each caller reading/writing their own preferences; space
+    // scope is SpaceAdmin-gated — the sole per-space settings gate now that
+    // the legacy PUT /spaces/{space}/settings endpoint is gone.
+    RoutePolicy { method: Method::GET,    path: "/settings/instance",                auth: Admin },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/instance",                auth: Admin },
+    // Write-only secret keys (security.abuseipdb_key, security.mac_config, ...):
+    // never returned by GET, set/cleared one at a time so a value never has to
+    // round-trip through a client that already has other keys' current values.
+    RoutePolicy { method: Method::PUT,    path: "/settings/instance/secrets/{key}",  auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/settings/instance/secrets/{key}",  auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/settings/user",                    auth: Auth },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/user",                    auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/settings/space/{space}",           auth: SpaceAdmin },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/space/{space}",           auth: SpaceAdmin },
     RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
@@ -211,9 +226,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::DELETE, path: "/theme-assignments/{scope}",        auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/theme-configs/{scope}/{key}",      auth: Admin },
 
-    // ── Protected: user preferences & session ────────────────────────
-    RoutePolicy { method: Method::GET,    path: "/user/preferences",                 auth: Auth },
-    RoutePolicy { method: Method::PUT,    path: "/user/preferences",                 auth: Auth },
+    // ── Protected: session ─────────────────────────────────────────────
     RoutePolicy { method: Method::PATCH,  path: "/profile",                          auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/auth/logout",                      auth: Auth },
     RoutePolicy { method: Method::GET,    path: "/auth/me",                          auth: Auth },

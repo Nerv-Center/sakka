@@ -58,6 +58,7 @@ import {
   UserProfileResponse as UserProfileResponseSchema,
   UserListResponse as UserListResponseSchema,
 } from './generated'
+import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
 const API_BASE = '/api'
 
@@ -142,14 +143,33 @@ export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo>
   })
 }
 
-/** PUT /api/spaces/{slug}/settings — per-space space-admin (or system admin)
- *  updates everyday space settings. Does NOT touch git_remote, backend_name,
- *  or space_type; use updateSpace (system admin only) for those. */
-export function updateSpaceSettings(slug: string, data: SpaceSettingsUpdate): Promise<SpaceInfo> {
-  return request(`/spaces/${e(slug)}/settings`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  })
+/** Legacy adapter over PATCH /settings/space/{slug} — preserves the original
+ *  PUT /spaces/{slug}/settings signature and SpaceInfo return shape. `''`
+ *  clears a space override back to instance inheritance (the legacy
+ *  convention) for every field except `name`, which can never be null;
+ *  `sections` is JSON.stringify'd since the manifest's Json type expects a
+ *  JSON-encoded string on the wire, not a raw array. Does NOT touch
+ *  git_remote, backend_name, or space_type; use updateSpace (system admin
+ *  only) for those. */
+export async function updateSpaceSettings(slug: string, data: SpaceSettingsUpdate): Promise<SpaceInfo> {
+  const record = data as unknown as Record<string, unknown>
+  const patch: Record<string, unknown> = {}
+
+  for (const field of Object.keys(record)) {
+    let value = record[field]
+    if (value === undefined) continue
+
+    if (field === 'sections' && Array.isArray(value)) {
+      value = JSON.stringify(value)
+    } else if (value === '' && field !== 'name') {
+      value = null
+    }
+
+    patch[field] = value
+  }
+
+  await patchSpaceSettings(slug, patch)
+  return getSpace(slug)
 }
 
 /** GET /api/spaces/section-types — the static landing-page section vocabulary
@@ -860,16 +880,141 @@ export function deleteThemeFont(theme: string, filename: string): Promise<{ dele
 }
 
 // --- Settings ---
+//
+// GET /settings (just below) is the one legacy settings endpoint that
+// survives permanently. Every other settings read/write goes through the
+// scoped instance/space/user endpoints:
+//   - Scoped primitives (getInstanceSettings, patchInstanceSettings, ...):
+//     thin wrappers over GET/PATCH /settings/{instance,user,space/*} and
+//     PUT/DELETE /settings/instance/secrets/{key}. New call sites should use
+//     these directly.
+//   - Legacy adapters (updateSettings here; updateUserPreferences/
+//     getUserPreferences and updateSpaceSettings live near their sibling
+//     reads elsewhere in this file): preserve every pre-existing exported
+//     name/signature/return shape so existing components need zero changes,
+//     translating their legacy field-name/value conventions onto the scoped
+//     primitives above.
 
 export function getSettings(): Promise<SettingsResponse> {
   return request('/settings')
 }
 
-export function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
-  return request('/settings', {
-    method: 'PUT',
-    body: JSON.stringify(data),
+/** One scope's settings — mirrors the engine's `ScopeSettings`. `secrets_set`
+ *  is present only for instance scope (one entry per Secret-flagged key). */
+export interface ScopeSettings {
+  values: Record<string, unknown>
+  secrets_set?: Record<string, boolean>
+}
+
+/** A scoped PATCH response: the freshly re-read scope plus which of the
+ *  just-applied keys require a restart. Mirrors the engine's `PatchResponse`
+ *  (`#[serde(flatten)]` on `settings` puts `values`/`secrets_set` alongside
+ *  `restart_required` at the top level of the wire response). */
+export interface PatchSettingsResponse extends ScopeSettings {
+  restart_required: string[]
+}
+
+export function getInstanceSettings(): Promise<ScopeSettings> {
+  return request('/settings/instance')
+}
+
+export function patchInstanceSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
+  return request('/settings/instance', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
   })
+}
+
+export function getScopedUserSettings(): Promise<ScopeSettings> {
+  return request('/settings/user')
+}
+
+export function patchUserSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
+  return request('/settings/user', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+export function getSpaceScopedSettings(space: string): Promise<ScopeSettings> {
+  return request(`/settings/space/${e(space)}`)
+}
+
+export function patchSpaceSettings(space: string, patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
+  return request(`/settings/space/${e(space)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+export function putInstanceSecret(key: string, value: string): Promise<ScopeSettings> {
+  return request(`/settings/instance/secrets/${e(key)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ value }),
+  })
+}
+
+export function deleteInstanceSecret(key: string): Promise<ScopeSettings> {
+  return request(`/settings/instance/secrets/${e(key)}`, {
+    method: 'DELETE',
+  })
+}
+
+// Instance-scope legacy_field -> dotted manifest key (e.g. "title" ->
+// "site.title"), derived from the generated manifest so this can never drift
+// from the engine's own SettingDef table.
+const legacyFieldToKey = new Map(
+  SETTINGS_MANIFEST
+    .filter(entry => entry.scope === 'instance' && entry.legacy_field !== undefined)
+    .map(entry => [entry.legacy_field as string, entry.key]),
+)
+
+// The subset of the above that are Secret-flagged: these must never appear
+// in a PATCH body (the backend 400s them) and instead route through the
+// write-only secrets endpoints.
+const secretLegacyFields = new Set(
+  SETTINGS_MANIFEST
+    .filter(entry => entry.scope === 'instance' && entry.legacy_field !== undefined && entry.flags.includes('secret'))
+    .map(entry => entry.legacy_field as string),
+)
+
+/** Legacy adapter over PATCH /settings/instance — preserves the original PUT
+ *  /settings signature and SettingsResponse return shape. Translates
+ *  UpdateSettings' flat legacy field names onto manifest keys, routes
+ *  Secret-flagged fields through the write-only secrets endpoints (empty
+ *  string clears via DELETE, otherwise PUT), PATCHes the rest, then re-reads
+ *  via getSettings() so callers keep seeing a SettingsResponse. */
+export async function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
+  const record = data as unknown as Record<string, unknown>
+  const patch: Record<string, unknown> = {}
+
+  for (const field of Object.keys(record)) {
+    const value = record[field]
+    if (value === undefined) continue
+
+    const key = legacyFieldToKey.get(field)
+    if (!key) {
+      throw new Error(`updateSettings: '${field}' has no settings-manifest mapping`)
+    }
+
+    if (secretLegacyFields.has(field)) {
+      const secretValue = String(value)
+      if (secretValue === '') {
+        await deleteInstanceSecret(key)
+      } else {
+        await putInstanceSecret(key, secretValue)
+      }
+      continue
+    }
+
+    patch[key] = value
+  }
+
+  if (Object.keys(patch).length > 0) {
+    await patchInstanceSettings(patch)
+  }
+
+  return getSettings()
 }
 
 // --- Settings Export / Import ---
@@ -878,17 +1023,30 @@ export interface SettingsExport {
   version: number
   exported_at: string
   settings: Record<string, string>
+  /** Store::Toml instance keys (base_url, editor.tinymist_lsp). Absent from
+   *  a v1 export, or a v2 export produced before this field existed. */
+  infra?: Record<string, string>
+  /** Non-manifest KV keys carried through untouched. Absent from a v1
+   *  export, or an older v2 export produced before this field existed. */
+  extra?: Record<string, string>
 }
 
 export interface ImportResult {
   imported: number
+  /** Secret/Internal-flagged (or legacy-secret-prefixed) keys stripped
+   *  rather than written. */
+  skipped_secrets: number
 }
 
 export function exportSettings(): Promise<SettingsExport> {
   return request('/admin/settings/export')
 }
 
-export function importSettings(data: { version: number; settings: Record<string, string> }): Promise<ImportResult> {
+/** Sends the full parsed export through, including `infra`/`extra` when
+ *  present. A v1 file simply lacks those keys on the parsed object, which
+ *  JSON.stringify omits from the request body rather than sending them as
+ *  empty maps — matching what the backend's v1/v2 import path tolerates. */
+export function importSettings(data: SettingsExport): Promise<ImportResult> {
   return request('/admin/settings/import', {
     method: 'POST',
     body: JSON.stringify(data),
@@ -1791,16 +1949,22 @@ export function setThemeConfig(scope: string, key: string, data: unknown, theme?
 }
 
 // ── User preferences ───────────────────────────────────────────────────
+// Legacy adapters over the scoped user endpoint — preserve the original
+// `{ preferences: Record<string, string> }` envelope (GET /settings/user has
+// no such wrapper, and its values are JSON-typed rather than pre-stringified).
 
-export function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
-  return request('/user/preferences')
+export async function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
+  const { values } = await getScopedUserSettings()
+  const preferences: Record<string, string> = {}
+  for (const key of Object.keys(values)) {
+    preferences[key] = String(values[key])
+  }
+  return { preferences }
 }
 
-export function updateUserPreferences(preferences: Record<string, string>): Promise<{ preferences: Record<string, string> }> {
-  return request('/user/preferences', {
-    method: 'PUT',
-    body: JSON.stringify({ preferences }),
-  })
+export async function updateUserPreferences(preferences: Record<string, string>): Promise<{ preferences: Record<string, string> }> {
+  await patchUserSettings(preferences)
+  return getUserPreferences()
 }
 
 // ── Standalone Pages ──────────────────────────────────────────────────

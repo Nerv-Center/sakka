@@ -1,0 +1,984 @@
+[
+  {
+    "flags": [],
+    "key": "site.title",
+    "legacy_field": "title",
+    "scope": "instance",
+    "section": "general",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.description",
+    "legacy_field": "description",
+    "scope": "instance",
+    "section": "general",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.locale",
+    "legacy_field": "locale",
+    "scope": "instance",
+    "section": "general",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.date_format",
+    "legacy_field": "date_format",
+    "scope": "instance",
+    "section": "general",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [
+      "restart_required"
+    ],
+    "key": "base_url",
+    "legacy_field": "base_url",
+    "scope": "instance",
+    "section": "infra",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [
+      "restart_required"
+    ],
+    "key": "editor.tinymist_lsp",
+    "legacy_field": "editor_tinymist_lsp",
+    "scope": "instance",
+    "section": "infra",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "registration_open",
+    "legacy_field": "registration_open",
+    "scope": "instance",
+    "section": "registration",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "default_role",
+    "legacy_field": "default_role",
+    "scope": "instance",
+    "section": "registration",
+    "type": {
+      "allowed": [
+        "admin",
+        "editor",
+        "author"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "invite_ttl_hours",
+    "legacy_field": "invite_ttl_hours",
+    "scope": "instance",
+    "section": "registration",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.default_theme",
+    "legacy_field": "default_theme",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.posts_per_page",
+    "legacy_field": "posts_per_page",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.default_license",
+    "legacy_field": "default_license",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.default_visibility",
+    "legacy_field": "default_visibility",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "allowed": [
+        "public",
+        "unlisted",
+        ""
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.show_license_footer",
+    "legacy_field": "show_license_footer",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.show_license_badge",
+    "legacy_field": "show_license_badge",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.homepage_theme",
+    "legacy_field": "homepage_theme",
+    "scope": "instance",
+    "section": "content",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.admin_bar_style",
+    "legacy_field": "admin_bar_style",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "allowed": [
+        "floating",
+        "strip"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.custom_snippets",
+    "legacy_field": "custom_snippets",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "kind": "json"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.nav_links",
+    "legacy_field": "nav_links",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "kind": "json"
+    }
+  },
+  {
+    "flags": [],
+    "key": "site.footer_text",
+    "legacy_field": "footer_text",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "header.logo_url",
+    "legacy_field": "logo_url",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "header.logo_position",
+    "legacy_field": "logo_position",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "allowed": [
+        "left",
+        "right",
+        ""
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "key": "header.logo_size",
+    "legacy_field": "logo_size",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "allowed": [
+        "small",
+        "medium",
+        "large",
+        ""
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "key": "header.show_title",
+    "legacy_field": "show_title",
+    "scope": "instance",
+    "section": "branding",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.policy",
+    "legacy_field": "crawler_policy",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "allowed": [
+        "open",
+        "standard",
+        "restrictive",
+        "lockdown",
+        "custom"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.seo_index",
+    "legacy_field": "crawler_seo_index",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.ai_robots",
+    "legacy_field": "crawler_ai_robots",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.ai_403",
+    "legacy_field": "crawler_ai_403",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.ai_xrobots",
+    "legacy_field": "crawler_ai_xrobots",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.honeypot",
+    "legacy_field": "crawler_honeypot",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "crawler.tarpit",
+    "legacy_field": "crawler_tarpit",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [
+      "secret",
+      "internal"
+    ],
+    "key": "crawler.canary_secret",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "security.ip_reputation_enabled",
+    "legacy_field": "ip_reputation_enabled",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "security.ip_reputation_threshold",
+    "legacy_field": "ip_reputation_threshold",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "uint",
+      "max": 255
+    }
+  },
+  {
+    "flags": [
+      "secret"
+    ],
+    "key": "security.abuseipdb_key",
+    "legacy_field": "abuseipdb_key",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "security.crowdsec_url",
+    "legacy_field": "crowdsec_url",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [
+      "secret"
+    ],
+    "key": "security.crowdsec_key",
+    "legacy_field": "crowdsec_key",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "security.block_tor",
+    "legacy_field": "block_tor",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "security.block_vpn",
+    "legacy_field": "block_vpn",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [
+      "secret"
+    ],
+    "key": "security.getipintel_email",
+    "legacy_field": "getipintel_email",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "geoip.mmdb_path",
+    "legacy_field": "geoip_path",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "geoip.blocked_countries",
+    "legacy_field": "geoip_blocked_countries",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "geoip.allowed_countries",
+    "legacy_field": "geoip_allowed_countries",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [
+      "secret"
+    ],
+    "key": "security.mac_config",
+    "legacy_field": "mac_config",
+    "scope": "instance",
+    "section": "security",
+    "type": {
+      "kind": "json"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.webp",
+    "legacy_field": "media_convert_webp",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.avif",
+    "legacy_field": "media_convert_avif",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.jxl",
+    "legacy_field": "media_convert_jxl",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.quality",
+    "legacy_field": "media_convert_quality",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint",
+      "max": 255
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video_thumbnails",
+    "legacy_field": "media_convert_video_thumbnails",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video.normalize",
+    "legacy_field": "media_convert_video_normalize",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video.optimize",
+    "legacy_field": "media_convert_video_optimize",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video.crf",
+    "legacy_field": "media_convert_video_crf",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint",
+      "max": 255
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video.av1",
+    "legacy_field": "media_convert_video_av1",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "media.convert.video.max_height",
+    "legacy_field": "media_convert_video_max_height",
+    "scope": "instance",
+    "section": "media",
+    "type": {
+      "kind": "uint",
+      "max": 4294967295
+    }
+  },
+  {
+    "flags": [
+      "required"
+    ],
+    "key": "name",
+    "legacy_field": "name",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "description",
+    "legacy_field": "description",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [
+      "required"
+    ],
+    "key": "visibility",
+    "legacy_field": "visibility",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "allowed": [
+        "public",
+        "unlisted",
+        "private"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "inherits_instance": "site.default_theme",
+    "key": "theme",
+    "legacy_field": "theme",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "inherits_instance": "site.default_visibility",
+    "key": "default_visibility",
+    "legacy_field": "default_visibility",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "allowed": [
+        "public",
+        "unlisted"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [],
+    "inherits_instance": "site.default_license",
+    "key": "default_license",
+    "legacy_field": "default_license",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "layout",
+    "legacy_field": "layout",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "sections",
+    "legacy_field": "sections",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "json"
+    }
+  },
+  {
+    "flags": [],
+    "key": "cover",
+    "legacy_field": "cover",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "cover_remix_id",
+    "legacy_field": "cover_remix_id",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "int"
+    }
+  },
+  {
+    "flags": [],
+    "key": "cover_video",
+    "legacy_field": "cover_video",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "card_label",
+    "legacy_field": "card_label",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "accent_color",
+    "legacy_field": "accent_color",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "card_source",
+    "legacy_field": "card_source",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "card_animation",
+    "legacy_field": "card_animation",
+    "scope": "space",
+    "section": "space",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "sidebar-side",
+    "scope": "user",
+    "section": "editor-layout",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "sidebar-mode",
+    "scope": "user",
+    "section": "editor-layout",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "split-locked",
+    "scope": "user",
+    "section": "editor-layout",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "split-ratio",
+    "scope": "user",
+    "section": "editor-layout",
+    "type": {
+      "kind": "float",
+      "max": 100.0,
+      "min": 0.0
+    }
+  },
+  {
+    "flags": [],
+    "key": "preview-layout",
+    "scope": "user",
+    "section": "editor-layout",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "word-wrap",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "font-size",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "uint",
+      "max": 255
+    }
+  },
+  {
+    "flags": [],
+    "key": "line-numbers",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "tab-size",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "uint",
+      "max": 255
+    }
+  },
+  {
+    "flags": [],
+    "key": "show-whitespace",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "vim-mode",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "spell-check",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "autosave-interval",
+    "scope": "user",
+    "section": "editor",
+    "type": {
+      "kind": "uint"
+    }
+  },
+  {
+    "flags": [],
+    "key": "tab-moves-focus",
+    "scope": "user",
+    "section": "accessibility",
+    "type": {
+      "kind": "bool"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-contrast",
+    "scope": "user",
+    "section": "accessibility",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-focus-ring",
+    "scope": "user",
+    "section": "accessibility",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-reduce-motion",
+    "scope": "user",
+    "section": "accessibility",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-theme-seed",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-theme-mode",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-rail-style",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-font-display",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "admin-bg-preset",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "editor-theme-override",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "str"
+    }
+  },
+  {
+    "flags": [],
+    "key": "editor_fab_visible",
+    "scope": "user",
+    "section": "appearance",
+    "type": {
+      "kind": "bool"
+    }
+  }
+]

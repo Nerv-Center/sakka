@@ -66,8 +66,8 @@
 use super::auth_enforcement::build_request;
 use super::policy::{AuthLevel, ROUTE_POLICIES};
 use super::rbac_http_test::{
-    create_test_user, get_request, grant_space_role, make_state, post_request, put_request,
-    seed_post_with_file, seed_space,
+    create_test_user, get_request, grant_space_role, make_state, patch_request, post_request,
+    put_request, seed_post_with_file, seed_space,
 };
 use super::*;
 use axum::http::{Method, StatusCode};
@@ -549,7 +549,7 @@ async fn matrix_member_management_and_delegation_ceiling() {
 
 // ── Withholding axis: everyday settings vs space INFRA ───────────────────
 
-/// Row "space settings" vs row "space INFRA": `PUT /spaces/{space}/settings`
+/// Row "space settings" vs row "space INFRA": `PATCH /settings/space/{space}`
 /// is the everyday surface delegated to a space-admin; the full
 /// `PUT /spaces/{space}` (which reaches `git_remote` / `backend_name`) and
 /// the git-remotes management surface stay at the instance tier. A
@@ -574,7 +574,7 @@ async fn matrix_space_settings_delegated_infra_withheld() {
     // space-admin | everyday settings -> gate passes (not 401/403).
     let resp = app
         .clone()
-        .oneshot(put_request("/spaces/mx-infra/settings", Some(&space_admin), serde_json::json!({})))
+        .oneshot(patch_request("/settings/space/mx-infra", Some(&space_admin), serde_json::json!({})))
         .await
         .unwrap();
     assert!(
@@ -586,7 +586,7 @@ async fn matrix_space_settings_delegated_infra_withheld() {
     // editor | everyday settings -> 403: delegated surface starts at space-admin.
     let resp = app
         .clone()
-        .oneshot(put_request("/spaces/mx-infra/settings", Some(&editor), serde_json::json!({})))
+        .oneshot(patch_request("/settings/space/mx-infra", Some(&editor), serde_json::json!({})))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN, "editor must not edit space settings");
@@ -723,7 +723,7 @@ async fn matrix_space_admin_reaches_no_instance_route() {
     // the status is deterministically 403.
     let representative: &[(Method, &str)] = &[
         (Method::PATCH, "/admin/users/{id}/role"),
-        (Method::PUT, "/settings"),
+        (Method::PATCH, "/settings/instance"),
         (Method::POST, "/themes"),
         (Method::GET, "/addons"),
         (Method::GET, "/admin/baitai/jobs"),

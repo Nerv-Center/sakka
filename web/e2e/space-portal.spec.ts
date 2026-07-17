@@ -4,10 +4,11 @@ import { test, expect, type Page } from './fixtures'
 // sections (spaces.sections_json) — the scope-aware counterpart of the instance
 // Portal. The scaffold "example" blog space starts with no explicit sections, so
 // the editor shows the effective expansion of the default preset: one Posts row.
-// Saving PUTs /spaces/example/settings with the explicit list and clears the
-// preset. In the collapsed posts model the arrangement lives in each section's
-// `section_style` (grid / lead / columns / …), so the row label is just the type
-// ("Posts" / "Masthead") and the arrangement is verified via the API read-back.
+// Saving PATCHes /settings/space/example with the explicit list and clears
+// the preset. In the collapsed posts model the arrangement lives in each
+// section's `section_style` (grid / lead / columns / …), so the row label is
+// just the type ("Posts" / "Masthead") and the arrangement is verified via
+// the API read-back.
 const PORTAL = '/_kanri/s/example/portal'
 
 async function waitForPortalLoaded(page: Page) {
@@ -17,7 +18,7 @@ async function waitForPortalLoaded(page: Page) {
 
 async function clickSaveAndWait(page: Page) {
   const resp = page.waitForResponse(r =>
-    r.url().includes('/spaces/example/settings') && r.request().method() === 'PUT')
+    r.url().includes('/settings/space/example') && r.request().method() === 'PATCH')
   await page.getByTestId('portal-save').click()
   await resp
   await expect(page.getByTestId('portal-save')).toBeDisabled({ timeout: 10_000 })

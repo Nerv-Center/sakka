@@ -6,8 +6,15 @@ Usage:
     python scripts/_gen_api_schema.py --check  # regenerate + fail if git-dirty
 
 The chain:
-  1. cargo test -p sakka export_api_schemas -- --ignored   (engine/schema/*.json)
-  2. pnpm gen:contracts                                    (web/src/api/generated/*.tb.ts)
+  1. cargo test -p sakka export_ -- --ignored   (engine/schema/*.json + settings_manifest.meta.json)
+  2. pnpm gen:contracts                         (web/src/api/generated/*.tb.ts + settings-manifest.ts)
+
+Step 1 runs BOTH ignored emitter tests (`export_api_schemas` and
+`export_settings_manifest`) in one invocation: `export_` is a substring of
+both fully-qualified test names, and no other ignored test in the crate
+matches that prefix (the -- --ignored flag excludes every non-ignored test
+regardless of name, and the only other export_*-prefixed tests in the crate
+are unignored and never selected here).
 
 Both output sets are committed. --check is what CI runs (staleness gate).
 """
@@ -33,7 +40,7 @@ def run(cmd: list[str] | str, cwd: Path, shell: bool = False) -> None:
 def main() -> None:
     check = "--check" in sys.argv[1:]
 
-    run(["cargo", "test", "-p", "sakka", "export_api_schemas", "--", "--ignored"], REPO_ROOT)
+    run(["cargo", "test", "-p", "sakka", "export_", "--", "--ignored"], REPO_ROOT)
     # String form + shell=True works on BOTH platforms (Windows needs the
     # shell to resolve pnpm.cmd; POSIX list+shell=True would drop the args).
     run("pnpm run gen:contracts", WEB_DIR, shell=True)

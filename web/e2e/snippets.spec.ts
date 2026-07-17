@@ -1,15 +1,18 @@
 import { test, expect } from './fixtures'
 import { apiFetch } from './_helpers'
 
-/** Reset snippets to empty via API so each test starts clean. */
+/** Reset snippets to empty via the scoped instance settings API so each test
+ *  starts clean. `site.custom_snippets` is the manifest key the legacy
+ *  `custom_snippets` field maps onto. */
 async function clearSnippets() {
-  await apiFetch('/settings', {
-    method: 'PUT',
-    body: JSON.stringify({ custom_snippets: '[]' }),
+  await apiFetch('/settings/instance', {
+    method: 'PATCH',
+    body: JSON.stringify({ 'site.custom_snippets': '[]' }),
   })
 }
 
-/** Inject snippets directly via API for tests that need pre-existing data. */
+/** Inject snippets directly via the scoped instance settings API for tests
+ *  that need pre-existing data. */
 async function seedSnippets(snippets: Array<{
   name: string
   type: 'css' | 'js'
@@ -23,9 +26,9 @@ async function seedSnippets(snippets: Array<{
     enabled: true,
     sort_order: i,
   }))
-  await apiFetch('/settings', {
-    method: 'PUT',
-    body: JSON.stringify({ custom_snippets: JSON.stringify(payload) }),
+  await apiFetch('/settings/instance', {
+    method: 'PATCH',
+    body: JSON.stringify({ 'site.custom_snippets': JSON.stringify(payload) }),
   })
 }
 
