@@ -151,11 +151,15 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     // Scoped settings API (manifest-driven): instance scope is Admin-gated
     // (GET returns secrets_set — an existence-fingerprint of configured
     // secrets — and AdminPrivate keys like registration_open); user scope is
-    // Auth-only, each caller reading/writing their own preferences.
+    // Auth-only, each caller reading/writing their own preferences; space
+    // scope is SpaceAdmin-gated, mirroring PUT /spaces/{space}/settings's
+    // existing per-space gate below.
     RoutePolicy { method: Method::GET,    path: "/settings/instance",                auth: Admin },
     RoutePolicy { method: Method::PATCH,  path: "/settings/instance",                auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/settings/user",                    auth: Auth },
     RoutePolicy { method: Method::PATCH,  path: "/settings/user",                    auth: Auth },
+    RoutePolicy { method: Method::GET,    path: "/settings/space/{space}",           auth: SpaceAdmin },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/space/{space}",           auth: SpaceAdmin },
     RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },

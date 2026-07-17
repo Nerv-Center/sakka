@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
@@ -445,7 +445,7 @@ async fn apply_user(
     Ok(Vec::new())
 }
 
-// ── HTTP handlers (instance + user scope) ───────────────────────────────
+// ── HTTP handlers (instance + user + space scope) ───────────────────────
 
 /// A PATCH response: the freshly re-read scope (never an echo of the request
 /// body — a patch can be partial, coerced, or cross-field-adjusted, so the
@@ -519,6 +519,52 @@ pub async fn patch_user_settings(
     let restart_keys = apply_patch(&state, ScopeRef::User(auth_user.id), entries).await?;
 
     let settings = read_scope(&state, ScopeRef::User(auth_user.id), false).await?;
+    Ok(Json(PatchResponse {
+        settings,
+        restart_required: restart_keys.into_iter().map(String::from).collect(),
+    }))
+}
+
+/// `GET /api/settings/space/{space}` — SpaceAdmin-gated by route policy: a
+/// system admin, or the space's own per-space space-admin. `read_scope`'s
+/// `ScopeRef::Space` branch ignores `include_private` (space scope has no
+/// `AdminPrivate` keys — that concept only exists for `Instance`), so `false`
+/// here is simply the value that branch never reads, same as any other
+/// caller of `read_scope` on a non-`Instance` scope.
+pub async fn get_space_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(_auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+) -> Result<Json<ScopeSettings>, ApiError> {
+    Ok(Json(read_scope(&state, ScopeRef::Space(&space), false).await?))
+}
+
+/// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
+/// patch against the manifest, applies it, audits the write as
+/// `audit::actions::SPACE_UPDATE` against the space (mirroring `spaces.rs`'s
+/// `update_settings` handler — the legacy per-space settings endpoint this
+/// one parallels), then returns a fresh `read_scope`. A missing space
+/// surfaces as `ApiError::not_found` straight from `apply_patch` — the
+/// handler does not duplicate that check, so a bad slug 404s before the
+/// audit call ever runs. Space settings never require a restart, but the
+/// response shape stays `PatchResponse` for consistency with the
+/// instance/user endpoints.
+pub async fn patch_space_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(space): Path<String>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Json<PatchResponse>, ApiError> {
+    let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
+    let restart_keys = apply_patch(&state, ScopeRef::Space(&space), entries).await?;
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SPACE_UPDATE,
+        Some("space"), Some(&space), None, None,
+    ).await;
+
+    let settings = read_scope(&state, ScopeRef::Space(&space), false).await?;
     Ok(Json(PatchResponse {
         settings,
         restart_required: restart_keys.into_iter().map(String::from).collect(),
@@ -1056,7 +1102,7 @@ mod tests {
     }
 }
 
-// ── HTTP handlers (instance + user scope) ───────────────────────────────
+// ── HTTP handlers (instance + user + space scope) ───────────────────────
 //
 // Direct handler invocation (State/Extension/Json), the same pattern as
 // `settings.rs`'s own handler tests — no router/HTTP layer involved, so
@@ -1261,5 +1307,130 @@ mod http_tests {
         ).await.unwrap();
         assert!(patch_resp.0.settings.secrets_set.is_none(),
             "user scope PATCH response must never carry secrets_set");
+    }
+
+    // ── space scope ────────────────────────────────────────────────
+
+    /// Seed a space DB row with a couple of pre-set nullable columns so a
+    /// later patch has something meaningful to overwrite/clear.
+    async fn seed_space(state: &AppState, slug: &str) {
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: slug.into(), name: slug.into(), description: Some("Old desc".into()),
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: Some("CC-BY".into()), sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+    }
+
+    /// The dead-field regression this whole sub-project exists to fix,
+    /// applied to space scope: a value written through the scoped space
+    /// PATCH must come back out through the scoped space GET — not just be
+    /// echoed in the PATCH response. A `null` in the same patch clears a
+    /// nullable column back to "inherit", which must surface as the key's
+    /// absence, never a fabricated JSON `null`.
+    #[tokio::test]
+    async fn patch_space_settings_updates_value_and_null_clears_then_reread_confirms() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+
+        let resp = patch_space_settings(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("blog".to_string()),
+            Json(patch_body(&[
+                ("description", serde_json::json!("d")),
+                ("default_license", serde_json::Value::Null),
+            ])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.settings.values["description"], serde_json::json!("d"));
+        assert!(resp.0.settings.values.get("default_license").is_none(),
+            "null-cleared default_license must be absent from the response, not JSON null");
+        assert!(resp.0.restart_required.is_empty(), "space settings never require a restart");
+
+        // Re-read (not just an echo of the PATCH response) confirms persistence.
+        let read = get_space_settings(State(state), Extension(admin_auth()), Path("blog".to_string()))
+            .await.unwrap();
+        assert_eq!(read.0.values["description"], serde_json::json!("d"));
+        assert!(read.0.values.get("default_license").is_none());
+    }
+
+    #[tokio::test]
+    async fn get_space_settings_unknown_space_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let err = get_space_settings(State(state), Extension(admin_auth()), Path("nope".to_string()))
+            .await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn patch_space_settings_unknown_space_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let err = patch_space_settings(
+            State(state),
+            Extension(admin_auth()),
+            Path("nope".to_string()),
+            Json(patch_body(&[("description", serde_json::json!("x"))])),
+        ).await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    /// Parity with the legacy `PUT /spaces/{slug}/settings` handler
+    /// (`spaces.rs`'s `update_settings`), which writes a `space.update` audit
+    /// entry keyed to the space slug — unlike user-scope PATCH, which audits
+    /// nothing at all.
+    #[tokio::test]
+    async fn patch_space_settings_audits_the_write_against_the_space() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+        let auth_user = real_admin_auth(&state).await;
+        let admin_id = auth_user.id;
+
+        let _ = patch_space_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Path("blog".to_string()),
+            Json(patch_body(&[("description", serde_json::json!("audited"))])),
+        ).await.unwrap();
+
+        let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        assert!(
+            log.iter().any(|e|
+                e.action == sakka_db::audit::actions::SPACE_UPDATE
+                    && e.user_id == Some(admin_id)
+                    && e.resource_type.as_deref() == Some("space")
+                    && e.resource_id.as_deref() == Some("blog")
+            ),
+            "space PATCH must write a space.update audit entry scoped to the space slug, \
+             mirroring the legacy PUT /spaces/{{slug}}/settings handler",
+        );
+    }
+
+    #[tokio::test]
+    async fn space_scope_responses_never_populate_secrets_set() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+
+        let get_resp = get_space_settings(State(state.clone()), Extension(admin_auth()), Path("blog".to_string()))
+            .await.unwrap();
+        assert!(get_resp.0.secrets_set.is_none(), "space scope GET must never carry secrets_set");
+
+        let patch_resp = patch_space_settings(
+            State(state),
+            Extension(admin_auth()),
+            Path("blog".to_string()),
+            Json(patch_body(&[("description", serde_json::json!("x"))])),
+        ).await.unwrap();
+        assert!(patch_resp.0.settings.secrets_set.is_none(),
+            "space scope PATCH response must never carry secrets_set");
     }
 }
