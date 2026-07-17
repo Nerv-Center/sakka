@@ -540,15 +540,16 @@ pub async fn get_space_settings(
 }
 
 /// `PATCH /api/settings/space/{space}` — SpaceAdmin-gated. Validates the
-/// patch against the manifest, applies it, audits the write as
-/// `audit::actions::SPACE_UPDATE` against the space (mirroring `spaces.rs`'s
-/// `update_settings` handler — the legacy per-space settings endpoint this
-/// one parallels), then returns a fresh `read_scope`. A missing space
-/// surfaces as `ApiError::not_found` straight from `apply_patch` — the
-/// handler does not duplicate that check, so a bad slug 404s before the
-/// audit call ever runs. Space settings never require a restart, but the
-/// response shape stays `PatchResponse` for consistency with the
-/// instance/user endpoints.
+/// patch against the manifest, applies it, triggers the commit/rebuild
+/// pipeline, audits the write as `audit::actions::SPACE_UPDATE` against the
+/// space (mirroring `spaces.rs`'s `update_settings` handler — the legacy
+/// per-space settings endpoint this one parallels, including its
+/// persist-then-commit-then-rebuild ordering), then returns a fresh
+/// `read_scope`. A missing space surfaces as `ApiError::not_found` straight
+/// from `apply_patch` — the handler does not duplicate that check, so a bad
+/// slug 404s before the commit/rebuild/audit calls ever run. Space settings
+/// never require a restart, but the response shape stays `PatchResponse` for
+/// consistency with the instance/user endpoints.
 pub async fn patch_space_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -557,6 +558,13 @@ pub async fn patch_space_settings(
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
     let restart_keys = apply_patch(&state, ScopeRef::Space(&space), entries).await?;
+
+    // Space settings (theme, name, sections, cover, ...) shape the rendered
+    // static site — persisting them to the DB alone would leave the public
+    // site stale. Mirrors `spaces.rs`'s `update_settings` legacy handler:
+    // commit the change, then kick a background rebuild, before auditing.
+    state.commit_queue.commit(format!("Update space settings {}", space)).await;
+    state.build_queue.build_background();
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -1358,6 +1366,57 @@ mod http_tests {
             .await.unwrap();
         assert_eq!(read.0.values["description"], serde_json::json!("d"));
         assert!(read.0.values.get("default_license").is_none());
+    }
+
+    /// Space settings (theme, name, sections, cover, ...) shape the rendered
+    /// static site, so a PATCH must not just persist to the DB — it has to
+    /// push the change out. `state.commit_queue` and `state.build_queue` in
+    /// tests are the real types (`test_app_state` wires up a genuine
+    /// `sakka_git::CommitQueue` flushing against `tmp`, not a no-op double),
+    /// so the commit side effect is directly observable — with one wrinkle:
+    /// the queue's flush loop only actually touches git when
+    /// `SiteConfig.git.enabled` is true (`sakka-git::try_commit` gates on
+    /// it), and `admin_state`'s minimal `sakka.toml` fixture leaves that
+    /// false by default, so this test turns it on first, the same way
+    /// `custom_snippets_keeps_js_when_allowed` above flips
+    /// `allow_custom_js`. With git enabled, `commit_queue` lazily `git
+    /// init`s `project_dir` on its first-ever request, and `.commit(..)
+    /// .await` only resolves once the queue's flush loop has actually
+    /// processed that request — so seeing the repo appear after the awaited
+    /// call proves the commit was really enqueued and run, not just that the
+    /// line was reached.
+    ///
+    /// `build_queue.build_background()` is fire-and-forget (spawns a
+    /// detached task, no join handle, no completion signal): this test
+    /// exercises it — the call runs inline in the handler and the handler
+    /// still resolves `Ok` — but does not assert its outcome, since doing so
+    /// without a real content/theme fixture would mean either polling on a
+    /// timer (flaky) or adding new test-only instrumentation to `BuildQueue`
+    /// (out of scope for this fix).
+    #[tokio::test]
+    async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+
+        let mut config = SiteConfig::load(&state.project_dir).unwrap();
+        config.git.enabled = true;
+        config.save(&state.project_dir).unwrap();
+
+        assert!(!tmp.path().join(".git").exists(),
+            "no commit has been enqueued yet — the repo must not exist before the PATCH");
+
+        patch_space_settings(
+            State(state),
+            Extension(admin_auth()),
+            Path("blog".to_string()),
+            Json(patch_body(&[("description", serde_json::json!("triggers rebuild"))])),
+        ).await.unwrap();
+
+        assert!(tmp.path().join(".git").exists(),
+            "space settings PATCH must enqueue a commit — the site otherwise silently \
+             never picks up the change (commit_queue.commit(..).await only returns after \
+             the queue's flush loop has actually run against project_dir)");
     }
 
     #[tokio::test]
