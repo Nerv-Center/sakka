@@ -156,6 +156,11 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     // existing per-space gate below.
     RoutePolicy { method: Method::GET,    path: "/settings/instance",                auth: Admin },
     RoutePolicy { method: Method::PATCH,  path: "/settings/instance",                auth: Admin },
+    // Write-only secret keys (security.abuseipdb_key, security.mac_config, ...):
+    // never returned by GET, set/cleared one at a time so a value never has to
+    // round-trip through a client that already has other keys' current values.
+    RoutePolicy { method: Method::PUT,    path: "/settings/instance/secrets/{key}",  auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/settings/instance/secrets/{key}",  auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/settings/user",                    auth: Auth },
     RoutePolicy { method: Method::PATCH,  path: "/settings/user",                    auth: Auth },
     RoutePolicy { method: Method::GET,    path: "/settings/space/{space}",           auth: SpaceAdmin },

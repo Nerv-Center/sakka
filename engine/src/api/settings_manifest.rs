@@ -682,6 +682,21 @@ mod tests {
             }
         }
     }
+    /// The write-only secrets endpoints (`put_instance_secret` /
+    /// `delete_instance_secret` in `settings_scoped.rs`) always call
+    /// `sakka_db::settings::set`/`delete` directly rather than dispatching on
+    /// `def.store` the way `apply_instance` does — a future `Secret`-flagged
+    /// key backed by anything other than `Kv` would silently read/write the
+    /// wrong place with no compiler or runtime signal. Pin the invariant here
+    /// so adding such a key fails this test instead.
+    #[test]
+    fn secret_flagged_keys_are_kv_backed() {
+        for d in MANIFEST {
+            if d.has(SettingFlag::Secret) {
+                assert_eq!(d.store, Store::Kv, "{} must be Store::Kv for the secrets endpoints", d.key);
+            }
+        }
+    }
     #[test]
     fn stores_match_scopes() {
         for d in MANIFEST {

@@ -26,7 +26,7 @@ use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
 use super::settings_manifest::{
-    validate_patch, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST,
+    find, validate_patch, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST,
 };
 use super::auth::AuthUser;
 use super::ApiError;
@@ -493,6 +493,96 @@ pub async fn patch_instance_settings(
         settings,
         restart_required: restart_keys.into_iter().map(String::from).collect(),
     }))
+}
+
+/// Request body for `PUT /api/settings/instance/secrets/{key}` — one raw
+/// secret value at a time. Deliberately minimal (no envelope, no batch
+/// shape): secrets are write-only by construction, so there's no "read the
+/// current value back to merge" flow the way a PATCH body might imply.
+#[derive(Debug, serde::Deserialize)]
+pub struct SecretBody {
+    pub value: String,
+}
+
+/// Shared gate for both write-only secrets endpoints: `key` must exist in
+/// the instance-scope manifest (else 404 — there's nothing to configure),
+/// must be `Secret`-flagged (else this isn't the right endpoint — ordinary
+/// keys go through `PATCH /settings/instance`, and `validate_patch` rejects
+/// `Secret` keys there precisely so this is their one write path), and must
+/// not also be `Internal`-flagged (server-managed secrets — today just
+/// `crawler.canary_secret` — are never admin-settable through any API).
+fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
+    let def = find(SettingScope::Instance, key)
+        .ok_or_else(|| ApiError::not_found(format!("unknown setting '{key}'")))?;
+    if !def.has(SettingFlag::Secret) {
+        return Err(ApiError::bad_request(format!("'{key}' is not a secret")));
+    }
+    if def.has(SettingFlag::Internal) {
+        return Err(ApiError::bad_request(format!("'{key}' is not settable")));
+    }
+    Ok(())
+}
+
+/// `PUT /api/settings/instance/secrets/{key}` — Admin-gated, write-only. Sets
+/// one `Secret`-flagged instance key directly via `sakka_db::settings`,
+/// bypassing the generic instance PATCH entirely (see `ensure_settable_secret`).
+///
+/// `security.mac_config` gets one extra shape check before the write, ported
+/// verbatim from `settings.rs`'s legacy `update_settings` handler (same
+/// parse target, same error message): `MacConfig` gates the MAC WAN-MFA
+/// floor (`sakka_auth::mac::MacConfig::evaluate`), so a malformed value must
+/// be rejected here rather than stored and discovered at the next login.
+///
+/// Returns a fresh instance `ScopeSettings` so the caller sees the updated
+/// `secrets_set` fingerprint — the value just written never appears in the
+/// response (`read_scope` never puts `Secret`-flagged keys in `values`).
+pub async fn put_instance_secret(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(key): Path<String>,
+    Json(body): Json<SecretBody>,
+) -> Result<Json<ScopeSettings>, ApiError> {
+    ensure_settable_secret(&key)?;
+
+    // --- MAC config --- (ported verbatim from settings.rs's update_settings)
+    if key == "security.mac_config" {
+        let _: sakka_auth::mac::MacConfig = serde_json::from_str(&body.value)
+            .map_err(|e| ApiError::bad_request(format!("invalid mac_config JSON: {e}")))?;
+    }
+
+    sakka_db::settings::set(&state.pool, &key, &body.value).await?;
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SETTINGS_UPDATE,
+        None, None, None, None,
+    ).await;
+
+    Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
+}
+
+/// `DELETE /api/settings/instance/secrets/{key}` — Admin-gated, write-only.
+/// Clears one `Secret`-flagged instance key. Same existence/flag gate as
+/// `put_instance_secret`; no MAC-shape check applies here since there's no
+/// value to validate — clearing `security.mac_config` just removes the row,
+/// falling back to `MacConfig::default()` (allow-all), the same behavior an
+/// instance that never configured MAC already has.
+pub async fn delete_instance_secret(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path(key): Path<String>,
+) -> Result<Json<ScopeSettings>, ApiError> {
+    ensure_settable_secret(&key)?;
+
+    sakka_db::settings::delete(&state.pool, &key).await?;
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SETTINGS_UPDATE,
+        None, None, None, None,
+    ).await;
+
+    Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
 
 /// `GET /api/settings/user` — Auth-gated: any authenticated caller reads
@@ -1491,5 +1581,232 @@ mod http_tests {
         ).await.unwrap();
         assert!(patch_resp.0.settings.secrets_set.is_none(),
             "space scope PATCH response must never carry secrets_set");
+    }
+
+    // ── instance secrets (write-only) ─────────────────────────────────
+
+    #[tokio::test]
+    async fn put_instance_secret_sets_value_and_masks_it_in_response() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let resp = put_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: "sk-super-secret".to_string() }),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"], true);
+        assert!(resp.0.values.get("security.abuseipdb_key").is_none(),
+            "the secret value must never appear in `values`");
+
+        let stored = sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap();
+        assert_eq!(stored.as_deref(), Some("sk-super-secret"),
+            "the raw KV row must equal the PUT input value exactly");
+    }
+
+    #[tokio::test]
+    async fn delete_instance_secret_clears_value_and_kv_row() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete").await.unwrap();
+
+        let resp = delete_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.abuseipdb_key"], false);
+        assert!(
+            sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+            "the KV row must be gone after DELETE",
+        );
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_non_secret_key_rejected_with_400() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let err = put_instance_secret(
+            State(state),
+            Extension(admin_auth()),
+            Path("site.title".to_string()),
+            Json(SecretBody { value: "nope".to_string() }),
+        ).await.unwrap_err();
+
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("not a secret"), "{}", err.1);
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_unknown_key_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let err = put_instance_secret(
+            State(state),
+            Extension(admin_auth()),
+            Path("not.a.real.key".to_string()),
+            Json(SecretBody { value: "x".to_string() }),
+        ).await.unwrap_err();
+
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_internal_key_rejected_with_400() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        // crawler.canary_secret is Secret + Internal: server-managed, never
+        // admin-settable through any API, PUT included.
+        let err = put_instance_secret(
+            State(state),
+            Extension(admin_auth()),
+            Path("crawler.canary_secret".to_string()),
+            Json(SecretBody { value: "x".to_string() }),
+        ).await.unwrap_err();
+
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("not settable"), "{}", err.1);
+    }
+
+    /// DELETE shares `ensure_settable_secret` with PUT — one pass over the
+    /// same three key classes (non-secret, unknown, internal) confirms the
+    /// gate applies uniformly rather than only being wired up for PUT.
+    #[tokio::test]
+    async fn delete_instance_secret_non_secret_unknown_and_internal_keys_rejected() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let err = delete_instance_secret(State(state.clone()), Extension(admin_auth()), Path("site.title".to_string()))
+            .await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+        let err = delete_instance_secret(State(state.clone()), Extension(admin_auth()), Path("not.a.real.key".to_string()))
+            .await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+
+        let err = delete_instance_secret(State(state), Extension(admin_auth()), Path("crawler.canary_secret".to_string()))
+            .await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_mac_config_invalid_json_rejected_with_ported_message() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let err = put_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.mac_config".to_string()),
+            Json(SecretBody { value: "not valid json".to_string() }),
+        ).await.unwrap_err();
+
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.starts_with("invalid mac_config JSON:"),
+            "must match settings.rs's legacy update_settings error message verbatim: {}", err.1);
+        assert!(
+            sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap().is_none(),
+            "a rejected mac_config must not be persisted",
+        );
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_mac_config_valid_json_persists() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        // Smallest valid MacConfig document: `roles`/`users` both carry
+        // #[serde(default)] (sakka-auth's src/mac.rs), so `{}` deserializes
+        // to MacConfig::default() — the same document the legacy handler's
+        // serde_json::from_str::<MacConfig> would have accepted.
+        let resp = put_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.mac_config".to_string()),
+            Json(SecretBody { value: "{}".to_string() }),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.mac_config"], true);
+        let stored = sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap();
+        assert_eq!(stored.as_deref(), Some("{}"));
+    }
+
+    /// Security invariant: walks the *entire* serialized response (not just
+    /// the known `values` field) so a future field added to `ScopeSettings`
+    /// that accidentally echoes request state would still be caught.
+    #[tokio::test]
+    async fn put_instance_secret_value_never_appears_anywhere_in_serialized_response() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let secret_value = "sk-canary-9f3a7c21-must-not-leak";
+
+        let resp = put_instance_secret(
+            State(state),
+            Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: secret_value.to_string() }),
+        ).await.unwrap();
+
+        let serialized = serde_json::to_value(&resp.0).unwrap();
+        let stringified = serde_json::to_string(&serialized).unwrap();
+        assert!(!stringified.contains(secret_value),
+            "the secret value must never appear anywhere in the serialized response: {stringified}");
+    }
+
+    #[tokio::test]
+    async fn put_instance_secret_audits_the_write_without_leaking_the_value() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = real_admin_auth(&state).await;
+        let admin_id = auth_user.id;
+        let secret_value = "sk-audit-leak-check";
+
+        let _ = put_instance_secret(
+            State(state.clone()),
+            Extension(auth_user),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: secret_value.to_string() }),
+        ).await.unwrap();
+
+        let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        let entry = log.iter().find(|e|
+            e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
+        );
+        assert!(entry.is_some(), "PUT must write a settings.update audit entry for the acting admin");
+
+        // Belt-and-suspenders: nothing on the row, in any field, carries the
+        // secret — not just the detail/resource_id fields a narrower check
+        // might think to look at.
+        let row_debug = format!("{:?}", entry.unwrap());
+        assert!(!row_debug.contains(secret_value), "audit row must never contain the secret value: {row_debug}");
+    }
+
+    #[tokio::test]
+    async fn delete_instance_secret_audits_the_write() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "sk-to-delete").await.unwrap();
+        let auth_user = real_admin_auth(&state).await;
+        let admin_id = auth_user.id;
+
+        let _ = delete_instance_secret(
+            State(state.clone()),
+            Extension(auth_user),
+            Path("security.abuseipdb_key".to_string()),
+        ).await.unwrap();
+
+        let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        assert!(
+            log.iter().any(|e|
+                e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
+            ),
+            "DELETE must write a settings.update audit entry for the acting admin",
+        );
     }
 }

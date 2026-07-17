@@ -801,6 +801,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/settings", axum::routing::put(settings::update_settings))
         .route("/settings/instance", get(settings_scoped::get_instance_settings).patch(settings_scoped::patch_instance_settings))
+        .route("/settings/instance/secrets/{key}", axum::routing::put(settings_scoped::put_instance_secret).delete(settings_scoped::delete_instance_secret))
         .route("/settings/user", get(settings_scoped::get_user_settings).patch(settings_scoped::patch_user_settings))
         .route("/settings/space/{space}", get(settings_scoped::get_space_settings).patch(settings_scoped::patch_space_settings))
         .route("/themes", post(themes::create))
