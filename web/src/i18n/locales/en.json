@@ -1553,6 +1553,7 @@
         "required": "Required",
         "exempt": "Exempt"
       },
+      "mfaAriaLabel": "MFA requirement",
       "zoneStatus": {
         "zones": "zones",
         "mfaRequired": "MFA required"
