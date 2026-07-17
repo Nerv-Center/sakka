@@ -1278,6 +1278,39 @@ mod http_tests {
         assert!(resp.0.restart_required.is_empty());
     }
 
+    /// Regression test: a freshly-initialized instance never had
+    /// `site.default_visibility` set, so `SettingsSurface.vue`'s
+    /// instance-scope save path always includes it as `""` (its working
+    /// value seeds from the GET response as `''` and the save always
+    /// includes every instance-scope field, never omitting one). Before
+    /// `""` joined the Enum's `allowed` set, `coerce` rejected it and the
+    /// whole PATCH 400'd on a plain, unedited save. `""` decodes back as a
+    /// harmless empty string — same as any Str/Enum/Json value, and the
+    /// same wire value the legacy `PUT /settings` handler already accepted
+    /// and stored for this exact field.
+    #[tokio::test]
+    async fn fresh_instance_settings_save_with_unset_default_visibility_succeeds() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let resp = patch_instance_settings(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(patch_body(&[("site.default_visibility", serde_json::json!(""))])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.settings.values["site.default_visibility"], serde_json::json!(""));
+
+        // A genuine second GET (not just the PATCH's own re-read) confirms
+        // the empty value is durably stored, not merely tolerated in the
+        // PATCH response.
+        let read = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+        assert_eq!(
+            read.0.values["site.default_visibility"], serde_json::json!(""),
+            "empty default_visibility must round-trip as a harmless empty string, not vanish or error",
+        );
+    }
+
     #[tokio::test]
     async fn patch_instance_settings_toml_key_reports_restart_required() {
         let tmp = tempfile::TempDir::new().unwrap();

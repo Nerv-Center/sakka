@@ -192,9 +192,10 @@ pub static MANIFEST: &[SettingDef] = &[
         legacy_field: Some("posts_per_page"), ..BASE
     },
     SettingDef { key: "site.default_license", section: "content", legacy_field: Some("default_license"), ..BASE },
+    // "" = unset (falls back to the config default at read time) — matches the legacy wire contract, like logo_position/logo_size below.
     SettingDef {
         key: "site.default_visibility", section: "content",
-        ty: SettingType::Enum { allowed: &["public", "unlisted"] },
+        ty: SettingType::Enum { allowed: &["public", "unlisted", ""] },
         legacy_field: Some("default_visibility"), ..BASE
     },
     SettingDef {
