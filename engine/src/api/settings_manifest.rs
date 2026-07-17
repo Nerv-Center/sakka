@@ -539,6 +539,87 @@ pub static MANIFEST: &[SettingDef] = &[
     },
 ];
 
+/// Serializes [`MANIFEST`] to the metadata shape the frontend codegen chain
+/// consumes: `schema_export::export::export_settings_manifest` writes this
+/// to `engine/schema/settings_manifest.meta.json`, and
+/// `web/scripts/gen-contracts.mjs` turns that into
+/// `web/src/api/generated/settings-manifest.ts`. Mirrors every `SettingDef`
+/// field except `validate` — a `fn` pointer can't be serialized, and its
+/// rules are enforced server-side by [`validate_patch`] regardless of what
+/// the client knows.
+///
+/// `Option` fields (`legacy_field`, `inherits_instance`, and `UInt`'s `max`
+/// when it's the unbounded sentinel below) are omitted entirely rather than
+/// emitted as `null`, so the generated TS type marks them optional
+/// (`field?: T`) instead of nullable.
+///
+/// `UInt { max: u64::MAX }` is this manifest's spelling of "no upper bound"
+/// (see [`SettingType::UInt`]). But every consumer of this JSON is a JS/TS
+/// runtime that parses numbers as IEEE-754 doubles, which cannot represent
+/// `u64::MAX` exactly (it loses precision above 2^53) — emitting it as a
+/// number would silently round to a nearby-but-wrong value instead of
+/// round-tripping. Omitting `max` for that sentinel sidesteps the lossy
+/// encoding: an absent bound means unbounded. `u32::MAX` (used by
+/// `media.convert.video.max_height`) fits an `f64` exactly and is emitted
+/// normally.
+pub fn manifest_meta_json() -> serde_json::Value {
+    fn scope_str(s: SettingScope) -> &'static str {
+        match s {
+            SettingScope::Instance => "instance",
+            SettingScope::Space => "space",
+            SettingScope::User => "user",
+        }
+    }
+    fn flag_str(f: SettingFlag) -> &'static str {
+        match f {
+            SettingFlag::Secret => "secret",
+            SettingFlag::RestartRequired => "restart_required",
+            SettingFlag::AdminPrivate => "admin_private",
+            SettingFlag::Internal => "internal",
+            SettingFlag::Required => "required",
+        }
+    }
+    fn type_json(ty: &SettingType) -> serde_json::Value {
+        match *ty {
+            SettingType::Bool => serde_json::json!({ "kind": "bool" }),
+            SettingType::UInt { max } => {
+                let mut obj = serde_json::Map::new();
+                obj.insert("kind".into(), "uint".into());
+                if max != u64::MAX {
+                    obj.insert("max".into(), max.into());
+                }
+                serde_json::Value::Object(obj)
+            }
+            SettingType::Int => serde_json::json!({ "kind": "int" }),
+            SettingType::Float { min, max } => serde_json::json!({ "kind": "float", "min": min, "max": max }),
+            SettingType::Str => serde_json::json!({ "kind": "str" }),
+            SettingType::Enum { allowed } => serde_json::json!({ "kind": "enum", "allowed": allowed }),
+            SettingType::Json => serde_json::json!({ "kind": "json" }),
+        }
+    }
+
+    let entries: Vec<serde_json::Value> = MANIFEST
+        .iter()
+        .map(|d| {
+            let mut obj = serde_json::Map::new();
+            obj.insert("key".into(), d.key.into());
+            obj.insert("scope".into(), scope_str(d.scope).into());
+            obj.insert("section".into(), d.section.into());
+            obj.insert("type".into(), type_json(&d.ty));
+            let flags: Vec<serde_json::Value> = d.flags.iter().map(|f| flag_str(*f).into()).collect();
+            obj.insert("flags".into(), serde_json::Value::Array(flags));
+            if let Some(legacy) = d.legacy_field {
+                obj.insert("legacy_field".into(), legacy.into());
+            }
+            if let Some(inst) = d.inherits_instance {
+                obj.insert("inherits_instance".into(), inst.into());
+            }
+            serde_json::Value::Object(obj)
+        })
+        .collect();
+    serde_json::Value::Array(entries)
+}
+
 /// One key/value pair from an incoming PATCH request, resolved against the
 /// manifest and coerced to its canonical string encoding — the same shape
 /// every store (`Kv`, `SpaceColumn`, `UserPref`) persists. `value: None`
@@ -835,5 +916,57 @@ mod tests {
         m.insert("cover_remix_id".into(), serde_json::json!("-3"));
         let v = validate_patch(SettingScope::Space, &m).unwrap();
         assert_eq!(v[0].value, Some("-3".to_string()));
+    }
+
+    #[test]
+    fn manifest_meta_json_roundtrips() {
+        let json = manifest_meta_json();
+        let entries = json.as_array().expect("manifest_meta_json returns a JSON array");
+        assert_eq!(entries.len(), MANIFEST.len());
+
+        // One spot-check per scope.
+        let site_title = entries.iter().find(|e| e["key"] == "site.title").expect("site.title present");
+        assert_eq!(site_title["scope"], "instance");
+        assert_eq!(site_title["section"], "general");
+        assert_eq!(site_title["type"]["kind"], "str");
+        assert_eq!(site_title["legacy_field"], "title");
+        assert!(site_title.get("inherits_instance").is_none(), "no inherits_instance for an instance key");
+
+        let space_theme =
+            entries.iter().find(|e| e["scope"] == "space" && e["key"] == "theme").expect("space theme present");
+        assert_eq!(space_theme["section"], "space");
+        assert_eq!(space_theme["inherits_instance"], "site.default_theme");
+        assert_eq!(space_theme["legacy_field"], "theme");
+
+        let user_vim = entries
+            .iter()
+            .find(|e| e["scope"] == "user" && e["key"] == "vim-mode")
+            .expect("user vim-mode present");
+        assert_eq!(user_vim["section"], "editor");
+        assert_eq!(user_vim["type"]["kind"], "bool");
+        assert!(user_vim.get("legacy_field").is_none(), "user prefs have no legacy_field");
+
+        // u64::MAX is the "unbounded" sentinel - it must NOT round-trip as a
+        // JSON number (see manifest_meta_json's doc comment).
+        let invite_ttl = entries.iter().find(|e| e["key"] == "invite_ttl_hours").expect("invite_ttl_hours present");
+        assert_eq!(invite_ttl["type"]["kind"], "uint");
+        assert!(invite_ttl["type"].get("max").is_none(), "u64::MAX bound must be omitted, got {:?}", invite_ttl["type"]);
+
+        // A real (non-sentinel) bound is always kept, including u32::MAX -
+        // it fits an f64 exactly, unlike u64::MAX.
+        let max_height =
+            entries.iter().find(|e| e["key"] == "media.convert.video.max_height").expect("max_height present");
+        assert_eq!(max_height["type"]["max"], u32::MAX as u64);
+
+        // Float bounds are always both present (no sentinel-omission rule for Float).
+        let split_ratio = entries.iter().find(|e| e["key"] == "split-ratio").expect("split-ratio present");
+        assert_eq!(split_ratio["type"]["kind"], "float");
+        assert_eq!(split_ratio["type"]["min"], 0.0);
+        assert_eq!(split_ratio["type"]["max"], 100.0);
+
+        // flags serialize to their wire strings.
+        let canary = entries.iter().find(|e| e["key"] == "crawler.canary_secret").expect("canary present");
+        let flags: Vec<&str> = canary["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+        assert_eq!(flags, vec!["secret", "internal"]);
     }
 }
