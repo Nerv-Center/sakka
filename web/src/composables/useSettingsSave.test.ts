@@ -1,13 +1,29 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ref, defineComponent, h, nextTick, type Ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import { provideSettingsSave, useSettingsSave } from './useSettingsSave'
+import type { SpaceInfo } from '@/api/types'
 
 // provideSettingsSave calls onBeforeRouteLeave — stub the router so the
 // test doesn't need a full router installation.
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
 }))
+
+// Only needed for the real-PresentationSection regression describe block
+// below — harmless for the synthetic-child tests above, which never touch
+// i18n or the API client.
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
+
+vi.mock('@/api/client', () => ({
+  updateSpaceSettings: vi.fn().mockResolvedValue({}),
+  listRemixesForFile: vi.fn().mockResolvedValue([]),
+}))
+
+import { updateSpaceSettings } from '@/api/client'
+import PresentationSection from '@/kanri/settings/PresentationSection.vue'
 
 /** A child component that registers into the ambient settings-save context,
  * exactly like a real settings tab / surface calling useSettingsSave(). */
@@ -212,5 +228,60 @@ describe('provideSettingsSave — multi-registrant (SettingsSurface + Presentati
 
     expect(discardA).toHaveBeenCalledTimes(1)
     expect(discardC).not.toHaveBeenCalled() // C is clean
+  })
+})
+
+describe('provideSettingsSave — regression: a real PresentationSection registrant must fully clear on discard', () => {
+  // A synthetic makeChild() with a hand-rolled discardFn can only prove the
+  // SWEEP logic works — it can't prove a real registrant's own discardFn
+  // actually resets its own state, because the test writes that reset by
+  // hand. PresentationSection used to call useSettingsSave(isDirty, save)
+  // with no third argument, so discard() reverted SettingsSurface but left
+  // PresentationSection's edits (and the footer) dirty forever. Mount the
+  // real component as one registrant, alongside a synthetic dirty child
+  // standing in for SettingsSurface, and confirm discard() clears both.
+  function makeSpace(over: Record<string, unknown> = {}): SpaceInfo {
+    return { slug: 'docs', name: 'Docs', space_type: 'blog', visibility: 'public', ...over } as SpaceInfo
+  }
+
+  it('discard() reverts the real PresentationSection field and clears combined isDirty alongside another dirty child', async () => {
+    const otherDirty = ref(true)
+    const otherDiscard = vi.fn(async () => { otherDirty.value = false })
+
+    let ctx: ReturnType<typeof provideSettingsSave> | undefined
+    const Harness = defineComponent({
+      setup() {
+        ctx = provideSettingsSave()
+        return () => h('div', [
+          h(PresentationSection, { space: makeSpace({ card_label: 'Original Kicker' }) }),
+          h(makeChild(otherDirty, async () => {}, otherDiscard)),
+        ])
+      },
+    })
+    const wrapper = mount(Harness, {
+      global: {
+        stubs: {
+          MediaPickerModal: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          ColorSeedInput: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-testid="presentation-card-label"]').setValue('Edited Kicker')
+    await flushPromises()
+    expect(ctx!.isDirty.value).toBe(true)
+
+    await ctx!.discard()
+    await flushPromises()
+
+    expect(otherDiscard).toHaveBeenCalledTimes(1)
+    const labelEl = wrapper.find('[data-testid="presentation-card-label"]').element as HTMLInputElement
+    expect(labelEl.value).toBe('Original Kicker')
+    expect(otherDirty.value).toBe(false)
+    expect(ctx!.isDirty.value).toBe(false)
+    // Discard must not save — it reloads local state only.
+    expect(vi.mocked(updateSpaceSettings)).not.toHaveBeenCalled()
   })
 })

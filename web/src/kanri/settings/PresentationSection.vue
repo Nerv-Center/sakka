@@ -50,7 +50,12 @@ const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
 const error = ref('')
 
-onMounted(async () => {
+// Resets the working copy from props.space — this component's only data
+// source (no dedicated fetch to re-run, unlike SettingsSurface's load()) —
+// and retakes the dirty-tracking snapshot. Used as the mount-time loader
+// AND, passed to useSettingsSave below, as the discard function: Discard
+// must undo edits back to this same baseline, not just close the footer.
+async function load() {
   cover.value = props.space.cover ?? ''
   cardSource.value = props.space.card_source ?? ''
   cardAnimation.value = props.space.card_animation ?? ''
@@ -58,8 +63,10 @@ onMounted(async () => {
   coverVideo.value = props.space.cover_video ?? ''
   cardLabel.value = props.space.card_label ?? ''
   accentColor.value = props.space.accent_color ?? ''
+  error.value = ''
   takeSnapshot()
-})
+}
+onMounted(load)
 
 watch(cover, async (file) => {
   if (!file) { coverRemixes.value = []; coverRemixId.value = null; return }
@@ -96,7 +103,7 @@ async function save() {
   }
 }
 
-useSettingsSave(isDirty, save)
+useSettingsSave(isDirty, save, load)
 </script>
 
 <template>
