@@ -15,7 +15,7 @@
  */
 import { ref, watch, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { updateSpaceSettings, listRemixesForFile } from '@/api/client'
+import { getSpace, updateSpaceSettings, listRemixesForFile } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
@@ -50,21 +50,39 @@ const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
 const error = ref('')
 
-// Resets the working copy from props.space — this component's only data
-// source (no dedicated fetch to re-run, unlike SettingsSurface's load()) —
-// and retakes the dirty-tracking snapshot. Used as the mount-time loader
-// AND, passed to useSettingsSave below, as the discard function: Discard
-// must undo edits back to this same baseline, not just close the footer.
+// Projects the 7 editable fields from a SpaceInfo row onto the working copy.
+// Shared by the prop-prefill and the fetch-derived result below so there is
+// one place that knows the field mapping.
+function applyFields(sp: SpaceInfo) {
+  cover.value = sp.cover ?? ''
+  cardSource.value = sp.card_source ?? ''
+  cardAnimation.value = sp.card_animation ?? ''
+  coverRemixId.value = sp.cover_remix_id ?? null
+  coverVideo.value = sp.cover_video ?? ''
+  cardLabel.value = sp.card_label ?? ''
+  accentColor.value = sp.accent_color ?? ''
+}
+
+// Re-fetches the authoritative space row via getSpace() — the same call
+// SettingsSurface.load() makes — rather than trusting props.space, which
+// SpaceView fetches once and never refreshes after a save (see SpaceView.vue's
+// :key comment). Used as the mount-time loader AND, passed to useSettingsSave
+// below, as the discard function: Discard must undo edits back to the
+// last-saved server state, not just whatever was on screen at mount time.
+// props.space is applied first as a synchronous prefill (avoids a blank
+// flash while the fetch is in flight) and then overwritten by the fetch
+// result; takeSnapshot() only runs on that authoritative value, so the
+// dirty-tracking baseline is never the stale prop alone.
 async function load() {
-  cover.value = props.space.cover ?? ''
-  cardSource.value = props.space.card_source ?? ''
-  cardAnimation.value = props.space.card_animation ?? ''
-  coverRemixId.value = props.space.cover_remix_id ?? null
-  coverVideo.value = props.space.cover_video ?? ''
-  cardLabel.value = props.space.card_label ?? ''
-  accentColor.value = props.space.accent_color ?? ''
+  applyFields(props.space)
   error.value = ''
-  takeSnapshot()
+  try {
+    const sp = await getSpace(props.space.slug)
+    applyFields(sp)
+    takeSnapshot()
+  } catch (e) {
+    error.value = toErrorMessage(e, t('kanri.settings.presentationSection.loadError'))
+  }
 }
 onMounted(load)
 

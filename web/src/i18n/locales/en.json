@@ -982,7 +982,8 @@
         "saving": "Saving…",
         "savePresentation": "Save presentation",
         "saved": "Saved.",
-        "saveError": "Failed to save presentation settings"
+        "saveError": "Failed to save presentation settings",
+        "loadError": "Failed to load presentation settings"
       },
       "settingControl": {
         "default": "Default"

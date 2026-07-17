@@ -20,9 +20,10 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 vi.mock('@/api/client', () => ({
   updateSpaceSettings: vi.fn().mockResolvedValue({}),
   listRemixesForFile: vi.fn().mockResolvedValue([]),
+  getSpace: vi.fn(),
 }))
 
-import { updateSpaceSettings } from '@/api/client'
+import { getSpace, updateSpaceSettings } from '@/api/client'
 import PresentationSection from '@/kanri/settings/PresentationSection.vue'
 
 /** A child component that registers into the ambient settings-save context,
@@ -245,6 +246,12 @@ describe('provideSettingsSave — regression: a real PresentationSection registr
   }
 
   it('discard() reverts the real PresentationSection field and clears combined isDirty alongside another dirty child', async () => {
+    // load() now re-fetches via getSpace() (see PresentationSection.vue) —
+    // resolve it to the same card_label as the space prop below, since this
+    // test is about the multi-registrant sweep, not the prop/fetch split
+    // (that gap has its own regression test in PresentationSection.test.ts).
+    vi.mocked(getSpace).mockResolvedValue(makeSpace({ card_label: 'Original Kicker' }))
+
     const otherDirty = ref(true)
     const otherDiscard = vi.fn(async () => { otherDirty.value = false })
 
