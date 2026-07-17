@@ -11,7 +11,10 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const { t } = useI18n()
 
@@ -113,13 +116,13 @@ async function saveSettings() {
           <div class="flex gap-4">
             <div class="w-36">
               <FormField :label="t('settings.contentSettings.defaults.postsPerPageLabel')" :hint="t('settings.contentSettings.defaults.postsPerPageHint')">
-                <input
-                  v-model.number="postsPerPage"
-                  type="number"
-                  min="1"
-                  max="100"
-                  class="input-base"
-                >
+                <NumberStepper
+                  :model-value="postsPerPage"
+                  :min="1"
+                  :max="100"
+                  @update:model-value="postsPerPage = $event ?? 10"
+                />
+                <!-- 10 matches loadSettings' `settings.config.posts_per_page ?? 10` fallback -->
               </FormField>
             </div>
             <div class="flex-1">
@@ -134,52 +137,40 @@ async function saveSettings() {
           </FormField>
 
           <div class="border-t border-admin-border pt-3.5 space-y-3">
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input
-                v-model="showLicenseFooter"
-                type="checkbox"
-                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-              >
+            <div class="flex items-center justify-between">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showFooterLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showFooterHint') }}</p>
               </div>
-            </label>
+              <ToggleSwitch v-model="showLicenseFooter" />
+            </div>
 
-            <label class="flex items-center gap-3 cursor-pointer" :class="{ 'op-40 pointer-events-none': !showLicenseFooter }">
-              <input
-                v-model="showLicenseBadge"
-                type="checkbox"
-                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-                :disabled="!showLicenseFooter"
-              >
+            <div class="flex items-center justify-between" :class="{ 'op-40 pointer-events-none': !showLicenseFooter }">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showBadgeLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showBadgeHint') }}</p>
               </div>
-            </label>
+              <ToggleSwitch v-model="showLicenseBadge" />
+            </div>
           </div>
         </div>
       </SectionCard>
 
       <SectionCard :title="t('settings.contentSettings.editor.title')" class="mt-5">
-        <label class="flex items-center gap-3 cursor-pointer">
-          <input
-            v-model="tinymistLsp"
-            type="checkbox"
-            class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-          >
+        <div class="flex items-center justify-between">
           <div>
             <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.editor.tinymistLabel') }}</span>
+            <Badge variant="warning" size="xs" class="ml-1.5">{{ t('settings.restartBadge') }}</Badge>
             <p class="text-xs text-admin-muted mt-0.5">
               {{ t('settings.contentSettings.editor.tinymistHint') }}
             </p>
           </div>
-        </label>
+          <ToggleSwitch v-model="tinymistLsp" />
+        </div>
 
         <div
           v-if="lspStatus"
-          class="ml-7 mt-2 flex items-start gap-2 text-xs"
+          class="mt-2 flex items-start gap-2 text-xs"
           data-testid="tinymist-status"
         >
           <span

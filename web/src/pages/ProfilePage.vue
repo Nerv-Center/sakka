@@ -19,9 +19,11 @@ import {
 import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
 import { extractPublicKey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import type { PasskeyInfo } from '@/api/types'
 import ItemRow from '@/components/ui/ItemRow.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
 const { user } = useAuth()
@@ -203,18 +205,26 @@ async function onConfirmTotp() {
   }
 }
 
-async function onDeleteTotp() {
-  if (!confirm('Remove your authenticator app? You will only be able to sign in with password or passkey.')) return
-  totpError.value = ''
-  totpBusy.value  = true
-  try {
-    await deleteTotp()
-    totpEnabled.value = false
-  } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, 'Failed to remove TOTP')
-  } finally {
-    totpBusy.value = false
-  }
+const totpDeleteAction = useConfirmAction<void>()
+
+function askRemoveTotp() {
+  totpDeleteAction.request(undefined)
+}
+
+async function executeRemoveTotp() {
+  await totpDeleteAction.execute(async () => {
+    totpError.value = ''
+    totpBusy.value  = true
+    try {
+      await deleteTotp()
+      totpEnabled.value = false
+    } catch (e: unknown) {
+      totpError.value = toErrorMessage(e, 'Failed to remove TOTP')
+      throw e
+    } finally {
+      totpBusy.value = false
+    }
+  })
 }
 
 function copySecret() {
@@ -495,7 +505,7 @@ async function onDelete(id: number) {
         <button
           class="btn-danger"
           :disabled="totpBusy"
-          @click="onDeleteTotp"
+          @click="askRemoveTotp"
         >
           Remove authenticator app
         </button>
@@ -588,4 +598,18 @@ async function onDelete(id: number) {
       </div>
     </section>
   </div>
+
+  <!-- useConfirmAction<void>() has no payload, so a pending request holds
+       `undefined` — falsy, like the initial `null`. Compare to `null`
+       explicitly rather than `v-if="pending.value"` or it never opens. -->
+  <ConfirmModal
+    v-if="totpDeleteAction.pending.value !== null"
+    :title="t('profile.totp.removeConfirmTitle')"
+    :message="t('profile.totp.removeConfirmMessage')"
+    :confirm-label="t('profile.totp.removeConfirmLabel')"
+    :loading="totpDeleteAction.loading.value"
+    variant="danger"
+    @confirm="executeRemoveTotp"
+    @cancel="totpDeleteAction.cancel"
+  />
 </template>

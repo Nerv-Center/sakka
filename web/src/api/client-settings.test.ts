@@ -7,8 +7,10 @@ import {
   updateSettings, getUserPreferences, updateUserPreferences,
   updateSpaceSettings,
   exportSettings, importSettings,
+  lastRestartRequired,
 } from './client'
 import type { SettingsExport } from './client'
+import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
 // ── Scoped settings client + legacy adapters ──
 //
@@ -27,6 +29,15 @@ interface RecordedCall {
 const SPACE_STUB = { name: 'Tech', slug: 'tech', space_type: 'blog', visibility: 'public' }
 const USER_VALUES = { 'vim-mode': true, 'font-size': 14 }
 
+// The real backend only ever reports restart_required for manifest keys
+// flagged restart_required, and only when they were actually in the patch.
+// Deriving it here (rather than a fixed stub value) lets tests exercise
+// updateSettings({ base_url: ... }) and see a realistic response without
+// hand-maintaining a duplicate of the manifest's restart-required set.
+const RESTART_KEYS = SETTINGS_MANIFEST
+  .filter(entry => entry.flags.includes('restart_required'))
+  .map(entry => entry.key)
+
 function stubFetch(): RecordedCall[] {
   const calls: RecordedCall[] = []
   const fn = vi.fn(async (url: string, opts?: RequestInit) => {
@@ -41,7 +52,7 @@ function stubFetch(): RecordedCall[] {
       payload = { values: {}, secrets_set: {} }
     } else if (url === '/api/settings/instance') {
       payload = method === 'PATCH'
-        ? { values: {}, secrets_set: {}, restart_required: [] }
+        ? { values: {}, secrets_set: {}, restart_required: RESTART_KEYS.filter(k => body && k in body) }
         : { values: {}, secrets_set: {} }
     } else if (url === '/api/settings/user') {
       payload = method === 'PATCH'
@@ -143,14 +154,19 @@ describe('updateSettings', () => {
     expect(find('/api/settings/instance/secrets/security.abuseipdb_key', 'PUT')).toBeUndefined()
     expect(find('/api/settings/instance', 'PATCH')).toBeUndefined()
     expect(find('/api/settings', 'GET')).toBeTruthy()
+    expect(lastRestartRequired.value).toEqual([])
   })
 
-  it('routes mac_config through the secrets PUT endpoint, not the PATCH map', async () => {
+  it('routes mac_config through the PATCH map, not the secrets PUT endpoint', async () => {
+    // mac_config is a policy document an admin must be able to read back
+    // (AdminPrivate), not a write-only credential (Secret) — it rides the
+    // ordinary instance PATCH, same as any other non-secret field.
     await updateSettings({ mac_config: '{"roles":{}}' })
 
-    expect(find('/api/settings/instance/secrets/security.mac_config', 'PUT')?.body)
-      .toEqual({ value: '{"roles":{}}' })
-    expect(find('/api/settings/instance', 'PATCH')).toBeUndefined()
+    expect(find('/api/settings/instance', 'PATCH')?.body).toEqual({
+      'security.mac_config': '{"roles":{}}',
+    })
+    expect(find('/api/settings/instance/secrets/security.mac_config', 'PUT')).toBeUndefined()
   })
 
   it('skips the PATCH call entirely when every field is undefined', async () => {
@@ -162,6 +178,23 @@ describe('updateSettings', () => {
   it('throws a descriptive error for a field with no manifest mapping', async () => {
     await expect(updateSettings({ nonexistent_field: 'x' } as any))
       .rejects.toThrow(/nonexistent_field.*no settings-manifest mapping/)
+  })
+})
+
+// ── lastRestartRequired (populated from the PATCH response) ──
+
+describe('lastRestartRequired', () => {
+  it('is set from the PATCH response when a save touches a restart-required key', async () => {
+    await updateSettings({ base_url: 'https://x' })
+    expect(lastRestartRequired.value).toEqual(['base_url'])
+  })
+
+  it('resets to [] on a subsequent save that touches no restart-required key', async () => {
+    await updateSettings({ base_url: 'https://x' })
+    expect(lastRestartRequired.value).toEqual(['base_url'])
+
+    await updateSettings({ title: 'T' })
+    expect(lastRestartRequired.value).toEqual([])
   })
 })
 

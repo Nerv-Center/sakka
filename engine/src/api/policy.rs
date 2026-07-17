@@ -148,13 +148,14 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     // ── Protected: settings & themes ─────────────────────────────────
     // Scoped settings API (manifest-driven): instance scope is Admin-gated
     // (GET returns secrets_set — an existence-fingerprint of configured
-    // secrets — and AdminPrivate keys like registration_open); user scope is
-    // Auth-only, each caller reading/writing their own preferences; space
-    // scope is SpaceAdmin-gated — the sole per-space settings gate now that
-    // the legacy PUT /spaces/{space}/settings endpoint is gone.
+    // secrets — and AdminPrivate keys like registration_open and
+    // security.mac_config, the MAC access-control policy document); user
+    // scope is Auth-only, each caller reading/writing their own preferences;
+    // space scope is SpaceAdmin-gated — the sole per-space settings gate now
+    // that the legacy PUT /spaces/{space}/settings endpoint is gone.
     RoutePolicy { method: Method::GET,    path: "/settings/instance",                auth: Admin },
     RoutePolicy { method: Method::PATCH,  path: "/settings/instance",                auth: Admin },
-    // Write-only secret keys (security.abuseipdb_key, security.mac_config, ...):
+    // Write-only secret keys (security.abuseipdb_key, security.crowdsec_key, ...):
     // never returned by GET, set/cleared one at a time so a value never has to
     // round-trip through a client that already has other keys' current values.
     RoutePolicy { method: Method::PUT,    path: "/settings/instance/secrets/{key}",  auth: Admin },

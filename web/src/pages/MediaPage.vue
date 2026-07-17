@@ -1364,7 +1364,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       confirm-label="Delete"
       :loading="deleting"
       @confirm="executeDelete"
-      @close="confirmDelete = false"
+      @cancel="confirmDelete = false"
     />
 
     <!-- Bulk delete confirmation modal -->
@@ -1375,7 +1375,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       confirm-label="Delete all"
       :loading="bulkDeleting"
       @confirm="executeBulkDelete"
-      @close="confirmBulkDelete = false"
+      @cancel="confirmBulkDelete = false"
     />
 
     <!-- Bulk move modal -->

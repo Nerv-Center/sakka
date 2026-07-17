@@ -345,7 +345,7 @@ function formatDate(ts: number): string {
     confirm-label="Delete"
     :loading="deleting"
     @confirm="confirmDelete"
-    @close="pendingDelete = null"
+    @cancel="pendingDelete = null"
   />
 
   <BaseModal

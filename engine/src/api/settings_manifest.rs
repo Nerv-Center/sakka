@@ -148,6 +148,24 @@ fn json_array(v: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Validates `security.mac_config` (instance scope): the stored string must
+/// deserialize as a `sakka_auth::mac::MacConfig` — the same parse the
+/// WAN-MFA floor runs against this key's value on every login
+/// (`sakka_db::mac::load_config`, consumed by `enforce_admin_wan_mfa` in
+/// `engine/src/api/auth.rs`). A malformed value must be rejected at write
+/// time rather than silently discovered at the next login attempt. Ported
+/// verbatim from the write-only secrets endpoint's inline check
+/// (`put_instance_secret` in `settings_scoped.rs`, before this key moved off
+/// `Secret`): the error is a bare, sanitized "invalid mac_config JSON" — no
+/// serde parse detail, which would otherwise echo fragments of the
+/// submitted JSON back to the caller.
+fn mac_config(v: &serde_json::Value) -> Result<(), String> {
+    let s = v.as_str().ok_or("expected a JSON-encoded string")?;
+    serde_json::from_str::<sakka_auth::mac::MacConfig>(s)
+        .map(|_| ())
+        .map_err(|_| "invalid mac_config JSON".to_string())
+}
+
 // ── Space-scope field validators ────────────────────────────────────────
 //
 // `spaces.rs`'s legacy `update()`/`update_settings` handlers ran these same
@@ -423,15 +441,32 @@ pub static MANIFEST: &[SettingDef] = &[
     },
 
     // --- security ---
-    // No `validate` hook here by design: `security.mac_config` is
-    // `Secret`-flagged, so `validate_patch` rejects it outright before any
-    // per-key `validate` fn would ever run — the write-only secrets endpoint
-    // (`put_instance_secret` in `settings_scoped.rs`) is the ONLY path that
-    // can set it, and that's where the MAC config JSON shape check lives. A
-    // manifest `validate` hook here would be dead code.
+    // `security.mac_config` is a POLICY DOCUMENT (which network zones may
+    // log in, whether MFA is required) — not a credential. An admin must be
+    // able to read the current policy back, the same as `registration_open`/
+    // `default_role` above. It used to be `Secret`-flagged, which meant
+    // every read handler stripped it unconditionally: `SecuritySettings.vue`
+    // always loaded `undefined` for it, silently rendered the page's
+    // built-in default policy over whatever was actually stored, and a save
+    // then clobbered the real stored policy with those defaults —
+    // `AdminPrivate` fixes that fidelity loss while still hiding the
+    // document from anonymous/non-admin callers (see `settings.rs`'s
+    // `PRIVATE_RUNTIME_KEYS`). The WAN-MFA floor's enforcement side
+    // (`enforce_admin_wan_mfa` in `engine/src/api/auth.rs`) is unaffected
+    // either way — it reads straight off `sakka_db::mac::load_config`, never
+    // through this API.
+    //
+    // The JSON shape check used to live only in the write-only secrets
+    // endpoint (`put_instance_secret`, `settings_scoped.rs`) — the sole
+    // write path while this key was `Secret`. It lives here now instead,
+    // ported verbatim as the `mac_config` validate hook above:
+    // `PATCH /settings/instance` is the only write path left for this key,
+    // and a manifest `validate` hook is the one place every write to it runs
+    // through.
     SettingDef {
         key: "security.mac_config", section: "security", ty: SettingType::Json,
-        flags: &[SettingFlag::Secret], legacy_field: Some("mac_config"), ..BASE
+        flags: &[SettingFlag::AdminPrivate], validate: Some(mac_config),
+        legacy_field: Some("mac_config"), ..BASE
     },
 
     // --- media ---
@@ -1015,6 +1050,31 @@ mod tests {
         m.clear();
         m.insert("name".into(), serde_json::Value::Null);
         assert!(validate_patch(SettingScope::Space, &m).is_err()); // Required
+    }
+
+    /// `security.mac_config` moved off `Secret` onto `AdminPrivate` — its
+    /// JSON-shape check now runs as an ordinary manifest `validate` hook
+    /// instead of only inside the write-only secrets endpoint. Pins that the
+    /// hook still accepts real `MacConfig` documents and still rejects
+    /// garbage with the exact sanitized message the endpoint used to return
+    /// (no serde parse detail leaked into the error).
+    #[test]
+    fn mac_config_validator_accepts_valid_and_rejects_invalid_with_sanitized_message() {
+        let mut m = serde_json::Map::new();
+        m.insert("security.mac_config".into(), serde_json::json!("not valid json"));
+        let err = validate_patch(SettingScope::Instance, &m).unwrap_err();
+        assert_eq!(err, "'security.mac_config': invalid mac_config JSON");
+
+        m.clear();
+        m.insert("security.mac_config".into(), serde_json::json!("{}"));
+        assert!(validate_patch(SettingScope::Instance, &m).is_ok(), "empty MacConfig document must be accepted");
+
+        m.clear();
+        m.insert(
+            "security.mac_config".into(),
+            serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
+        );
+        assert!(validate_patch(SettingScope::Instance, &m).is_ok(), "a real MacConfig document must be accepted");
     }
 
     #[test]

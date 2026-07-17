@@ -15,12 +15,14 @@
  */
 import { ref, watch, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { updateSpaceSettings, listRemixesForFile } from '@/api/client'
+import { getSpace, updateSpaceSettings, listRemixesForFile } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
 const { t } = useI18n()
@@ -46,19 +48,43 @@ const accentColor = ref('')
 const coverRemixes = ref<{ id: number; label: string }[]>([])
 const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
-const saving = ref(false)
-const savedFlash = ref(false)
 const error = ref('')
 
-onMounted(async () => {
-  cover.value = props.space.cover ?? ''
-  cardSource.value = props.space.card_source ?? ''
-  cardAnimation.value = props.space.card_animation ?? ''
-  coverRemixId.value = props.space.cover_remix_id ?? null
-  coverVideo.value = props.space.cover_video ?? ''
-  cardLabel.value = props.space.card_label ?? ''
-  accentColor.value = props.space.accent_color ?? ''
-})
+// Projects the 7 editable fields from a SpaceInfo row onto the working copy.
+// Shared by the prop-prefill and the fetch-derived result below so there is
+// one place that knows the field mapping.
+function applyFields(sp: SpaceInfo) {
+  cover.value = sp.cover ?? ''
+  cardSource.value = sp.card_source ?? ''
+  cardAnimation.value = sp.card_animation ?? ''
+  coverRemixId.value = sp.cover_remix_id ?? null
+  coverVideo.value = sp.cover_video ?? ''
+  cardLabel.value = sp.card_label ?? ''
+  accentColor.value = sp.accent_color ?? ''
+}
+
+// Re-fetches the authoritative space row via getSpace() — the same call
+// SettingsSurface.load() makes — rather than trusting props.space, which
+// SpaceView fetches once and never refreshes after a save (see SpaceView.vue's
+// :key comment). Used as the mount-time loader AND, passed to useSettingsSave
+// below, as the discard function: Discard must undo edits back to the
+// last-saved server state, not just whatever was on screen at mount time.
+// props.space is applied first as a synchronous prefill (avoids a blank
+// flash while the fetch is in flight) and then overwritten by the fetch
+// result; takeSnapshot() only runs on that authoritative value, so the
+// dirty-tracking baseline is never the stale prop alone.
+async function load() {
+  applyFields(props.space)
+  error.value = ''
+  try {
+    const sp = await getSpace(props.space.slug)
+    applyFields(sp)
+    takeSnapshot()
+  } catch (e) {
+    error.value = toErrorMessage(e, t('kanri.settings.presentationSection.loadError'))
+  }
+}
+onMounted(load)
 
 watch(cover, async (file) => {
   if (!file) { coverRemixes.value = []; coverRemixId.value = null; return }
@@ -68,8 +94,13 @@ watch(cover, async (file) => {
   } catch { coverRemixes.value = [] }
 }, { immediate: true })
 
+// Dirty tracking over exactly the editable values save() reads below.
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  cover.value, cardSource.value, cardAnimation.value,
+  coverRemixId.value, coverVideo.value, cardLabel.value, accentColor.value,
+])
+
 async function save() {
-  saving.value = true
   error.value = ''
   try {
     // layout is deliberately absent: the Portal tab owns page layout, and
@@ -83,14 +114,14 @@ async function save() {
       card_label: cardLabel.value,
       accent_color: accentColor.value,
     })
-    savedFlash.value = true
-    setTimeout(() => { savedFlash.value = false }, 1800)
+    takeSnapshot()
   } catch (e) {
     error.value = toErrorMessage(e, t('kanri.settings.presentationSection.saveError'))
-  } finally {
-    saving.value = false
+    throw e
   }
 }
+
+useSettingsSave(isDirty, save, load)
 </script>
 
 <template>
@@ -197,18 +228,7 @@ async function save() {
           </p>
         </div>
 
-        <div class="flex items-center gap-3 pt-1">
-          <button
-            class="text-xs px-3.5 py-1.5 rounded-md bg-admin-accent text-white border-none cursor-pointer disabled:opacity-50"
-            :disabled="saving"
-            data-testid="presentation-save"
-            @click="save"
-          >
-            {{ saving ? t('kanri.settings.presentationSection.saving') : t('kanri.settings.presentationSection.savePresentation') }}
-          </button>
-          <span v-if="savedFlash" class="text-xs text-green-600">{{ t('kanri.settings.presentationSection.saved') }}</span>
-          <span v-if="error" class="text-xs text-red-500">{{ error }}</span>
-        </div>
+        <div v-if="error" class="pt-1 text-xs text-red-500">{{ error }}</div>
       </div>
     </SectionCard>
 

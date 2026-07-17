@@ -109,7 +109,7 @@ const canCreate = computed(() => newSlug.value.trim() && newTitle.value.trim())
           </div>
           <div class="flex items-center gap-2">
             <Badge v-if="page.in_nav" variant="info" size="sm">nav</Badge>
-            <Badge :variant="page.mode === 'block' ? 'default' : 'warning'" size="sm">
+            <Badge variant="gray" size="sm">
               {{ page.mode }}
             </Badge>
             <button

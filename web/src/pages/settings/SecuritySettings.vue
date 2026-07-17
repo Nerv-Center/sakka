@@ -10,6 +10,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 
 const { t } = useI18n()
 
@@ -316,20 +317,12 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   class="space-y-1.5"
                 >
                   <div class="text-[10px] text-admin-muted uppercase tracking-wider">{{ t('settings.securitySettings.mfa.label') }}</div>
-                  <div class="flex rounded-md border border-admin-border overflow-hidden">
-                    <button
-                      v-for="opt in MFA_OPTIONS"
-                      :key="opt.value"
-                      type="button"
-                      class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
-                      :class="rolePolicies[role]![zone.key]!.mfa === opt.value
-                        ? 'bg-admin-accent text-admin-accent-fg font-medium'
-                        : 'bg-admin-surface text-admin-muted hover:bg-admin-surface'"
-                      @click="rolePolicies[role]![zone.key]!.mfa = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
+                  <SegmentedControl
+                    :model-value="rolePolicies[role]![zone.key]!.mfa"
+                    :options="MFA_OPTIONS"
+                    :aria-label="t('settings.securitySettings.mfaAriaLabel')"
+                    @update:model-value="rolePolicies[role]![zone.key]!.mfa = $event as MfaMode"
+                  />
                 </div>
 
                 <div v-else class="text-[10px] text-admin-muted italic">{{ t('settings.securitySettings.zones.blocked') }}</div>
@@ -386,20 +379,12 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   class="mt-2"
                 >
                   <div class="text-[10px] text-admin-muted uppercase tracking-wider mb-1">{{ t('settings.securitySettings.mfa.label') }}</div>
-                  <div class="flex rounded-md border border-admin-border overflow-hidden">
-                    <button
-                      v-for="opt in MFA_OPTIONS"
-                      :key="opt.value"
-                      type="button"
-                      class="flex-1 text-[10px] py-1 cursor-pointer border-none transition-colors"
-                      :class="override.policies[zone.key].mfa === opt.value
-                        ? 'bg-admin-accent text-admin-accent-fg font-medium'
-                        : 'bg-admin-surface text-admin-muted hover:bg-admin-surface'"
-                      @click="override.policies[zone.key].mfa = opt.value"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
+                  <SegmentedControl
+                    :model-value="override.policies[zone.key].mfa"
+                    :options="MFA_OPTIONS"
+                    :aria-label="t('settings.securitySettings.mfaAriaLabel')"
+                    @update:model-value="override.policies[zone.key].mfa = $event as MfaMode"
+                  />
                 </div>
 
                 <div v-else class="text-[10px] text-admin-muted italic mt-1">{{ t('settings.securitySettings.zones.blocked') }}</div>

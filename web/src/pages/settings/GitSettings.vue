@@ -10,11 +10,14 @@ import type { GitStatus, GitConfigResponse, GitRemoteInfo, GitRemoteStatus } fro
 import { useSettingsSave } from '@/composables/useSettingsSave'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
@@ -108,18 +111,22 @@ async function saveEditRemote() {
   }
 }
 
-async function handleDeleteRemote(codename: string, assignedSpaces: number) {
-  const msg = assignedSpaces > 0
-    ? t('settings.gitSettings.remotes.deleteConfirmSpaces', { codename, count: assignedSpaces })
-    : t('settings.gitSettings.remotes.deleteConfirm', { codename })
-  if (!confirm(msg)) return
+const deleteRemoteAction = useConfirmAction<{ codename: string; assignedSpaces: number }>()
 
-  try {
-    await deleteGitRemote(codename)
-    remotes.value = remotes.value.filter(r => r.codename !== codename)
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to delete remote')
-  }
+function askDeleteRemote(codename: string, assignedSpaces: number) {
+  deleteRemoteAction.request({ codename, assignedSpaces })
+}
+
+async function executeDeleteRemote() {
+  await deleteRemoteAction.execute(async ({ codename }) => {
+    try {
+      await deleteGitRemote(codename)
+      remotes.value = remotes.value.filter(r => r.codename !== codename)
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to delete remote')
+      throw e
+    }
+  })
 }
 
 async function handleSyncRemote(codename: string) {
@@ -209,17 +216,13 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Version History -->
       <SectionCard :title="t('settings.gitSettings.versionHistory.title')">
         <div class="space-y-3.5">
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="enabled"
-              type="checkbox"
-              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-            >
+          <div class="flex items-center justify-between">
             <div>
               <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
             </div>
-          </label>
+            <ToggleSwitch v-model="enabled" />
+          </div>
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -278,7 +281,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
                     {{ syncingCodename === remote.codename ? t('settings.gitSettings.remotes.syncing') : t('settings.gitSettings.remotes.sync') }}
                   </button>
                   <button class="btn-secondary btn-sm" @click="startEditRemote(remote)">{{ t('settings.gitSettings.remotes.edit') }}</button>
-                  <button class="btn-danger btn-sm" @click="handleDeleteRemote(remote.codename, remote.assigned_spaces)">{{ t('settings.gitSettings.remotes.delete') }}</button>
+                  <button class="btn-danger btn-sm" @click="askDeleteRemote(remote.codename, remote.assigned_spaces)">{{ t('settings.gitSettings.remotes.delete') }}</button>
                 </div>
               </div>
             </template>
@@ -384,5 +387,18 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
         <span v-if="syncError" class="text-sm text-red-500">{{ syncError }}</span>
       </div>
     </div>
+
+    <ConfirmModal
+      v-if="deleteRemoteAction.pending.value"
+      :title="t('settings.gitSettings.remotes.deleteConfirmTitle')"
+      :message="deleteRemoteAction.pending.value.assignedSpaces > 0
+        ? t('settings.gitSettings.remotes.deleteConfirmSpaces', { codename: deleteRemoteAction.pending.value.codename, count: deleteRemoteAction.pending.value.assignedSpaces })
+        : t('settings.gitSettings.remotes.deleteConfirm', { codename: deleteRemoteAction.pending.value.codename })"
+      :confirm-label="t('settings.gitSettings.remotes.delete')"
+      :loading="deleteRemoteAction.loading.value"
+      variant="danger"
+      @confirm="executeDeleteRemote"
+      @cancel="deleteRemoteAction.cancel"
+    />
   </template>
 </template>

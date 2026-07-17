@@ -1,39 +1,48 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings } from '@/api/client'
+import { getSettings, updateSettings, getInstanceSettings, putInstanceSecret, deleteInstanceSecret } from '@/api/client'
 import type { UpdateSettings } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
+import { useConfirmAction } from '@/composables/useConfirmAction'
+import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import FormField from '@/components/ui/FormField.vue'
 import Badge from '@/components/ui/Badge.vue'
+import SecretInput from '@/components/ui/SecretInput.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 
 const { t } = useI18n()
 
-const abuseipdbKey = ref('')
+const error = ref('')
+
+// Non-secret fields only — these still ride the footer PATCH via the legacy
+// updateSettings() adapter.
 const crowdsecUrl = ref('')
-const crowdsecKey = ref('')
 const geoipPath = ref('')
-const getipintelEmail = ref('')
+
+// Secret fields are write-only actions now (immediate PUT/DELETE), not form
+// state: `secrets_set` is the only signal the backend ever gives back about
+// them. Never populated from `runtime_settings`, which has always filtered
+// secrets out — that's what left the old "Connected" badges permanently
+// broken after a reload.
+const secretsSet = ref<Record<string, boolean>>({})
+const secretLoading = ref<Record<string, boolean>>({})
 
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  abuseipdbKey.value,
   crowdsecUrl.value,
-  crowdsecKey.value,
   geoipPath.value,
-  getipintelEmail.value,
 ])
 
 async function loadSettings() {
-  const settings = await getSettings()
+  const [settings, instance] = await Promise.all([getSettings(), getInstanceSettings()])
   const rs = settings.runtime_settings ?? {}
-  abuseipdbKey.value = rs['security.abuseipdb_key'] ?? ''
   crowdsecUrl.value = rs['security.crowdsec_url'] ?? ''
-  crowdsecKey.value = rs['security.crowdsec_key'] ?? ''
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
-  getipintelEmail.value = rs['security.getipintel_email'] ?? ''
+  secretsSet.value = instance.secrets_set ?? {}
   takeSnapshot()
 }
 
@@ -42,35 +51,66 @@ usePageLoad(loadSettings)
 
 async function saveSettings() {
   const payload: UpdateSettings = {
-    abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
-    crowdsec_key: crowdsecKey.value || undefined,
     geoip_path: geoipPath.value || undefined,
-    getipintel_email: getipintelEmail.value || undefined,
   }
   await updateSettings(payload)
   takeSnapshot()
+}
+
+async function saveSecret(key: string, value: string) {
+  secretLoading.value[key] = true
+  try {
+    const result = await putInstanceSecret(key, value)
+    secretsSet.value = result.secrets_set ?? {}
+  } catch (e: unknown) {
+    error.value = toErrorMessage(e, 'Failed to save credential')
+  } finally {
+    secretLoading.value[key] = false
+  }
+}
+
+const clearAction = useConfirmAction<{ key: string; label: string }>()
+
+function requestClear(key: string, label: string) {
+  clearAction.request({ key, label })
+}
+
+async function executeClear() {
+  await clearAction.execute(async ({ key }) => {
+    secretLoading.value[key] = true
+    try {
+      const result = await deleteInstanceSecret(key)
+      secretsSet.value = result.secrets_set ?? {}
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to clear credential')
+      throw e
+    } finally {
+      secretLoading.value[key] = false
+    }
+  })
 }
 </script>
 
 <template>
   <div class="space-y-6">
+    <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+
     <!-- AbuseIPDB -->
     <SectionCard title="AbuseIPDB" :subtitle="t('settings.integrationsSettings.abuseipdb.subtitle')">
       <div class="flex items-center gap-2 mb-3">
-        <Badge v-if="abuseipdbKey" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
+        <Badge v-if="secretsSet['security.abuseipdb_key']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
       </div>
-      <FormField :label="t('settings.integrationsSettings.abuseipdb.apiKeyLabel')" :hint="t('settings.integrationsSettings.abuseipdb.apiKeyHint')">
-        <input
-          v-model="abuseipdbKey"
-          type="password"
-          class="input-base mt-1"
-          data-testid="abuseipdb-key"
-          :placeholder="t('settings.integrationsSettings.abuseipdb.apiKeyPlaceholder')"
-          autocomplete="off"
-        >
-      </FormField>
+      <SecretInput
+        :label="t('settings.integrationsSettings.abuseipdb.apiKeyLabel')"
+        :hint="t('settings.integrationsSettings.abuseipdb.apiKeyHint')"
+        :is-set="secretsSet['security.abuseipdb_key'] ?? false"
+        :loading="secretLoading['security.abuseipdb_key'] ?? false"
+        :placeholder="t('settings.integrationsSettings.abuseipdb.apiKeyPlaceholder')"
+        @set="saveSecret('security.abuseipdb_key', $event)"
+        @clear="requestClear('security.abuseipdb_key', t('settings.integrationsSettings.abuseipdb.apiKeyLabel'))"
+      />
       <div class="text-[10px] text-admin-muted mt-1">
         <a href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener" class="text-admin-accent hover:underline">{{ t('settings.integrationsSettings.abuseipdb.getFreeKey') }}</a>
       </div>
@@ -79,7 +119,7 @@ async function saveSettings() {
     <!-- CrowdSec -->
     <SectionCard title="CrowdSec" :subtitle="t('settings.integrationsSettings.crowdsec.subtitle')">
       <div class="flex items-center gap-2 mb-3">
-        <Badge v-if="crowdsecKey" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
+        <Badge v-if="secretsSet['security.crowdsec_key']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
       </div>
       <div class="space-y-3">
@@ -93,16 +133,14 @@ async function saveSettings() {
             autocomplete="off"
           >
         </FormField>
-        <FormField :label="t('settings.integrationsSettings.crowdsec.bouncerKeyLabel')">
-          <input
-            v-model="crowdsecKey"
-            type="password"
-            class="input-base mt-1"
-            data-testid="crowdsec-key"
-            :placeholder="t('settings.integrationsSettings.crowdsec.bouncerKeyPlaceholder')"
-            autocomplete="off"
-          >
-        </FormField>
+        <SecretInput
+          :label="t('settings.integrationsSettings.crowdsec.bouncerKeyLabel')"
+          :is-set="secretsSet['security.crowdsec_key'] ?? false"
+          :loading="secretLoading['security.crowdsec_key'] ?? false"
+          :placeholder="t('settings.integrationsSettings.crowdsec.bouncerKeyPlaceholder')"
+          @set="saveSecret('security.crowdsec_key', $event)"
+          @clear="requestClear('security.crowdsec_key', t('settings.integrationsSettings.crowdsec.bouncerKeyLabel'))"
+        />
       </div>
     </SectionCard>
 
@@ -131,23 +169,33 @@ async function saveSettings() {
     <!-- GetIPIntel -->
     <SectionCard title="GetIPIntel" :subtitle="t('settings.integrationsSettings.getipintel.subtitle')">
       <div class="flex items-center gap-2 mb-3">
-        <Badge v-if="getipintelEmail" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
+        <Badge v-if="secretsSet['security.getipintel_email']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
       </div>
-      <FormField :label="t('settings.integrationsSettings.getipintel.emailLabel')" :hint="t('settings.integrationsSettings.getipintel.emailHint')">
-        <input
-          v-model="getipintelEmail"
-          type="email"
-          class="input-base mt-1"
-          data-testid="getipintel-email"
-          :placeholder="t('settings.integrationsSettings.getipintel.emailPlaceholder')"
-          autocomplete="off"
-        >
-      </FormField>
+      <SecretInput
+        :label="t('settings.integrationsSettings.getipintel.emailLabel')"
+        :hint="t('settings.integrationsSettings.getipintel.emailHint')"
+        :is-set="secretsSet['security.getipintel_email'] ?? false"
+        :loading="secretLoading['security.getipintel_email'] ?? false"
+        :placeholder="t('settings.integrationsSettings.getipintel.emailPlaceholder')"
+        @set="saveSecret('security.getipintel_email', $event)"
+        @clear="requestClear('security.getipintel_email', t('settings.integrationsSettings.getipintel.emailLabel'))"
+      />
       <div class="text-[10px] text-admin-muted mt-1">
         <a href="https://getipintel.net/" target="_blank" rel="noopener" class="text-admin-accent hover:underline">getipintel.net</a>
         {{ t('settings.integrationsSettings.getipintel.description') }}
       </div>
     </SectionCard>
   </div>
+
+  <ConfirmModal
+    v-if="clearAction.pending.value"
+    :title="t('settings.integrationsSettings.clearConfirm.title')"
+    :message="t('settings.integrationsSettings.clearConfirm.message', { label: clearAction.pending.value.label })"
+    :confirm-label="t('settings.integrationsSettings.clearConfirm.confirm')"
+    :loading="clearAction.loading.value"
+    variant="danger"
+    @confirm="executeClear"
+    @cancel="clearAction.cancel"
+  />
 </template>

@@ -665,7 +665,7 @@ async function handleDeleteCategory(
     :confirm-label="t('pages.spaceEditorPage.delete')"
     :loading="deleteLoading"
     @confirm="handleDeleteEmpty"
-    @close="confirmDeleteEmpty = null"
+    @cancel="confirmDeleteEmpty = null"
   />
 
   <!-- Category color picker -->

@@ -6,6 +6,7 @@ import type { MediaConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import { toErrorMessage } from '@/utils/error'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -14,6 +15,8 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
 
@@ -157,17 +160,25 @@ async function saveBackend(name: string) {
   }
 }
 
-async function removeBackend(name: string) {
-  if (!confirm(t('settings.mediaSettings.backends.removeConfirm', { name }))) return
-  saving.value = true
-  try {
-    config.value = await deleteBackendConfig({ name })
-    delete editing.value[name]
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to remove backend')
-  } finally {
-    saving.value = false
-  }
+const removeBackendAction = useConfirmAction<string>()
+
+function askRemoveBackend(name: string) {
+  removeBackendAction.request(name)
+}
+
+async function executeRemoveBackend() {
+  await removeBackendAction.execute(async (name) => {
+    saving.value = true
+    try {
+      config.value = await deleteBackendConfig({ name })
+      delete editing.value[name]
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to remove backend')
+      throw e
+    } finally {
+      saving.value = false
+    }
+  })
 }
 
 async function addBackend() {
@@ -358,14 +369,14 @@ async function runMigration() {
           </FormField>
 
           <FormField :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
-            <input
-              v-model.number="videoMaxHeight"
-              type="number"
-              min="0"
-              step="1"
-              placeholder="0"
-              class="input-base font-mono"
-            >
+            <!-- 0 = no downscale, matching the old placeholder="0" hint semantics -->
+            <NumberStepper
+              :model-value="videoMaxHeight"
+              :min="0"
+              :max="4320"
+              :placeholder="0"
+              @update:model-value="videoMaxHeight = $event ?? 0"
+            />
           </FormField>
         </div>
       </SectionCard>
@@ -458,17 +469,16 @@ async function runMigration() {
               >
             </FormField>
 
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input
-                v-model="editing[b.name]!.pathStyle"
-                type="checkbox"
-                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-              >
+            <div class="flex items-center justify-between">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.backends.pathStyleLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.backends.pathStyleHint') }}</p>
               </div>
-            </label>
+              <ToggleSwitch
+                :model-value="editing[b.name]!.pathStyle"
+                @update:model-value="editing[b.name]!.pathStyle = $event"
+              />
+            </div>
           </template>
 
           <div class="flex gap-2 pt-1">
@@ -483,7 +493,7 @@ async function runMigration() {
               v-if="config.backends.length > 1"
               class="btn-danger text-xs"
               :disabled="saving"
-              @click="removeBackend(b.name)"
+              @click="askRemoveBackend(b.name)"
             >
               {{ t('settings.mediaSettings.backends.remove') }}
             </button>
@@ -547,17 +557,13 @@ async function runMigration() {
             </div>
           </div>
 
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="migrateDeleteSource"
-              type="checkbox"
-              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-            >
+          <div class="flex items-center justify-between">
             <div>
               <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.migration.deleteSourceHint') }}</p>
             </div>
-          </label>
+            <ToggleSwitch v-model="migrateDeleteSource" />
+          </div>
 
           <div class="flex items-center gap-3">
             <button
@@ -607,5 +613,16 @@ async function runMigration() {
         {{ t('settings.mediaSettings.backends.restartNote') }}
       </p>
     </div>
+
+    <ConfirmModal
+      v-if="removeBackendAction.pending.value"
+      :title="t('settings.mediaSettings.backends.removeConfirmTitle')"
+      :message="t('settings.mediaSettings.backends.removeConfirm', { name: removeBackendAction.pending.value })"
+      :confirm-label="t('settings.mediaSettings.backends.remove')"
+      :loading="removeBackendAction.loading.value"
+      variant="danger"
+      @confirm="executeRemoveBackend"
+      @cancel="removeBackendAction.cancel"
+    />
   </template>
 </template>
