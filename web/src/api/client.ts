@@ -47,6 +47,7 @@ import type {
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
 } from './types'
+import { ref } from 'vue'
 import { removeToken } from '@/utils/auth'
 import { Type, type TSchema, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
@@ -978,6 +979,13 @@ const secretLegacyFields = new Set(
     .map(entry => entry.legacy_field as string),
 )
 
+/** The restart-required keys (if any) from the most recent `updateSettings`
+ *  PATCH — e.g. `['base_url']`. Reset to `[]` at the start of every call, so
+ *  a secrets-only save (no PATCH issued) leaves it empty. Module-level
+ *  shared state rather than a return value so SettingsPage can surface a
+ *  notice regardless of which settings tab triggered the save. */
+export const lastRestartRequired = ref<string[]>([])
+
 /** Legacy adapter over PATCH /settings/instance — preserves the original PUT
  *  /settings signature and SettingsResponse return shape. Translates
  *  UpdateSettings' flat legacy field names onto manifest keys, routes
@@ -987,6 +995,7 @@ const secretLegacyFields = new Set(
 export async function updateSettings(data: UpdateSettings): Promise<SettingsResponse> {
   const record = data as unknown as Record<string, unknown>
   const patch: Record<string, unknown> = {}
+  lastRestartRequired.value = []
 
   for (const field of Object.keys(record)) {
     const value = record[field]
@@ -1011,7 +1020,8 @@ export async function updateSettings(data: UpdateSettings): Promise<SettingsResp
   }
 
   if (Object.keys(patch).length > 0) {
-    await patchInstanceSettings(patch)
+    const patchResp = await patchInstanceSettings(patch)
+    lastRestartRequired.value = patchResp.restart_required
   }
 
   return getSettings()

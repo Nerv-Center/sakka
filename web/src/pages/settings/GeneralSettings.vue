@@ -13,6 +13,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import Badge from '@/components/ui/Badge.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
@@ -155,6 +156,9 @@ async function saveSettings() {
           </FormField>
 
           <FormField :label="t('settings.generalSettings.identity.baseUrlLabel')" :hint="t('settings.generalSettings.identity.baseUrlHint')">
+            <template #labelSuffix>
+              <Badge variant="warning" size="xs">{{ t('settings.restartBadge') }}</Badge>
+            </template>
             <input
               v-model="baseUrl"
               type="text"

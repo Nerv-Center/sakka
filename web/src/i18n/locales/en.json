@@ -1528,6 +1528,8 @@
         "failed": "failed"
       }
     },
+    "restartBadge": "restart",
+    "restartNotice": "Saved. {keys} takes effect after a server restart.",
     "securitySettings": {
       "loadingSettings": "Loading security settings...",
       "zones": {

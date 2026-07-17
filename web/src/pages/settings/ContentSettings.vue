@@ -12,6 +12,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+import Badge from '@/components/ui/Badge.vue'
 
 const { t } = useI18n()
 
@@ -171,6 +172,7 @@ async function saveSettings() {
           >
           <div>
             <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.editor.tinymistLabel') }}</span>
+            <Badge variant="warning" size="xs" class="ml-1.5">{{ t('settings.restartBadge') }}</Badge>
             <p class="text-xs text-admin-muted mt-0.5">
               {{ t('settings.contentSettings.editor.tinymistHint') }}
             </p>

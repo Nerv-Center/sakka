@@ -5,6 +5,7 @@ import { settingsSections } from './settings/sections'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SaveFooter from '@/components/ui/SaveFooter.vue'
 import { provideSettingsSave } from '@/composables/useSettingsSave'
+import { lastRestartRequired } from '@/api/client'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -37,9 +38,27 @@ function isActive(sectionId: string): boolean {
 
     <!-- Active section -->
     <div class="p-8" :class="isDirty ? 'pb-24' : ''">
+      <div
+        v-if="lastRestartRequired.length"
+        class="restart-notice mb-4 px-3 py-2 rounded-md text-admin-warning text-sm flex items-center justify-between"
+      >
+        {{ t('settings.restartNotice', { keys: lastRestartRequired.join(', ') }) }}
+        <button class="icon-btn" @click="lastRestartRequired = []">
+          <span class="i-carbon-close" />
+        </button>
+      </div>
       <RouterView />
     </div>
   </div>
 
   <SaveFooter :dirty="isDirty" :saving="saving" :save-status="saveStatus" @save="save()" @discard="discard()" />
 </template>
+
+<style scoped>
+/* UnoCSS's `/NN` opacity suffix is a no-op on admin-warning (a bare
+   var(--admin-warning) string, not an alpha-decomposable value) — see
+   Badge.vue's TOKEN_DRIVEN comment. color-mix() is the real translucent
+   wash; text-admin-warning (no suffix) already renders at correct full
+   opacity so it's left as a plain utility class. */
+.restart-notice { background: color-mix(in srgb, var(--admin-warning) 10%, transparent); }
+</style>
