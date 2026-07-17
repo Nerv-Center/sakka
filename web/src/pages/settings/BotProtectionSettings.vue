@@ -372,9 +372,6 @@ function formatTime(ts: number) {
               </div>
             </div>
           </div>
-          <p class="text-[10px] text-admin-muted mt-3">
-            {{ customFlagCount }} {{ customFlagCount !== 1 ? t('settings.botProtectionSettings.protectionsActive.plural') : t('settings.botProtectionSettings.protectionsActive.singular') }}
-          </p>
         </div>
       </div>
 
