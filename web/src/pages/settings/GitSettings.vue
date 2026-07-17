@@ -16,6 +16,7 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { toErrorMessage } from '@/utils/error'
 
@@ -215,17 +216,13 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Version History -->
       <SectionCard :title="t('settings.gitSettings.versionHistory.title')">
         <div class="space-y-3.5">
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="enabled"
-              type="checkbox"
-              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-            >
+          <div class="flex items-center justify-between">
             <div>
               <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
             </div>
-          </label>
+            <ToggleSwitch v-model="enabled" />
+          </div>
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>

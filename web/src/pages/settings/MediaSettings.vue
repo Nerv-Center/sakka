@@ -468,17 +468,16 @@ async function runMigration() {
               >
             </FormField>
 
-            <label class="flex items-center gap-3 cursor-pointer">
-              <input
-                v-model="editing[b.name]!.pathStyle"
-                type="checkbox"
-                class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-              >
+            <div class="flex items-center justify-between">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.backends.pathStyleLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.backends.pathStyleHint') }}</p>
               </div>
-            </label>
+              <ToggleSwitch
+                :model-value="editing[b.name]!.pathStyle"
+                @update:model-value="editing[b.name]!.pathStyle = $event"
+              />
+            </div>
           </template>
 
           <div class="flex gap-2 pt-1">
@@ -557,17 +556,13 @@ async function runMigration() {
             </div>
           </div>
 
-          <label class="flex items-center gap-3 cursor-pointer">
-            <input
-              v-model="migrateDeleteSource"
-              type="checkbox"
-              class="w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-            >
+          <div class="flex items-center justify-between">
             <div>
               <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.migration.deleteSourceHint') }}</p>
             </div>
-          </label>
+            <ToggleSwitch v-model="migrateDeleteSource" />
+          </div>
 
           <div class="flex items-center gap-3">
             <button
