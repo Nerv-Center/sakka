@@ -1398,6 +1398,36 @@ mod http_tests {
         assert_eq!(stored.as_deref(), Some("true"));
     }
 
+    /// Regression test: `EditorSettingsDialog.vue`'s seven editor toggles
+    /// write/read the legacy '1'/'0' strings (not JSON booleans) — before
+    /// `coerce`'s Bool arm accepted that vocabulary, this exact PATCH 400'd
+    /// the whole request. The values must come back unchanged (string
+    /// passthrough via `decode`'s fallback arm, not canonicalized to JSON
+    /// `true`/`false`) so the dialog's own `=== '1'` read-back comparison
+    /// keeps working.
+    #[tokio::test]
+    async fn patch_user_settings_editor_dialog_legacy_1_0_vocabulary_round_trips() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = author_auth(&state).await;
+
+        let resp = patch_user_settings(
+            State(state.clone()),
+            Extension(auth_user.clone()),
+            Json(patch_body(&[("word-wrap", serde_json::json!("1")), ("vim-mode", serde_json::json!("0"))])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.settings.values["word-wrap"], serde_json::json!("1"));
+        assert_eq!(resp.0.settings.values["vim-mode"], serde_json::json!("0"));
+
+        // A genuine second GET (not just the PATCH's own re-read) confirms
+        // the legacy strings are durably stored, not merely tolerated in the
+        // PATCH response.
+        let read = get_user_settings(State(state), Extension(auth_user)).await.unwrap();
+        assert_eq!(read.0.values["word-wrap"], serde_json::json!("1"));
+        assert_eq!(read.0.values["vim-mode"], serde_json::json!("0"));
+    }
+
     #[tokio::test]
     async fn patch_user_settings_bad_key_rejected_with_400() {
         let tmp = tempfile::TempDir::new().unwrap();

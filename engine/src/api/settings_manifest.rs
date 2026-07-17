@@ -658,19 +658,32 @@ fn describe_type(ty: &SettingType) -> String {
 ///
 /// Bool/UInt/Int/Float accept both the native JSON shape and its string
 /// encoding (`true`/`"true"`, `14`/`"14"`) — user-pref callers send
-/// everything as strings today. Str/Enum/Json only ever accept a JSON
-/// string; a JSON object/array/number/bool is always a type mismatch there.
+/// everything as strings today. Bool also accepts the legacy `"1"`/`"0"`
+/// strings verbatim (see the Bool arm below for why). Str/Enum/Json only
+/// ever accept a JSON string; a JSON object/array/number/bool is always a
+/// type mismatch there.
 fn coerce(ty: &SettingType, value: &serde_json::Value) -> Option<String> {
     match ty {
-        SettingType::Bool => {
-            let b = match value {
-                serde_json::Value::Bool(b) => Some(*b),
-                serde_json::Value::String(s) if s == "true" => Some(true),
-                serde_json::Value::String(s) if s == "false" => Some(false),
-                _ => None,
-            }?;
-            Some(if b { "true" } else { "false" }.to_string())
-        }
+        SettingType::Bool => match value {
+            serde_json::Value::Bool(b) => Some(if *b { "true" } else { "false" }.to_string()),
+            serde_json::Value::String(s) if s == "true" => Some("true".to_string()),
+            serde_json::Value::String(s) if s == "false" => Some("false".to_string()),
+            // Legacy '1'/'0' vocabulary: `EditorSettingsDialog.vue`'s seven
+            // editor toggles (split-locked, word-wrap, line-numbers,
+            // show-whitespace, tab-moves-focus, vim-mode, spell-check) write
+            // these exact strings and read them back with `=== '1'`, and
+            // existing `user_preferences` rows already store '1'/'0' from
+            // the legacy preferences endpoint, which accepted any string —
+            // like `default_visibility`'s `""` above, previously-legal wire
+            // vocabulary must stay legal. Preserved verbatim rather than
+            // canonicalized to "true"/"false": `decode`'s Bool arm (in
+            // `settings_scoped.rs`) passes any non-"true"/"false" string
+            // through unchanged, so verbatim storage keeps the read-back
+            // comparison working exactly as it did against the legacy
+            // endpoint.
+            serde_json::Value::String(s) if s == "1" || s == "0" => Some(s.clone()),
+            _ => None,
+        },
         SettingType::UInt { max } => {
             let n = match value {
                 serde_json::Value::Number(n) => n.as_u64(),
@@ -855,6 +868,28 @@ mod tests {
         m.insert("registration_open".into(), serde_json::json!("true"));
         let v = validate_patch(SettingScope::Instance, &m).unwrap();
         assert_eq!(v[0].value, Some("true".to_string()));
+    }
+
+    /// Regression test: `EditorSettingsDialog.vue`'s toggles (e.g.
+    /// `word-wrap`) write/read '1'/'0', and existing `user_preferences` rows
+    /// already store those strings from the legacy preferences endpoint.
+    /// `coerce`'s Bool arm must accept them verbatim rather than 400 the
+    /// whole PATCH — but still reject any other string.
+    #[test]
+    fn bool_accepts_editor_dialog_legacy_1_0_strings() {
+        let mut m = serde_json::Map::new();
+        m.insert("word-wrap".into(), serde_json::json!("1"));
+        let v = validate_patch(SettingScope::User, &m).unwrap();
+        assert_eq!(v[0].value, Some("1".to_string()));
+
+        m.clear();
+        m.insert("word-wrap".into(), serde_json::json!("0"));
+        let v = validate_patch(SettingScope::User, &m).unwrap();
+        assert_eq!(v[0].value, Some("0".to_string()));
+
+        m.clear();
+        m.insert("word-wrap".into(), serde_json::json!("2"));
+        assert!(validate_patch(SettingScope::User, &m).is_err());
     }
 
     #[test]
