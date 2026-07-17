@@ -412,8 +412,13 @@ async fn apply_space(
             "sections" => row.sections_json = value.clone(),
             "cover" => row.cover = value.clone(),
             "cover_remix_id" => row.cover_remix_id = match value {
-                Some(v) => Some(v.parse::<i64>()
-                    .map_err(|_| ApiError::bad_request("'cover_remix_id': not a valid integer"))?),
+                Some(v) => {
+                    let rid = v.parse::<i64>()
+                        .map_err(|_| ApiError::bad_request("'cover_remix_id': not a valid integer"))?;
+                    // 0-or-negative = clear, matching the legacy wire contract
+                    // (`spaces.rs`'s `update_settings`: `rid <= 0 => None`).
+                    if rid <= 0 { None } else { Some(rid) }
+                }
                 None => None,
             },
             "cover_video" => row.cover_video = value.clone(),
@@ -1532,6 +1537,51 @@ mod http_tests {
             .await.unwrap();
         assert_eq!(read.0.values["description"], serde_json::json!("d"));
         assert!(read.0.values.get("default_license").is_none());
+    }
+
+    /// The legacy per-space handler (`spaces.rs`'s `update_settings`) maps
+    /// `cover_remix_id <= 0` to `None` (column NULL) — 0 is documented wire
+    /// vocabulary for "clear the focal remix", and `PresentationSection.vue`
+    /// sends exactly that sentinel when no remix is selected (`coverRemixId
+    /// .value ?? 0`). `apply_space` must honor the same contract instead of
+    /// parsing "0" and storing `Some(0)`.
+    #[tokio::test]
+    async fn patch_space_settings_cover_remix_id_zero_clears_like_legacy_handler() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "blog".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: Some(99),
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        let resp = patch_space_settings(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("blog".to_string()),
+            Json(patch_body(&[("cover_remix_id", serde_json::json!(0))])),
+        ).await.unwrap();
+
+        assert!(resp.0.settings.values.get("cover_remix_id").is_none(),
+            "cover_remix_id: 0 must clear, not echo back Some(0)");
+
+        // Direct row read: the column itself must be NULL, not the integer 0.
+        let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
+        assert!(row.cover_remix_id.is_none(),
+            "cover_remix_id column must be NULL after a 0 patch, matching the legacy \
+             handler's `<= 0 => None` contract");
+
+        // Genuine second GET (not just the PATCH's own re-read) confirms the
+        // clear is durably stored, not merely reflected in the PATCH response.
+        let read = get_space_settings(State(state), Extension(admin_auth()), Path("blog".to_string()))
+            .await.unwrap();
+        assert!(read.0.values.get("cover_remix_id").is_none(),
+            "cleared cover_remix_id must be absent from the scoped GET, not JSON 0");
     }
 
     /// Space settings (theme, name, sections, cover, ...) shape the rendered
