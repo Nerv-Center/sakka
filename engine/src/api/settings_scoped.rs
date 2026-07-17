@@ -19,10 +19,16 @@
 //! lenient toward.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use axum::extract::State;
+use axum::{Extension, Json};
 use sakka_content::config::SiteConfig;
 
-use super::settings_manifest::{SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST};
+use super::settings_manifest::{
+    validate_patch, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST,
+};
+use super::auth::AuthUser;
 use super::ApiError;
 use crate::serve::AppState;
 
@@ -437,6 +443,86 @@ async fn apply_user(
     }
     sakka_db::user_preferences::set_batch(&state.pool, user_id, &prefs).await?;
     Ok(Vec::new())
+}
+
+// ── HTTP handlers (instance + user scope) ───────────────────────────────
+
+/// A PATCH response: the freshly re-read scope (never an echo of the request
+/// body — a patch can be partial, coerced, or cross-field-adjusted, so the
+/// caller must see what's actually now stored) plus which of the just-applied
+/// keys are `SettingFlag::RestartRequired`, so a settings UI can badge those
+/// fields and toast "restart required" after save.
+#[derive(Debug, serde::Serialize)]
+pub struct PatchResponse {
+    #[serde(flatten)]
+    pub settings: ScopeSettings,
+    pub restart_required: Vec<String>,
+}
+
+/// `GET /api/settings/instance` — Admin-gated by route policy (`policy.rs`),
+/// so `include_private = true` unconditionally: every caller that reaches
+/// this handler has already been proven an admin by the `enforce_policy`
+/// middleware.
+pub async fn get_instance_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(_auth_user): Extension<AuthUser>,
+) -> Result<Json<ScopeSettings>, ApiError> {
+    Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
+}
+
+/// `PATCH /api/settings/instance` — Admin-gated. Validates the patch against
+/// the manifest, applies it, audits the write (mirroring `settings.rs`'s
+/// `update_settings` handler it replaces), then returns a fresh `read_scope`
+/// rather than echoing the request.
+pub async fn patch_instance_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Json<PatchResponse>, ApiError> {
+    let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
+    let restart_keys = apply_patch(&state, ScopeRef::Instance, entries).await?;
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::SETTINGS_UPDATE,
+        None, None, None, None,
+    ).await;
+
+    let settings = read_scope(&state, ScopeRef::Instance, true).await?;
+    Ok(Json(PatchResponse {
+        settings,
+        restart_required: restart_keys.into_iter().map(String::from).collect(),
+    }))
+}
+
+/// `GET /api/settings/user` — Auth-gated: any authenticated caller reads
+/// their own preferences, scoped by `auth_user.id` (never a path/query
+/// parameter — there is no "read another user's settings" surface).
+pub async fn get_user_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+) -> Result<Json<ScopeSettings>, ApiError> {
+    Ok(Json(read_scope(&state, ScopeRef::User(auth_user.id), false).await?))
+}
+
+/// `PATCH /api/settings/user` — no audit entry, matching the legacy
+/// `update_preferences` handler this replaces: per-user editor/appearance
+/// preferences aren't an operator action worth auditing. User settings never
+/// require a restart, but the response shape stays `PatchResponse` for
+/// consistency with the instance endpoint.
+pub async fn patch_user_settings(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<Json<PatchResponse>, ApiError> {
+    let entries = validate_patch(SettingScope::User, &patch).map_err(ApiError::bad_request)?;
+    let restart_keys = apply_patch(&state, ScopeRef::User(auth_user.id), entries).await?;
+
+    let settings = read_scope(&state, ScopeRef::User(auth_user.id), false).await?;
+    Ok(Json(PatchResponse {
+        settings,
+        restart_required: restart_keys.into_iter().map(String::from).collect(),
+    }))
 }
 
 #[cfg(test)]
@@ -967,5 +1053,213 @@ mod tests {
         let s = read_scope(&state, ScopeRef::User(user_id), false).await.unwrap();
         assert_eq!(s.values["vim-mode"], serde_json::json!(true));
         assert_eq!(s.values["font-size"], serde_json::json!(16));
+    }
+}
+
+// ── HTTP handlers (instance + user scope) ───────────────────────────────
+//
+// Direct handler invocation (State/Extension/Json), the same pattern as
+// `settings.rs`'s own handler tests — no router/HTTP layer involved, so
+// these exercise the validate_patch -> apply_patch -> audit -> read_scope
+// wiring the handlers add on top of the engine functions the tests above
+// already cover in isolation.
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use crate::api::settings::tests_support::{admin_auth, admin_state};
+
+    fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in pairs {
+            m.insert((*k).to_string(), v.clone());
+        }
+        m
+    }
+
+    /// A non-admin caller — proves the user-scope handlers don't gate on
+    /// role themselves (that's `policy.rs`'s `Auth` level's job at the
+    /// middleware layer; a plain author must be able to write their own
+    /// editor preferences).
+    async fn author_auth(state: &AppState) -> AuthUser {
+        let user_id = sakka_db::users::create(
+            &state.pool, "author-user",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+        AuthUser { id: user_id, username: "author-user".to_string(), role: "author".to_string() }
+    }
+
+    /// `tests_support::admin_auth()` uses a fabricated id (1) that was never
+    /// persisted — fine for tests that never touch `audit_log`, but
+    /// `audit::log`'s `user_id` column is `REFERENCES users(id)` under
+    /// `PRAGMA foreign_keys = ON`, so an audit-asserting test needs a real row
+    /// or the insert FK-fails (silently swallowed by the handler's `let _ =`).
+    async fn real_admin_auth(state: &AppState) -> AuthUser {
+        let user_id = sakka_db::users::create(
+            &state.pool, "real-admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::Admin,
+        ).await.unwrap();
+        AuthUser { id: user_id, username: "real-admin".to_string(), role: "admin".to_string() }
+    }
+
+    // ── instance scope ──────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn patch_instance_settings_updates_value_with_no_restart() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let resp = patch_instance_settings(
+            State(state),
+            Extension(admin_auth()),
+            Json(patch_body(&[("site.title", serde_json::json!("New"))])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.settings.values["site.title"], serde_json::json!("New"));
+        assert!(resp.0.restart_required.is_empty());
+    }
+
+    #[tokio::test]
+    async fn patch_instance_settings_toml_key_reports_restart_required() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let resp = patch_instance_settings(
+            State(state),
+            Extension(admin_auth()),
+            Json(patch_body(&[("base_url", serde_json::json!("https://x"))])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.restart_required, vec!["base_url".to_string()]);
+        assert_eq!(resp.0.settings.values["base_url"], serde_json::json!("https://x"));
+    }
+
+    #[tokio::test]
+    async fn patch_instance_settings_bad_key_rejected_with_400() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let err = patch_instance_settings(
+            State(state),
+            Extension(admin_auth()),
+            Json(patch_body(&[("not.a.real.key", serde_json::json!("x"))])),
+        ).await.unwrap_err();
+
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn patch_instance_settings_audits_the_write() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = real_admin_auth(&state).await;
+        let admin_id = auth_user.id;
+
+        let _ = patch_instance_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Json(patch_body(&[("site.title", serde_json::json!("Audited"))])),
+        ).await.unwrap();
+
+        let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        assert!(
+            log.iter().any(|e|
+                e.action == sakka_db::audit::actions::SETTINGS_UPDATE && e.user_id == Some(admin_id)
+            ),
+            "instance PATCH must write a settings.update audit entry for the acting admin",
+        );
+    }
+
+    #[tokio::test]
+    async fn get_instance_settings_includes_private_keys_and_secrets_set() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "registration_open", "true").await.unwrap();
+
+        let resp = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+
+        assert_eq!(resp.0.values.get("registration_open"), Some(&serde_json::json!(true)),
+            "instance GET is Admin-gated, so include_private=true — AdminPrivate keys must show");
+        assert!(resp.0.secrets_set.is_some(), "instance GET must carry the secrets-set fingerprint map");
+    }
+
+    // ── user scope ─────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn patch_user_settings_persists_to_that_users_prefs_as_non_admin() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = author_auth(&state).await;
+        let user_id = auth_user.id;
+
+        let resp = patch_user_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
+        ).await.unwrap();
+
+        assert_eq!(resp.0.settings.values["vim-mode"], serde_json::json!(true));
+        assert!(resp.0.restart_required.is_empty(), "user settings never require a restart");
+
+        // Persisted under the caller's own id — not fabricated, not another user's row.
+        let stored = sakka_db::user_preferences::get(&state.pool, user_id, "vim-mode").await.unwrap();
+        assert_eq!(stored.as_deref(), Some("true"));
+    }
+
+    #[tokio::test]
+    async fn patch_user_settings_bad_key_rejected_with_400() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = author_auth(&state).await;
+
+        // An instance-only key is unknown at User scope.
+        let err = patch_user_settings(
+            State(state),
+            Extension(auth_user),
+            Json(patch_body(&[("site.title", serde_json::json!("nope"))])),
+        ).await.unwrap_err();
+
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn patch_user_settings_never_audits() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = author_auth(&state).await;
+
+        let _ = patch_user_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
+        ).await.unwrap();
+
+        let log = sakka_db::audit::list(&state.pool, 10, 0).await.unwrap();
+        assert!(log.is_empty(), "user-scope PATCH must not audit — parity with today's preferences endpoint");
+    }
+
+    /// Security invariant carried over from Task 4's review: `secrets_set` is
+    /// an existence-fingerprint of which secret keys are configured. It must
+    /// only ever be served from the Admin-gated instance GET — never from the
+    /// user scope, which any authenticated caller (not just an admin) can
+    /// reach.
+    #[tokio::test]
+    async fn user_scope_responses_never_populate_secrets_set() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let auth_user = author_auth(&state).await;
+
+        let get_resp = get_user_settings(State(state.clone()), Extension(auth_user.clone())).await.unwrap();
+        assert!(get_resp.0.secrets_set.is_none(), "user scope GET must never carry secrets_set");
+
+        let patch_resp = patch_user_settings(
+            State(state),
+            Extension(auth_user),
+            Json(patch_body(&[("vim-mode", serde_json::json!(true))])),
+        ).await.unwrap();
+        assert!(patch_resp.0.settings.secrets_set.is_none(),
+            "user scope PATCH response must never carry secrets_set");
     }
 }

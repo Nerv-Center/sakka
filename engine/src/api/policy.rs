@@ -148,6 +148,14 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
 
     // ── Protected: settings & themes ─────────────────────────────────
     RoutePolicy { method: Method::PUT,    path: "/settings",                         auth: Admin },
+    // Scoped settings API (manifest-driven): instance scope is Admin-gated
+    // (GET returns secrets_set — an existence-fingerprint of configured
+    // secrets — and AdminPrivate keys like registration_open); user scope is
+    // Auth-only, each caller reading/writing their own preferences.
+    RoutePolicy { method: Method::GET,    path: "/settings/instance",                auth: Admin },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/instance",                auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/settings/user",                    auth: Auth },
+    RoutePolicy { method: Method::PATCH,  path: "/settings/user",                    auth: Auth },
     RoutePolicy { method: Method::POST,   path: "/themes",                           auth: Admin },
     RoutePolicy { method: Method::DELETE, path: "/themes/{name}",                    auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/themes/{name}/files/{*path}",      auth: Admin },
