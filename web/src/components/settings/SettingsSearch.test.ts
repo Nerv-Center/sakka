@@ -1,0 +1,120 @@
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import SettingsSearch, { type SettingsSearchEntry } from './SettingsSearch.vue'
+
+const index: SettingsSearchEntry[] = [
+  { id: 'font-size', sectionId: 'editor', label: 'Font size', description: 'Editor text size', typeChip: '10–24 px' },
+  { id: 'font-display', sectionId: 'appearance', label: 'Font display', typeChip: 'choice' },
+  { id: 'editor-theme', sectionId: 'appearance', label: 'Editor theme', keywords: ['font', 'codemirror'], typeChip: 'choice' },
+  { id: 'line-numbers', sectionId: 'editor', label: 'Line numbers', typeChip: 'on / off' },
+]
+
+describe('SettingsSearch', () => {
+  it('shows no results dropdown when the query is empty', () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    expect(w.find('[data-testid^="search-hit-"]').exists()).toBe(false)
+  })
+
+  it('filters by label match', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('display')
+    expect(w.find('[data-testid="search-hit-font-display"]').exists()).toBe(true)
+    expect(w.find('[data-testid="search-hit-font-size"]').exists()).toBe(false)
+  })
+
+  it('filters by keyword match even when the label does not contain the query', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('codemirror')
+    expect(w.find('[data-testid="search-hit-editor-theme"]').exists()).toBe(true)
+  })
+
+  it('filters by section match even when the label, description, and keywords do not contain the query', async () => {
+    // "appearance" only appears as the sectionId of font-display/editor-theme —
+    // neither entry's label/description/keywords mention it.
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('appearance')
+    expect(w.find('[data-testid="search-hit-font-display"]').exists()).toBe(true)
+    expect(w.find('[data-testid="search-hit-editor-theme"]').exists()).toBe(true)
+    expect(w.find('[data-testid="search-hit-font-size"]').exists()).toBe(false)
+  })
+
+  it('caps results at 12', async () => {
+    const big: SettingsSearchEntry[] = Array.from({ length: 15 }, (_, i) => ({
+      id: `s${i}`, sectionId: 'general', label: `Setting ${i}`, keywords: ['widget'],
+    }))
+    const w = mount(SettingsSearch, { props: { index: big } })
+    await w.find('[data-testid="settings-search-input"]').setValue('widget')
+    expect(w.findAll('[data-testid^="search-hit-"]').length).toBe(12)
+  })
+
+  it('ArrowDown moves the highlight and Enter emits jump with the highlighted entry', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('font') // matches font-size, font-display, editor-theme (via keyword)
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('jump')?.[0]).toEqual([index[1]]) // second match = font-display
+  })
+
+  it('ArrowUp does not move the highlight above the first result', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('font')
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('jump')?.[0]).toEqual([index[0]]) // stayed at first match = font-size
+  })
+
+  it('Escape clears the query and closes the dropdown', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('font')
+    expect(w.find('[data-testid="search-hit-font-size"]').exists()).toBe(true)
+    await input.trigger('keydown', { key: 'Escape' })
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(w.find('[data-testid^="search-hit-"]').exists()).toBe(false)
+  })
+
+  it('clicking a hit emits jump with that entry', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('display')
+    await w.find('[data-testid="search-hit-font-display"]').trigger('click')
+    expect(w.emitted('jump')?.[0]).toEqual([index[1]])
+  })
+
+  it('Enter with no results does not emit jump', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('zzz-no-match')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('jump')).toBeUndefined()
+  })
+
+  it('passes the placeholder prop through to the input', () => {
+    const w = mount(SettingsSearch, { props: { index, placeholder: 'Search settings' } })
+    expect(w.find('[data-testid="settings-search-input"]').attributes('placeholder')).toBe('Search settings')
+  })
+
+  it('renders the section path and the type chip on each hit', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('font size')
+    const hit = w.find('[data-testid="search-hit-font-size"]')
+    expect(hit.text()).toContain('editor') // sectionId, shown as the result's path
+    expect(hit.text()).toContain('10–24 px') // typeChip
+  })
+
+  it('wraps the matched substring of the label in a <mark>', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('Font')
+    const hit = w.find('[data-testid="search-hit-font-size"]')
+    expect(hit.find('mark').text()).toBe('Font')
+  })
+
+  it('does not render a <mark> when the match came from a keyword, not the label', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('codemirror')
+    const hit = w.find('[data-testid="search-hit-editor-theme"]')
+    expect(hit.find('mark').exists()).toBe(false)
+    expect(hit.text()).toContain('Editor theme')
+  })
+})
