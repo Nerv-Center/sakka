@@ -13,6 +13,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
 import Badge from '@/components/ui/Badge.vue'
 import { toErrorMessage } from '@/utils/error'
 
@@ -225,7 +226,12 @@ async function saveSettings() {
             </div>
             <div class="flex-1">
               <FormField :label="t('settings.generalSettings.registration.inviteLifetimeLabel')" :hint="t('settings.generalSettings.registration.inviteLifetimeHint')">
-                <input v-model.number="inviteTtlHours" type="number" min="1" class="input-base">
+                <NumberStepper
+                  :model-value="inviteTtlHours"
+                  :min="1"
+                  :max="8760"
+                  @update:model-value="inviteTtlHours = $event ?? 1"
+                />
               </FormField>
             </div>
           </div>

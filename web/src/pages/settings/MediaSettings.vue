@@ -15,6 +15,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
@@ -368,14 +369,14 @@ async function runMigration() {
           </FormField>
 
           <FormField :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
-            <input
-              v-model.number="videoMaxHeight"
-              type="number"
-              min="0"
-              step="1"
-              placeholder="0"
-              class="input-base font-mono"
-            >
+            <!-- 0 = no downscale, matching the old placeholder="0" hint semantics -->
+            <NumberStepper
+              :model-value="videoMaxHeight"
+              :min="0"
+              :max="4320"
+              :placeholder="0"
+              @update:model-value="videoMaxHeight = $event ?? 0"
+            />
           </FormField>
         </div>
       </SectionCard>

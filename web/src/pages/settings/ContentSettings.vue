@@ -12,6 +12,7 @@ import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import Badge from '@/components/ui/Badge.vue'
 
@@ -115,13 +116,13 @@ async function saveSettings() {
           <div class="flex gap-4">
             <div class="w-36">
               <FormField :label="t('settings.contentSettings.defaults.postsPerPageLabel')" :hint="t('settings.contentSettings.defaults.postsPerPageHint')">
-                <input
-                  v-model.number="postsPerPage"
-                  type="number"
-                  min="1"
-                  max="100"
-                  class="input-base"
-                >
+                <NumberStepper
+                  :model-value="postsPerPage"
+                  :min="1"
+                  :max="100"
+                  @update:model-value="postsPerPage = $event ?? 10"
+                />
+                <!-- 10 matches loadSettings' `settings.config.posts_per_page ?? 10` fallback -->
               </FormField>
             </div>
             <div class="flex-1">
