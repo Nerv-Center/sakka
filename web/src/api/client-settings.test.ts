@@ -154,6 +154,7 @@ describe('updateSettings', () => {
     expect(find('/api/settings/instance/secrets/security.abuseipdb_key', 'PUT')).toBeUndefined()
     expect(find('/api/settings/instance', 'PATCH')).toBeUndefined()
     expect(find('/api/settings', 'GET')).toBeTruthy()
+    expect(lastRestartRequired.value).toEqual([])
   })
 
   it('routes mac_config through the secrets PUT endpoint, not the PATCH map', async () => {
