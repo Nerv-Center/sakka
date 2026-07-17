@@ -45,6 +45,7 @@ async function saveSettings() {
     abuseipdb_key: abuseipdbKey.value || undefined,
     crowdsec_url: crowdsecUrl.value || undefined,
     crowdsec_key: crowdsecKey.value || undefined,
+    geoip_path: geoipPath.value || undefined,
     getipintel_email: getipintelEmail.value || undefined,
   }
   await updateSettings(payload)
@@ -113,6 +114,7 @@ async function saveSettings() {
           v-model="geoipPath"
           type="text"
           class="input-base mt-1"
+          data-testid="geoip-mmdb-path"
           :placeholder="t('settings.integrationsSettings.geoip.mmdbPathPlaceholder')"
           autocomplete="off"
         >
