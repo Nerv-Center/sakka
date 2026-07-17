@@ -41,11 +41,11 @@ async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('portal-add-hero')).toBeVisible()
 }
 
-/** Wait for the PUT /spaces/example/settings response and confirm the save
+/** Wait for the PATCH /settings/space/example response and confirm the save
  *  button becomes disabled (matching space-portal.spec.ts's clickSaveAndWait). */
 async function clickSaveAndWait(page: Page) {
   const resp = page.waitForResponse(
-    r => r.url().includes('/spaces/example/settings') && r.request().method() === 'PUT',
+    r => r.url().includes('/settings/space/example') && r.request().method() === 'PATCH',
   )
   await page.getByTestId('portal-save').click()
   await resp

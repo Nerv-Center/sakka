@@ -105,10 +105,10 @@ async function confirmImport() {
   if (!importPreview.value) return
   importing.value = true
   try {
-    await importSettings({
-      version: importPreview.value.version,
-      settings: importPreview.value.settings,
-    })
+    // Send the complete parsed export through — including infra/extra when
+    // present (v2 files). A v1 file simply lacks those keys, which the
+    // client omits from the request rather than sending as empty maps.
+    await importSettings(importPreview.value)
     importPreview.value = null
     window.location.reload()
   } catch (e: unknown) {
