@@ -16,6 +16,7 @@ describe('RadioCardGroup', () => {
     expect(radios).toHaveLength(2)
     expect(radios[0]!.attributes('aria-checked')).toBe('true')
     expect(w.findAll('[data-testid="detail"]')).toHaveLength(1)
+    expect(radios[0]!.find('[data-testid="detail"]').exists()).toBe(false)
     await radios[1]!.trigger('click')
     expect(w.emitted('update:modelValue')?.[0]).toEqual(['b'])
   })
