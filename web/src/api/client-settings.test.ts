@@ -157,12 +157,16 @@ describe('updateSettings', () => {
     expect(lastRestartRequired.value).toEqual([])
   })
 
-  it('routes mac_config through the secrets PUT endpoint, not the PATCH map', async () => {
+  it('routes mac_config through the PATCH map, not the secrets PUT endpoint', async () => {
+    // mac_config is a policy document an admin must be able to read back
+    // (AdminPrivate), not a write-only credential (Secret) — it rides the
+    // ordinary instance PATCH, same as any other non-secret field.
     await updateSettings({ mac_config: '{"roles":{}}' })
 
-    expect(find('/api/settings/instance/secrets/security.mac_config', 'PUT')?.body)
-      .toEqual({ value: '{"roles":{}}' })
-    expect(find('/api/settings/instance', 'PATCH')).toBeUndefined()
+    expect(find('/api/settings/instance', 'PATCH')?.body).toEqual({
+      'security.mac_config': '{"roles":{}}',
+    })
+    expect(find('/api/settings/instance/secrets/security.mac_config', 'PUT')).toBeUndefined()
   })
 
   it('skips the PATCH call entirely when every field is undefined', async () => {

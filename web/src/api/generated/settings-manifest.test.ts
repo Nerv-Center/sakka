@@ -29,14 +29,13 @@ describe('SETTINGS_MANIFEST (generated from the engine settings manifest)', () =
     }
   })
 
-  it('flags exactly the known 5 secret-flagged keys', () => {
+  it('flags exactly the known 4 secret-flagged keys', () => {
     const secretKeys = SETTINGS_MANIFEST.filter(e => e.flags.includes('secret')).map(e => e.key).sort()
     expect(secretKeys).toEqual([
       'crawler.canary_secret',
       'security.abuseipdb_key',
       'security.crowdsec_key',
       'security.getipintel_email',
-      'security.mac_config',
     ].sort())
   })
 

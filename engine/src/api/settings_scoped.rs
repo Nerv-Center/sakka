@@ -540,15 +540,6 @@ fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
 /// one `Secret`-flagged instance key directly via `sakka_db::settings`,
 /// bypassing the generic instance PATCH entirely (see `ensure_settable_secret`).
 ///
-/// `security.mac_config` gets one extra shape check before the write:
-/// `MacConfig` gates the MAC WAN-MFA floor
-/// (`sakka_auth::mac::MacConfig::evaluate`), so a malformed value must be
-/// rejected here rather than stored and discovered at the next login. The
-/// error message is a bare "invalid mac_config JSON" — the serde parse
-/// detail (which echoes fragments of the submitted JSON back to the caller)
-/// is deliberately dropped rather than surfaced, matching this endpoint's
-/// posture as the ONLY writable path for this secret.
-///
 /// Returns a fresh instance `ScopeSettings` so the caller sees the updated
 /// `secrets_set` fingerprint — the value just written never appears in the
 /// response (`read_scope` never puts `Secret`-flagged keys in `values`).
@@ -559,12 +550,6 @@ pub async fn put_instance_secret(
     Json(body): Json<SecretBody>,
 ) -> Result<Json<ScopeSettings>, ApiError> {
     ensure_settable_secret(&key)?;
-
-    // --- MAC config ---
-    if key == "security.mac_config"
-        && serde_json::from_str::<sakka_auth::mac::MacConfig>(&body.value).is_err() {
-            return Err(ApiError::bad_request("invalid mac_config JSON"));
-        }
 
     sakka_db::settings::set(&state.pool, &key, &body.value).await?;
 
@@ -579,10 +564,12 @@ pub async fn put_instance_secret(
 
 /// `DELETE /api/settings/instance/secrets/{key}` — Admin-gated, write-only.
 /// Clears one `Secret`-flagged instance key. Same existence/flag gate as
-/// `put_instance_secret`; no MAC-shape check applies here since there's no
-/// value to validate — clearing `security.mac_config` just removes the row,
-/// falling back to `MacConfig::default()` (allow-all), the same behavior an
-/// instance that never configured MAC already has.
+/// `put_instance_secret`. `security.mac_config` is no longer reachable
+/// here — it moved off `Secret` onto `AdminPrivate` (see
+/// `settings_manifest.rs`), so `ensure_settable_secret` now rejects it here
+/// with "not a secret", the same as any other non-`Secret` key; clearing it
+/// back to allow-all means PATCHing `{}` through `PATCH /settings/instance`
+/// instead.
 pub async fn delete_instance_secret(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -1227,7 +1214,7 @@ mod tests {
 #[cfg(test)]
 mod http_tests {
     use super::*;
-    use crate::api::settings::tests_support::{admin_auth, admin_state};
+    use crate::api::settings::tests_support::{admin_auth, admin_state, bearer_for};
 
     fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
         let mut m = serde_json::Map::new();
@@ -1381,6 +1368,89 @@ mod http_tests {
         assert_eq!(resp.0.values.get("registration_open"), Some(&serde_json::json!(true)),
             "instance GET is Admin-gated, so include_private=true — AdminPrivate keys must show");
         assert!(resp.0.secrets_set.is_some(), "instance GET must carry the secrets-set fingerprint map");
+    }
+
+    // ── security.mac_config: phantom-defaults regression ─────────────
+    //
+    // Background: `security.mac_config` used to be `Secret`-flagged, so
+    // EVERY read handler stripped it unconditionally — the same code path
+    // that hides an API key, applied to a policy document an admin needs to
+    // read back. `SecuritySettings.vue`'s `loadSettings` always received
+    // `undefined` for it, `parseMacConfig(undefined)` fell back to the
+    // page's hard-coded default policy, and the page rendered that default
+    // over whatever was really stored. Because the same defaulted object was
+    // then the save payload, saving the page clobbered the real stored
+    // policy with those defaults — silent data loss, not just a stale
+    // display. Moving the key to `AdminPrivate` fixes the read side without
+    // opening it to anonymous/non-admin callers (see `settings.rs`'s
+    // `anon_and_non_admin_do_not_see_mac_config` for that side of the fix).
+
+    /// Proves the read side of the bug directly: seed a CUSTOM (non-default)
+    /// policy straight into the KV store — simulating a site that already
+    /// configured MAC — then read it back through both surfaces an admin
+    /// caller actually reaches. Before the manifest reflag this failed: both
+    /// reads came back without `security.mac_config` at all (stripped as a
+    /// secret), never mind the custom value.
+    #[tokio::test]
+    async fn admin_reads_reflect_a_stored_custom_mac_config_not_defaults() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        // Deliberately non-default: neither `MacConfig::default()` nor the
+        // frontend's own built-in defaults ever set a zone's `mfa` to
+        // `"required"`, so this value could only appear via a real read of
+        // what's actually stored.
+        let custom = r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}},"users":{}}"#;
+        sakka_db::settings::set(&state.pool, "security.mac_config", custom).await.unwrap();
+
+        // Surface 1: the legacy `GET /settings` handler's `runtime_settings`
+        // — the exact field `SecuritySettings.vue`'s `loadSettings` reads.
+        let headers = bearer_for(&state, "mac-config-reader", sakka_db::users::Role::Admin).await;
+        let legacy = crate::api::settings::get_settings(State(state.clone()), headers).await.unwrap();
+        assert_eq!(
+            legacy.0.runtime_settings.get("security.mac_config").map(String::as_str),
+            Some(custom),
+            "an authenticated admin must read the real stored MAC policy back, not see it stripped to absent",
+        );
+
+        // Surface 2: the scoped instance GET (`AdminPrivate` + `include_private
+        // = true`, the same gate `registration_open` uses).
+        let scoped = get_instance_settings(State(state), Extension(admin_auth())).await.unwrap();
+        assert_eq!(
+            scoped.0.values.get("security.mac_config"),
+            Some(&serde_json::json!(custom)),
+            "the scoped instance GET must also carry the real stored MAC policy",
+        );
+    }
+
+    /// Proves the write side: `PATCH /settings/instance` (the only write
+    /// path left for this key, now that it's off `Secret`) must persist a
+    /// valid document and reject an invalid one with the sanitized message —
+    /// a genuine second GET confirms durability, not just the PATCH's own
+    /// echo.
+    #[tokio::test]
+    async fn patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let custom = r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}},"users":{}}"#;
+
+        let resp = patch_instance_settings(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(patch_body(&[("security.mac_config", serde_json::json!(custom))])),
+        ).await.unwrap();
+        assert_eq!(resp.0.settings.values["security.mac_config"], serde_json::json!(custom));
+
+        let read = get_instance_settings(State(state.clone()), Extension(admin_auth())).await.unwrap();
+        assert_eq!(read.0.values["security.mac_config"], serde_json::json!(custom),
+            "a genuine second GET must reflect the PATCHed value, not just the PATCH's own echo");
+
+        let err = patch_instance_settings(
+            State(state),
+            Extension(admin_auth()),
+            Json(patch_body(&[("security.mac_config", serde_json::json!("not valid json"))])),
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("invalid mac_config JSON"), "{}", err.1);
     }
 
     // ── user scope ─────────────────────────────────────────────────
@@ -1824,8 +1894,17 @@ mod http_tests {
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
     }
 
+    /// `security.mac_config` moved off `Secret` onto `AdminPrivate` (see
+    /// `settings_manifest.rs`) — it's a policy document an admin must be able
+    /// to read back, not a write-only credential, so the JSON-shape check
+    /// that used to run here moved into the manifest's own `validate` hook,
+    /// reachable through the ordinary `PATCH /settings/instance` path
+    /// instead (see `patch_instance_settings_mac_config_round_trips_and_rejects_invalid_json`
+    /// below). PUT/DELETE through the secrets endpoints are no longer valid
+    /// for this key at all: `ensure_settable_secret` rejects any non-`Secret`
+    /// key uniformly, the same as it always has for e.g. `site.title`.
     #[tokio::test]
-    async fn put_instance_secret_mac_config_invalid_json_rejected_with_sanitized_message() {
+    async fn put_and_delete_instance_secret_reject_mac_config_as_not_a_secret() {
         let tmp = tempfile::TempDir::new().unwrap();
         let state = admin_state(tmp.path()).await;
 
@@ -1833,38 +1912,23 @@ mod http_tests {
             State(state.clone()),
             Extension(admin_auth()),
             Path("security.mac_config".to_string()),
-            Json(SecretBody { value: "not valid json".to_string() }),
+            Json(SecretBody { value: "{}".to_string() }),
         ).await.unwrap_err();
-
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
-        // Bare message — no serde parse detail (which would otherwise echo
-        // fragments of the submitted JSON back to the caller).
-        assert_eq!(err.1, "invalid mac_config JSON");
-        assert!(
-            sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap().is_none(),
-            "a rejected mac_config must not be persisted",
-        );
-    }
+        assert!(err.1.contains("not a secret"), "{}", err.1);
 
-    #[tokio::test]
-    async fn put_instance_secret_mac_config_valid_json_persists() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let state = admin_state(tmp.path()).await;
-
-        // Smallest valid MacConfig document: `roles`/`users` both carry
-        // #[serde(default)] (sakka-auth's src/mac.rs), so `{}` deserializes
-        // to MacConfig::default() — the same document the legacy handler's
-        // serde_json::from_str::<MacConfig> would have accepted.
-        let resp = put_instance_secret(
+        let err = delete_instance_secret(
             State(state.clone()),
             Extension(admin_auth()),
             Path("security.mac_config".to_string()),
-            Json(SecretBody { value: "{}".to_string() }),
-        ).await.unwrap();
+        ).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+        assert!(err.1.contains("not a secret"), "{}", err.1);
 
-        assert_eq!(resp.0.secrets_set.as_ref().unwrap()["security.mac_config"], true);
-        let stored = sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap();
-        assert_eq!(stored.as_deref(), Some("{}"));
+        assert!(
+            sakka_db::settings::get(&state.pool, "security.mac_config").await.unwrap().is_none(),
+            "a rejected PUT must not persist anything",
+        );
     }
 
     /// Security invariant: walks the *entire* serialized response (not just
@@ -2082,6 +2146,11 @@ mod parity_gates {
             // generic `Str => "x"` sample would fail.
             let sample: serde_json::Value = match def.key {
                 "site.custom_snippets" | "site.nav_links" | "sections" => serde_json::json!("[]"),
+                // Smallest document its own `validate` hook (`mac_config` in
+                // settings_manifest.rs) accepts: `roles`/`users` both carry
+                // `#[serde(default)]`, so `{}` deserializes to
+                // `MacConfig::default()`.
+                "security.mac_config" => serde_json::json!("{}"),
                 "crawler.policy" => serde_json::json!("custom"),
                 "accent_color" => serde_json::json!("#21bc6b"),
                 "card_source" => serde_json::json!("auto"),
@@ -2108,8 +2177,8 @@ mod parity_gates {
 
         let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
         assert_eq!(
-            total_keys, 88,
-            "round-trip coverage drifted from 88 keys (49 instance + 15 space + 24 user); \
+            total_keys, 89,
+            "round-trip coverage drifted from 89 keys (50 instance + 15 space + 24 user); \
              a manifest key was added or removed — update this pin once the new count is confirmed intentional",
         );
 
@@ -2163,7 +2232,7 @@ mod parity_gates {
         let state = admin_state(tmp.path()).await;
 
         let secret_defs: Vec<_> = MANIFEST.iter().filter(|d| d.has(SettingFlag::Secret)).collect();
-        assert_eq!(secret_defs.len(), 5, "secret-flagged manifest key count drifted — update this pin if intentional");
+        assert_eq!(secret_defs.len(), 4, "secret-flagged manifest key count drifted — update this pin if intentional");
         for def in &secret_defs {
             sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
         }

@@ -20,19 +20,21 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "security.abuseipdb_key",
     "security.crowdsec_key",
     "security.getipintel_email",
-    "security.mac_config",
     "crawler.canary_secret",
 ];
 
-/// Operational keys that are admin-only — registration policy, default
-/// role assignment, and invite TTL. Returning them anonymously fingerprints
-/// the deployment's auth posture (e.g. `"registration_open": "false"` saves
-/// an attacker the wasted attempt). The SPA does not read these from the
-/// public `/api/settings` endpoint; admin UI uses the admin-side write path.
+/// Operational keys that are admin-only — registration policy, default role
+/// assignment, invite TTL, and the MAC access-control policy document.
+/// Returning them anonymously fingerprints the deployment's auth posture
+/// (e.g. `"registration_open": "false"` saves an attacker the wasted
+/// attempt; `security.mac_config` spells out exactly which zones/roles can
+/// log in without MFA). The SPA does not read these from the public
+/// `/api/settings` endpoint; admin UI uses the admin-side write path.
 const PRIVATE_RUNTIME_KEYS: &[&str] = &[
     "registration_open",
     "default_role",
     "invite_ttl_hours",
+    "security.mac_config",
 ];
 
 /// Strip secret keys from the runtime settings map — always — and the
@@ -554,7 +556,7 @@ mod export_import_v2_tests {
             .filter(|d| d.scope == SettingScope::Instance
                 && (d.has(SettingFlag::Secret) || d.has(SettingFlag::Internal)))
             .collect();
-        assert_eq!(secret_defs.len(), 5, "secret/internal manifest key count drifted — update this pin if intentional");
+        assert_eq!(secret_defs.len(), 4, "secret/internal manifest key count drifted — update this pin if intentional");
         for def in &secret_defs {
             sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
         }
@@ -995,7 +997,7 @@ base_url = "http://localhost"
 #[cfg(test)]
 mod private_runtime_keys_tests {
     use super::*;
-    use super::tests_support::admin_auth;
+    use super::tests_support::{admin_auth, bearer_for};
     use crate::api::settings_scoped::{patch_instance_settings, put_instance_secret, SecretBody};
     use axum::extract::Path;
     use axum::http::HeaderMap;
@@ -1030,22 +1032,6 @@ base_url = "http://localhost"
         state
     }
 
-    async fn bearer_for(state: &Arc<AppState>, name: &str, role: sakka_db::users::Role) -> HeaderMap {
-        let user_id = sakka_db::users::create(
-            &state.pool, name,
-            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            role,
-        ).await.unwrap();
-        let token = format!("test-session-{name}");
-        sakka_db::sessions::create(&state.pool, &token, user_id, 3600).await.unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::AUTHORIZATION,
-            format!("Bearer {token}").parse().unwrap(),
-        );
-        headers
-    }
-
     #[tokio::test]
     async fn anon_and_non_admin_do_not_see_private_keys() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -1077,6 +1063,45 @@ base_url = "http://localhost"
         );
         assert!(!resp.0.runtime_settings.contains_key("security.abuseipdb_key"),
             "secrets stay write-only even for admins");
+    }
+
+    /// `security.mac_config` regression, public-strip side: moving this key
+    /// off `Secret` onto `AdminPrivate` (so an admin can finally read the
+    /// policy back — see `settings_scoped.rs`'s `http_tests` module,
+    /// `admin_reads_reflect_a_stored_custom_mac_config_not_defaults`) must
+    /// not also make it visible to anonymous or non-admin callers. It's a
+    /// `PRIVATE_RUNTIME_KEYS` entry now, so it gets exactly the same
+    /// treatment as `registration_open` above — present for an admin, absent
+    /// for everyone else.
+    #[tokio::test]
+    async fn anon_and_non_admin_do_not_see_mac_config() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+
+        let mut patch = serde_json::Map::new();
+        patch.insert(
+            "security.mac_config".to_string(),
+            serde_json::json!(r#"{"roles":{"admin":{"wan":{"allowed":true,"mfa":"required"}}}}"#),
+        );
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
+        ).await.unwrap();
+
+        let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new()).await.unwrap();
+        assert!(!anon.0.runtime_settings.contains_key("security.mac_config"),
+            "anon must not see the MAC access-control policy");
+
+        let headers = bearer_for(&state, "plain-user-mac", sakka_db::users::Role::User).await;
+        let user = get_settings(axum::extract::State(state), headers).await.unwrap();
+        assert!(!user.0.runtime_settings.contains_key("security.mac_config"),
+            "non-admin must not see the MAC access-control policy");
     }
 
     /// In dev mode every request already acts as the __dev__ admin on the
@@ -1123,8 +1148,8 @@ base_url = "http://localhost"
 
 // ── Shared test fixtures ──────────────────────────────────────────────
 //
-// `admin_auth`/`admin_state` back both this file's own tests and
-// `settings_scoped.rs`'s read-engine tests (`crate::api::settings::
+// `admin_auth`/`admin_state`/`bearer_for` back both this file's own tests
+// and `settings_scoped.rs`'s read-engine tests (`crate::api::settings::
 // tests_support::admin_state`) — kept `pub(crate)` here since this module
 // already owns the `AppState` + minimal `sakka.toml` fixture pattern every
 // settings test needs; a second copy in `settings_scoped.rs` would be the
@@ -1133,6 +1158,8 @@ base_url = "http://localhost"
 #[cfg(test)]
 pub(crate) mod tests_support {
     use std::sync::Arc;
+
+    use axum::http::HeaderMap;
 
     use crate::api::auth::AuthUser;
     use crate::serve::AppState;
@@ -1151,6 +1178,27 @@ base_url = "http://localhost"
 "#,
         ).unwrap();
         state
+    }
+
+    /// Bearer-auth `HeaderMap` for a freshly-created user + session — what
+    /// the legacy `GET /settings` handler needs to resolve `try_extract_auth`
+    /// to a real caller (it reads the `Authorization` header directly,
+    /// unlike the scoped settings handlers above, which take an
+    /// already-resolved `Extension<AuthUser>`).
+    pub(crate) async fn bearer_for(state: &Arc<AppState>, name: &str, role: sakka_db::users::Role) -> HeaderMap {
+        let user_id = sakka_db::users::create(
+            &state.pool, name,
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            role,
+        ).await.unwrap();
+        let token = format!("test-session-{name}");
+        sakka_db::sessions::create(&state.pool, &token, user_id, 3600).await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        headers
     }
 }
 

@@ -482,7 +482,7 @@
   },
   {
     "flags": [
-      "secret"
+      "admin_private"
     ],
     "key": "security.mac_config",
     "legacy_field": "mac_config",
