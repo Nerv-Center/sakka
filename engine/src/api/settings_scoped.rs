@@ -1,6 +1,8 @@
-//! GET-side assembly for the scoped settings API: turns the manifest plus
+//! Read/write assembly for the scoped settings API: turns the manifest plus
 //! whichever store backs each setting (`Kv`, `Toml`, `SpaceColumn`,
-//! `UserPref`) into one typed, scope-filtered response.
+//! `UserPref`) into one typed, scope-filtered response (`read_scope`), and
+//! persists an already-`validate_patch`-checked patch back onto those same
+//! stores (`apply_patch`).
 //!
 //! `decode` here is the read-side dual of `settings_manifest::coerce`:
 //! `coerce` turns an incoming JSON value into the canonical string a store
@@ -9,13 +11,18 @@
 //! predates a later type tightening, or was written by a path that bypassed
 //! validation, still has to come back over the wire rather than 500 the
 //! whole scope, so undecodable data degrades to a JSON string instead of
-//! being rejected.
+//! being rejected. `apply_patch` carries no such leniency requirement: its
+//! input is always a batch of `ValidatedEntry`s freshly produced by
+//! `validate_patch` for the same scope, so violating that contract (e.g. a
+//! canonical string that doesn't parse as its own declared type) is a
+//! programmer error surfaced via `expect`, not data the function has to be
+//! lenient toward.
 
 use std::collections::HashMap;
 
 use sakka_content::config::SiteConfig;
 
-use super::settings_manifest::{SettingFlag, SettingScope, SettingType, Store, MANIFEST};
+use super::settings_manifest::{SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST};
 use super::ApiError;
 use crate::serve::AppState;
 
@@ -220,10 +227,233 @@ fn decode(ty: &SettingType, raw: &str) -> serde_json::Value {
     }
 }
 
+// ── apply engine (PATCH write side) ─────────────────────────────────────
+
+/// Persist an already-validated PATCH onto whichever store(s) back `scope`,
+/// returning the applied keys that are `SettingFlag::RestartRequired` so the
+/// caller can surface "restart needed" to the admin.
+///
+/// `entries` must come from `settings_manifest::validate_patch` called with
+/// the *same* `scope` — this function trusts the invariants that validation
+/// already established (every canonical string really does parse as its
+/// declared type; `value: None` only ever occurs for a non-`Required` `Space`
+/// key) rather than re-checking them.
+pub async fn apply_patch(
+    state: &AppState,
+    scope: ScopeRef<'_>,
+    entries: Vec<ValidatedEntry>,
+) -> Result<Vec<&'static str>, ApiError> {
+    match scope {
+        ScopeRef::Instance => apply_instance(state, entries).await,
+        ScopeRef::Space(slug) => apply_space(state, slug, entries).await,
+        ScopeRef::User(user_id) => apply_user(state, user_id, entries).await,
+    }
+}
+
+/// Instance scope: one `Kv` batch write plus an optional `Toml`
+/// (`sakka.toml`) load/mutate/save — gated by the crawler cross-field rule
+/// and the `site.custom_snippets` JS-filter transform, both of which need
+/// `state` (a stored setting, a loaded `SiteConfig`) and so can't live in
+/// the pure `validate_patch`.
+async fn apply_instance(
+    state: &AppState,
+    mut entries: Vec<ValidatedEntry>,
+) -> Result<Vec<&'static str>, ApiError> {
+    check_crawler_cross_field(state, &entries).await?;
+
+    // `site.custom_snippets`: strip JS-typed snippets when custom JS isn't
+    // allowed. Ports `settings.rs`'s `update_settings` JS-filtering
+    // verbatim, so a patch through the new API produces the exact stored
+    // result the legacy handler did.
+    if let Some(entry) = entries.iter_mut().find(|e| e.def.key == "site.custom_snippets") {
+        let raw = entry.value.as_deref()
+            .expect("site.custom_snippets is Instance-scope: validate_patch only emits None for Space");
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(raw)
+            .map_err(|e| ApiError::bad_request(format!("invalid snippets JSON: {e}")))?;
+        let config = SiteConfig::load(&state.project_dir)?;
+        let filtered: Vec<&serde_json::Value> = if config.security.allow_custom_js {
+            parsed.iter().collect()
+        } else {
+            parsed.iter().filter(|s| s["type"].as_str() != Some("js")).collect()
+        };
+        entry.value = Some(
+            serde_json::to_string(&filtered)
+                .map_err(|e| ApiError::bad_request(format!("failed to serialize snippets: {e}")))?,
+        );
+    }
+
+    let mut restart_keys = Vec::new();
+    let mut kv_entries: Vec<(&str, &str)> = Vec::new();
+    let mut toml_entries: Vec<&ValidatedEntry> = Vec::new();
+    for entry in &entries {
+        if entry.def.has(SettingFlag::RestartRequired) {
+            restart_keys.push(entry.def.key);
+        }
+        match entry.def.store {
+            Store::Kv => kv_entries.push((
+                entry.def.key,
+                entry.value.as_deref()
+                    .expect("Instance-scope entries are never None — null-clears is Space-only"),
+            )),
+            Store::Toml => toml_entries.push(entry),
+            // `settings_manifest::stores_match_scopes` guarantees an
+            // Instance-scope entry is never SpaceColumn/UserPref-backed.
+            Store::SpaceColumn | Store::UserPref => {}
+        }
+    }
+
+    if !kv_entries.is_empty() {
+        sakka_db::settings::set_batch(&state.pool, &kv_entries).await?;
+    }
+
+    if !toml_entries.is_empty() {
+        let mut config = SiteConfig::load(&state.project_dir)?;
+        for entry in &toml_entries {
+            let value = entry.value.as_deref()
+                .expect("Instance-scope entries are never None — null-clears is Space-only");
+            apply_toml_field(entry.def.key, value, &mut config);
+        }
+        config.save(&state.project_dir)?;
+    }
+
+    Ok(restart_keys)
+}
+
+/// Legacy `update_settings` silently dropped any `crawler.*` flag unless
+/// `crawler_policy` was already `"custom"` — a control a settings UI could
+/// toggle with no visible effect on save. The scoped API rejects such a
+/// patch outright instead (behavior change, documented in the spec's
+/// validation contract): a `crawler.*` flag other than `crawler.policy`
+/// itself requires `crawler.policy == "custom"`, either set in the same
+/// patch or already stored.
+async fn check_crawler_cross_field(state: &AppState, entries: &[ValidatedEntry]) -> Result<(), ApiError> {
+    let has_other_flag = entries.iter()
+        .any(|e| e.def.key.starts_with("crawler.") && e.def.key != "crawler.policy");
+    if !has_other_flag {
+        return Ok(());
+    }
+    let patch_sets_custom = entries.iter()
+        .any(|e| e.def.key == "crawler.policy" && e.value.as_deref() == Some("custom"));
+    if patch_sets_custom || sakka_db::settings::crawler_policy(&state.pool).await == "custom" {
+        return Ok(());
+    }
+    Err(ApiError::bad_request("crawler flags require crawler.policy = custom"))
+}
+
+/// Apply one `Store::Toml` entry's canonical string onto a loaded
+/// `SiteConfig` — the write-side dual of `toml_field`. Ports the
+/// `base_url`/`editor.tinymist_lsp` mutation out of `settings.rs`'s
+/// `update_settings` verbatim.
+fn apply_toml_field(key: &str, value: &str, config: &mut SiteConfig) {
+    match key {
+        "base_url" => config.base_url = value.to_string(),
+        "editor.tinymist_lsp" => config.editor.tinymist_lsp = value == "true",
+        _ => {}
+    }
+}
+
+/// Space scope: loads the `spaces` row, applies every entry onto it — except
+/// `theme`, which isn't a `spaces` column and instead goes to
+/// `theme_assignments` — then writes the row back in one `spaces::update`
+/// call. Space settings never require a restart.
+async fn apply_space(
+    state: &AppState,
+    slug: &str,
+    entries: Vec<ValidatedEntry>,
+) -> Result<Vec<&'static str>, ApiError> {
+    let mut row = sakka_db::spaces::get(&state.pool, slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;
+
+    for entry in &entries {
+        let value = &entry.value;
+        match entry.def.key {
+            // `theme` isn't a `spaces` column — it lives in
+            // `theme_assignments` under scope `space.{slug}`, exactly like
+            // `spaces.rs`'s `update_settings` handler (`resolve_space_theme`
+            // is the one place both sides agree on that scope string).
+            "theme" => {
+                let scope = format!("space.{slug}");
+                match value {
+                    Some(v) => sakka_db::theme_assignments::set(&state.pool, &scope, v).await?,
+                    None => { sakka_db::theme_assignments::delete(&state.pool, &scope).await?; }
+                }
+            }
+            // `name`/`visibility` are non-`Option` `String` columns (`NOT
+            // NULL` in the schema), so they're plain-assigned rather than
+            // wrapped in `Some`. `name` is `Required` in the manifest, so
+            // `validate_patch` never lets `value` be `None` for it;
+            // `visibility` currently isn't — only its `Enum` allowlist
+            // gates it — so the `ok_or_else` below is the actual backstop:
+            // a `{"visibility": null}` patch 400s instead of having nothing
+            // sensible to assign to a non-nullable column.
+            "name" => row.name = value.clone()
+                .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?,
+            "visibility" => row.visibility = value.clone()
+                .ok_or_else(|| ApiError::bad_request("'visibility': null is not allowed"))?,
+            "description" => row.description = value.clone(),
+            "default_visibility" => row.default_visibility = value.clone(),
+            "default_license" => row.default_license = value.clone(),
+            "layout" => row.layout = value.clone(),
+            "sections" => row.sections_json = value.clone(),
+            "cover" => row.cover = value.clone(),
+            "cover_remix_id" => row.cover_remix_id = match value {
+                Some(v) => Some(v.parse::<i64>()
+                    .map_err(|_| ApiError::bad_request("'cover_remix_id': not a valid integer"))?),
+                None => None,
+            },
+            "cover_video" => row.cover_video = value.clone(),
+            "card_label" => row.card_label = value.clone(),
+            "accent_color" => row.accent_color = value.clone(),
+            "card_source" => row.card_source = value.clone(),
+            "card_animation" => row.card_animation = value.clone(),
+            // Unreachable: `stores_match_scopes` plus the manifest's fixed
+            // 15-key Space-scope list mean every possible `def.key` reaching
+            // this loop is one of the arms above.
+            _ => {}
+        }
+    }
+
+    sakka_db::spaces::update(&state.pool, slug, &row).await?;
+    Ok(Vec::new())
+}
+
+/// User scope: every entry's canonical string goes straight into
+/// `user_preferences`. `validate_patch` never emits `value: None` for `User`
+/// scope (the null-clears-an-override branch is scope-gated to `Space`), so
+/// no entry is ever skipped here — the `if let Some` is a defensive read of
+/// that invariant, not an expected no-op path. User settings never require
+/// a restart.
+async fn apply_user(
+    state: &AppState,
+    user_id: i64,
+    entries: Vec<ValidatedEntry>,
+) -> Result<Vec<&'static str>, ApiError> {
+    let mut prefs = HashMap::with_capacity(entries.len());
+    for entry in entries {
+        if let Some(v) = entry.value {
+            prefs.insert(entry.def.key.to_string(), v);
+        }
+    }
+    sakka_db::user_preferences::set_batch(&state.pool, user_id, &prefs).await?;
+    Ok(Vec::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::settings::tests_support::admin_state;
+    use crate::api::settings_manifest::validate_patch;
+
+    /// Build a `Vec<ValidatedEntry>` the way a real PATCH handler would:
+    /// through `validate_patch`, not by hand-constructing `ValidatedEntry`.
+    fn patch_of(scope: SettingScope, pairs: &[(&str, serde_json::Value)]) -> Vec<ValidatedEntry> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in pairs {
+            m.insert((*k).to_string(), v.clone());
+        }
+        validate_patch(scope, &m).unwrap()
+    }
 
     // ── instance scope ──────────────────────────────────────────────
 
@@ -407,5 +637,293 @@ mod tests {
         ).await.unwrap();
         let s = read_scope(&state, ScopeRef::User(user_id), false).await.unwrap();
         assert!(s.values.is_empty());
+    }
+
+    // ── apply engine (PATCH write side) ───────────────────────────────
+
+    #[tokio::test]
+    async fn geoip_path_round_trips() {
+        // THE dead-field regression this whole sub-project exists to fix
+        // (spec §4.1): a value written through the scoped PATCH API must
+        // come back out through the scoped GET API.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let entries = patch_of(SettingScope::Instance, &[("geoip.mmdb_path", serde_json::json!("/tmp/geo.mmdb"))]);
+        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+
+        let s = read_scope(&state, ScopeRef::Instance, true).await.unwrap();
+        assert_eq!(s.values["geoip.mmdb_path"], serde_json::json!("/tmp/geo.mmdb"));
+    }
+
+    #[tokio::test]
+    async fn toml_keys_write_config_and_report_restart() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let entries = patch_of(SettingScope::Instance, &[("base_url", serde_json::json!("https://x.example"))]);
+        let restart = apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+        assert_eq!(restart, vec!["base_url"]);
+
+        let config = SiteConfig::load(&state.project_dir).unwrap();
+        assert_eq!(config.base_url, "https://x.example");
+    }
+
+    /// A mixed patch must not let the `Kv` batch and the `Toml` save step on
+    /// each other — each store gets exactly the keys it owns.
+    #[tokio::test]
+    async fn toml_and_kv_keys_in_one_patch_both_persist() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let entries = patch_of(SettingScope::Instance, &[
+            ("base_url", serde_json::json!("https://mixed.example")),
+            ("site.title", serde_json::json!("Mixed Patch")),
+        ]);
+        let restart = apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+        assert_eq!(restart, vec!["base_url"]);
+
+        let config = SiteConfig::load(&state.project_dir).unwrap();
+        assert_eq!(config.base_url, "https://mixed.example");
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
+            Some("Mixed Patch"),
+        );
+    }
+
+    #[tokio::test]
+    async fn space_null_clears_override_and_theme_hits_assignments() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: Some("Old desc".into()),
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        // `null` clears a plain Option<String> column back to NULL.
+        let entries = patch_of(SettingScope::Space, &[("description", serde_json::Value::Null)]);
+        apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap();
+        let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
+        assert!(row.description.is_none(), "null must clear description to NULL");
+
+        // `theme` isn't a spaces column — a non-null value hits theme_assignments.
+        let entries = patch_of(SettingScope::Space, &[("theme", serde_json::json!("plain"))]);
+        apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap();
+        assert_eq!(
+            sakka_db::theme_assignments::get(&state.pool, "space.blog").await.unwrap(),
+            Some("plain".to_string()),
+        );
+        // The row's own `theme` column must stay untouched (still NULL) —
+        // confirms the write really went to theme_assignments, not the row.
+        let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
+        assert!(row.theme.is_none());
+
+        // `theme: null` deletes the assignment row entirely.
+        let entries = patch_of(SettingScope::Space, &[("theme", serde_json::Value::Null)]);
+        apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap();
+        assert_eq!(
+            sakka_db::theme_assignments::get(&state.pool, "space.blog").await.unwrap(),
+            None,
+            "null must delete the theme_assignments row",
+        );
+    }
+
+    #[tokio::test]
+    async fn crawler_flags_require_custom_policy() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        // A crawler.* flag with no crawler.policy in the patch, and none
+        // stored yet either — rejected.
+        let entries = patch_of(SettingScope::Instance, &[("crawler.seo_index", serde_json::json!(true))]);
+        let err = apply_patch(&state, ScopeRef::Instance, entries).await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+        assert!(
+            sakka_db::settings::get(&state.pool, "crawler.seo_index").await.unwrap().is_none(),
+            "a rejected patch must not persist anything",
+        );
+
+        // The same flag alongside crawler.policy = "custom" in the same
+        // patch is accepted.
+        let entries = patch_of(SettingScope::Instance, &[
+            ("crawler.seo_index", serde_json::json!(true)),
+            ("crawler.policy", serde_json::json!("custom")),
+        ]);
+        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "crawler.seo_index").await.unwrap().as_deref(),
+            Some("true"),
+        );
+    }
+
+    /// The cross-field rule's OR clause: a flag-only patch is also accepted
+    /// when `crawler.policy` is already stored as `"custom"` from an earlier
+    /// request, not just when the patch itself sets it.
+    #[tokio::test]
+    async fn crawler_flags_allowed_when_stored_policy_is_custom() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "crawler.policy", "custom").await.unwrap();
+
+        let entries = patch_of(SettingScope::Instance, &[("crawler.tarpit", serde_json::json!(true))]);
+        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+
+        let s = read_scope(&state, ScopeRef::Instance, true).await.unwrap();
+        assert_eq!(s.values["crawler.tarpit"], serde_json::json!(true));
+    }
+
+    #[tokio::test]
+    async fn custom_snippets_filters_js_when_disallowed() {
+        // admin_state's sakka.toml has no [security] section, so
+        // allow_custom_js defaults to false.
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let snippets = serde_json::json!([
+            {"id": "1", "name": "CSS", "type": "css", "code": "body{}", "enabled": true, "sort_order": 0},
+            {"id": "2", "name": "JS",  "type": "js",  "code": "alert(1)", "enabled": true, "sort_order": 1},
+        ]).to_string();
+
+        let entries = patch_of(SettingScope::Instance, &[("site.custom_snippets", serde_json::json!(snippets))]);
+        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+
+        let stored = sakka_db::settings::get(&state.pool, "site.custom_snippets").await.unwrap().unwrap();
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(&stored).unwrap();
+        assert_eq!(parsed.len(), 1, "the js snippet must be filtered out");
+        assert_eq!(parsed[0]["type"], "css");
+    }
+
+    #[tokio::test]
+    async fn custom_snippets_keeps_js_when_allowed() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let mut config = SiteConfig::load(&state.project_dir).unwrap();
+        config.security.allow_custom_js = true;
+        config.save(&state.project_dir).unwrap();
+
+        let snippets = serde_json::json!([
+            {"id": "1", "name": "CSS", "type": "css", "code": "body{}", "enabled": true, "sort_order": 0},
+            {"id": "2", "name": "JS",  "type": "js",  "code": "alert(1)", "enabled": true, "sort_order": 1},
+        ]).to_string();
+
+        let entries = patch_of(SettingScope::Instance, &[("site.custom_snippets", serde_json::json!(snippets))]);
+        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
+
+        let stored = sakka_db::settings::get(&state.pool, "site.custom_snippets").await.unwrap().unwrap();
+        let parsed: Vec<serde_json::Value> = serde_json::from_str(&stored).unwrap();
+        assert_eq!(parsed.len(), 2, "js snippets are kept once allow_custom_js is true");
+    }
+
+    #[tokio::test]
+    async fn space_apply_not_found_returns_404() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let entries = patch_of(SettingScope::Space, &[("description", serde_json::json!("hi"))]);
+        let err = apply_patch(&state, ScopeRef::Space("nope"), entries).await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn space_apply_name_and_visibility_plain_assign() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        let entries = patch_of(SettingScope::Space, &[
+            ("name", serde_json::json!("New Name")),
+            ("visibility", serde_json::json!("private")),
+        ]);
+        apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap();
+
+        let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
+        assert_eq!(row.name, "New Name");
+        assert_eq!(row.visibility, "private");
+    }
+
+    /// `visibility` isn't flagged `Required` in the manifest even though its
+    /// DB column is `NOT NULL` — `validate_patch` (Space scope, non-Required)
+    /// therefore accepts `{"visibility": null}` and produces a `None` entry.
+    /// `apply_space` can't assign that to a `String` column, so it 400s
+    /// instead of silently doing nothing or panicking.
+    #[tokio::test]
+    async fn space_apply_visibility_null_rejected_defensively() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        let entries = patch_of(SettingScope::Space, &[("visibility", serde_json::Value::Null)]);
+        let err = apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn space_apply_cover_remix_id_round_trips() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "photos".into(), name: "Photos".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        let entries = patch_of(SettingScope::Space, &[("cover_remix_id", serde_json::json!(42))]);
+        apply_patch(&state, ScopeRef::Space("photos"), entries).await.unwrap();
+        let row = sakka_db::spaces::get(&state.pool, "photos").await.unwrap().unwrap();
+        assert_eq!(row.cover_remix_id, Some(42));
+
+        let entries = patch_of(SettingScope::Space, &[("cover_remix_id", serde_json::Value::Null)]);
+        apply_patch(&state, ScopeRef::Space("photos"), entries).await.unwrap();
+        let row = sakka_db::spaces::get(&state.pool, "photos").await.unwrap().unwrap();
+        assert!(row.cover_remix_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn user_scope_apply_round_trips() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        let user_id = sakka_db::users::create(
+            &state.pool, "prefs-user",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+
+        let entries = patch_of(SettingScope::User, &[
+            ("vim-mode", serde_json::json!(true)),
+            ("font-size", serde_json::json!(16)),
+        ]);
+        let restart = apply_patch(&state, ScopeRef::User(user_id), entries).await.unwrap();
+        assert!(restart.is_empty(), "user settings never require a restart");
+
+        let s = read_scope(&state, ScopeRef::User(user_id), false).await.unwrap();
+        assert_eq!(s.values["vim-mode"], serde_json::json!(true));
+        assert_eq!(s.values["font-size"], serde_json::json!(16));
     }
 }
