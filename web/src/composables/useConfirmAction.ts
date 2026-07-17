@@ -21,7 +21,11 @@ export function useConfirmAction<T>() {
   }
 
   async function execute(action: (item: T) => Promise<void>) {
-    if (!pending.value) return
+    // `=== null` (not a truthy check): `null` is the only "nothing pending"
+    // sentinel. A truthy check would also treat a legitimately falsy pending
+    // payload (T=void → `undefined`, or T=boolean/number/string → `false`/
+    // `0`/`''`) as "nothing pending" and silently skip the action.
+    if (pending.value === null) return
     loading.value = true
     try {
       await action(pending.value)

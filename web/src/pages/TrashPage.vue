@@ -331,6 +331,6 @@ async function executeDestroy() {
     :confirm-label="t('pages.trashPage.deletePermanently')"
     :loading="destroyAction.loading.value"
     @confirm="executeDestroy"
-    @close="destroyAction.cancel"
+    @cancel="destroyAction.cancel"
   />
 </template>

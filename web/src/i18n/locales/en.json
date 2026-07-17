@@ -755,6 +755,11 @@
     "publicContributionsHelp": "When off, your edits go to the audit log but your name doesn't appear in contributor stacks on public posts. Default: off.",
     "publicContributionsNote": "This only affects public posts. Private spaces already restrict contributor visibility to space members.",
     "publicContributionsSaved": "Saved",
+    "totp": {
+      "removeConfirmTitle": "Remove authenticator app",
+      "removeConfirmMessage": "Remove your authenticator app? You will only be able to sign in with password or passkey.",
+      "removeConfirmLabel": "Remove"
+    },
     "userProfile": {
       "localUser": "Local user",
       "externalContributor": "External contributor",
@@ -1382,6 +1387,7 @@
         "creating": "Creating...",
         "create": "Create",
         "addRemote": "Add Remote",
+        "deleteConfirmTitle": "Delete Remote",
         "deleteConfirm": "Delete \"{codename}\"?",
         "deleteConfirmSpaces": "Delete \"{codename}\"? {count} space(s) will become local-only."
       },
@@ -1504,6 +1510,7 @@
         "namePlaceholder": "wasabi",
         "add": "Add",
         "cancel": "Cancel",
+        "removeConfirmTitle": "Remove Backend",
         "removeConfirm": "Remove backend \"{name}\"? Files stored on this backend will become inaccessible.",
         "restartNote": "Changes to storage backends require a server restart to take effect."
       },

@@ -6,6 +6,7 @@ import type { MediaConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
+import { useConfirmAction } from '@/composables/useConfirmAction'
 import { toErrorMessage } from '@/utils/error'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -14,6 +15,7 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
 
@@ -157,17 +159,25 @@ async function saveBackend(name: string) {
   }
 }
 
-async function removeBackend(name: string) {
-  if (!confirm(t('settings.mediaSettings.backends.removeConfirm', { name }))) return
-  saving.value = true
-  try {
-    config.value = await deleteBackendConfig({ name })
-    delete editing.value[name]
-  } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to remove backend')
-  } finally {
-    saving.value = false
-  }
+const removeBackendAction = useConfirmAction<string>()
+
+function askRemoveBackend(name: string) {
+  removeBackendAction.request(name)
+}
+
+async function executeRemoveBackend() {
+  await removeBackendAction.execute(async (name) => {
+    saving.value = true
+    try {
+      config.value = await deleteBackendConfig({ name })
+      delete editing.value[name]
+    } catch (e: unknown) {
+      error.value = toErrorMessage(e, 'Failed to remove backend')
+      throw e
+    } finally {
+      saving.value = false
+    }
+  })
 }
 
 async function addBackend() {
@@ -483,7 +493,7 @@ async function runMigration() {
               v-if="config.backends.length > 1"
               class="btn-danger text-xs"
               :disabled="saving"
-              @click="removeBackend(b.name)"
+              @click="askRemoveBackend(b.name)"
             >
               {{ t('settings.mediaSettings.backends.remove') }}
             </button>
@@ -607,5 +617,16 @@ async function runMigration() {
         {{ t('settings.mediaSettings.backends.restartNote') }}
       </p>
     </div>
+
+    <ConfirmModal
+      v-if="removeBackendAction.pending.value"
+      :title="t('settings.mediaSettings.backends.removeConfirmTitle')"
+      :message="t('settings.mediaSettings.backends.removeConfirm', { name: removeBackendAction.pending.value })"
+      :confirm-label="t('settings.mediaSettings.backends.remove')"
+      :loading="removeBackendAction.loading.value"
+      variant="danger"
+      @confirm="executeRemoveBackend"
+      @cancel="removeBackendAction.cancel"
+    />
   </template>
 </template>

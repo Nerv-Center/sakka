@@ -307,7 +307,7 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :confirm-label="t('kanri.panels.postsPanel.moveToTrash')"
       :loading="deleteAction.loading.value"
       @confirm="executeDelete"
-      @close="deleteAction.cancel"
+      @cancel="deleteAction.cancel"
     />
     <MoveModal
       v-if="movingPosts"
