@@ -1141,6 +1141,7 @@
       "title": "Bot Protection",
       "subtitle": "Control how search engines and AI scrapers interact with your site.",
       "defaultLabel": "default",
+      "tierAriaLabel": "Bot protection tier",
       "tiers": {
         "open": {
           "label": "Open",

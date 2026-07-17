@@ -10,6 +10,8 @@ import type { HoneypotEntry } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
+import RadioCardGroup, { type RadioCardOption } from '@/components/ui/RadioCardGroup.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const { t } = useI18n()
 
@@ -77,6 +79,50 @@ const PRESET_TIERS = computed<Record<Exclude<TierName, 'custom'>, TierDef>>(() =
 }))
 
 const PRESET_ORDER: (Exclude<TierName, 'custom'>)[] = ['open', 'standard', 'restrictive', 'lockdown']
+
+// Nearest Badge.vue variant for each tier's existing badgeClass color.
+// Badge.vue ships no 'orange' variant, so 'restrictive' (bg-orange-50) maps
+// to 'red' — the nearest warm/danger hue available now that 'warning'
+// (amber) is claimed by 'standard'; this collapses restrictive/lockdown to
+// the same badge color (see task report). 'custom' maps to 'indigo', which
+// matches --admin-accent's own fallback (#4f46e5 = Tailwind indigo-600),
+// the token the hand-rolled custom badge used directly.
+const TIER_BADGE_VARIANT: Record<TierName, string> = {
+  open: 'emerald',
+  standard: 'warning',
+  restrictive: 'red',
+  lockdown: 'red',
+  custom: 'indigo',
+}
+
+// RadioCardOption[] for the tier picker — presets sourced from PRESET_TIERS,
+// custom appended with its own (non-PRESET_TIERS) copy, matching what the
+// hand-rolled custom card rendered.
+const tierOptions = computed<RadioCardOption[]>(() => [
+  ...PRESET_ORDER.map(tier => ({
+    value: tier,
+    label: PRESET_TIERS.value[tier].label,
+    desc: PRESET_TIERS.value[tier].desc,
+    badge: PRESET_TIERS.value[tier].badge,
+    badgeVariant: TIER_BADGE_VARIANT[tier],
+  })),
+  {
+    value: 'custom',
+    label: t('settings.botProtectionSettings.tiers.custom.label'),
+    desc: t('settings.botProtectionSettings.tiers.custom.desc'),
+    badge: t('settings.botProtectionSettings.tiers.custom.badge'),
+    badgeVariant: TIER_BADGE_VARIANT.custom,
+  },
+])
+
+// Detail-grid rows for the selected tier card (#detail slot). 'custom' has
+// no equivalent grid — its card carries only label/desc/badge, same as the
+// hand-rolled version it replaces — so this returns empty and the slot
+// renders nothing for it.
+function tierDetails(value: string): TierDef['details'] {
+  if (value === 'custom') return []
+  return PRESET_TIERS.value[value as Exclude<TierName, 'custom'>].details
+}
 
 // ── Custom flag definitions ──
 
@@ -209,8 +255,13 @@ const customFlagCount = computed(() => {
 
 // ── Handlers ──
 
-function selectTier(tier: TierName) {
-  policy.value = tier
+// Accepts `string` (not TierName) to match RadioCardGroup's generic
+// `update:modelValue` emit directly — same narrowing-at-the-boundary idiom
+// CardDimensions.vue's setDensity() uses for SegmentedControl. Safe: the
+// only values RadioCardGroup can ever emit here are tierOptions' own
+// values, which are exactly the TierName members.
+function selectTier(tier: string) {
+  policy.value = tier as TierName
 }
 
 async function saveSettings() {
@@ -275,107 +326,37 @@ function formatTime(ts: number) {
 
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <!-- Preset tier cards -->
+      <!-- Preset + custom tier cards -->
       <div class="space-y-3">
-        <template v-for="tier in PRESET_ORDER" :key="tier">
-          <button
-            class="w-full text-left rounded-lg border-2 p-5 transition-all"
-            :class="policy === tier
-              ? 'border-admin-accent bg-admin-accent-soft'
-              : 'border-admin-border bg-admin-surface hover:border-admin-border'"
-            @click="selectTier(tier)"
-          >
-            <div class="flex items-start gap-4">
-              <!-- Radio circle -->
-              <div
-                class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-                :class="policy === tier ? 'border-admin-accent' : 'border-admin-border'"
-              >
-                <div
-                  v-if="policy === tier"
-                  class="w-2.5 h-2.5 rounded-full bg-admin-accent"
-                />
-              </div>
-
-              <!-- Info -->
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="font-semibold text-sm text-admin-fg">{{ PRESET_TIERS[tier].label }}</span>
-                  <span
-                    v-if="tier === 'standard'"
-                    class="text-xs text-admin-muted font-normal"
-                  >&mdash; {{ t('settings.botProtectionSettings.defaultLabel') }}</span>
-                </div>
-                <p class="text-xs text-admin-muted mt-0.5">{{ PRESET_TIERS[tier].desc }}</p>
-              </div>
-
-              <!-- Badge -->
-              <span
-                class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full uppercase tracking-wide"
-                :class="PRESET_TIERS[tier].badgeClass"
-              >{{ PRESET_TIERS[tier].badge }}</span>
-            </div>
-          </button>
-
-          <!-- Detail panel (only for selected tier) -->
-          <div
-            v-if="policy === tier"
-            class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9"
-          >
+        <RadioCardGroup
+          :model-value="policy"
+          :options="tierOptions"
+          :aria-label="t('settings.botProtectionSettings.tierAriaLabel')"
+          @update:model-value="selectTier"
+        >
+          <template #detail="{ option }">
             <div class="grid grid-cols-2 gap-3">
-              <div v-for="d in PRESET_TIERS[tier].details" :key="d.label" class="text-xs">
+              <div v-for="d in tierDetails(option.value)" :key="d.label" class="text-xs">
                 <div class="text-admin-muted mb-0.5">{{ d.label }}</div>
                 <div class="font-medium" :class="d.cls">{{ d.value }}</div>
               </div>
             </div>
-          </div>
-        </template>
-
-        <!-- Custom tier card -->
-        <button
-          class="w-full text-left rounded-lg border-2 p-5 transition-all"
-          :class="policy === 'custom'
-            ? 'border-admin-accent bg-admin-accent-soft'
-            : 'border-admin-border bg-admin-surface hover:border-admin-border'"
-          @click="selectTier('custom')"
-        >
-          <div class="flex items-start gap-4">
-            <div
-              class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
-              :class="policy === 'custom' ? 'border-admin-accent' : 'border-admin-border'"
-            >
-              <div
-                v-if="policy === 'custom'"
-                class="w-2.5 h-2.5 rounded-full bg-admin-accent"
-              />
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-sm text-admin-fg">{{ t('settings.botProtectionSettings.tiers.custom.label') }}</span>
-              </div>
-              <p class="text-xs text-admin-muted mt-0.5">
-                {{ t('settings.botProtectionSettings.tiers.custom.desc') }}
-              </p>
-            </div>
-            <span class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full uppercase tracking-wide bg-admin-accent-soft text-admin-accent">
-              {{ t('settings.botProtectionSettings.tiers.custom.badge') }}
-            </span>
-          </div>
-        </button>
+          </template>
+        </RadioCardGroup>
 
         <!-- Custom flags panel -->
         <div v-if="policy === 'custom'" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
           <div class="space-y-3">
-            <label
+            <div
               v-for="flag in FLAG_DEFS"
               :key="flag.key"
-              class="flex items-start gap-3 cursor-pointer"
+              class="flex items-start gap-3"
             >
-              <input
-                v-model="customFlags[flag.key]"
-                type="checkbox"
-                class="mt-0.5 w-4 h-4 rounded border-admin-border text-admin-accent focus:ring-admin-accent"
-              >
+              <ToggleSwitch
+                :model-value="customFlags[flag.key]"
+                class="mt-0.5"
+                @update:model-value="customFlags[flag.key] = $event"
+              />
               <div class="flex-1 min-w-0">
                 <span class="text-sm text-admin-fg">{{ flag.label }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ flag.desc }}</p>
@@ -383,7 +364,7 @@ function formatTime(ts: number) {
                   {{ flag.warnText }}
                 </p>
               </div>
-            </label>
+            </div>
           </div>
           <p class="text-[10px] text-admin-muted mt-3">
             {{ customFlagCount }} {{ customFlagCount !== 1 ? t('settings.botProtectionSettings.protectionsActive.plural') : t('settings.botProtectionSettings.protectionsActive.singular') }}
