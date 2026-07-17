@@ -72,3 +72,49 @@ describe('IntegrationsSettings — GeoIP database path', () => {
     expect(ctx.isDirty.value).toBe(false)
   })
 })
+
+describe('IntegrationsSettings — save payload completeness', () => {
+  // Every rendered input must reach the save payload — this is the same bug
+  // class as the GeoIP omission above, checked across all five fields at once.
+  it('carries every rendered field in the save payload', async () => {
+    const { wrapper, ctx } = mountWithCtx()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="abuseipdb-key"]').setValue('abuse-key')
+    await wrapper.find('[data-testid="crowdsec-url"]').setValue('https://crowdsec.example.com')
+    await wrapper.find('[data-testid="crowdsec-key"]').setValue('crowdsec-secret')
+    await wrapper.find('[data-testid="geoip-mmdb-path"]').setValue('/data/GeoLite2-City.mmdb')
+    await wrapper.find('[data-testid="getipintel-email"]').setValue('ops@example.com')
+    await flushPromises()
+    expect(ctx.isDirty.value).toBe(true)
+
+    await ctx.save()
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        abuseipdb_key: 'abuse-key',
+        crowdsec_url: 'https://crowdsec.example.com',
+        crowdsec_key: 'crowdsec-secret',
+        geoip_path: '/data/GeoLite2-City.mmdb',
+        getipintel_email: 'ops@example.com',
+      }),
+    )
+  })
+})
+
+describe('IntegrationsSettings — CrowdSec API URL load path', () => {
+  // Regression test for a second, independently-discovered dead-field bug:
+  // loadSettings() read `ip_reputation.crowdsec_url`, a key that never
+  // existed anywhere in the settings manifest or the backend (the real key
+  // is `security.crowdsec_url`) — so a saved URL always rendered blank again
+  // after a reload, even though it round-tripped correctly server-side.
+  it('reads the persisted URL back from the manifest-mapped key on load', async () => {
+    vi.mocked(getSettings).mockResolvedValue(makeSettings({
+      'security.crowdsec_url': 'https://crowdsec.example.com',
+    }) as never)
+    const { wrapper, ctx } = mountWithCtx()
+    await flushPromises()
+    expect((wrapper.find('[data-testid="crowdsec-url"]').element as HTMLInputElement).value)
+      .toBe('https://crowdsec.example.com')
+    expect(ctx.isDirty.value).toBe(false)
+  })
+})
