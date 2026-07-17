@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -491,24 +491,42 @@ fn list_themes(project_dir: &std::path::Path) -> Vec<String> {
 // so an import could smuggle a `Secret`/`Internal` key past the dedicated
 // write-only secrets endpoints entirely.
 //
-// v2 closes both, and scopes the export to exactly the manifest's
-// Instance-scope keys rather than a raw `sakka_db::settings::get_all` dump.
-// The KV `settings` table is a shared bucket several unrelated features
-// write into (layout.*, component.*, contacts.*, home.sections, the invite
-// policy cascade, and plain historical cruft like `site.font_url` — none of
-// them ever part of the legacy `UpdateSettings` struct this sub-project
-// replaces, each with its own dedicated config endpoint already). A raw
-// dump would carry all of that along, and since none of it has a manifest
-// entry, a v2 import validating "every key must be a known Instance key"
-// would then reject re-importing the server's own export — on every
-// instance, not just an aged one, since several of those keys are seeded by
-// migrations from day one. Scoping the export to the manifest keeps
-// export/import a closed, self-consistent loop: `settings` is every
-// non-`Secret`/`Internal` `Store::Kv` instance key, `infra` is the two
-// `Store::Toml` ones (`base_url`, `editor.tinymist_lsp` — v1 never captured
-// either, so restoring a v1 export could never bring them back). v1 imports
-// are still accepted for continuity, with `Secret`/`Internal` keys stripped
-// rather than smuggled through.
+// v2 closes both holes with three maps instead of one. `settings` and
+// `infra` are a closed, manifest-strict loop, scoped to exactly the
+// manifest's Instance-scope keys rather than a raw
+// `sakka_db::settings::get_all` dump: `settings` is every non-`Secret`/
+// `Internal` `Store::Kv` instance key, `infra` is the two `Store::Toml`
+// ones (`base_url`, `editor.tinymist_lsp` — v1 never captured either, so
+// restoring a v1 export could never bring them back). A v2 import validates
+// every `settings`/`infra` key against the manifest before writing
+// anything: unknown key or secret/internal key → 400 naming the offenders,
+// nothing partially written on rejection.
+//
+// The KV `settings` table is also a shared bucket several unrelated
+// features write into (layout.*, component.*, contacts.*, home.sections,
+// the invite policy cascade, and plain historical cruft like
+// `site.font_url` — none of them ever part of the legacy `UpdateSettings`
+// struct this sub-project replaces, each with its own dedicated config
+// endpoint already). None of that has a manifest entry, so it can't join
+// the `settings`/`infra` strict loop — a raw dump folded into `settings`
+// would make a v2 import validating "every key must be a known Instance
+// key" reject re-importing the server's own export, on every instance, not
+// just an aged one, since several of those keys are seeded by migrations
+// from day one. But dropping it from the export entirely (an earlier cut of
+// v2 did exactly that) shrinks a "back up my site configuration" export to
+// less than v1 ever gave callers, for data that was never a secret. `extra`
+// is where it goes instead: every KV key that isn't a declared Instance
+// manifest key (and, defense in depth, doesn't match the legacy
+// `SECRET_KEY_PREFIXES` list below either), carried through export
+// untouched and imported with v1's own tolerance — anything
+// `Secret`/`Internal`-flagged or `SECRET_KEY_PREFIXES`-matched is stripped
+// and counted rather than written, everything else round-trips as opaque
+// KV data. `extra` can't reopen the secret leak (nothing in it is ever a
+// declared manifest key, since those are excluded before the map is even
+// built) and can't reopen the "unknown key" rejection problem (it's never
+// validated against the manifest at all — v1-style tolerance, not v2-style
+// strictness). v1 imports are still accepted for continuity, with
+// `Secret`/`Internal` keys stripped rather than smuggled through.
 
 const EXPORT_VERSION: u32 = 2;
 
@@ -517,12 +535,26 @@ const EXPORT_VERSION: u32 = 2;
 /// the manifest doesn't declare at all (the many `sakka_db::settings`
 /// constants — component config, layout, contacts — not yet migrated onto
 /// the manifest) is untouched by this check; only a key the manifest
-/// positively flags is excluded. Used by `import_v1`'s stripping pass;
-/// `export_settings`/`import_v2` instead walk `MANIFEST` directly, since
-/// both only ever deal in manifest-declared keys to begin with.
+/// positively flags is excluded. Used by `import_v1`'s stripping pass and
+/// `import_v2`'s `extra`-map stripping pass; `export_settings`'s
+/// `settings`/`infra` maps and `import_v2`'s validation of them instead walk
+/// `MANIFEST` directly, since both only ever deal in manifest-declared keys
+/// to begin with.
 fn is_secret_or_internal(key: &str) -> bool {
     find(SettingScope::Instance, key)
         .is_some_and(|def| def.has(SettingFlag::Secret) || def.has(SettingFlag::Internal))
+}
+
+/// True when `key` matches the legacy `SECRET_KEY_PREFIXES` list — the
+/// defense-in-depth check `export_settings`/`import_v2` apply to `extra` on
+/// top of `is_secret_or_internal`/manifest membership. Every prefix in that
+/// list currently also has a manifest `Secret`/`Internal` entry (so this is
+/// redundant with `is_secret_or_internal` today), but the two checks guard
+/// against different failure modes: this one still catches a key if it were
+/// ever removed from the manifest, or renamed there, without the prefix
+/// list being updated to match.
+fn is_legacy_secret_prefixed(key: &str) -> bool {
+    SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -534,11 +566,23 @@ pub struct SettingsExport {
     /// Every non-`Secret`/`Internal` `Store::Kv` Instance-scope manifest key
     /// that currently holds a value — never a raw secret value, and never a
     /// key the manifest doesn't declare (see the module-level comment above
-    /// for why the export doesn't just dump the whole KV table).
+    /// for why `settings` doesn't just dump the whole KV table — that's
+    /// `extra`'s job).
     pub settings: HashMap<String, String>,
     /// The `Store::Toml` instance keys (`base_url`, `editor.tinymist_lsp`),
     /// as canonical strings. Absent from a v1 export.
     pub infra: HashMap<String, String>,
+    /// Every `sakka_db::settings::get_all` key that isn't a declared
+    /// Instance manifest key (and doesn't match `SECRET_KEY_PREFIXES`) —
+    /// layout/component/contacts config, `home.sections`, migration-seeded
+    /// cruft, and anything else the manifest hasn't caught up to yet. Opaque
+    /// to this endpoint: carried through export untouched, and imported
+    /// with v1-style tolerance rather than validated against the manifest
+    /// (see the module-level comment above). Absent from a v1 export; a v2
+    /// export produced before this field existed also omits it, which
+    /// deserializes here as empty — never a raw secret value, by the same
+    /// exclusion `settings` relies on.
+    pub extra: HashMap<String, String>,
 }
 
 pub async fn export_settings(
@@ -546,6 +590,11 @@ pub async fn export_settings(
 ) -> Result<Json<SettingsExport>, ApiError> {
     let kv = sakka_db::settings::get_all(&state.pool).await?;
     let config = SiteConfig::load(&state.project_dir)?;
+
+    let instance_keys: HashSet<&str> = MANIFEST.iter()
+        .filter(|d| d.scope == SettingScope::Instance)
+        .map(|d| d.key)
+        .collect();
 
     let mut settings = HashMap::new();
     let mut infra = HashMap::new();
@@ -573,6 +622,22 @@ pub async fn export_settings(
         }
     }
 
+    // `extra`: everything in the KV table the manifest doesn't declare as an
+    // Instance key at all — a declared key is already handled above (and,
+    // if `Secret`/`Internal`, deliberately excluded from every map, not just
+    // `settings`). The `SECRET_KEY_PREFIXES` check is belt-and-suspenders:
+    // every prefix in that list already has a manifest entry today, so
+    // `instance_keys` alone would exclude it, but this keeps the export safe
+    // even if a future secret constant is added there before its manifest
+    // entry lands.
+    let mut extra = HashMap::new();
+    for (key, value) in &kv {
+        if instance_keys.contains(key.as_str()) || is_legacy_secret_prefixed(key) {
+            continue;
+        }
+        extra.insert(key.clone(), value.clone());
+    }
+
     let now = chrono::Utc::now().to_rfc3339();
 
     Ok(Json(SettingsExport {
@@ -580,6 +645,7 @@ pub async fn export_settings(
         exported_at: now,
         settings,
         infra,
+        extra,
     }))
 }
 
@@ -591,14 +657,22 @@ pub struct SettingsImport {
     /// at all, which deserializes to an empty map here.
     #[serde(default)]
     pub infra: HashMap<String, String>,
+    /// Only ever present on a v2 payload produced after `extra` was added;
+    /// a v1 payload, or an older v2 export, has no `extra` field at all,
+    /// which deserializes to an empty map here — an older export must still
+    /// import cleanly.
+    #[serde(default)]
+    pub extra: HashMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ImportResult {
     pub imported: usize,
-    /// v1 only: how many `Secret`/`Internal`-flagged keys were stripped
-    /// rather than written. Always 0 for v2 — a v2 import rejects the whole
-    /// request instead of silently dropping offending keys.
+    /// How many `Secret`/`Internal`-flagged (or `SECRET_KEY_PREFIXES`
+    /// -matched) keys were stripped rather than written. v1: keys from
+    /// `settings`. v2: keys from `extra` — `settings`/`infra` themselves
+    /// never contribute here, since v2 rejects the whole request instead of
+    /// silently dropping an offending key from either of those two maps.
     pub skipped_secrets: usize,
 }
 
@@ -608,7 +682,7 @@ pub async fn import_settings(
     Json(payload): Json<SettingsImport>,
 ) -> Result<Json<ImportResult>, ApiError> {
     let result = match payload.version {
-        EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra).await?,
+        EXPORT_VERSION => import_v2(&state, payload.settings, payload.infra, payload.extra).await?,
         1 => import_v1(&state, payload.settings).await?,
         v => return Err(ApiError::bad_request(format!(
             "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
@@ -650,16 +724,29 @@ async fn import_v1(state: &AppState, settings: HashMap<String, String>) -> Resul
     Ok(ImportResult { imported, skipped_secrets })
 }
 
-/// v2 import: validate the entire payload against the manifest before
+/// v2 import: validate `settings`/`infra` against the manifest before
 /// writing anything. An unknown key or a `Secret`/`Internal` key rejects the
 /// whole request with a 400 naming every offender, rather than silently
 /// dropping it (v1's tolerance) or partially applying the good keys.
+///
+/// `extra` sits outside that strict loop entirely — it's never checked
+/// against the manifest (doing so would reject it wholesale, since by
+/// construction it's exactly the keys the manifest doesn't declare) and
+/// never rejects the request. Instead it gets v1's own tolerance: strip
+/// anything `Secret`/`Internal`-flagged or `SECRET_KEY_PREFIXES`-matched
+/// (so `extra` can't be used to smuggle a secret past the validation above
+/// — the one piece of `is_secret_or_internal` that still applies to a v2
+/// request) and count it into `skipped_secrets`; batch-write the rest. The
+/// strict validation of `settings`/`infra` still runs — and can still
+/// reject the whole request — before `extra` is touched, so a rejected
+/// import writes nothing from any of the three maps.
 async fn import_v2(
     state: &AppState,
     settings: HashMap<String, String>,
     infra: HashMap<String, String>,
+    extra: HashMap<String, String>,
 ) -> Result<ImportResult, ApiError> {
-    if settings.is_empty() && infra.is_empty() {
+    if settings.is_empty() && infra.is_empty() && extra.is_empty() {
         return Err(ApiError::bad_request("no settings to import"));
     }
 
@@ -702,9 +789,24 @@ async fn import_v2(
         )));
     }
 
-    // Every key validated — now write. `settings` (Kv) and `infra` (Toml)
-    // are disjoint stores; an I/O error on either surfaces via `?` before
-    // the next step runs, so there's no interleaved half-write between them.
+    // `extra`'s stripping pass — computed before any write, but it never
+    // rejects the request by itself, so it doesn't need to run before the
+    // `settings`/`infra` validation above; ordering it after just keeps the
+    // "reject before write" checks together.
+    let mut skipped_secrets = 0usize;
+    let mut extra_entries: Vec<(&str, &str)> = Vec::with_capacity(extra.len());
+    for (key, value) in &extra {
+        if is_secret_or_internal(key) || is_legacy_secret_prefixed(key) {
+            skipped_secrets += 1;
+        } else {
+            extra_entries.push((key.as_str(), value.as_str()));
+        }
+    }
+
+    // Every key validated — now write. `settings`/`extra` (Kv) and `infra`
+    // (Toml) touch two disjoint stores; an I/O error on either surfaces via
+    // `?` before the next step runs, so there's no interleaved half-write
+    // across the three maps.
     if !settings.is_empty() {
         let entries: Vec<(&str, &str)> = settings.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         sakka_db::settings::set_batch(&state.pool, &entries).await?;
@@ -716,8 +818,14 @@ async fn import_v2(
         }
         config.save(&state.project_dir)?;
     }
+    if !extra_entries.is_empty() {
+        sakka_db::settings::set_batch(&state.pool, &extra_entries).await?;
+    }
 
-    Ok(ImportResult { imported: settings.len() + infra.len(), skipped_secrets: 0 })
+    Ok(ImportResult {
+        imported: settings.len() + infra.len() + extra_entries.len(),
+        skipped_secrets,
+    })
 }
 
 // ── Settings export/import v2: secrets excluded, TOML infra covered ────
@@ -728,7 +836,12 @@ async fn import_v2(
 // These tests pin v2's fix: exports never carry a secret value, a v2 import
 // rejects a payload naming any disallowed key without writing anything, and
 // a v1 import still round-trips but silently strips secrets instead of
-// smuggling them through.
+// smuggling them through. They also pin the fix to a follow-up regression
+// scoping `settings`/`infra` to the manifest introduced: a raw KV key with
+// no manifest entry (`layout.*`, `home.sections`, migration cruft, ...) now
+// round-trips through the export's `extra` map instead of silently
+// vanishing from the backup — and `extra`'s v1-style import tolerance still
+// can't be used to smuggle a secret past the write-only endpoints.
 
 #[cfg(test)]
 mod export_import_v2_tests {
@@ -749,17 +862,29 @@ mod export_import_v2_tests {
             sakka_db::settings::set(&state.pool, def.key, &format!("sekrit-{}", def.key)).await.unwrap();
         }
         sakka_db::settings::set(&state.pool, "site.title", "Public Title").await.unwrap();
+        // A real, non-manifest KV key (migration-seeded by 0024_layout.sql,
+        // same shape as `site.font_url`/`home.sections`/the component-config
+        // keys) — proves `extra` carries the breadth `settings` deliberately
+        // excludes, rather than that breadth silently vanishing from backups.
+        sakka_db::settings::set(&state.pool, "layout.max_width", "800").await.unwrap();
 
         let export = export_settings(axum::extract::State(state)).await.unwrap().0;
         assert_eq!(export.version, 2);
 
         for def in &secret_defs {
             assert!(export.settings.get(def.key).is_none(), "'{}' leaked into export.settings", def.key);
+            assert!(export.infra.get(def.key).is_none(), "'{}' leaked into export.infra", def.key);
+            assert!(export.extra.get(def.key).is_none(), "'{}' leaked into export.extra", def.key);
         }
-        let dump = serde_json::to_string(&export.settings).unwrap();
-        assert!(!dump.contains("sekrit-"), "a secret value leaked into export.settings: {dump}");
+        // Whole-document check, not just `.settings`: a leak into `.infra`
+        // or `.extra` would slip past the per-map assertions above but must
+        // still fail this.
+        let dump = serde_json::to_string(&export).unwrap();
+        assert!(!dump.contains("sekrit-"), "a secret value leaked into the export: {dump}");
 
         assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Public Title"));
+        assert_eq!(export.extra.get("layout.max_width").map(String::as_str), Some("800"),
+            "a non-manifest KV key must be carried through export in `extra`");
 
         // admin_state's sakka.toml sets base_url and omits [editor], so
         // tinymist_lsp falls back to EditorConfig::default() (true).
@@ -773,6 +898,7 @@ mod export_import_v2_tests {
         let state = admin_state(tmp.path()).await;
 
         sakka_db::settings::set(&state.pool, "site.title", "Original Title").await.unwrap();
+        sakka_db::settings::set(&state.pool, "layout.max_width", "800").await.unwrap();
         {
             let mut config = SiteConfig::load(&state.project_dir).unwrap();
             config.base_url = "https://export-test.example".to_string();
@@ -782,9 +908,11 @@ mod export_import_v2_tests {
         let export = export_settings(axum::extract::State(state.clone())).await.unwrap().0;
         assert_eq!(export.settings.get("site.title").map(String::as_str), Some("Original Title"));
         assert_eq!(export.infra.get("base_url").map(String::as_str), Some("https://export-test.example"));
+        assert_eq!(export.extra.get("layout.max_width").map(String::as_str), Some("800"));
 
-        // Wipe both values so the import below has something to restore.
+        // Wipe all three values so the import below has something to restore.
         sakka_db::settings::set(&state.pool, "site.title", "Wiped").await.unwrap();
+        sakka_db::settings::set(&state.pool, "layout.max_width", "0").await.unwrap();
         {
             let mut config = SiteConfig::load(&state.project_dir).unwrap();
             config.base_url = "https://wiped.example".to_string();
@@ -795,12 +923,13 @@ mod export_import_v2_tests {
             version: EXPORT_VERSION,
             settings: export.settings.clone(),
             infra: export.infra.clone(),
+            extra: export.extra.clone(),
         };
         let result = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
         ).await.unwrap();
         assert_eq!(result.0.skipped_secrets, 0);
-        assert_eq!(result.0.imported, export.settings.len() + export.infra.len());
+        assert_eq!(result.0.imported, export.settings.len() + export.infra.len() + export.extra.len());
 
         assert_eq!(
             sakka_db::settings::get(&state.pool, "site.title").await.unwrap().as_deref(),
@@ -809,6 +938,11 @@ mod export_import_v2_tests {
         );
         let config = SiteConfig::load(&state.project_dir).unwrap();
         assert_eq!(config.base_url, "https://export-test.example", "TOML value must be restored by the v2 import");
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "layout.max_width").await.unwrap().as_deref(),
+            Some("800"),
+            "a non-manifest key carried in `extra` must survive an export -> wipe -> import round trip",
+        );
     }
 
     #[tokio::test]
@@ -823,7 +957,7 @@ mod export_import_v2_tests {
         let mut settings = HashMap::new();
         settings.insert("nope".to_string(), "x".to_string());
         settings.insert("site.title".to_string(), "Should Not Persist".to_string());
-        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new() };
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
 
         let err = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
@@ -847,7 +981,7 @@ mod export_import_v2_tests {
         let mut settings = HashMap::new();
         settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
         settings.insert("site.title".to_string(), "Should Not Persist".to_string());
-        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new() };
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
 
         let err = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
@@ -869,13 +1003,50 @@ mod export_import_v2_tests {
 
         let mut infra = HashMap::new();
         infra.insert("not.a.toml.key".to_string(), "x".to_string());
-        let payload = SettingsImport { version: EXPORT_VERSION, settings: HashMap::new(), infra };
+        let payload = SettingsImport { version: EXPORT_VERSION, settings: HashMap::new(), infra, extra: HashMap::new() };
 
         let err = import_settings(
             axum::extract::State(state), Extension(admin_auth()), Json(payload),
         ).await.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("not.a.toml.key"), "error must name the offending infra key: {}", err.1);
+    }
+
+    /// `extra` gets v1-style tolerance, not v2-style strict rejection — but
+    /// that tolerance must still stop short of writing a secret. A
+    /// `Secret`-flagged manifest key placed in `extra` (instead of, or in
+    /// addition to, `settings` where it would 400 the whole request) must be
+    /// silently stripped and counted, the same as it would be for a v1
+    /// import — proving `extra` cannot be used to smuggle a secret value
+    /// past the write-only secrets endpoints just by moving it to the map
+    /// that isn't manifest-validated.
+    #[tokio::test]
+    async fn v2_import_strips_secret_key_inside_extra_and_reports_skipped() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+
+        let mut extra = HashMap::new();
+        extra.insert("security.abuseipdb_key".to_string(), "smuggled".to_string());
+        extra.insert("layout.max_width".to_string(), "800".to_string());
+        let payload = SettingsImport {
+            version: EXPORT_VERSION, settings: HashMap::new(), infra: HashMap::new(), extra,
+        };
+
+        let result = import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+        assert_eq!(result.0.imported, 1, "only the non-secret extra key counts as imported");
+        assert_eq!(result.0.skipped_secrets, 1);
+
+        assert!(
+            sakka_db::settings::get(&state.pool, "security.abuseipdb_key").await.unwrap().is_none(),
+            "a secret key inside `extra` must be stripped rather than written",
+        );
+        assert_eq!(
+            sakka_db::settings::get(&state.pool, "layout.max_width").await.unwrap().as_deref(),
+            Some("800"),
+            "a non-secret extra key must still be written",
+        );
     }
 
     #[tokio::test]
@@ -886,7 +1057,7 @@ mod export_import_v2_tests {
         let mut settings = HashMap::new();
         settings.insert("security.abuseipdb_key".to_string(), "k".to_string());
         settings.insert("site.title".to_string(), "V1 Title".to_string());
-        let payload = SettingsImport { version: 1, settings, infra: HashMap::new() };
+        let payload = SettingsImport { version: 1, settings, infra: HashMap::new(), extra: HashMap::new() };
 
         let result = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
@@ -911,7 +1082,7 @@ mod export_import_v2_tests {
 
         let mut settings = HashMap::new();
         settings.insert("totally.unknown.junk".to_string(), "value".to_string());
-        let payload = SettingsImport { version: 1, settings, infra: HashMap::new() };
+        let payload = SettingsImport { version: 1, settings, infra: HashMap::new(), extra: HashMap::new() };
 
         let result = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
@@ -931,6 +1102,19 @@ mod export_import_v2_tests {
         let parsed: SettingsImport = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.version, 1);
         assert!(parsed.infra.is_empty(), "a v1 payload has no infra field — must default to empty, not fail to parse");
+        assert!(parsed.extra.is_empty(), "a v1 payload has no extra field — must default to empty, not fail to parse");
+    }
+
+    /// A v2 export produced before `extra` existed has no `extra` field
+    /// either — the same "old payload, new optional field" shape as the v1
+    /// case above, but for a v2-versioned payload instead of a v1 one.
+    #[test]
+    fn settings_import_deserializes_pre_extra_v2_payload() {
+        let json = r#"{"version":2,"settings":{"site.title":"Legacy"},"infra":{"base_url":"http://old.example"}}"#;
+        let parsed: SettingsImport = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.version, 2);
+        assert_eq!(parsed.infra.get("base_url").map(String::as_str), Some("http://old.example"));
+        assert!(parsed.extra.is_empty(), "a pre-extra v2 payload has no extra field — must default to empty, not fail to parse");
     }
 
     #[tokio::test]
@@ -941,7 +1125,7 @@ mod export_import_v2_tests {
 
         let mut settings = HashMap::new();
         settings.insert("site.title".to_string(), "x".to_string());
-        let payload = SettingsImport { version: 3, settings, infra: HashMap::new() };
+        let payload = SettingsImport { version: 3, settings, infra: HashMap::new(), extra: HashMap::new() };
 
         let err = import_settings(
             axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),

@@ -2064,7 +2064,12 @@ mod parity_gates {
     /// unfiltered, so every `Secret`-flagged key's raw value was present in
     /// the exported JSON. Export v2 filters every `Secret`/`Internal`-flagged
     /// manifest key out of `settings` — this test pins that filtering so the
-    /// disclosure can never silently come back.
+    /// disclosure can never silently come back. Also covers `export_settings`'s
+    /// `extra` map (everything the manifest doesn't declare, restored to the
+    /// export after an earlier v2 cut dropped that data's breadth entirely) —
+    /// a secret must stay absent from that map too, not just `settings`, so
+    /// the whole-document check below serializes the full `SettingsExport`
+    /// rather than only `.settings`.
     #[tokio::test]
     async fn secrets_never_appear_in_export() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -2077,8 +2082,16 @@ mod parity_gates {
 
         let export = crate::api::settings::export_settings(State(state.clone())).await.unwrap();
         for def in &secret_defs {
-            assert!(export.0.settings.get(def.key).is_none(), "'{}' leaked into export_settings", def.key);
+            assert!(export.0.settings.get(def.key).is_none(), "'{}' leaked into export_settings.settings", def.key);
+            assert!(export.0.infra.get(def.key).is_none(), "'{}' leaked into export_settings.infra", def.key);
+            assert!(export.0.extra.get(def.key).is_none(), "'{}' leaked into export_settings.extra", def.key);
         }
+        // Whole-document check: serializes the full `SettingsExport`, not
+        // just `.settings`, so a leak into `.infra`/`.extra` (or a field
+        // added later this test doesn't yet know to check by name) still
+        // fails it.
+        let dump = serde_json::to_string(&export.0).unwrap();
+        assert!(!dump.contains("sekrit-"), "a secret value leaked into the export: {dump}");
     }
 
     // ── restart-flagged keys are exactly the TOML keys ──────────────────
