@@ -378,7 +378,7 @@ pub static MANIFEST: &[SettingDef] = &[
     SettingDef {
         key: "visibility", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
         ty: SettingType::Enum { allowed: &["public", "unlisted", "private"] },
-        legacy_field: Some("visibility"), ..BASE
+        flags: &[SettingFlag::Required], legacy_field: Some("visibility"), ..BASE
     },
     SettingDef {
         key: "theme", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,

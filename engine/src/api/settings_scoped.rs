@@ -381,12 +381,12 @@ async fn apply_space(
             }
             // `name`/`visibility` are non-`Option` `String` columns (`NOT
             // NULL` in the schema), so they're plain-assigned rather than
-            // wrapped in `Some`. `name` is `Required` in the manifest, so
-            // `validate_patch` never lets `value` be `None` for it;
-            // `visibility` currently isn't — only its `Enum` allowlist
-            // gates it — so the `ok_or_else` below is the actual backstop:
-            // a `{"visibility": null}` patch 400s instead of having nothing
-            // sensible to assign to a non-nullable column.
+            // wrapped in `Some`. Both are `Required` in the manifest, so
+            // `validate_patch` never lets `value` be `None` for either —
+            // the `ok_or_else` below is a defensive backstop (belt and
+            // suspenders), not the primary gate: it only fires if a `None`
+            // ever reaches `apply_space` by some path other than
+            // `validate_patch`.
             "name" => row.name = value.clone()
                 .ok_or_else(|| ApiError::bad_request("'name': null is not allowed"))?,
             "visibility" => row.visibility = value.clone()
@@ -443,7 +443,7 @@ async fn apply_user(
 mod tests {
     use super::*;
     use crate::api::settings::tests_support::admin_state;
-    use crate::api::settings_manifest::validate_patch;
+    use crate::api::settings_manifest::{find, validate_patch};
 
     /// Build a `Vec<ValidatedEntry>` the way a real PATCH handler would:
     /// through `validate_patch`, not by hand-constructing `ValidatedEntry`.
@@ -854,11 +854,15 @@ mod tests {
         assert_eq!(row.visibility, "private");
     }
 
-    /// `visibility` isn't flagged `Required` in the manifest even though its
-    /// DB column is `NOT NULL` — `validate_patch` (Space scope, non-Required)
-    /// therefore accepts `{"visibility": null}` and produces a `None` entry.
-    /// `apply_space` can't assign that to a `String` column, so it 400s
-    /// instead of silently doing nothing or panicking.
+    /// `visibility`'s DB column is `NOT NULL`, and the manifest now flags it
+    /// `Required` too, so in practice `validate_patch` rejects
+    /// `{"visibility": null}` before `apply_space` ever runs — see
+    /// `space_apply_theme_plus_visibility_null_rejects_whole_patch` for that
+    /// path through the real validation layer. This test instead hand-builds
+    /// a `ValidatedEntry { value: None }` (bypassing `validate_patch`
+    /// entirely) to exercise `apply_space`'s own defensive check directly: a
+    /// second backstop for a `None` that reaches it by some path other than
+    /// `validate_patch` (belt and suspenders).
     #[tokio::test]
     async fn space_apply_visibility_null_rejected_defensively() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -874,9 +878,47 @@ mod tests {
             card_source: None, card_animation: None,
         }).await.unwrap();
 
-        let entries = patch_of(SettingScope::Space, &[("visibility", serde_json::Value::Null)]);
+        let entries = vec![ValidatedEntry { def: find(SettingScope::Space, "visibility").unwrap(), value: None }];
         let err = apply_patch(&state, ScopeRef::Space("blog"), entries).await.unwrap_err();
         assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// Compound patch `{"theme": "...", "visibility": null}`: map iteration
+    /// in `validate_patch` is alphabetical, so `theme` — a `SpaceColumn`
+    /// entry that `apply_space` would persist to `theme_assignments`
+    /// in-loop, per key, not batched — validates first and `visibility`
+    /// (now `Required`) is rejected second. Confirms the whole patch is
+    /// rejected at the validation layer, before `apply_space` runs at all,
+    /// so the earlier-validated `theme` key never gets a chance to persist
+    /// ahead of the later rejection — the partial-write window this
+    /// `Required` flag closes.
+    #[tokio::test]
+    async fn space_apply_theme_plus_visibility_null_rejects_whole_patch() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "blog".into(), name: "Blog".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        let mut m = serde_json::Map::new();
+        m.insert("theme".into(), serde_json::json!("some-theme"));
+        m.insert("visibility".into(), serde_json::Value::Null);
+        let err = validate_patch(SettingScope::Space, &m).unwrap_err();
+        assert!(err.contains("visibility"), "{err}");
+
+        // Nothing persisted: validation rejected the whole patch before
+        // apply_space (and its in-loop theme_assignments write) ever ran.
+        assert_eq!(sakka_db::theme_assignments::get(&state.pool, "space.blog").await.unwrap(), None);
+        let row = sakka_db::spaces::get(&state.pool, "blog").await.unwrap().unwrap();
+        assert!(row.theme.is_none());
+        assert_eq!(row.visibility, "public");
     }
 
     #[tokio::test]
