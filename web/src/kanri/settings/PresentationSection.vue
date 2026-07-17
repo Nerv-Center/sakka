@@ -21,6 +21,8 @@ import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
 const { t } = useI18n()
@@ -46,8 +48,6 @@ const accentColor = ref('')
 const coverRemixes = ref<{ id: number; label: string }[]>([])
 const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
-const saving = ref(false)
-const savedFlash = ref(false)
 const error = ref('')
 
 onMounted(async () => {
@@ -58,6 +58,7 @@ onMounted(async () => {
   coverVideo.value = props.space.cover_video ?? ''
   cardLabel.value = props.space.card_label ?? ''
   accentColor.value = props.space.accent_color ?? ''
+  takeSnapshot()
 })
 
 watch(cover, async (file) => {
@@ -68,8 +69,13 @@ watch(cover, async (file) => {
   } catch { coverRemixes.value = [] }
 }, { immediate: true })
 
+// Dirty tracking over exactly the editable values save() reads below.
+const { isDirty, takeSnapshot } = useFormSnapshot(() => [
+  cover.value, cardSource.value, cardAnimation.value,
+  coverRemixId.value, coverVideo.value, cardLabel.value, accentColor.value,
+])
+
 async function save() {
-  saving.value = true
   error.value = ''
   try {
     // layout is deliberately absent: the Portal tab owns page layout, and
@@ -83,14 +89,14 @@ async function save() {
       card_label: cardLabel.value,
       accent_color: accentColor.value,
     })
-    savedFlash.value = true
-    setTimeout(() => { savedFlash.value = false }, 1800)
+    takeSnapshot()
   } catch (e) {
     error.value = toErrorMessage(e, t('kanri.settings.presentationSection.saveError'))
-  } finally {
-    saving.value = false
+    throw e
   }
 }
+
+useSettingsSave(isDirty, save)
 </script>
 
 <template>
@@ -197,18 +203,7 @@ async function save() {
           </p>
         </div>
 
-        <div class="flex items-center gap-3 pt-1">
-          <button
-            class="text-xs px-3.5 py-1.5 rounded-md bg-admin-accent text-white border-none cursor-pointer disabled:opacity-50"
-            :disabled="saving"
-            data-testid="presentation-save"
-            @click="save"
-          >
-            {{ saving ? t('kanri.settings.presentationSection.saving') : t('kanri.settings.presentationSection.savePresentation') }}
-          </button>
-          <span v-if="savedFlash" class="text-xs text-green-600">{{ t('kanri.settings.presentationSection.saved') }}</span>
-          <span v-if="error" class="text-xs text-red-500">{{ error }}</span>
-        </div>
+        <div v-if="error" class="pt-1 text-xs text-red-500">{{ error }}</div>
       </div>
     </SectionCard>
 

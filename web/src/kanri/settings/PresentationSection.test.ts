@@ -28,6 +28,13 @@ function makeSpace(over: Record<string, unknown> = {}): SpaceInfo {
   } as SpaceInfo
 }
 
+// The standalone "Save presentation" button was removed in favor of the
+// shared save-context footer that SettingsPanel.vue mounts (SaveFooter);
+// invoking save() directly is the same call the footer's @save would make.
+async function callSave(wrapper: { vm: unknown }) {
+  await (wrapper.vm as { save: () => Promise<void> }).save()
+}
+
 beforeEach(() => vi.clearAllMocks())
 
 describe('PresentationSection', () => {
@@ -56,7 +63,7 @@ describe('PresentationSection', () => {
     await label.setValue('Chapter 1')
     await wrapper.find('.accent-stub').setValue('#21bc6b')
 
-    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await callSave(wrapper)
     await flushPromises()
 
     expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
@@ -76,7 +83,7 @@ describe('PresentationSection', () => {
     })
     await flushPromises()
     await wrapper.find('[data-testid="presentation-card-source"]').setValue('og')
-    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await callSave(wrapper)
     await flushPromises()
     const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
     expect(payload.card_source).toBe('og')
@@ -91,7 +98,7 @@ describe('PresentationSection', () => {
     await wrapper.find('[data-testid="presentation-card-source"]').setValue('animation')
     await flushPromises()
     await wrapper.find('.fx-tile.fx-aurora').trigger('click')
-    await wrapper.find('[data-testid="presentation-save"]').trigger('click')
+    await callSave(wrapper)
     await flushPromises()
     const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
     expect(payload.card_source).toBe('animation')

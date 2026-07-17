@@ -29,6 +29,8 @@ import FormField from '@/components/ui/FormField.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import { toErrorMessage } from '@/utils/error'
+import { useFormSnapshot } from '@/composables/useFormSnapshot'
+import { useSettingsSave } from '@/composables/useSettingsSave'
 
 const { t } = useI18n()
 
@@ -36,8 +38,6 @@ const props = withDefaults(defineProps<{ scope?: SpaceInfo | null }>(), { scope:
 
 const loading = ref(true)
 const error = ref('')
-const saving = ref(false)
-const savedFlash = ref(false)
 
 const settings = ref<SettingsResponse | null>(null)
 
@@ -103,6 +103,7 @@ async function load() {
       }
       spaceOverrides.value = ov
     }
+    takeSnapshot()
   } catch (e) {
     error.value = toErrorMessage(e, t('kanri.settings.settingsSurface.loadError'))
   } finally {
@@ -134,9 +135,19 @@ function spaceControlValue(d: SettingDescriptor): string {
   return spaceOverrides.value[d.key] ?? ''
 }
 
+// ── Dirty tracking ───────────────────────────────────────────────────────────
+// Snapshot exactly the values save() reads: visibleDescriptors is already
+// scoped to inheritable+instance (instance mode) or inheritable+space
+// (space mode), so this tracks precisely the same fields the two payload
+// branches below project out — nothing more, nothing less.
+const { isDirty, takeSnapshot } = useFormSnapshot(() =>
+  props.scope
+    ? visibleDescriptors.value.map(d => spaceOverride(d))
+    : visibleDescriptors.value.map(d => instanceValue(d)),
+)
+
 // ── Save ─────────────────────────────────────────────────────────────────────
 async function save() {
-  saving.value = true
   error.value = ''
   try {
     if (props.scope) {
@@ -170,14 +181,14 @@ async function save() {
       }
       await updateSettings(payload)
     }
-    savedFlash.value = true
-    setTimeout(() => { savedFlash.value = false }, 2000)
+    takeSnapshot()
   } catch (e) {
     error.value = toErrorMessage(e, t('kanri.settings.settingsSurface.saveError'))
-  } finally {
-    saving.value = false
+    throw e
   }
 }
+
+useSettingsSave(isDirty, save, load)
 </script>
 
 <template>
@@ -186,12 +197,6 @@ async function save() {
       <div>
         <h2 class="ss-title">{{ t('kanri.settings.settingsSurface.title') }}</h2>
         <span class="ss-badge" data-testid="settings-scope-badge">{{ scopeBadge }}</span>
-      </div>
-      <div class="ss-actions">
-        <span v-if="savedFlash" class="ss-saved">{{ t('kanri.settings.settingsSurface.saved') }}</span>
-        <button class="btn-primary" :disabled="saving || loading" @click="save">
-          {{ saving ? t('kanri.settings.settingsSurface.saving') : t('kanri.settings.settingsSurface.save') }}
-        </button>
       </div>
     </div>
 
@@ -244,7 +249,5 @@ async function save() {
   color: var(--admin-accent); border: 1px solid var(--admin-border);
   border-radius: 999px; padding: 2px 9px;
 }
-.ss-actions { display: flex; align-items: center; gap: 12px; }
-.ss-saved { font-size: 13px; color: var(--admin-accent); }
 .ss-section { margin-bottom: 18px; }
 </style>

@@ -12,18 +12,22 @@ import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
 import PresentationSection from '@/kanri/settings/PresentationSection.vue'
+import SaveFooter from '@/components/ui/SaveFooter.vue'
+import { provideSettingsSave } from '@/composables/useSettingsSave'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
 const { t } = useI18n()
 const { isAdmin } = useAuth()
+const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
 </script>
 
 <template>
-  <div class="settings">
+  <div class="settings" :class="isDirty ? 'pb-24' : ''">
     <template v-if="canManage">
       <SettingsSurface :scope="props.space" />
       <PresentationSection :space="props.space" />
+      <SaveFooter :dirty="isDirty" :saving="saving" :save-status="saveStatus" @save="save()" @discard="discard()" />
 
       <!-- System-admin only: cross-link to the infra/lifecycle console. -->
       <!-- A space-admin who is not a system admin has no business on that route. -->

@@ -66,12 +66,16 @@ describe('SettingsSurface — save payload correctness', () => {
     // (simulates InheritIndicator emitting Reset for each).
     const vm = w.vm as unknown as {
       setSpaceOverride: (d: { key: string }, v: string) => void
+      save: () => Promise<void>
     }
     vm.setSpaceOverride({ key: 'theme' }, '')
     vm.setSpaceOverride({ key: 'default_visibility' }, '')
     vm.setSpaceOverride({ key: 'default_license' }, '')
 
-    await w.find('button.btn-primary').trigger('click')
+    // The header save button was removed in favor of a shared save-context
+    // footer (SettingsPanel.vue); save() is invoked directly here, same as
+    // the shared footer's @save handler would.
+    await vm.save()
     await flushPromises()
 
     expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
@@ -91,11 +95,15 @@ describe('SettingsSurface — save payload correctness', () => {
     // Vue Test Utils exposes all setup bindings on w.vm directly.
     const vm = w.vm as unknown as {
       setInstanceValue: (d: { key: string }, v: string) => void
+      save: () => Promise<void>
     }
     // Clear default_license (simulates the user clearing the field and saving).
     vm.setInstanceValue({ key: 'default_license' }, '')
 
-    await w.find('button.btn-primary').trigger('click')
+    // The header save button was removed in favor of a shared save-context
+    // footer (SettingsPanel.vue); save() is invoked directly here, same as
+    // the shared footer's @save handler would.
+    await vm.save()
     await flushPromises()
 
     expect(vi.mocked(updateSettings)).toHaveBeenCalledOnce()
