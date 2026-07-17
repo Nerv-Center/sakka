@@ -1239,7 +1239,12 @@ mod http_tests {
     /// `audit::log`'s `user_id` column is `REFERENCES users(id)` under
     /// `PRAGMA foreign_keys = ON`, so an audit-asserting test needs a real row
     /// or the insert FK-fails (silently swallowed by the handler's `let _ =`).
-    async fn real_admin_auth(state: &AppState) -> AuthUser {
+    ///
+    /// `pub(super)`: `parity_gates` (a sibling test module) reuses this same
+    /// fixture so its manifest-wide round-trip gate drives the real handlers
+    /// with a caller identity that also satisfies the audit_log FK, instead
+    /// of hand-rolling a second copy of it.
+    pub(super) async fn real_admin_auth(state: &AppState) -> AuthUser {
         let user_id = sakka_db::users::create(
             &state.pool, "real-admin",
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
@@ -1890,6 +1895,15 @@ mod parity_gates {
     /// unrepresentable. One shared `AppState`; the space is seeded once and
     /// every space key is patched onto it in a single call, the way a real
     /// settings form would submit.
+    ///
+    /// Drives the real `patch_*_settings`/`get_*_settings` axum handlers —
+    /// the same calling pattern `http_tests` above uses — rather than
+    /// calling `validate_patch` + `apply_patch` + `read_scope` directly.
+    /// `mod tests` already covers those engine functions in isolation; this
+    /// manifest-wide sweep also has to catch a break in the handler wiring
+    /// itself (validate → apply → audit → commit/build → fresh read) that a
+    /// handful of hand-picked `http_tests` cases might not happen to exercise
+    /// for every one of the manifest's keys.
     #[tokio::test]
     async fn every_writable_key_round_trips_through_its_scope() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -1905,11 +1919,16 @@ mod parity_gates {
             cover_video: None, card_label: None, accent_color: None,
             card_source: None, card_animation: None,
         }).await.unwrap();
-        let user_id = sakka_db::users::create(
-            &state.pool, "roundtrip-user",
-            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
-            sakka_db::users::Role::User,
-        ).await.unwrap();
+        // Real, persisted users row — not the fabricated id-1
+        // `tests_support::admin_auth()` fixture — because the instance and
+        // space handlers below both write an `audit_log` row keyed to the
+        // caller's id, and `audit_log.user_id` is `REFERENCES users(id)`
+        // under `PRAGMA foreign_keys = ON`; a fabricated id would FK-fail
+        // (silently, since the handlers swallow the audit error with `let _
+        // =`). One caller identity drives all three scopes below — this gate
+        // proves every key round-trips through its own scope, not who's
+        // allowed to call which scope (that's `http_tests`' job).
+        let auth_user = super::http_tests::real_admin_auth(&state).await;
 
         let mut instance_patch = serde_json::Map::new();
         let mut space_patch = serde_json::Map::new();
@@ -1954,11 +1973,12 @@ mod parity_gates {
         );
 
         // --- instance ---
-        let entries = validate_patch(SettingScope::Instance, &instance_patch).unwrap();
-        apply_patch(&state, ScopeRef::Instance, entries).await.unwrap();
-        let read = read_scope(&state, ScopeRef::Instance, true).await.unwrap();
+        let _ = patch_instance_settings(
+            State(state.clone()), Extension(auth_user.clone()), Json(instance_patch.clone()),
+        ).await.unwrap();
+        let read = get_instance_settings(State(state.clone()), Extension(auth_user.clone())).await.unwrap();
         for (key, expected) in &instance_patch {
-            assert_eq!(read.values.get(key), Some(expected), "instance key '{key}' did not round-trip");
+            assert_eq!(read.0.values.get(key), Some(expected), "instance key '{key}' did not round-trip");
         }
         // `base_url`/`editor.tinymist_lsp` are `Store::Toml` — confirm the
         // write landed on `sakka.toml` itself, not just that `read_scope`'s
@@ -1968,19 +1988,24 @@ mod parity_gates {
         assert!(config.editor.tinymist_lsp, "editor.tinymist_lsp must round-trip through sakka.toml directly");
 
         // --- space ---
-        let entries = validate_patch(SettingScope::Space, &space_patch).unwrap();
-        apply_patch(&state, ScopeRef::Space("parity-space"), entries).await.unwrap();
-        let read = read_scope(&state, ScopeRef::Space("parity-space"), false).await.unwrap();
+        let _ = patch_space_settings(
+            State(state.clone()), Extension(auth_user.clone()),
+            Path("parity-space".to_string()), Json(space_patch.clone()),
+        ).await.unwrap();
+        let read = get_space_settings(
+            State(state.clone()), Extension(auth_user.clone()), Path("parity-space".to_string()),
+        ).await.unwrap();
         for (key, expected) in &space_patch {
-            assert_eq!(read.values.get(key), Some(expected), "space key '{key}' did not round-trip");
+            assert_eq!(read.0.values.get(key), Some(expected), "space key '{key}' did not round-trip");
         }
 
         // --- user ---
-        let entries = validate_patch(SettingScope::User, &user_patch).unwrap();
-        apply_patch(&state, ScopeRef::User(user_id), entries).await.unwrap();
-        let read = read_scope(&state, ScopeRef::User(user_id), false).await.unwrap();
+        let _ = patch_user_settings(
+            State(state.clone()), Extension(auth_user.clone()), Json(user_patch.clone()),
+        ).await.unwrap();
+        let read = get_user_settings(State(state), Extension(auth_user)).await.unwrap();
         for (key, expected) in &user_patch {
-            assert_eq!(read.values.get(key), Some(expected), "user key '{key}' did not round-trip");
+            assert_eq!(read.0.values.get(key), Some(expected), "user key '{key}' did not round-trip");
         }
     }
 
