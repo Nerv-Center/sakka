@@ -40,13 +40,13 @@ const logoSizeDisplay = computed<string>({
 const LOGO_POSITION_OPTIONS = computed(() => [
   { value: 'left', label: t('settings.brandingSettings.identity.positionLeft') },
   { value: 'right', label: t('settings.brandingSettings.identity.positionRight') },
-  { value: 'none', label: t('settings.brandingSettings.identity.positionNone') },
+  { value: 'none', label: t('settings.brandingSettings.identity.positionDefault') },
 ])
 const LOGO_SIZE_OPTIONS = computed(() => [
   { value: 'small', label: t('settings.brandingSettings.identity.sizeSmall') },
   { value: 'medium', label: t('settings.brandingSettings.identity.sizeMedium') },
   { value: 'large', label: t('settings.brandingSettings.identity.sizeLarge') },
-  { value: 'none', label: t('settings.brandingSettings.identity.sizeNone') },
+  { value: 'none', label: t('settings.brandingSettings.identity.sizeDefault') },
 ])
 const ADMIN_BAR_STYLE_OPTIONS = computed(() => [
   { value: 'floating', label: t('settings.brandingSettings.identity.adminBarStyleFloating') },
