@@ -23,10 +23,16 @@ const props = withDefaults(defineProps<{
   max?: number
   /** The field's default, shown muted while the value is unset (= inherit). */
   placeholder?: number
+  /** Hide the reset-to-inherit (×) button even when a value is set. For
+   *  contexts where the value never has a true unset/inherit state (e.g.
+   *  a compact popover row for an always-concrete preference) — the
+   *  button's "reset to null" semantics don't apply there. */
+  showReset?: boolean
 }>(), {
   min: 0,
   max: 999,
   placeholder: undefined,
+  showReset: true,
 })
 const emit = defineEmits<{ 'update:modelValue': [number | null] }>()
 const { t } = useI18n()
@@ -139,7 +145,7 @@ function onBlur() {
       </button>
     </div>
     <button
-      v-if="isSet"
+      v-if="isSet && showReset"
       type="button"
       class="reset"
       data-testid="stepper-reset"

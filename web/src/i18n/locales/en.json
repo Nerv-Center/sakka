@@ -488,6 +488,13 @@
       "siteDefaultPlaceholder": "Site default",
       "inheritedHint": "Currently using {name} (inherited from site default). Pick a license above to override for this post."
     },
+    "quickSettings": {
+      "heading": "Quick settings",
+      "splitRatio": "Split ratio",
+      "fontSize": "Font size",
+      "autosave": "Autosave",
+      "allSettingsLink": "All editor settings →"
+    },
     "titleBlock": {
       "placeholder": "Post title"
     },
