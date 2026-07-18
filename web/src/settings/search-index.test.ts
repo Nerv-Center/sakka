@@ -11,15 +11,14 @@ const t = i18n.global.t
 // The section-id sets a settings hub / editor settings shell is allowed to
 // navigate to (SettingsShell rail items). Hub ids are derived from
 // sections.ts itself, not hand-typed, so renaming or removing a section
-// there breaks this test instead of silently drifting. "branding" and
-// "bot-protection" are still listed explicitly: they already have manifest
-// keys, hub pages, and search-index entries, but aren't registered in
-// pages/settings/sections.ts yet — branding gets its entry once
-// BrandingSettings.vue absorbs HomeSectionsPage's header/footer cards,
-// bot-protection gets its entry once BotProtectionPage joins the settings
-// hub. Editor ids stay hand-typed below: EditorSettingsDialog.vue has no
-// sections.ts-equivalent registry to derive them from.
-const HUB_SECTION_IDS = new Set([...settingsSections.map(s => s.id), 'branding', 'bot-protection'])
+// there breaks this test instead of silently drifting. "branding" is still
+// listed explicitly: it already has manifest keys, a hub page, and
+// search-index entries, but isn't registered in pages/settings/sections.ts
+// yet — it gets its entry once BrandingSettings.vue absorbs
+// HomeSectionsPage's header/footer cards. Editor ids stay hand-typed below:
+// EditorSettingsDialog.vue has no sections.ts-equivalent registry to derive
+// them from.
+const HUB_SECTION_IDS = new Set([...settingsSections.map(s => s.id), 'branding'])
 const EDITOR_SECTION_IDS = new Set(['layout', 'editor', 'appearance', 'accessibility'])
 
 describe('typeChipFor', () => {

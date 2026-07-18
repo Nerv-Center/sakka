@@ -102,12 +102,11 @@ function chipFor(key: string, range?: CuratedRange): string | undefined {
 // ─────────────────────────────────────────────────────────────────────────
 
 // Rail labels for pages/settings/sections.ts's registered ids, plus
-// "branding" and "bot-protection", which have manifest keys and a
-// BotProtectionSettings.vue page already but aren't registered in
-// sections.ts yet (that wiring is a later task in this arc). sections.ts
-// itself hardcodes these labels rather than localizing them, so this
-// mirrors that rather than inventing new i18n coverage sections.ts
-// doesn't have.
+// "branding", which has manifest keys and a page (HomeSectionsPage.vue's
+// header/footer cards) already but isn't registered in sections.ts yet
+// (that wiring is a later task in this arc). sections.ts itself hardcodes
+// these labels rather than localizing them, so this mirrors that rather
+// than inventing new i18n coverage sections.ts doesn't have.
 const HUB_SECTION_LABELS: Record<string, string> = {
   general: 'General',
   content: 'Content',
@@ -172,13 +171,13 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'video-max-height', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.maxHeightLabel'), description: t('settings.mediaSettings.videoTranscoding.maxHeightHint'), typeChip: chipFor('media.convert.video.max_height', { min: 0, max: 4320, unit: 'px' }), covers: ['media.convert.video.max_height'] },
 
     // ── Integrations (pages/settings/IntegrationsSettings.vue for the
-    //    reputation providers' credentials; security.ip_reputation_*/
-    //    block_tor/block_vpn and geoip country lists are FirewallPage.vue's
-    //    "Enable Firewall"/sensitivity/Tor/VPN/GeoIP controls — a separate
-    //    top-level nav page, but the same manifest section. Those four
-    //    entries carry `route: '/admin/firewall'` since their control isn't
-    //    in this shell's DOM at all — a same-page scroll-jump could never
-    //    resolve them, so the jump handler navigates there instead.) ─────
+    //    reputation providers' credentials and the GeoIP allow/block country
+    //    lists; security.ip_reputation_*/block_tor/block_vpn remain
+    //    FirewallPage.vue's "Enable Firewall"/sensitivity/Tor/VPN controls —
+    //    a separate top-level nav page, but the same manifest section. Those
+    //    four entries carry `route: '/admin/firewall'` since their control
+    //    isn't in this shell's DOM at all — a same-page scroll-jump could
+    //    never resolve them, so the jump handler navigates there instead.) ──
     { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', description: t('settings.integrationsSettings.abuseipdb.subtitle'), keywords: ['api key', 'ip abuse', 'confidence score'], covers: ['security.abuseipdb_key'] },
     { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', description: t('settings.integrationsSettings.crowdsec.subtitle'), keywords: ['api url', 'bouncer key'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
     { id: 'geoip-path', sectionId: 'integrations', label: t('settings.integrationsSettings.geoip.mmdbPathLabel'), description: t('settings.integrationsSettings.geoip.subtitle'), keywords: ['mmdb', 'maxmind', 'geoip database'], covers: ['geoip.mmdb_path'] },

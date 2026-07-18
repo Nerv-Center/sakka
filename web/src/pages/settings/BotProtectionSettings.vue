@@ -332,6 +332,7 @@ function formatTime(ts: number) {
       <!-- Preset + custom tier cards -->
       <div class="space-y-3">
         <RadioCardGroup
+          data-setting-id="bot-protection-policy"
           :model-value="policy"
           :options="tierOptions"
           :aria-label="t('settings.botProtectionSettings.tierAriaLabel')"
@@ -351,7 +352,7 @@ function formatTime(ts: number) {
         </RadioCardGroup>
 
         <!-- Custom flags panel -->
-        <div v-if="policy === 'custom'" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
+        <div v-if="policy === 'custom'" data-setting-id="bot-protection-flags" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
           <div class="space-y-3">
             <div
               v-for="flag in FLAG_DEFS"
@@ -469,6 +470,7 @@ function formatTime(ts: number) {
       <!-- Canary token verification -->
       <DisclosureSection
         v-if="showCanary"
+        data-setting-id="bot-protection-honeypot"
         v-model:open="canaryOpen"
         :title="t('settings.botProtectionSettings.canary.title')"
         :subtitle="t('settings.botProtectionSettings.canary.subtitle')"

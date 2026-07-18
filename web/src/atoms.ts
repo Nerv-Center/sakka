@@ -194,17 +194,6 @@ export const atoms: Atom[] = [
     },
   },
   {
-    id: 'bot-protection',
-    label: 'nav.bot_protection',
-    icon: 'i-carbon-bot',
-    category: 'configure',
-    requiredRole: 'admin',
-    ownScroll: true,
-    views: {
-      admin: () => import('@/pages/BotProtectionPage.vue'),
-    },
-  },
-  {
     id: 'firewall',
     label: 'nav.firewall',
     icon: 'i-carbon-security',

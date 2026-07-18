@@ -37,12 +37,16 @@ vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(),
   putInstanceSecret: vi.fn(),
   deleteInstanceSecret: vi.fn(),
+  listHoneypot: vi.fn(),
+  unblockHoneypot: vi.fn(),
+  getRobotsPreview: vi.fn(),
+  verifyCanary: vi.fn(),
 }))
 
 import {
   getSettings, updateSettings, triggerBuild, exportSettings, importSettings, getLspStatus,
   getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
-  getMediaConfig, getInstanceSettings,
+  getMediaConfig, getInstanceSettings, listHoneypot, getRobotsPreview,
 } from '@/api/client'
 import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
 import { buildInstanceIndex } from '@/settings/search-index'
@@ -52,6 +56,7 @@ import GitSettings from './GitSettings.vue'
 import MediaSettings from './MediaSettings.vue'
 import IntegrationsSettings from './IntegrationsSettings.vue'
 import SecuritySettings from './SecuritySettings.vue'
+import BotProtectionSettings from './BotProtectionSettings.vue'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
@@ -192,5 +197,24 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
     const { wrapper } = mountSection(SecuritySettings)
     await flushPromises()
     expectAnchors(wrapper, 'security', 'SecuritySettings')
+  })
+
+  it('BotProtectionSettings covers every "bot-protection" entry', async () => {
+    // policy: 'custom' reveals every anchor at once — the custom flags panel
+    // (bot-protection-flags) only renders for the custom tier, and the
+    // canary tool (bot-protection-honeypot) renders for any tier but 'open'.
+    // bot-protection-policy (the tier picker itself) is unconditional.
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {},
+      runtime_settings: { 'crawler.policy': 'custom' },
+      themes: [],
+    } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+    vi.mocked(listHoneypot).mockResolvedValue({ entries: [] } as never)
+    vi.mocked(getRobotsPreview).mockResolvedValue({ robots_txt: '' } as never)
+
+    const { wrapper } = mountSection(BotProtectionSettings)
+    await flushPromises()
+    expectAnchors(wrapper, 'bot-protection', 'BotProtectionSettings')
   })
 })

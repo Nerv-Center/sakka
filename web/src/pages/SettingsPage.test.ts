@@ -141,7 +141,7 @@ describe('SettingsPage — jump', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.path).toBe('/admin/settings/general')
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center' })
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     const target = document.querySelector('[data-setting-id="site-title"]')
     expect(target?.classList.contains('setting-highlight')).toBe(true)
     wrapper.unmount()

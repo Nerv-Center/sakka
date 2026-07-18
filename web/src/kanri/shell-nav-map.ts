@@ -38,7 +38,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
       { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '/admin/invitations' },
     ] },
     { title: 'Defense', views: [
-      { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/bot-protection' },
+      { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
       { id: 'firewall',       label: 'Firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
       { id: 'audit',          label: 'Audit Log',      icon: 'i-carbon-activity', path: '/admin/audit' },
       { id: 'baitai',         label: 'Encoder Queue',  icon: 'i-carbon-task',     path: '/admin/baitai' },

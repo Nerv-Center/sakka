@@ -44,4 +44,10 @@ export const settingsSections: SettingsSection[] = [
     icon: 'i-carbon-lock',
     component: () => import('./SecuritySettings.vue'),
   },
+  {
+    id: 'bot-protection',
+    label: 'Bot Protection',
+    icon: 'i-carbon-bot',
+    component: () => import('./BotProtectionSection.vue'),
+  },
 ]

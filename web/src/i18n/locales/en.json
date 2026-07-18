@@ -20,7 +20,6 @@
     "settings": "Settings",
     "users": "Users",
     "invitations": "Invitations",
-    "bot_protection": "Bot Protection",
     "firewall": "Firewall",
     "audit_log": "Audit Log"
   },
@@ -2172,8 +2171,6 @@
       "pageOf": "Page {page} of {total}"
     },
     "botProtectionPage": {
-      "title": "Bot Protection",
-      "subtitle": "Control how search engines and AI scrapers interact with your site.",
       "trappedIpsTitle": "Trapped IPs",
       "trappedIpsSubtitle": "Bots that hit the honeypot link. Unblock false positives.",
       "noBotsTrapped": "No bots trapped yet.",

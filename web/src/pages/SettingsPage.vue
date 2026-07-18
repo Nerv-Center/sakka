@@ -39,9 +39,9 @@ function onNavigate(id: string) {
  *  data-setting-id — mirroring EditorSettingsDialog's own jump-and-flash
  *  behavior (web/src/components/editor/EditorSettingsDialog.vue), reusing
  *  the same global .setting-highlight class (web/src/base.css). Sections
- *  that don't exist yet (branding, bot-protection) simply have no matching
- *  child route — the push resolves to nothing further and the DOM query
- *  below finds no element, which is a silent no-op by design. */
+ *  that don't exist yet (branding) simply have no matching child route —
+ *  the push resolves to nothing further and the DOM query below finds no
+ *  element, which is a silent no-op by design. */
 async function onJump(entry: SettingsSearchEntry) {
   if (entry.route) {
     router.push(entry.route)
@@ -52,7 +52,7 @@ async function onJump(entry: SettingsSearchEntry) {
   requestAnimationFrame(() => {
     const el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
     if (!el) return
-    el.scrollIntoView({ block: 'center' })
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     el.classList.add('setting-highlight')
     setTimeout(() => el.classList.remove('setting-highlight'), 2000)
   })

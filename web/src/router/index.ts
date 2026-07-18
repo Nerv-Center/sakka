@@ -194,9 +194,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
       { path: 'preferences', redirect: '/admin/settings/general' },
       { path: 'editor', redirect: '/admin/settings/content' },
       { path: 'invitations', redirect: '/admin/invitations' },
-      { path: 'crawlers', redirect: '/admin/bot-protection' },
+      { path: 'crawlers', redirect: '/admin/settings/bot-protection' },
     ],
   },
+  // Bot Protection joined the settings hub; the atom that generated
+  // /admin/bot-protection is gone, so this preserves old admin links.
+  { path: '/admin/bot-protection', redirect: '/admin/settings/bot-protection' },
 ]
 
 // Legacy redirects — preserve old bookmarks under /<atom> by 301-ing them
@@ -243,7 +246,7 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/settings', redirect: '/admin/settings' },
   { path: '/users', redirect: '/admin/users' },
   { path: '/invitations', redirect: '/admin/invitations' },
-  { path: '/bot-protection', redirect: '/admin/bot-protection' },
+  { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/audit' },
   // /components and /home-sections are first-class admin pages again (the
