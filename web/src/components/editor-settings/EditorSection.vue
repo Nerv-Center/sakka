@@ -66,7 +66,7 @@ function handleClearAll() {
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.wordWrap.label') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.wordWrap.desc') }}</div>
           </div>
-          <ToggleSwitch :model-value="wordWrap" @update:model-value="setWordWrap" />
+          <ToggleSwitch :model-value="wordWrap" :aria-label="t('editor.editorSettingsDialog.si.wordWrap.label')" @update:model-value="setWordWrap" />
         </div>
 
         <div class="flex items-center justify-between" data-setting-id="line-numbers" v-show="isSettingVisible('line-numbers')">
@@ -74,7 +74,7 @@ function handleClearAll() {
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.lineNumbers.label') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.lineNumbers.desc') }}</div>
           </div>
-          <ToggleSwitch :model-value="lineNumbersOn" @update:model-value="setLineNumbersOn" />
+          <ToggleSwitch :model-value="lineNumbersOn" :aria-label="t('editor.editorSettingsDialog.si.lineNumbers.label')" @update:model-value="setLineNumbersOn" />
         </div>
 
         <div class="flex items-center justify-between gap-3" data-setting-id="tab-size" v-show="isSettingVisible('tab-size')">
@@ -95,7 +95,7 @@ function handleClearAll() {
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.showWhitespace.label') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.showWhitespace.desc') }}</div>
           </div>
-          <ToggleSwitch :model-value="showWhitespace" @update:model-value="setShowWhitespace" />
+          <ToggleSwitch :model-value="showWhitespace" :aria-label="t('editor.editorSettingsDialog.si.showWhitespace.label')" @update:model-value="setShowWhitespace" />
         </div>
 
         <div class="flex items-center justify-between" data-setting-id="vim-mode" v-show="isSettingVisible('vim-mode')">
@@ -103,7 +103,7 @@ function handleClearAll() {
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.vimMode.label') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.vimModeDesc') }}</div>
           </div>
-          <ToggleSwitch :model-value="vimModeOn" @update:model-value="setVimMode" />
+          <ToggleSwitch :model-value="vimModeOn" :aria-label="t('editor.editorSettingsDialog.si.vimMode.label')" @update:model-value="setVimMode" />
         </div>
 
         <div class="flex items-center justify-between" data-setting-id="spell-check" v-show="isSettingVisible('spell-check')">
@@ -111,7 +111,7 @@ function handleClearAll() {
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.spellCheck.label') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.spellCheckDesc') }}</div>
           </div>
-          <ToggleSwitch :model-value="spellCheckOn" @update:model-value="setSpellCheck" />
+          <ToggleSwitch :model-value="spellCheckOn" :aria-label="t('editor.editorSettingsDialog.si.spellCheck.label')" @update:model-value="setSpellCheck" />
         </div>
 
         <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval" v-show="isSettingVisible('autosave-interval')">

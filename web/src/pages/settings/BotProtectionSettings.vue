@@ -355,6 +355,7 @@ function formatTime(ts: number) {
               <ToggleSwitch
                 :model-value="customFlags[flag.key]"
                 class="mt-0.5"
+                :aria-label="flag.label"
                 @update:model-value="customFlags[flag.key] = $event"
               />
               <div class="flex-1 min-w-0">

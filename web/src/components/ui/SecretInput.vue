@@ -52,9 +52,10 @@ function startRotate() {
 </script>
 
 <template>
-  <FormField :label="label" :hint="hint">
+  <FormField :label="label" :hint="hint" v-slot="{ id }">
     <div v-if="showInput" class="flex items-center gap-2 mt-1">
       <input
+        :id="id"
         v-model="value"
         type="password"
         class="input-base flex-1"
@@ -67,6 +68,7 @@ function startRotate() {
       <button
         class="btn-primary text-xs shrink-0"
         data-testid="secret-set"
+        :aria-label="`${label} — ${isSet ? t('ui.secretInput.save') : t('ui.secretInput.set')}`"
         :disabled="!value || loading"
         @click="commit"
       >
@@ -80,6 +82,7 @@ function startRotate() {
       <button
         class="btn-secondary text-xs shrink-0"
         data-testid="secret-rotate"
+        :aria-label="`${label} — ${t('ui.secretInput.rotate')}`"
         :disabled="loading"
         @click="startRotate"
       >
@@ -88,6 +91,7 @@ function startRotate() {
       <button
         class="btn-danger text-xs shrink-0"
         data-testid="secret-clear"
+        :aria-label="`${label} — ${t('ui.secretInput.clear')}`"
         :disabled="loading"
         @click="emit('clear')"
       >

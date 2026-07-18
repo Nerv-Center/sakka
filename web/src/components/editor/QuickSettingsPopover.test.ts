@@ -92,6 +92,11 @@ describe('QuickSettingsPopover', () => {
     expect(link.text()).toContain('All editor settings')
   })
 
+  it('the word-wrap switch carries an aria-label (no adjacent <label> to name it otherwise)', async () => {
+    const w = await mountPopover()
+    expect(w.findAll('[role="switch"]')[0]!.attributes('aria-label')).toBe('Word wrap')
+  })
+
   it('toggling word wrap fires setWordWrap and updates the switch + localStorage', async () => {
     const w = await mountPopover()
     expect(w.findAll('[role="switch"]')[0]!.attributes('aria-checked')).toBe('false')

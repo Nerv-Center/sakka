@@ -307,6 +307,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </span>
                   <ToggleSwitch
                     :model-value="rolePolicies[role]![zone.key]!.allowed"
+                    :aria-label="zone.label"
                     @update:model-value="rolePolicies[role]![zone.key]!.allowed = $event"
                   />
                 </div>
@@ -370,6 +371,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   </span>
                   <ToggleSwitch
                     :model-value="override.policies[zone.key].allowed"
+                    :aria-label="zone.label"
                     @update:model-value="override.policies[zone.key].allowed = $event"
                   />
                 </div>

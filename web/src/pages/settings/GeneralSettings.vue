@@ -211,7 +211,7 @@ async function saveSettings() {
                 {{ t('settings.generalSettings.registration.openHint') }}
               </p>
             </div>
-            <ToggleSwitch v-model="registrationOpen" />
+            <ToggleSwitch v-model="registrationOpen" :aria-label="t('settings.generalSettings.registration.openLabel')" />
           </div>
 
           <div class="flex gap-4">

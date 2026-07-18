@@ -185,7 +185,7 @@ const previewLayoutOptions = computed(() => [
             <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.lockRatio') }}</div>
             <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.splitLock.desc') }}</div>
           </div>
-          <ToggleSwitch :model-value="splitLocked" @update:model-value="setSplitLocked" />
+          <ToggleSwitch :model-value="splitLocked" :aria-label="t('editor.editorSettingsDialog.lockRatio')" @update:model-value="setSplitLocked" />
         </div>
         <div data-setting-id="split-ratio" v-show="isSettingVisible('split-ratio')">
           <RangeSlider

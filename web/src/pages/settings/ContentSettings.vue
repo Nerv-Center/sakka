@@ -142,15 +142,19 @@ async function saveSettings() {
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showFooterLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showFooterHint') }}</p>
               </div>
-              <ToggleSwitch v-model="showLicenseFooter" />
+              <ToggleSwitch v-model="showLicenseFooter" :aria-label="t('settings.contentSettings.license.showFooterLabel')" />
             </div>
 
-            <div class="flex items-center justify-between" data-setting-id="show-license-badge" :class="{ 'op-40 pointer-events-none': !showLicenseFooter }">
+            <div class="flex items-center justify-between" data-setting-id="show-license-badge" :class="{ 'op-40': !showLicenseFooter }">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showBadgeLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showBadgeHint') }}</p>
               </div>
-              <ToggleSwitch v-model="showLicenseBadge" />
+              <ToggleSwitch
+                v-model="showLicenseBadge"
+                :disabled="!showLicenseFooter"
+                :aria-label="t('settings.contentSettings.license.showBadgeLabel')"
+              />
             </div>
           </div>
         </div>
@@ -165,7 +169,7 @@ async function saveSettings() {
               {{ t('settings.contentSettings.editor.tinymistHint') }}
             </p>
           </div>
-          <ToggleSwitch v-model="tinymistLsp" />
+          <ToggleSwitch v-model="tinymistLsp" :aria-label="t('settings.contentSettings.editor.tinymistLabel')" />
         </div>
 
         <div

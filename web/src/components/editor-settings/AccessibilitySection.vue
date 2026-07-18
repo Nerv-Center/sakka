@@ -136,7 +136,7 @@ const focusRingOptions = computed(() => [
           <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.tabMovesFocus.label') }}</div>
           <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.tabMovesFocusDesc') }}</div>
         </div>
-        <ToggleSwitch :model-value="tabMovesFocus" @update:model-value="setTabMovesFocus" />
+        <ToggleSwitch :model-value="tabMovesFocus" :aria-label="t('editor.editorSettingsDialog.si.tabMovesFocus.label')" @update:model-value="setTabMovesFocus" />
       </div>
     </SectionCard>
   </div>

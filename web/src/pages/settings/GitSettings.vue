@@ -221,7 +221,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
               <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
             </div>
-            <ToggleSwitch v-model="enabled" />
+            <ToggleSwitch v-model="enabled" :aria-label="t('settings.gitSettings.versionHistory.autoSaveLabel')" />
           </div>
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
