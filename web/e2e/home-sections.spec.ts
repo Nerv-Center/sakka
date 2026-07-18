@@ -118,14 +118,14 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     const firstIdx = countBefore
     const secondIdx = countBefore + 1
 
-    await expect(badges.nth(firstIdx)).toHaveText('Hero Banner')
+    await expect(badges.nth(firstIdx)).toHaveText('Hero')
     await expect(badges.nth(secondIdx)).toHaveText('Text Block')
 
     const moveUpButtons = page.locator('[title="Move up"]')
     await moveUpButtons.nth(secondIdx).click()
 
     await expect(badges.nth(firstIdx)).toHaveText('Text Block')
-    await expect(badges.nth(secondIdx)).toHaveText('Hero Banner')
+    await expect(badges.nth(secondIdx)).toHaveText('Hero')
 
     await clickSaveAndWait(page)
 
@@ -133,7 +133,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await waitForPortalLoaded(page)
     const reloadedBadges = page.locator('.row-label')
     await expect(reloadedBadges.nth(firstIdx)).toHaveText('Text Block')
-    await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero Banner')
+    await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero')
 
     // Clean up
     await page.locator('[title="Remove"]').nth(secondIdx).click()
