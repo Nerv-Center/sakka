@@ -175,15 +175,18 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    reputation providers' credentials; security.ip_reputation_*/
     //    block_tor/block_vpn and geoip country lists are FirewallPage.vue's
     //    "Enable Firewall"/sensitivity/Tor/VPN/GeoIP controls — a separate
-    //    top-level nav page, but the same manifest section) ─────────────
+    //    top-level nav page, but the same manifest section. Those four
+    //    entries carry `route: '/admin/firewall'` since their control isn't
+    //    in this shell's DOM at all — a same-page scroll-jump could never
+    //    resolve them, so the jump handler navigates there instead.) ─────
     { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', description: t('settings.integrationsSettings.abuseipdb.subtitle'), keywords: ['api key', 'ip abuse', 'confidence score'], covers: ['security.abuseipdb_key'] },
     { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', description: t('settings.integrationsSettings.crowdsec.subtitle'), keywords: ['api url', 'bouncer key'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
     { id: 'geoip-path', sectionId: 'integrations', label: t('settings.integrationsSettings.geoip.mmdbPathLabel'), description: t('settings.integrationsSettings.geoip.subtitle'), keywords: ['mmdb', 'maxmind', 'geoip database'], covers: ['geoip.mmdb_path'] },
     { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', description: t('settings.integrationsSettings.getipintel.subtitle'), keywords: ['proxy', 'vpn detection', 'email'], covers: ['security.getipintel_email'] },
-    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.enableFirewall'), description: t('pages.firewallPage.enableFirewallHint'), typeChip: chipFor('security.ip_reputation_enabled'), covers: ['security.ip_reputation_enabled'] },
-    { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.sensitivity'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), covers: ['security.ip_reputation_threshold'] },
-    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.blockTor'), description: t('pages.firewallPage.blockTorHint'), typeChip: chipFor('security.block_tor'), covers: ['security.block_tor'] },
-    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.blockVpn'), description: t('pages.firewallPage.blockVpnHint'), typeChip: chipFor('security.block_vpn'), covers: ['security.block_vpn'] },
+    { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.enableFirewall'), description: t('pages.firewallPage.enableFirewallHint'), typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
+    { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.sensitivity'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall', covers: ['security.ip_reputation_threshold'] },
+    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.blockTor'), description: t('pages.firewallPage.blockTorHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall', covers: ['security.block_tor'] },
+    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.blockVpn'), description: t('pages.firewallPage.blockVpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall', covers: ['security.block_vpn'] },
     { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), description: t('settings.searchIndex.countryFiltering.description'), keywords: ['iso code', 'allowlist', 'blocklist'], covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
 
     // ── Security (pages/settings/SecuritySettings.vue) ─────────────────
@@ -260,8 +263,10 @@ function editorEntries(t: Translate): SettingsIndexEntry[] {
     // Lives on ProfilePage.vue today, not EditorSettingsDialog — the old
     // dialog's settingsIndex predates this manifest key and never covered
     // it. Grouped under Appearance (matches the manifest's own `section`)
-    // since it's a display/UI preference like its neighbors.
-    { id: 'editor-fab-visible', sectionId: 'appearance', label: t('settings.searchIndex.editorFabVisible.label'), description: t('settings.searchIndex.editorFabVisible.description'), keywords: ['floating action button', 'new post', 'profile'], typeChip: chipFor('editor_fab_visible'), covers: ['editor_fab_visible'] },
+    // since it's a display/UI preference like its neighbors. Carries
+    // `route: '/profile'` since its control isn't in this shell's DOM at
+    // all, so the jump handler navigates there instead of scrolling.
+    { id: 'editor-fab-visible', sectionId: 'appearance', label: t('settings.searchIndex.editorFabVisible.label'), description: t('settings.searchIndex.editorFabVisible.description'), keywords: ['floating action button', 'new post', 'profile'], typeChip: chipFor('editor_fab_visible'), route: '/profile', covers: ['editor_fab_visible'] },
 
     // ── Accessibility ───────────────────────────────────────────────────
     { id: 'contrast', sectionId: 'accessibility', label: t('editor.editorSettingsDialog.si.contrast.label'), description: t('editor.editorSettingsDialog.si.contrast.desc'), keywords: ['wcag', 'aaa', 'accessibility', 'contrast'], covers: ['admin-contrast'] },

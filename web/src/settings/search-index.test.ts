@@ -2,20 +2,24 @@ import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { SETTINGS_MANIFEST } from '@/api/generated/settings-manifest'
+import { settingsSections } from '@/pages/settings/sections'
 import { buildInstanceIndex, buildEditorIndex, typeChipFor } from './search-index'
 
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
 
 // The section-id sets a settings hub / editor settings shell is allowed to
-// navigate to (SettingsShell rail items). Hub: general/content/branding/git/
-// media/integrations/security/bot-protection — note "branding" and
-// "bot-protection" aren't registered in pages/settings/sections.ts yet (that
-// wiring is a later task), but the manifest keys they'll host already exist
-// and must already be findable.
-const HUB_SECTION_IDS = new Set([
-  'general', 'content', 'branding', 'git', 'media', 'integrations', 'security', 'bot-protection',
-])
+// navigate to (SettingsShell rail items). Hub ids are derived from
+// sections.ts itself, not hand-typed, so renaming or removing a section
+// there breaks this test instead of silently drifting. "branding" and
+// "bot-protection" are still listed explicitly: they already have manifest
+// keys, hub pages, and search-index entries, but aren't registered in
+// pages/settings/sections.ts yet — branding gets its entry once
+// BrandingSettings.vue absorbs HomeSectionsPage's header/footer cards,
+// bot-protection gets its entry once BotProtectionPage joins the settings
+// hub. Editor ids stay hand-typed below: EditorSettingsDialog.vue has no
+// sections.ts-equivalent registry to derive them from.
+const HUB_SECTION_IDS = new Set([...settingsSections.map(s => s.id), 'branding', 'bot-protection'])
 const EDITOR_SECTION_IDS = new Set(['layout', 'editor', 'appearance', 'accessibility'])
 
 describe('typeChipFor', () => {
@@ -169,5 +173,65 @@ describe('buildEditorIndex', () => {
   it('covers editor_fab_visible even though the old dialog index never had it', () => {
     const covered = new Set(index.flatMap(e => e.covers))
     expect(covered.has('editor_fab_visible')).toBe(true)
+  })
+})
+
+// The reverse of the two "covers every manifest key" gates above: those
+// prove every manifest key has an entry, but not that every entry's
+// covers[] key actually points at a real manifest key. Without this, a
+// typo'd or stale covers[] key (e.g. left behind after a manifest key is
+// renamed) would silently satisfy coverage for a key that no longer exists
+// while the renamed key goes unindexed — the forward-only gates wouldn't
+// catch that; only checking both directions closes the loop.
+describe('search index / manifest key parity (bidirectional)', () => {
+  it('every covers[] key exists in SETTINGS_MANIFEST', () => {
+    // Widened to Set<string> explicitly: SETTINGS_MANIFEST is `as const`, so
+    // `entry.key`'s inferred type is the union of every literal key string,
+    // not `string` — without this annotation, Set.has() would reject a
+    // plain `string` argument (a covers[] entry) since the union is
+    // narrower. Mirrors search-index.ts's own `manifestByKey` annotation.
+    const manifestKeys: Set<string> = new Set(SETTINGS_MANIFEST.map(e => e.key))
+    const allEntries = [...buildInstanceIndex(t), ...buildEditorIndex(t)]
+    const orphans = allEntries.flatMap(entry =>
+      entry.covers
+        .filter(key => !manifestKeys.has(key))
+        .map(key => `"${key}" (entry "${entry.id}")`),
+    )
+    expect(orphans, `covers[] keys not found in SETTINGS_MANIFEST: ${orphans.join(', ')}`).toEqual([])
+  })
+})
+
+describe('cross-route jump entries', () => {
+  // These five entries' real controls live on other top-level routes, not
+  // in this shell's own DOM — a same-page scroll-jump can never resolve
+  // their `data-setting-id` because it doesn't exist in this shell at all.
+  // security.ip_reputation_enabled/_threshold/block_tor/block_vpn live on
+  // FirewallPage.vue, a separate top-level nav item at '/admin/firewall'
+  // (verified against router/index.ts's build-bundle-routes test and
+  // atoms.ts's 'firewall' nav entry, category 'configure'); editor_fab_visible
+  // lives on ProfilePage.vue at '/profile' (router/index.ts). `route` tells
+  // the jump handler to navigate to the page instead of scrolling.
+  const EXPECTED_ROUTES: Record<string, string> = {
+    'ip-reputation-enabled': '/admin/firewall',
+    'ip-reputation-threshold': '/admin/firewall',
+    'block-tor': '/admin/firewall',
+    'block-vpn': '/admin/firewall',
+    'editor-fab-visible': '/profile',
+  }
+
+  it('only the five known cross-shell entries carry a route, each pointing at its real page', () => {
+    const allEntries = [...buildInstanceIndex(t), ...buildEditorIndex(t)]
+    const allIds = new Set(allEntries.map(e => e.id))
+    for (const id of Object.keys(EXPECTED_ROUTES)) {
+      expect(allIds.has(id), `expected cross-route id "${id}" not found in either index`).toBe(true)
+    }
+    for (const entry of allEntries) {
+      const expected = EXPECTED_ROUTES[entry.id]
+      if (expected) {
+        expect(entry.route, `entry "${entry.id}" should carry its cross-route jump target`).toBe(expected)
+      } else {
+        expect(entry.route, `entry "${entry.id}" has a route but its control lives inside this shell`).toBeUndefined()
+      }
+    }
   })
 })

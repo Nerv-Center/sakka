@@ -27,6 +27,8 @@ export interface SettingsSearchEntry {
   keywords?: string[]
   /** Short value-shape hint shown on the result row, e.g. "10–24 px" / "on / off" / "choice". */
   typeChip?: string
+  /** When set, the page's jump handler navigates here instead of scrolling — for settings whose control lives outside the shell. */
+  route?: string
 }
 
 const props = defineProps<{
