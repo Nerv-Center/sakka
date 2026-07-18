@@ -114,8 +114,10 @@ export const atoms: Atom[] = [
     },
   },
   {
-    // Top-level entry for the default theme's portal (home sections, header
-    // logo, nav links, footer); also mounts per-theme in the workspace.
+    // Top-level entry for the default theme's portal (home sections, nav
+    // links); also mounts per-theme in the workspace. Logo/footer/admin-bar
+    // fields moved to Settings -> Branding; this page keeps a read-only
+    // preview of them plus nav link editing.
     id: 'portal',
     label: 'nav.portal',
     icon: 'i-carbon-home',

@@ -21,6 +21,12 @@ export const settingsSections: SettingsSection[] = [
     component: () => import('./ContentSettings.vue'),
   },
   {
+    id: 'branding',
+    label: 'Branding',
+    icon: 'i-carbon-star',
+    component: () => import('./BrandingSettings.vue'),
+  },
+  {
     id: 'git',
     label: 'Versions',
     icon: 'i-carbon-recently-viewed',

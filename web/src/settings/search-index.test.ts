@@ -8,17 +8,14 @@ import { buildInstanceIndex, buildEditorIndex, typeChipFor } from './search-inde
 const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
 const t = i18n.global.t
 
-// The section-id sets a settings hub / editor settings shell is allowed to
-// navigate to (SettingsShell rail items). Hub ids are derived from
-// sections.ts itself, not hand-typed, so renaming or removing a section
-// there breaks this test instead of silently drifting. "branding" is still
-// listed explicitly: it already has manifest keys, a hub page, and
-// search-index entries, but isn't registered in pages/settings/sections.ts
-// yet — it gets its entry once BrandingSettings.vue absorbs
-// HomeSectionsPage's header/footer cards. Editor ids stay hand-typed below:
-// EditorSettingsDialog.vue has no sections.ts-equivalent registry to derive
-// them from.
-const HUB_SECTION_IDS = new Set([...settingsSections.map(s => s.id), 'branding'])
+// The section-id set a settings hub / editor settings shell is allowed to
+// navigate to (SettingsShell rail items). Derived from sections.ts itself,
+// not hand-typed, so renaming or removing a section there breaks this test
+// instead of silently drifting — this now includes "branding" since
+// BrandingSettings.vue absorbed HomeSectionsPage's header/footer cards and
+// registered there. Editor ids stay hand-typed below: EditorSettingsDialog.vue
+// has no sections.ts-equivalent registry to derive them from.
+const HUB_SECTION_IDS = new Set(settingsSections.map(s => s.id))
 const EDITOR_SECTION_IDS = new Set(['layout', 'editor', 'appearance', 'accessibility'])
 
 describe('typeChipFor', () => {

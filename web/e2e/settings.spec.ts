@@ -26,6 +26,23 @@ test.describe('Settings', () => {
     await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
   })
 
+  test('tabs include branding section', async ({ page }) => {
+    await page.goto('/_kanri/admin/settings/general')
+    await expect(page.getByText('Site Identity')).toBeVisible()
+
+    // Switch to Branding tab (scoped to main to avoid sidebar nav link)
+    await page.getByRole('main').getByRole('link', { name: 'Branding' }).click()
+    await page.waitForURL('**/settings/branding')
+    await expect(page.getByRole('heading', { name: 'Identity' })).toBeVisible()
+
+    // Site tools cross-links to the pages that keep their own editors.
+    await expect(page.getByRole('link', { name: /Open Portal/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Open Snippets/ })).toBeVisible()
+
+    // The full load -> change -> dirty -> save -> persist round-trip is
+    // covered deterministically in BrandingSettings.test.ts.
+  })
+
   test('locale picker shows and defaults to auto', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()

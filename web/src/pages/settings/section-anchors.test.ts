@@ -52,6 +52,7 @@ import { provideSettingsSave, type SettingsSaveContext } from '@/composables/use
 import { buildInstanceIndex } from '@/settings/search-index'
 import GeneralSettings from './GeneralSettings.vue'
 import ContentSettings from './ContentSettings.vue'
+import BrandingSettings from './BrandingSettings.vue'
 import GitSettings from './GitSettings.vue'
 import MediaSettings from './MediaSettings.vue'
 import IntegrationsSettings from './IntegrationsSettings.vue'
@@ -128,6 +129,27 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
     const { wrapper } = mountSection(ContentSettings, { LicensePicker: true })
     await flushPromises()
     expectAnchors(wrapper, 'content', 'ContentSettings')
+  })
+
+  it('BrandingSettings covers every "branding" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {},
+      runtime_settings: {
+        'header.logo_url': '', 'header.logo_position': 'left', 'header.logo_size': 'medium',
+        'header.show_title': 'true', 'site.footer_text': '', 'site.admin_bar_style': 'floating',
+      },
+      themes: [],
+    } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+
+    // BrandingSettings' "Site tools" cross-links use RouterLink; there's no
+    // router installed in this unit mount, so stub it the same way
+    // kanri/panels/SettingsPanel.test.ts does for its own console-link.
+    const { wrapper } = mountSection(BrandingSettings, {
+      RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+    })
+    await flushPromises()
+    expectAnchors(wrapper, 'branding', 'BrandingSettings')
   })
 
   it('GitSettings covers every "git" entry', async () => {

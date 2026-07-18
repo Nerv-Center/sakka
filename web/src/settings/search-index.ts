@@ -5,8 +5,7 @@
  * caller's i18n composer so entries stay correct across locales; most
  * reuse each field's existing label/hint keys rather than duplicating
  * copy (new copy only exists under `settings.searchIndex.*`, for fields
- * that have no owning page yet — e.g. branding, which isn't wired into
- * pages/settings/sections.ts until a later task in this arc).
+ * that have no owning page of their own).
  *
  * search-index.test.ts is the point of this module: it walks
  * SETTINGS_MANIFEST and asserts every relevant key is named in some
@@ -101,10 +100,9 @@ function chipFor(key: string, range?: CuratedRange): string | undefined {
 // Instance index (admin settings hub)
 // ─────────────────────────────────────────────────────────────────────────
 
-// Rail labels for pages/settings/sections.ts's registered ids, plus
-// "branding", which has manifest keys and a page (HomeSectionsPage.vue's
-// header/footer cards) already but isn't registered in sections.ts yet
-// (that wiring is a later task in this arc). sections.ts itself hardcodes
+// Rail labels for pages/settings/sections.ts's registered ids (including
+// "branding", added there once BrandingSettings.vue absorbed
+// HomeSectionsPage.vue's header/footer cards). sections.ts itself hardcodes
 // these labels rather than localizing them, so this mirrors that rather
 // than inventing new i18n coverage sections.ts doesn't have.
 const HUB_SECTION_LABELS: Record<string, string> = {
@@ -141,16 +139,17 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'show-license-badge', sectionId: 'content', label: t('settings.contentSettings.license.showBadgeLabel'), description: t('settings.contentSettings.license.showBadgeHint'), typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
     { id: 'tinymist-lsp', sectionId: 'content', label: t('settings.contentSettings.editor.tinymistLabel'), description: t('settings.contentSettings.editor.tinymistHint'), keywords: ['lsp', 'diagnostics', 'autocomplete'], typeChip: chipFor('editor.tinymist_lsp'), covers: ['editor.tinymist_lsp'] },
 
-    // ── Branding (site.* / header.* manifest keys; edited today via
-    //    HomeSectionsPage.vue's Header tab and SnippetsPage.vue — no
-    //    dedicated hub page yet, hence no existing sectionId in
-    //    sections.ts. admin_bar_style has no UI anywhere yet.) ─────────
-    { id: 'logo', sectionId: 'branding', label: t('pages.homeSectionsPage.logoImage'), keywords: ['position', 'size', 'left', 'right', 'small', 'medium', 'large'], covers: ['header.logo_url', 'header.logo_position', 'header.logo_size'] },
-    { id: 'show-site-title', sectionId: 'branding', label: t('pages.homeSectionsPage.showSiteTitle'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
+    // ── Branding (site.*/header.* manifest keys; pages/settings/BrandingSettings.vue).
+    //    logo_url/logo_position/logo_size/show_title/footer_text/admin_bar_style
+    //    are edited directly there; nav_links and custom_snippets keep their
+    //    own dedicated editors (HomeSectionsPage.vue's Header tab,
+    //    SnippetsPage.vue) and only cross-link from the Branding page. ────
+    { id: 'logo', sectionId: 'branding', label: t('settings.brandingSettings.identity.logoUrlLabel'), description: t('settings.brandingSettings.identity.logoUrlHint'), keywords: ['position', 'size', 'left', 'right', 'small', 'medium', 'large'], covers: ['header.logo_url', 'header.logo_position', 'header.logo_size'] },
+    { id: 'show-site-title', sectionId: 'branding', label: t('settings.brandingSettings.identity.showTitleLabel'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
     { id: 'nav-links', sectionId: 'branding', label: t('pages.homeSectionsPage.navigation'), description: t('pages.homeSectionsPage.navigationHint'), covers: ['site.nav_links'] },
-    { id: 'footer-text', sectionId: 'branding', label: t('pages.homeSectionsPage.footerTextLabel'), description: t('pages.homeSectionsPage.footerHint'), covers: ['site.footer_text'] },
+    { id: 'footer-text', sectionId: 'branding', label: t('settings.brandingSettings.identity.footerTextLabel'), description: t('settings.brandingSettings.identity.footerTextHint'), covers: ['site.footer_text'] },
     { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), description: t('pages.snippetsPage.emptyHint'), keywords: ['css', 'javascript', 'js', 'code injection'], covers: ['site.custom_snippets'] },
-    { id: 'admin-bar-style', sectionId: 'branding', label: t('settings.searchIndex.adminBarStyle.label'), description: t('settings.searchIndex.adminBarStyle.description'), typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
+    { id: 'admin-bar-style', sectionId: 'branding', label: t('settings.brandingSettings.identity.adminBarStyleLabel'), description: t('settings.brandingSettings.identity.adminBarStyleHint'), typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },
 
     // ── Versions (pages/settings/GitSettings.vue; not manifest-backed —
     //    git config lives outside the generic settings KV store) ──────

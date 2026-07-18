@@ -1262,6 +1262,41 @@
         "notFoundDesc": "The pasted content does not contain a canary watermark from this site."
       }
     },
+    "brandingSettings": {
+      "loadingSettings": "Loading settings...",
+      "identity": {
+        "title": "Identity",
+        "subtitle": "Shown on every public page.",
+        "logoUrlLabel": "Logo URL",
+        "logoUrlHint": "Shown in the header. Leave empty to show the site title as text.",
+        "logoPositionLabel": "Logo position",
+        "logoSizeLabel": "Logo size",
+        "positionLeft": "Left",
+        "positionRight": "Right",
+        "positionNone": "None",
+        "sizeSmall": "Small",
+        "sizeMedium": "Medium",
+        "sizeLarge": "Large",
+        "sizeNone": "None",
+        "showTitleLabel": "Show site title text",
+        "footerTextLabel": "Footer text",
+        "footerTextHint": "Leave empty to show the default footer with your site title.",
+        "adminBarStyleLabel": "Admin bar style",
+        "adminBarStyleHint": "How the admin toolbar appears when you browse your own site.",
+        "adminBarStyleFloating": "Floating",
+        "adminBarStyleStrip": "Strip"
+      },
+      "siteTools": {
+        "title": "Site tools",
+        "subtitle": "Structured editors keep their own pages — one home per field.",
+        "navLinksLabel": "Navigation links",
+        "navLinksWhere": "Ordering and structure live in the Portal editor",
+        "navLinksOpen": "Open Portal",
+        "snippetsLabel": "Custom snippets",
+        "snippetsWhere": "Code editing lives in the Snippets editor",
+        "snippetsOpen": "Open Snippets"
+      }
+    },
     "contentSettings": {
       "loadingSettings": "Loading settings...",
       "themes": {
@@ -1562,10 +1597,6 @@
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
     "scopeInstance": "Instance",
     "searchIndex": {
-      "adminBarStyle": {
-        "label": "Admin bar style",
-        "description": "Floating pill or full-width strip for the logged-in admin toolbar."
-      },
       "countryFiltering": {
         "label": "Country filtering",
         "description": "Allow or block visitors by country using comma-separated country codes."
@@ -2264,13 +2295,7 @@
       "tabHeader": "Header",
       "tabContent": "Content",
       "tabFooter": "Footer",
-      "branding": "Branding",
-      "logoImage": "Logo image",
-      "logoPlaceholder": "filename.png (from media library)",
-      "logoAlt": "Logo preview",
-      "position": "Position",
-      "size": "Size",
-      "showSiteTitle": "Show site title text",
+      "brandingMovedNotice": "Logo & footer moved to Settings → Branding",
       "navigation": "Navigation",
       "navigationHint": "Custom links added to the site navigation bar, alongside auto-generated space links.",
       "iconPlaceholder": "🔗",
@@ -2280,11 +2305,7 @@
       "moveUpTitle": "Move up",
       "moveDownTitle": "Move down",
       "removeTitle": "Remove",
-      "addLink": "+ Add link",
-      "footerHint": "Custom footer text replaces the default \"Powered by Sakka\" footer.",
-      "footerTextLabel": "Footer text",
-      "footerPlaceholder": "© 2026 My Site. All rights reserved.",
-      "footerNote": "Leave empty to show the default footer with your site title."
+      "addLink": "+ Add link"
     },
     "layoutPage": {
       "loading": "Loading...",
