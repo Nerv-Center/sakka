@@ -320,13 +320,6 @@ function formatTime(ts: number) {
 
   <template v-else>
     <div class="max-w-2xl space-y-5">
-      <div>
-        <h2 class="text-lg font-semibold text-admin-fg">{{ t('settings.botProtectionSettings.title') }}</h2>
-        <p class="text-sm text-admin-muted mt-1">
-          {{ t('settings.botProtectionSettings.subtitle') }}
-        </p>
-      </div>
-
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Preset + custom tier cards -->
