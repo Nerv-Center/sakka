@@ -66,7 +66,16 @@ const clampedLeft = computed(() => Math.max(8, Math.min(props.left, (typeof wind
 // resolves them once, consistently, within a single dispatch. A mousedown
 // listener would race a later 'click'-driven toggle and immediately
 // reopen the popover it just closed — don't swap this back to mousedown.
+//
+// The click listener attach is deferred one macrotask. The click that OPENS
+// the popover is still mid-dispatch when Vue mounts this component (the
+// scheduler flushes on the microtask checkpoint between listener
+// invocations), so a listener attached synchronously here still receives
+// that same click's bubble at document level — target is the gear, outside
+// the popover — and self-closes it on open. A macrotask boundary is after
+// the entire dispatch by definition, so the opening click can never be seen.
 const popoverRef = ref<HTMLElement | null>(null)
+let clickAttachTimer: number | undefined
 function handleClickOutside(e: MouseEvent) {
   if (popoverRef.value && !popoverRef.value.contains(e.target as Node)) emit('close')
 }
@@ -74,10 +83,13 @@ function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') emit('close')
 }
 onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
+  clickAttachTimer = window.setTimeout(() => {
+    document.addEventListener('click', handleClickOutside)
+  }, 0)
   document.addEventListener('keydown', handleKeydown)
 })
 onBeforeUnmount(() => {
+  window.clearTimeout(clickAttachTimer)
   document.removeEventListener('click', handleClickOutside)
   document.removeEventListener('keydown', handleKeydown)
 })

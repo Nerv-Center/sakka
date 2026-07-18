@@ -135,6 +135,25 @@ describe('QuickSettingsPopover', () => {
 
   it('a click outside the popover closes it', async () => {
     const w = await mountPopover()
+    // The outside-click listener attaches one macrotask after mount; let it.
+    await new Promise(r => setTimeout(r, 0))
+    document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('the click that opened the popover does not immediately close it', async () => {
+    // The opening click is still mid-dispatch when the popover mounts, and
+    // Vue's scheduler flush lands between listener invocations — so a
+    // document listener attached synchronously in onMounted receives that
+    // same click's bubble and self-closes the popover the moment it opens.
+    // The attach is deferred one macrotask; a click landing before that
+    // boundary (here: dispatched straight after mount, same task) must be
+    // ignored, while any later click still closes.
+    const w = await mountPopover()
+    document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(w.emitted('close')).toBeUndefined()
+
+    await new Promise(r => setTimeout(r, 0))
     document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(w.emitted('close')).toHaveLength(1)
   })
