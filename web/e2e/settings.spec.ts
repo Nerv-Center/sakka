@@ -3,22 +3,22 @@ import { test, expect } from './fixtures'
 test.describe('Settings', () => {
   test('tabs navigate between sections', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
 
     // Switch to Versions via the shell rail (buttons with stable testids)
     await page.getByTestId('shell-rail-item-git').click()
     await page.waitForURL('**/settings/git')
-    await expect(page.getByText('Version History')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
 
     // Switch back to General
     await page.getByTestId('shell-rail-item-general').click()
     await page.waitForURL('**/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
   })
 
   test('tabs include media section', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
 
     // Switch to Media via the shell rail
     await page.getByTestId('shell-rail-item-media').click()
@@ -28,7 +28,7 @@ test.describe('Settings', () => {
 
   test('tabs include branding section', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
 
     // Switch to Branding via the shell rail
     await page.getByTestId('shell-rail-item-branding').click()
