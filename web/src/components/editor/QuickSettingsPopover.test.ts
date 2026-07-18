@@ -92,9 +92,10 @@ describe('QuickSettingsPopover', () => {
     expect(link.text()).toContain('All editor settings')
   })
 
-  it('the word-wrap switch carries an aria-label (no adjacent <label> to name it otherwise)', async () => {
+  it('the word-wrap and vim-mode switches carry an aria-label (no adjacent <label> to name them otherwise)', async () => {
     const w = await mountPopover()
     expect(w.findAll('[role="switch"]')[0]!.attributes('aria-label')).toBe('Word wrap')
+    expect(w.findAll('[role="switch"]')[1]!.attributes('aria-label')).toBe('Vim mode')
   })
 
   it('toggling word wrap fires setWordWrap and updates the switch + localStorage', async () => {

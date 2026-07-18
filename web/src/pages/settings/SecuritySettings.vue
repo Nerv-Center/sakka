@@ -250,11 +250,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Role Policies -->
-      <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.securitySettings.acp.hint') }}
-        </p>
-
+      <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')" :description="t('settings.securitySettings.acp.hint')">
         <!-- WAN without MFA warning -->
         <div
           v-if="wanMfaWarnings.length > 0"
@@ -334,11 +330,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
       </SectionCard>
 
       <!-- User Overrides -->
-      <SectionCard :title="t('settings.securitySettings.userOverrides.title')" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.securitySettings.userOverrides.hint') }}
-        </p>
-
+      <SectionCard :title="t('settings.securitySettings.userOverrides.title')" :description="t('settings.securitySettings.userOverrides.hint')" class="mt-5">
         <div v-if="userOverrides.length > 0" class="mb-4 space-y-3">
           <div
             v-for="(override, idx) in userOverrides"

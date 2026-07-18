@@ -110,8 +110,7 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard :title="t('settings.contentSettings.defaults.title')" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">{{ t('settings.contentSettings.defaults.hint') }}</p>
+      <SectionCard :title="t('settings.contentSettings.defaults.title')" :description="t('settings.contentSettings.defaults.hint')" class="mt-5">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="w-36">

@@ -43,7 +43,6 @@ export function provideSettingsSave(): SettingsSaveContext {
   const children = shallowReactive(new Map<symbol, RegisteredChild>())
 
   const saving = ref(false)
-  const discarding = ref(false)
   const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -101,24 +100,19 @@ export function provideSettingsSave(): SettingsSaveContext {
   async function discard() {
     const dirtyChildren = [...children.values()].filter(c => c.dirty.value && c.discard)
     if (dirtyChildren.length === 0) return
-    discarding.value = true
     error.value = ''
     let firstError: string | null = null
-    try {
-      for (const child of dirtyChildren) {
-        try {
-          await child.discard!()
-        } catch (e: unknown) {
-          firstError ??= toErrorMessage(e, 'Failed to reload settings')
-        }
+    for (const child of dirtyChildren) {
+      try {
+        await child.discard!()
+      } catch (e: unknown) {
+        firstError ??= toErrorMessage(e, 'Failed to reload settings')
       }
-      if (firstError !== null) {
-        error.value = firstError
-      } else {
-        saveStatus.value = 'idle'
-      }
-    } finally {
-      discarding.value = false
+    }
+    if (firstError !== null) {
+      error.value = firstError
+    } else {
+      saveStatus.value = 'idle'
     }
   }
 

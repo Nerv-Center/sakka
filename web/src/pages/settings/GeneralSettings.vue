@@ -238,10 +238,7 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-3">
-          {{ t('settings.generalSettings.exportImport.hint') }}
-        </p>
+      <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">
         <div class="flex gap-3 items-start">
           <button class="btn-secondary" :disabled="exporting" @click="handleExport">
             <div class="i-carbon-export inline-block mr-1 text-base align-text-bottom" />

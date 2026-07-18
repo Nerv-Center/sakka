@@ -276,11 +276,7 @@ async function runMigration() {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Image Conversion -->
-      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.imageConversion.hint') }}
-        </p>
-
+      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')" :description="t('settings.mediaSettings.imageConversion.hint')">
         <div class="space-y-4">
           <div class="flex items-center justify-between" data-setting-id="media-webp">
             <div>
@@ -313,10 +309,7 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Video -->
-      <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.videoProcessing.hint') }}
-        </p>
+      <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')" :description="t('settings.mediaSettings.videoProcessing.hint')">
         <div class="flex items-center justify-between" data-setting-id="video-thumbnails">
           <div>
             <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoProcessing.thumbnailsLabel') }}</div>
@@ -327,11 +320,7 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Video Transcoding -->
-      <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.videoTranscoding.hint') }}
-        </p>
-
+      <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')" :description="t('settings.mediaSettings.videoTranscoding.hint')">
         <div class="space-y-4">
           <div class="flex items-center justify-between" data-setting-id="video-normalize">
             <div>
@@ -536,11 +525,7 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Migration -->
-      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.migration.hint') }}
-        </p>
-
+      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')" :description="t('settings.mediaSettings.migration.hint')">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">

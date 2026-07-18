@@ -48,9 +48,19 @@ import { useAuth } from '@/composables/useAuth'
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
+// TOTP removal renders a ConfirmModal, which (via BaseModal) teleports to
+// body; stub Teleport so the teleported content stays in the wrapper's own
+// tree and is reachable via w.find/get (see ConfirmModal.test.ts for the
+// same pattern). No existing test below mounts the modal, so this is a
+// no-op for all of them — ConfirmModal only renders once askRemoveTotp() runs.
 function mountProfile() {
   return mount(ProfilePage, {
-    global: { stubs: { RouterLink: { template: '<a :to="to"><slot/></a>', props: ['to'] } } },
+    global: {
+      stubs: {
+        RouterLink: { template: '<a :to="to"><slot/></a>', props: ['to'] },
+        Teleport: true,
+      },
+    },
   })
 }
 
@@ -232,6 +242,28 @@ describe('ProfilePage — two-factor', () => {
     expect(w.text()).toContain('Enabled')
     expect(w.text()).toContain('Authenticator app is set up.')
     expect(w.findAll('button').some(b => b.text() === 'Remove authenticator app')).toBe(true)
+  })
+
+  it('askRemoveTotp opens the ConfirmModal; confirming calls deleteTotp and turns TOTP off', async () => {
+    getTotpStatus.mockResolvedValueOnce({ enabled: true })
+    const w = mountProfile()
+    await flushPromises()
+
+    expect(w.find('[data-testid="confirm-modal-confirm"]').exists()).toBe(false)
+
+    const removeBtn = w.findAll('button').find(b => b.text() === 'Remove authenticator app')!
+    await removeBtn.trigger('click')
+
+    expect(w.find('[data-testid="confirm-modal-confirm"]').exists()).toBe(true)
+    expect(w.text()).toContain('Remove your authenticator app? You will only be able to sign in with password or passkey.')
+
+    await w.get('[data-testid="confirm-modal-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(deleteTotp).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="confirm-modal-confirm"]').exists()).toBe(false)
+    expect(w.text()).toContain('Not enabled')
+    expect(w.text()).toContain('Set up authenticator app')
   })
 })
 
