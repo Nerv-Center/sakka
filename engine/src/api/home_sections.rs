@@ -607,6 +607,48 @@ mod tests {
         );
     }
 
+    /// Settings -> Branding (web/src/pages/settings/BrandingSettings.vue) is
+    /// now the only writer of header/footer; HomeSectionsPage.vue's save()
+    /// stopped sending them. That's only safe because the write path treats
+    /// an absent header/footer as leave-unchanged rather than reset-to-empty
+    /// — this pins that guarantee down as a regression test.
+    #[tokio::test]
+    async fn update_omitting_header_and_footer_leaves_previously_saved_values_untouched() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        // First write sets header + footer (as Settings -> Branding does).
+        let _ = update_portal_config(
+            State(state.clone()), theme_q(None),
+            Json(UpdatePortalConfig {
+                sections: None,
+                nav_links: None,
+                header: Some(serde_json::json!({"logo_url": "logo.png", "logo_position": "right", "logo_size": "small", "show_title": "false"})),
+                footer: Some(serde_json::json!({"text": "made with sakka"})),
+            }),
+        ).await.expect("first update must succeed");
+
+        // Second write (the portal editor's save path today) sends sections
+        // + nav_links only — header/footer both absent.
+        let _ = update_portal_config(
+            State(state.clone()), theme_q(None),
+            Json(UpdatePortalConfig {
+                sections: Some(vec![serde_json::json!({"type": "spaces"})]),
+                nav_links: Some(serde_json::json!([{"label": "Docs", "url": "/docs"}])),
+                header: None,
+                footer: None,
+            }),
+        ).await.expect("second update must succeed");
+
+        let Json(cfg) = get_portal_config(State(state), theme_q(None)).await.unwrap();
+        assert_eq!(cfg.header["logo_url"], "logo.png", "header must survive an update that omits it");
+        assert_eq!(cfg.header["logo_position"], "right");
+        assert_eq!(cfg.header["show_title"], "false");
+        assert_eq!(cfg.footer["text"], "made with sakka", "footer must survive an update that omits it");
+        // The fields that WERE sent on the second write did apply.
+        assert_eq!(cfg.nav_links[0]["label"], "Docs");
+    }
+
     /// Portal data is instance-scoped: the legacy `?theme=` param changes
     /// nothing (switching the homepage theme must not lose nav links).
     #[tokio::test]
