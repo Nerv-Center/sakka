@@ -250,7 +250,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Role Policies -->
-      <SectionCard :title="t('settings.securitySettings.acp.title')">
+      <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')">
         <p class="text-xs text-admin-muted -mt-3 mb-4">
           {{ t('settings.securitySettings.acp.hint') }}
         </p>

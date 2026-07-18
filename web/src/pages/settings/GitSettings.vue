@@ -216,7 +216,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Version History -->
       <SectionCard :title="t('settings.gitSettings.versionHistory.title')">
         <div class="space-y-3.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="git-autosave">
             <div>
               <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
@@ -234,7 +234,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       </SectionCard>
 
       <!-- Content Remotes -->
-      <SectionCard :title="t('settings.gitSettings.remotes.title')" :description="t('settings.gitSettings.remotes.description')">
+      <SectionCard data-setting-id="git-remotes" :title="t('settings.gitSettings.remotes.title')" :description="t('settings.gitSettings.remotes.description')">
         <div v-if="remotes.length" class="space-y-3">
           <div v-for="remote in remotes" :key="remote.codename" class="border border-admin-border rounded-lg p-4">
             <template v-if="editingCodename === remote.codename">
@@ -324,7 +324,7 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       </SectionCard>
 
       <!-- Remote Backup -->
-      <SectionCard :title="t('settings.gitSettings.backup.title')">
+      <SectionCard data-setting-id="git-backup" :title="t('settings.gitSettings.backup.title')">
         <div class="space-y-3.5">
           <FormField :label="t('settings.gitSettings.backup.remoteUrlLabel')" :hint="t('settings.gitSettings.backup.remoteUrlHint')">
             <input

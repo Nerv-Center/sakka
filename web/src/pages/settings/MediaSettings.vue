@@ -282,7 +282,7 @@ async function runMigration() {
         </p>
 
         <div class="space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-webp">
             <div>
               <div class="text-sm text-admin-fg">WebP</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.webpHint') }}</div>
@@ -290,7 +290,7 @@ async function runMigration() {
             <ToggleSwitch v-model="convertWebp" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-avif">
             <div>
               <div class="text-sm text-admin-fg">AVIF</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.avifHint') }}</div>
@@ -298,7 +298,7 @@ async function runMigration() {
             <ToggleSwitch v-model="convertAvif" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-jxl">
             <div>
               <div class="text-sm text-admin-fg">JPEG XL</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.jxlHint') }}</div>
@@ -306,7 +306,7 @@ async function runMigration() {
             <ToggleSwitch v-model="convertJxl" />
           </div>
 
-          <FormField :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
+          <FormField data-setting-id="media-quality" :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
             <RangeSlider v-model="convertQuality" :min="50" :max="100" :step="5" />
           </FormField>
         </div>
@@ -317,7 +317,7 @@ async function runMigration() {
         <p class="text-xs text-admin-muted -mt-3 mb-4">
           {{ t('settings.mediaSettings.videoProcessing.hint') }}
         </p>
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between" data-setting-id="video-thumbnails">
           <div>
             <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoProcessing.thumbnailsLabel') }}</div>
             <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoProcessing.thumbnailsHint') }}</div>
@@ -333,7 +333,7 @@ async function runMigration() {
         </p>
 
         <div class="space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-normalize">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.normalizeLabel') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.normalizeHint') }}</div>
@@ -341,7 +341,7 @@ async function runMigration() {
             <ToggleSwitch v-model="videoNormalize" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-optimize">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.optimizeLabel') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.optimizeHint') }}</div>
@@ -349,7 +349,7 @@ async function runMigration() {
             <ToggleSwitch v-model="videoOptimize" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-av1">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.av1Label') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.av1Hint') }}</div>
@@ -357,7 +357,7 @@ async function runMigration() {
             <ToggleSwitch v-model="videoAv1" />
           </div>
 
-          <FormField :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
+          <FormField data-setting-id="video-crf" :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
             <RangeSlider
               v-model="videoCrf"
               :min="0"
@@ -368,7 +368,7 @@ async function runMigration() {
             />
           </FormField>
 
-          <FormField :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
+          <FormField data-setting-id="video-max-height" :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
             <!-- 0 = no downscale, matching the old placeholder="0" hint semantics -->
             <NumberStepper
               :model-value="videoMaxHeight"

@@ -1,0 +1,196 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises, config, type Stubs } from '@vue/test-utils'
+import { defineComponent, h, type Component } from 'vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
+
+// provideSettingsSave registers an onBeforeRouteLeave guard; no router in
+// these unit mounts, so stub it to a no-op — matching every per-page test
+// file in this directory (e.g. IntegrationsSettings.test.ts).
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: () => {} }))
+
+// Union of every '@/api/client' export the six section components import.
+// One static mock covers all of them; each describe block below configures
+// only the functions its own section actually calls.
+vi.mock('@/api/client', () => ({
+  getSettings: vi.fn(),
+  updateSettings: vi.fn(),
+  triggerBuild: vi.fn(),
+  exportSettings: vi.fn(),
+  importSettings: vi.fn(),
+  getLspStatus: vi.fn(),
+  getGitStatus: vi.fn(),
+  getGitConfig: vi.fn(),
+  updateGitConfig: vi.fn(),
+  syncToRemote: vi.fn(),
+  listGitRemotes: vi.fn(),
+  createGitRemote: vi.fn(),
+  updateGitRemote: vi.fn(),
+  deleteGitRemote: vi.fn(),
+  syncGitRemote: vi.fn(),
+  getGitRemoteStatuses: vi.fn(),
+  getMediaConfig: vi.fn(),
+  upsertBackendConfig: vi.fn(),
+  deleteBackendConfig: vi.fn(),
+  migrateMedia: vi.fn(),
+  getInstanceSettings: vi.fn(),
+  putInstanceSecret: vi.fn(),
+  deleteInstanceSecret: vi.fn(),
+}))
+
+import {
+  getSettings, updateSettings, triggerBuild, exportSettings, importSettings, getLspStatus,
+  getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
+  getMediaConfig, getInstanceSettings,
+} from '@/api/client'
+import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
+import { buildInstanceIndex } from '@/settings/search-index'
+import GeneralSettings from './GeneralSettings.vue'
+import ContentSettings from './ContentSettings.vue'
+import GitSettings from './GitSettings.vue'
+import MediaSettings from './MediaSettings.vue'
+import IntegrationsSettings from './IntegrationsSettings.vue'
+import SecuritySettings from './SecuritySettings.vue'
+
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+const t = i18n.global.t
+
+/** Every data-setting-id the mounted section must expose, per the instance
+ *  search index — excludes cross-route entries, since their real control
+ *  lives on a different top-level page, not in this section's own DOM. This
+ *  is derived from search-index.ts rather than hand-typed, so a future entry
+ *  added there without a matching data-setting-id fails here automatically —
+ *  that's the whole point of this test file. */
+function anchorsFor(sectionId: string): string[] {
+  return buildInstanceIndex(t)
+    .filter(e => e.sectionId === sectionId && !e.route)
+    .map(e => e.id)
+}
+
+function mountSection(component: Component, stubs: Stubs = {}) {
+  let ctx!: SettingsSaveContext
+  const Harness = defineComponent({
+    setup() { ctx = provideSettingsSave(); return () => h(component) },
+  })
+  const wrapper = mount(Harness, { global: { stubs } })
+  return { wrapper, get ctx() { return ctx } }
+}
+
+function expectAnchors(wrapper: ReturnType<typeof mountSection>['wrapper'], sectionId: string, componentName: string) {
+  const anchors = anchorsFor(sectionId)
+  expect(anchors.length, `no search-index entries found for section "${sectionId}" — anchorsFor() likely drifted from search-index.ts`).toBeGreaterThan(0)
+  for (const id of anchors) {
+    expect(wrapper.find(`[data-setting-id="${id}"]`).exists(), `missing data-setting-id="${id}" in ${componentName}`).toBe(true)
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('settings section anchors (pins every search-index entry to a real DOM element)', () => {
+  it('GeneralSettings covers every "general" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: { title: 'Test', base_url: 'http://localhost', description: '', locale: '', date_format: 'short' },
+      runtime_settings: { registration_open: 'false', default_role: 'author', invite_ttl_hours: '72' },
+      themes: [],
+    } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+    vi.mocked(triggerBuild).mockResolvedValue(undefined as never)
+    vi.mocked(exportSettings).mockResolvedValue({} as never)
+    vi.mocked(importSettings).mockResolvedValue(undefined as never)
+
+    const { wrapper } = mountSection(GeneralSettings)
+    await flushPromises()
+    expectAnchors(wrapper, 'general', 'GeneralSettings')
+  })
+
+  it('ContentSettings covers every "content" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {
+        default_theme: '', posts_per_page: 10, default_license: '',
+        default_visibility: null, show_license_footer: true, show_license_badge: true,
+        editor: { tinymist_lsp: true },
+      },
+      runtime_settings: {},
+      themes: [],
+    } as never)
+    vi.mocked(getLspStatus).mockResolvedValue({ enabled: true, path: null, source: null } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+    vi.mocked(triggerBuild).mockResolvedValue(undefined as never)
+
+    const { wrapper } = mountSection(ContentSettings, { LicensePicker: true })
+    await flushPromises()
+    expectAnchors(wrapper, 'content', 'ContentSettings')
+  })
+
+  it('GitSettings covers every "git" entry', async () => {
+    vi.mocked(getGitStatus).mockResolvedValue({
+      enabled: false, initialized: false, remote_configured: false,
+      remote_url: null, unpushed_count: 0, total_versions: 0,
+    } as never)
+    vi.mocked(getGitConfig).mockResolvedValue({
+      enabled: false, remote_url: null, auth_method: null, username: null, has_token: false,
+    } as never)
+    vi.mocked(updateGitConfig).mockResolvedValue({
+      enabled: false, remote_url: null, auth_method: null, username: null, has_token: false,
+    } as never)
+    vi.mocked(listGitRemotes).mockResolvedValue([] as never)
+    vi.mocked(getGitRemoteStatuses).mockResolvedValue([] as never)
+
+    const { wrapper } = mountSection(GitSettings)
+    await flushPromises()
+    expectAnchors(wrapper, 'git', 'GitSettings')
+  })
+
+  it('MediaSettings covers every "media" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {},
+      runtime_settings: {
+        'media.convert.webp': 'true', 'media.convert.avif': 'false', 'media.convert.jxl': 'false',
+        'media.convert.quality': '80', 'media.convert.video_thumbnails': 'true',
+        'media.convert.video.normalize': 'true', 'media.convert.video.optimize': 'true',
+        'media.convert.video.crf': '23', 'media.convert.video.av1': 'false',
+        'media.convert.video.max_height': '0',
+      },
+      themes: [],
+    } as never)
+    vi.mocked(getMediaConfig).mockResolvedValue({
+      backends: [{ name: 'local', type: 'local', path_style: false }],
+      default_backend: 'local',
+      s3_available: false,
+    } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+
+    const { wrapper } = mountSection(MediaSettings, { SearchSelect: true })
+    await flushPromises()
+    expectAnchors(wrapper, 'media', 'MediaSettings')
+  })
+
+  it('IntegrationsSettings covers every "integrations" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {},
+      runtime_settings: {},
+      themes: [],
+    } as never)
+    vi.mocked(getInstanceSettings).mockResolvedValue({ values: {}, secrets_set: {} } as never)
+
+    const { wrapper } = mountSection(IntegrationsSettings, { Teleport: true })
+    await flushPromises()
+    expectAnchors(wrapper, 'integrations', 'IntegrationsSettings')
+  })
+
+  it('SecuritySettings covers every "security" entry', async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      config: {},
+      runtime_settings: {},
+      themes: [],
+    } as never)
+    vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+
+    const { wrapper } = mountSection(SecuritySettings)
+    await flushPromises()
+    expectAnchors(wrapper, 'security', 'SecuritySettings')
+  })
+})

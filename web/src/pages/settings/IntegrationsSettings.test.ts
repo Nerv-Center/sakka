@@ -89,6 +89,42 @@ describe('IntegrationsSettings — GeoIP database path', () => {
   })
 })
 
+describe('IntegrationsSettings — GeoIP country filtering', () => {
+  // geoip.blocked_countries / geoip.allowed_countries had a manifest key, a
+  // backend read/write path, and a search-index entry, but no control
+  // anywhere in the UI — this closes that gap with the same CSV-string
+  // pattern as the neighboring mmdb path field.
+  it('typing blocked/allowed country lists and saving sends both in the update payload', async () => {
+    const { wrapper, ctx } = mountWithCtx()
+    await flushPromises()
+    expect(ctx.isDirty.value).toBe(false)
+
+    await wrapper.find('[data-testid="geoip-blocked-countries"]').setValue('RU, CN')
+    await wrapper.find('[data-testid="geoip-allowed-countries"]').setValue('US, CA')
+    await flushPromises()
+    expect(ctx.isDirty.value).toBe(true)
+
+    await ctx.save()
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ geoip_blocked_countries: 'RU, CN', geoip_allowed_countries: 'US, CA' }),
+    )
+  })
+
+  it('reflects persisted country lists and stays clean on load', async () => {
+    vi.mocked(getSettings).mockResolvedValue(makeSettings({
+      'geoip.blocked_countries': 'RU, CN',
+      'geoip.allowed_countries': 'US, CA',
+    }) as never)
+    const { wrapper, ctx } = mountWithCtx()
+    await flushPromises()
+    expect((wrapper.find('[data-testid="geoip-blocked-countries"]').element as HTMLInputElement).value)
+      .toBe('RU, CN')
+    expect((wrapper.find('[data-testid="geoip-allowed-countries"]').element as HTMLInputElement).value)
+      .toBe('US, CA')
+    expect(ctx.isDirty.value).toBe(false)
+  })
+})
+
 describe('IntegrationsSettings — CrowdSec API URL load path', () => {
   // Regression test for a second, independently-discovered dead-field bug:
   // loadSettings() read `ip_reputation.crowdsec_url`, a key that never

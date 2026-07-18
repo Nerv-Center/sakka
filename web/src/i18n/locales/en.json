@@ -1445,7 +1445,13 @@
         "mmdbPathHint": "Path to a MaxMind-format database file (e.g. DB-IP Lite).",
         "mmdbPathPlaceholder": "/path/to/dbip-country-lite.mmdb",
         "downloadLink": "Download DB-IP Lite",
-        "downloadNote": "(free, CC-BY-4.0)"
+        "downloadNote": "(free, CC-BY-4.0)",
+        "blockedCountriesLabel": "Blocked countries",
+        "blockedCountriesHint": "ISO 3166-1 alpha-2 codes, comma-separated. Visitors from these countries are refused.",
+        "blockedCountriesPlaceholder": "RU, CN, KP",
+        "allowedCountriesLabel": "Allowed countries",
+        "allowedCountriesHint": "If set, only visitors from these countries are let through — every other country is blocked.",
+        "allowedCountriesPlaceholder": "US, CA, GB"
       },
       "getipintel": {
         "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
@@ -1454,6 +1460,16 @@
         "emailPlaceholder": "admin{'@'}example.com",
         "description": "— returns probability (0-1) that an IP is a proxy/VPN"
       }
+    },
+    "ledes": {
+      "general": "Site identity, language, and how new accounts join.",
+      "content": "Default themes, post behavior, and the writing editor.",
+      "branding": "How your site presents itself: logo, footer, and the reader-facing admin bar.",
+      "git": "Version history and where your content backs up to.",
+      "media": "Image and video conversion, storage backends, and migration.",
+      "integrations": "Reputation and geolocation providers that feed the firewall.",
+      "security": "Access policies by role and network zone, with per-user overrides.",
+      "bot-protection": "Control how search engines and AI scrapers interact with your site."
     },
     "mediaSettings": {
       "loadingSettings": "Loading media settings...",
@@ -1542,8 +1558,10 @@
         "failed": "failed"
       }
     },
+    "railFoot": "{n} sections · from the settings manifest",
     "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "scopeInstance": "Instance",
     "searchIndex": {
       "adminBarStyle": {
         "label": "Admin bar style",

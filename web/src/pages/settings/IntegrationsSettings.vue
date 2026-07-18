@@ -23,6 +23,12 @@ const error = ref('')
 // updateSettings() adapter.
 const crowdsecUrl = ref('')
 const geoipPath = ref('')
+// Comma-separated ISO 3166-1 alpha-2 lists (geoip.blocked_countries /
+// geoip.allowed_countries) — stored and transmitted as CSV strings, matching
+// the backend's `load_csv` read path (engine/src/serve.rs) and
+// IpReputationConfig's Vec<String> parsing (sakka-security::ip_reputation).
+const geoipBlockedCountries = ref('')
+const geoipAllowedCountries = ref('')
 
 // Secret fields are write-only actions now (immediate PUT/DELETE), not form
 // state: `secrets_set` is the only signal the backend ever gives back about
@@ -35,6 +41,8 @@ const secretLoading = ref<Record<string, boolean>>({})
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [
   crowdsecUrl.value,
   geoipPath.value,
+  geoipBlockedCountries.value,
+  geoipAllowedCountries.value,
 ])
 
 async function loadSettings() {
@@ -42,6 +50,8 @@ async function loadSettings() {
   const rs = settings.runtime_settings ?? {}
   crowdsecUrl.value = rs['security.crowdsec_url'] ?? ''
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
+  geoipBlockedCountries.value = rs['geoip.blocked_countries'] ?? ''
+  geoipAllowedCountries.value = rs['geoip.allowed_countries'] ?? ''
   secretsSet.value = instance.secrets_set ?? {}
   takeSnapshot()
 }
@@ -53,6 +63,8 @@ async function saveSettings() {
   const payload: UpdateSettings = {
     crowdsec_url: crowdsecUrl.value || undefined,
     geoip_path: geoipPath.value || undefined,
+    geoip_blocked_countries: geoipBlockedCountries.value || undefined,
+    geoip_allowed_countries: geoipAllowedCountries.value || undefined,
   }
   await updateSettings(payload)
   takeSnapshot()
@@ -97,7 +109,7 @@ async function executeClear() {
     <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
     <!-- AbuseIPDB -->
-    <SectionCard title="AbuseIPDB" :subtitle="t('settings.integrationsSettings.abuseipdb.subtitle')">
+    <SectionCard data-setting-id="abuseipdb" title="AbuseIPDB" :subtitle="t('settings.integrationsSettings.abuseipdb.subtitle')">
       <div class="flex items-center gap-2 mb-3">
         <Badge v-if="secretsSet['security.abuseipdb_key']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
@@ -117,7 +129,7 @@ async function executeClear() {
     </SectionCard>
 
     <!-- CrowdSec -->
-    <SectionCard title="CrowdSec" :subtitle="t('settings.integrationsSettings.crowdsec.subtitle')">
+    <SectionCard data-setting-id="crowdsec" title="CrowdSec" :subtitle="t('settings.integrationsSettings.crowdsec.subtitle')">
       <div class="flex items-center gap-2 mb-3">
         <Badge v-if="secretsSet['security.crowdsec_key']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
@@ -150,7 +162,7 @@ async function executeClear() {
         <Badge v-if="geoipPath" variant="emerald" size="xs">{{ t('settings.integrationsSettings.geoip.loaded') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
       </div>
-      <FormField :label="t('settings.integrationsSettings.geoip.mmdbPathLabel')" :hint="t('settings.integrationsSettings.geoip.mmdbPathHint')">
+      <FormField data-setting-id="geoip-path" :label="t('settings.integrationsSettings.geoip.mmdbPathLabel')" :hint="t('settings.integrationsSettings.geoip.mmdbPathHint')">
         <input
           v-model="geoipPath"
           type="text"
@@ -164,10 +176,33 @@ async function executeClear() {
         <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener" class="text-admin-accent hover:underline">{{ t('settings.integrationsSettings.geoip.downloadLink') }}</a>
         {{ t('settings.integrationsSettings.geoip.downloadNote') }}
       </div>
+
+      <div class="mt-3 pt-3 border-t border-admin-border space-y-3" data-setting-id="geoip-countries">
+        <FormField :label="t('settings.integrationsSettings.geoip.blockedCountriesLabel')" :hint="t('settings.integrationsSettings.geoip.blockedCountriesHint')">
+          <input
+            v-model="geoipBlockedCountries"
+            type="text"
+            class="input-base mt-1 font-mono"
+            data-testid="geoip-blocked-countries"
+            :placeholder="t('settings.integrationsSettings.geoip.blockedCountriesPlaceholder')"
+            autocomplete="off"
+          >
+        </FormField>
+        <FormField :label="t('settings.integrationsSettings.geoip.allowedCountriesLabel')" :hint="t('settings.integrationsSettings.geoip.allowedCountriesHint')">
+          <input
+            v-model="geoipAllowedCountries"
+            type="text"
+            class="input-base mt-1 font-mono"
+            data-testid="geoip-allowed-countries"
+            :placeholder="t('settings.integrationsSettings.geoip.allowedCountriesPlaceholder')"
+            autocomplete="off"
+          >
+        </FormField>
+      </div>
     </SectionCard>
 
     <!-- GetIPIntel -->
-    <SectionCard title="GetIPIntel" :subtitle="t('settings.integrationsSettings.getipintel.subtitle')">
+    <SectionCard data-setting-id="getipintel" title="GetIPIntel" :subtitle="t('settings.integrationsSettings.getipintel.subtitle')">
       <div class="flex items-center gap-2 mb-3">
         <Badge v-if="secretsSet['security.getipintel_email']" variant="emerald" size="xs">{{ t('settings.integrationsSettings.connected') }}</Badge>
         <Badge v-else variant="gray" size="xs">{{ t('settings.integrationsSettings.notConfigured') }}</Badge>
