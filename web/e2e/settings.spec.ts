@@ -5,13 +5,13 @@ test.describe('Settings', () => {
     await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
-    // Switch to Versions tab
-    await page.getByRole('link', { name: 'Versions' }).click()
+    // Switch to Versions via the shell rail (buttons with stable testids)
+    await page.getByTestId('shell-rail-item-git').click()
     await page.waitForURL('**/settings/git')
     await expect(page.getByText('Version History')).toBeVisible()
 
-    // Switch back to Site (scoped to main to avoid sidebar "View Site" link)
-    await page.getByRole('main').getByRole('link', { name: 'General' }).click()
+    // Switch back to General
+    await page.getByTestId('shell-rail-item-general').click()
     await page.waitForURL('**/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
   })
@@ -20,8 +20,8 @@ test.describe('Settings', () => {
     await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
-    // Switch to Media tab (scoped to main to avoid sidebar nav link)
-    await page.getByRole('main').getByRole('link', { name: 'Media' }).click()
+    // Switch to Media via the shell rail
+    await page.getByTestId('shell-rail-item-media').click()
     await page.waitForURL('**/settings/media')
     await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
   })
@@ -30,8 +30,8 @@ test.describe('Settings', () => {
     await page.goto('/_kanri/admin/settings/general')
     await expect(page.getByText('Site Identity')).toBeVisible()
 
-    // Switch to Branding tab (scoped to main to avoid sidebar nav link)
-    await page.getByRole('main').getByRole('link', { name: 'Branding' }).click()
+    // Switch to Branding via the shell rail
+    await page.getByTestId('shell-rail-item-branding').click()
     await page.waitForURL('**/settings/branding')
     await expect(page.getByRole('heading', { name: 'Identity' })).toBeVisible()
 

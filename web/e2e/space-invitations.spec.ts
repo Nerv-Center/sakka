@@ -13,7 +13,7 @@
  * cookie explicitly against `apiBase()`.
  */
 import { test, expect } from './fixtures'
-import { apiBase, apiFetch } from './_helpers'
+import { apiBase, apiFetch, raiseRoleCeiling } from './_helpers'
 
 // Unique suffix so parallel runs don't stomp on each other.
 const SUFFIX = Date.now()
@@ -77,7 +77,9 @@ test.describe('Delegated space invitations', () => {
     // Create the space-admin user.
     saId = await createUser(SA_USER)
 
-    // Grant sa the space-admin role on SPACE.
+    // Grant sa the space-admin role on SPACE. The grant sits above the
+    // default 'editor' delegation ceiling, so raise the space's ceiling first.
+    raiseRoleCeiling(SPACE, 'space-admin')
     const grantRes = await apiFetch(`/admin/spaces/${SPACE}/permissions/${saId}`, {
       method: 'PUT',
       body: JSON.stringify({ role: 'space-admin' }),
