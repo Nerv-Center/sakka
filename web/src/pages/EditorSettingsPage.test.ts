@@ -195,6 +195,25 @@ describe('EditorSettingsPage — jump', () => {
     expect(target?.classList.contains('setting-highlight')).toBe(true)
     wrapper.unmount()
   })
+
+  it('jump to an anchor inside the collapsed Advanced disclosure opens it and lands', async () => {
+    // rail-style renders inside AppearanceSettings' Advanced disclosure,
+    // which is closed by default — its anchor is not in the DOM until the
+    // jump handler pops the disclosure via the exposed expandAdvanced().
+    const jumpEntry = buildEditorIndex(t).find(e => e.id === 'rail-style')!
+    const { wrapper } = await mountPage({ attachTo: document.body })
+
+    await wrapper.find('[data-testid="settings-search-input"]').setValue(jumpEntry.label)
+    await flushPromises()
+    await wrapper.find(`[data-testid="search-hit-${jumpEntry.id}"]`).trigger('click')
+    await flushPromises()
+
+    const target = document.querySelector('[data-setting-id="rail-style"]')
+    expect(target).not.toBeNull()
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+    expect(target?.classList.contains('setting-highlight')).toBe(true)
+    wrapper.unmount()
+  })
 })
 
 describe('EditorSettingsPage — mount-time load', () => {

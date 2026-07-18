@@ -44,6 +44,12 @@ const sections = computed<ShellSection[]>(() => [
 const activeId = ref<SectionId>('layout')
 const activeSection = computed(() => sections.value.find(s => s.id === activeId.value))
 
+// AppearanceSettings nests rail-style/editor-theme inside its collapsed
+// Advanced disclosure (v-if content — the anchors are not in the DOM until
+// it opens), so the jump handler needs its exposed expandAdvanced() to pop
+// the disclosure before scrolling to either of them.
+const appearanceRef = ref<{ expandAdvanced: () => void } | null>(null)
+
 function onNavigate(id: string) { activeId.value = id as SectionId }
 
 const searchIndex = computed(() => buildEditorIndex(t))
@@ -107,8 +113,15 @@ async function onJump(entry: SettingsSearchEntry) {
   }
   activeId.value = entry.sectionId as SectionId
   await nextTick()
-  requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+  requestAnimationFrame(async () => {
+    let el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+    if (!el) {
+      // Not in the DOM: the anchor sits inside AppearanceSettings' closed
+      // Advanced disclosure. Open it and look again.
+      appearanceRef.value?.expandAdvanced()
+      await nextTick()
+      el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+    }
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     el.classList.add('setting-highlight')
@@ -143,7 +156,7 @@ async function onJump(entry: SettingsSearchEntry) {
 
         <LayoutSection v-if="activeId === 'layout'" />
         <EditorSection v-else-if="activeId === 'editor'" />
-        <AppearanceSettings v-else-if="activeId === 'appearance'" />
+        <AppearanceSettings v-else-if="activeId === 'appearance'" ref="appearanceRef" />
         <AccessibilitySection v-else-if="activeId === 'accessibility'" />
       </SettingsShell>
     </div>
