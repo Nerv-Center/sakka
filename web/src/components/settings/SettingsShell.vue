@@ -32,7 +32,15 @@ defineProps<{
   shortcutHint?: string
 }>()
 
-const emit = defineEmits<{ navigate: [id: string]; jump: [entry: SettingsSearchEntry] }>()
+const emit = defineEmits<{
+  navigate: [id: string]
+  jump: [entry: SettingsSearchEntry]
+  /** Forwarded from SettingsSearch on every keystroke — for surfaces (the
+   *  editor settings page) that drive their own live content-pane filtering
+   *  in step with the rail's search box. Most pages (the admin hub) ignore
+   *  it and rely on `jump` alone. */
+  'query-change': [query: string]
+}>()
 </script>
 
 <template>
@@ -45,6 +53,7 @@ const emit = defineEmits<{ navigate: [id: string]; jump: [entry: SettingsSearchE
         :index="searchIndex"
         :shortcut-hint="shortcutHint"
         @jump="emit('jump', $event)"
+        @query-change="emit('query-change', $event)"
       />
 
       <button

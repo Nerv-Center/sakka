@@ -90,6 +90,9 @@ describe('resolveNav (account level)', () => {
   it('maps /setup-mfa to the account level', () => {
     expect(resolveNav('/setup-mfa', undefined)).toMatchObject({ level: 'account', view: 'setup-mfa' })
   })
+  it('maps /settings/editor to the account level', () => {
+    expect(resolveNav('/settings/editor', undefined)).toMatchObject({ level: 'account', view: 'editor-settings' })
+  })
 })
 
 describe('resolveNav (space level)', () => {

@@ -1,130 +1,40 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, provide, readonly } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, provide, readonly } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EditorDialog from '@/components/ui/EditorDialog.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 
 const emit = defineEmits<{ close: []; change: []; 'clear-cache': [] }>()
 
 const { t } = useI18n()
 
-// Outline rail position (key kept as SIDEBAR_SIDE for prefs continuity with prior versions)
-const outlineSide = ref<'left' | 'right'>('right')
-// Outline rail placement: inline (docked in editor column) or floating (overlays content).
-const outlinePlacement = ref<'inline' | 'floating' | 'pinned'>('inline')
-const splitLocked = ref(false)
-const splitRatio = ref(50)
-const previewLayout = ref<'split' | 'tab'>('split')
-const wordWrap = ref(false)
-const fontSize = ref(13)
-const lineNumbersOn = ref(true)
-const tabSize = ref(4)
-const showWhitespace = ref(false)
-const tabMovesFocus = ref(false)
-const vimModeOn = ref(false)
-const spellCheckOn = ref(false)
-const autosaveInterval = ref(2000)
+// Persistence (localStorage + debounced API save) lives in useEditorPrefs
+// now — extracted so the full editor-settings page and the future quick
+// popover share the exact same state instead of each dialog-only copy.
+// Destructuring keeps every variable name identical to the dialog's old
+// local refs/setters so the template below needed zero changes.
+const {
+  outlineSide, outlinePlacement, splitLocked, splitRatio, previewLayout,
+  wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus,
+  vimModeOn, spellCheckOn, autosaveInterval,
+  setOutlineSide, setOutlinePlacement, setSplitLocked, setSplitRatio, setPreviewLayout,
+  setWordWrap, setFontSize, setLineNumbersOn, setTabSize, setShowWhitespace,
+  setTabMovesFocus, setVimMode, setSpellCheck, setAutosaveInterval,
+  onChange, load,
+} = useEditorPrefs()
 
-// Key mapping: localStorage key → preference key (same names for simplicity)
-const PREF_KEYS = {
-  [STORAGE_KEYS.SIDEBAR_SIDE]: 'sidebar-side',
-  [STORAGE_KEYS.SIDEBAR_MODE]: 'sidebar-mode',
-  [STORAGE_KEYS.EDITOR_SPLIT_LOCKED]: 'split-locked',
-  [STORAGE_KEYS.EDITOR_SPLIT]: 'split-ratio',
-  [STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT]: 'preview-layout',
-  [STORAGE_KEYS.EDITOR_WORDWRAP]: 'word-wrap',
-  [STORAGE_KEYS.EDITOR_FONTSIZE]: 'font-size',
-  [STORAGE_KEYS.EDITOR_LINE_NUMBERS]: 'line-numbers',
-  [STORAGE_KEYS.EDITOR_TAB_SIZE]: 'tab-size',
-  [STORAGE_KEYS.EDITOR_SHOW_WHITESPACE]: 'show-whitespace',
-  [STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS]: 'tab-moves-focus',
-  [STORAGE_KEYS.EDITOR_VIM_MODE]: 'vim-mode',
-  [STORAGE_KEYS.EDITOR_SPELL_CHECK]: 'spell-check',
-  [STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL]: 'autosave-interval',
-} as const
+// Relay the composable's change notifications to this component's own
+// `change` event — preserves the dialog's external contract exactly
+// (EditorPage's `@change="syncSettings"` still fires on every local set()
+// and every API-authoritative override from load()).
+const unsubscribeChange = onChange(() => emit('change'))
+onBeforeUnmount(unsubscribeChange)
 
-function loadFromMap(prefs: Record<string, string>) {
-  outlineSide.value = (prefs['sidebar-side'] as any) || 'right'
-  outlinePlacement.value = (prefs['sidebar-mode'] === 'floating' || prefs['sidebar-mode'] === 'pinned' ? prefs['sidebar-mode'] : 'inline') as 'inline' | 'floating' | 'pinned'
-  splitLocked.value = prefs['split-locked'] === '1'
-  splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
-  previewLayout.value = (prefs['preview-layout'] as any) || 'split'
-  wordWrap.value = prefs['word-wrap'] === '1'
-  fontSize.value = parseInt(prefs['font-size'] ?? '13', 10)
-  lineNumbersOn.value = prefs['line-numbers'] !== '0' // default on
-  tabSize.value = parseInt(prefs['tab-size'] ?? '4', 10)
-  showWhitespace.value = prefs['show-whitespace'] === '1'
-  tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
-  vimModeOn.value = prefs['vim-mode'] === '1'
-  spellCheckOn.value = prefs['spell-check'] === '1'
-  autosaveInterval.value = parseInt(prefs['autosave-interval'] ?? '2000', 10)
-}
-
-onMounted(async () => {
-  // Load from localStorage first (fast)
-  const local: Record<string, string> = {}
-  for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
-    const val = localStorage.getItem(lsKey)
-    if (val) local[prefKey] = val
-  }
-  loadFromMap(local)
-
-  // Then try to load from API (authoritative, overrides local)
-  try {
-    const { preferences } = await getUserPreferences()
-    if (Object.keys(preferences).length > 0) {
-      loadFromMap(preferences)
-      // Sync API values back to localStorage
-      for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
-        if (preferences[prefKey]) localStorage.setItem(lsKey, preferences[prefKey])
-      }
-      emit('change')
-    }
-  } catch {
-    // API unavailable — localStorage values are fine
-  }
-})
-
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-
-function set(key: string, value: string) {
-  // Write to localStorage immediately (fast local cache)
-  localStorage.setItem(key, value)
-  emit('change')
-
-  // Debounce API save (batch rapid changes like slider drags)
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveToApi, 500)
-}
-
-function saveToApi() {
-  const prefs: Record<string, string> = {}
-  for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
-    const val = localStorage.getItem(lsKey)
-    if (val) prefs[prefKey] = val
-  }
-  updateUserPreferences(prefs).catch((e) => { console.warn('Failed to save preferences:', e) })
-}
-
-function setOutlineSide(side: 'left' | 'right') { outlineSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
-function setOutlinePlacement(p: 'inline' | 'floating' | 'pinned') { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
-function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
-function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
-function setPreviewLayout(layout: 'split' | 'tab') { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
-function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
-function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
-function setLineNumbersOn(on: boolean) { lineNumbersOn.value = on; set(STORAGE_KEYS.EDITOR_LINE_NUMBERS, on ? '1' : '0') }
-function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_SIZE, String(n)) }
-function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
-function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
-function setVimMode(on: boolean) { vimModeOn.value = on; set(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0') }
-function setSpellCheck(on: boolean) { spellCheckOn.value = on; set(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0') }
-function setAutosaveInterval(ms: number) { autosaveInterval.value = ms; set(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, String(ms)) }
+onMounted(() => { load() })
 
 // Tab state
 type SettingsTab = 'layout' | 'editor' | 'appearance' | 'accessibility'

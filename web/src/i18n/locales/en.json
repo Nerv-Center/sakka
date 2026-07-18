@@ -315,6 +315,7 @@
       "previewCache": "Preview cache",
       "previewCacheDesc": "Cached previews load instantly. Max 20 posts.",
       "clearAll": "Clear all",
+      "cacheCleared": "Cleared",
       "reduceMotion": {
         "matchOs": "Match OS",
         "matchOsDesc": "Follow the system \"reduce motion\" preference (recommended).",
@@ -739,6 +740,7 @@
     }
   },
   "profile": {
+    "editorSettingsLink": "Editor settings",
     "passwordSection": "Password",
     "passwordCurrentLabel": "Current password",
     "passwordNewLabel": "New password",
@@ -1338,6 +1340,15 @@
         "notDetectedLspOff": "Not detected (LSP is disabled, so this is fine)."
       }
     },
+    "editorAutosaveChip": "Saved automatically",
+    "editorEyebrow": "Your preferences",
+    "editorLedes": {
+      "layout": "Outline rail placement and how the editor splits from its preview.",
+      "editor": "How the writing surface behaves for you, on every device you sign into.",
+      "appearance": "Theme mode, accent color, background, and typography for the admin console.",
+      "accessibility": "Contrast, motion, and keyboard behavior tuned to how you work."
+    },
+    "editorRailFoot": "Personal — only affects your account",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
@@ -1595,6 +1606,7 @@
     "railFoot": "{n} sections · from the settings manifest",
     "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "scopeEditor": "Your editor settings",
     "scopeInstance": "Instance",
     "searchIndex": {
       "countryFiltering": {

@@ -16,14 +16,16 @@ const isPublic = computed(() => route.meta.public === true)
 const isBare = computed(() => route.meta.bareLayout === true)
 // Routes that render inside the scope-primary shell (it has its own chrome + ⌘K).
 // /admin/* is the site console; /s/* is the per-space view; /home is the
-// non-admin house home; /profile + /setup-mfa are account pages. All render in
-// the shell (rail visible; tabs/sub-nav depend on level + role).
+// non-admin house home; /profile + /setup-mfa + /settings/editor are account
+// pages. All render in the shell (rail visible; tabs/sub-nav depend on level
+// + role).
 const isShellRoute = computed(() =>
   route.path.startsWith('/admin')
   || route.path.startsWith('/s/')
   || route.path === '/home'
   || route.path === '/profile'
-  || route.path === '/setup-mfa')
+  || route.path === '/setup-mfa'
+  || route.path === '/settings/editor')
 // Palette is admin chrome — render it everywhere EXCEPT public reader routes
 // and shell routes (the shell runs its own ⌘K launcher there).
 const paletteAvailable = computed(() => !isPublic.value && !isShellRoute.value)

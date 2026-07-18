@@ -102,11 +102,14 @@ export function spaceViewPath(space: string, viewId: string): string {
  */
 export function resolveNav(path: string, atom: string | undefined): Nav | null {
   // Account pages: rail + page only, no domain tabs (deriveShell empties them).
-  // `domain` is a placeholder — there is no account domain.
-  if (path === '/profile' || path === '/setup-mfa') {
+  // `domain` is a placeholder — there is no account domain. Editor settings
+  // joined this list when it graduated from a modal to a full page: it's a
+  // personal (user-scope) surface like profile/MFA, not an instance-wide one.
+  if (path === '/profile' || path === '/setup-mfa' || path === '/settings/editor') {
     return {
       level: 'account', domain: 'manage',
-      view: path === '/profile' ? 'profile' : 'setup-mfa', group: '',
+      view: path === '/profile' ? 'profile' : path === '/setup-mfa' ? 'setup-mfa' : 'editor-settings',
+      group: '',
     }
   }
   // Space level: /s/<space>(/<view>)?

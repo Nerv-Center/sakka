@@ -38,11 +38,19 @@ const props = defineProps<{
   shortcutHint?: string
 }>()
 
-const emit = defineEmits<{ jump: [entry: SettingsSearchEntry] }>()
+const emit = defineEmits<{ jump: [entry: SettingsSearchEntry]; 'query-change': [query: string] }>()
 
 const MAX_RESULTS = 12
 
 const query = ref('')
+
+// Live query text, for callers that need to drive their own content-pane
+// filtering in step with what's typed (e.g. EditorSettingsPage.vue mirrors
+// this into a provided 'settingsSearchContext' so AppearanceSettings.vue's
+// rows filter as-you-type, same as when it filtered against
+// EditorSettingsDialog's in-dialog search box). Purely additive — existing
+// consumers that only listen for `jump` are unaffected.
+watch(query, (q) => emit('query-change', q))
 
 const results = computed<SettingsSearchEntry[]>(() => {
   const q = query.value.trim().toLowerCase()

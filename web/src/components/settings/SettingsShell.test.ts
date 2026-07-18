@@ -76,4 +76,11 @@ describe('SettingsShell', () => {
     const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
     expect(w.find('[data-testid="settings-search-shortcut-hint"]').exists()).toBe(false)
   })
+
+  it('re-emits query-change from the search box', async () => {
+    const index: SettingsSearchEntry[] = [{ id: 'font-size', sectionId: 'editor', label: 'Font size' }]
+    const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('font')
+    expect(w.emitted('query-change')?.at(-1)).toEqual(['font'])
+  })
 })

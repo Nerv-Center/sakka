@@ -76,6 +76,17 @@ async function idbClearAll(): Promise<void> {
   } catch { /* ignore */ }
 }
 
+/**
+ * Clear every cached preview across all posts. Free-standing (no composable
+ * instance required) so callers with no live editor context — e.g. the
+ * editor settings page's "Clear all" cache action — can invoke it directly
+ * instead of constructing a full useEditorPreview() instance just to reach
+ * this one action.
+ */
+export function clearAllPreviewCaches(): Promise<void> {
+  return idbClearAll()
+}
+
 // ── Preview composable ─────────────────────────────────────────────────
 
 export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, cacheKey?: string) {
@@ -172,7 +183,7 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
   function clearAllCaches() {
     cachedBodyHash = ''
     cachedHtml = ''
-    idbClearAll()
+    clearAllPreviewCaches()
   }
 
   function cleanup() {

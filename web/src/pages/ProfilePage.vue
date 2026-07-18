@@ -275,7 +275,13 @@ async function onDelete(id: number) {
 
 <template>
   <div class="p-8 max-w-2xl">
-    <h1 class="text-xl font-semibold text-admin-fg mb-6">Profile</h1>
+    <div class="flex items-baseline justify-between mb-6">
+      <h1 class="text-xl font-semibold text-admin-fg">Profile</h1>
+      <RouterLink to="/settings/editor" class="shrink-0 inline-flex items-center gap-1 text-xs text-admin-accent hover:underline">
+        {{ t('profile.editorSettingsLink') }}
+        <span class="i-carbon-arrow-right text-xs"></span>
+      </RouterLink>
+    </div>
 
     <!-- User info -->
     <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6">

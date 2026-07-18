@@ -138,6 +138,14 @@ describe('SettingsSearch', () => {
     expect(hit.text()).toContain('Editor theme')
   })
 
+  it('emits query-change on every keystroke, including back to empty', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('font')
+    await input.setValue('')
+    expect(w.emitted('query-change')).toEqual([['font'], ['']])
+  })
+
   it('passes the result count and current query to the results-header scoped slot', async () => {
     const w = mount(SettingsSearch, {
       props: { index },
