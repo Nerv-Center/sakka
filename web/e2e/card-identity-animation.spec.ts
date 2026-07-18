@@ -21,7 +21,7 @@ test.describe('Card identity — animation source', { tag: '@heavy' }, () => {
   // unknown id) is unchanged. Drop `.fixme` once a @heavy release-build run is green.
   test('animation source renders the chosen fx; unknown ids are rejected', async ({ page, request }) => {
     // 1. source=animation + a known curated id.
-    const put = await request.put('/api/spaces/example/settings', {
+    const put = await request.patch('/api/settings/space/example', {
       data: { card_source: 'animation', card_animation: 'aurora' },
     })
     expect(put.ok()).toBe(true)
@@ -42,13 +42,13 @@ test.describe('Card identity — animation source', { tag: '@heavy' }, () => {
 
     // 3. The catalog is authoritative at the write boundary: an unknown animation id
     //    is rejected (400), not silently stored.
-    const bad = await request.put('/api/spaces/example/settings', { data: { card_animation: 'doesnotexist' } })
+    const bad = await request.patch('/api/settings/space/example', { data: { card_animation: 'doesnotexist' } })
     expect(bad.status()).toBe(400)
     // ...and the stored value is unchanged.
     const after = await (await request.get('/api/spaces/example')).json()
     expect(after.card_animation).toBe('aurora')
 
     // 4. Cleanup.
-    await request.put('/api/spaces/example/settings', { data: { card_source: '', card_animation: '' } })
+    await request.patch('/api/settings/space/example', { data: { card_source: null, card_animation: null } })
   })
 })

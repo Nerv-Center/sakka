@@ -18,8 +18,8 @@ test.describe('Card patterns', { tag: '@heavy' }, () => {
 
   test('Editorial section persists on a space portal and renders on the space page', async ({ page, request }) => {
     // 1. Set the space's portal sections to [post_editorial].
-    const putRes = await request.put('/api/spaces/example/settings', {
-      data: { sections: [{ type: 'post_editorial' }] },
+    const putRes = await request.patch('/api/settings/space/example', {
+      data: { sections: JSON.stringify([{ type: 'post_editorial' }]) },
     })
     expect(putRes.ok()).toBe(true)
 
@@ -57,6 +57,6 @@ test.describe('Card patterns', { tag: '@heavy' }, () => {
     await expect(title).toHaveCSS('color', 'rgb(34, 34, 34)') // --fg, not the accent link color
 
     // 5. Cleanup: clear sections (falls back to the default preset).
-    await request.put('/api/spaces/example/settings', { data: { sections: [] } })
+    await request.patch('/api/settings/space/example', { data: { sections: JSON.stringify([]) } })
   })
 })

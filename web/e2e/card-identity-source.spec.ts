@@ -26,8 +26,8 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
     const exampleCard = () => page.locator('a.space-card[href*="/blogs/example/"]')
 
     // 1. Cover + auto → example's card shows the cover face.
-    await request.put('/api/spaces/example/settings', {
-      data: { cover: 'probe-cover.jpg', card_source: '' },
+    await request.patch('/api/settings/space/example', {
+      data: { cover: 'probe-cover.jpg', card_source: null },
     })
     await triggerBuild(request)
     // Cache-bust the goto: the homepage is served with max-age, stale post-build otherwise.
@@ -37,7 +37,7 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
     await expect(exampleCard().locator('img.card-media')).toHaveAttribute('src', /probe-cover\.jpg$/)
 
     // 2. source=og — the SAME space with the SAME cover now shows the identity card.
-    await request.put('/api/spaces/example/settings', { data: { card_source: 'og' } })
+    await request.patch('/api/settings/space/example', { data: { card_source: 'og' } })
     await triggerBuild(request)
     const space = await (await request.get('/api/spaces/example')).json()
     expect(space.card_source).toBe('og')
@@ -48,6 +48,6 @@ test.describe('Card identity — source axis', { tag: '@heavy' }, () => {
     await expect(exampleCard().locator('img.card-media')).toHaveAttribute('src', /og-image\.png$/)
 
     // 3. Cleanup.
-    await request.put('/api/spaces/example/settings', { data: { cover: '', card_source: '' } })
+    await request.patch('/api/settings/space/example', { data: { cover: null, card_source: null } })
   })
 })
