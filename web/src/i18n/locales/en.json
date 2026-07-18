@@ -1544,6 +1544,28 @@
     },
     "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "searchIndex": {
+      "adminBarStyle": {
+        "label": "Admin bar style",
+        "description": "Floating pill or full-width strip for the logged-in admin toolbar."
+      },
+      "countryFiltering": {
+        "label": "Country filtering",
+        "description": "Allow or block visitors by country using comma-separated country codes."
+      },
+      "customProtectionFlags": {
+        "label": "Custom protection flags",
+        "description": "Fine-tune AI scraper blocking and search engine indexing under the Custom policy tier."
+      },
+      "honeypotTarpitCanary": {
+        "label": "Honeypot, tarpit & canary token",
+        "description": "Trap and fingerprint bots that ignore robots.txt, and verify scraped content against a watermark."
+      },
+      "editorFabVisible": {
+        "label": "Show \"New post\" button",
+        "description": "A floating button on every public page for quick post creation."
+      }
+    },
     "securitySettings": {
       "loadingSettings": "Loading security settings...",
       "zones": {
