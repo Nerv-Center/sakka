@@ -250,6 +250,11 @@ a.note-entry:hover, a.wiki-lane-page:hover {
     display: block;
     height: auto;
     object-fit: contain;
+    /* Fail-safe: matches .site-logo--medium below. An empty or unrecognized
+       size modifier (e.g. site.logo_size == "") leaves the element with only
+       this base class, so it must not be unconstrained. Known modifiers
+       still win — they're declared after this rule with equal specificity. */
+    width: 32px;
 }
 .site-logo--small  { width: 24px; }
 .site-logo--medium { width: 32px; }
