@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings } from '@/api/client'
+import { getSettings, updateSettings, triggerBuild } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useSettingsSave } from '@/composables/useSettingsSave'
@@ -78,6 +78,10 @@ async function saveSettings() {
     footer_text: footerText.value,
     admin_bar_style: adminBarStyle.value,
   })
+  // Logo, title visibility, and footer text render into the static site —
+  // rebuild so the public pages pick them up, as every prior owner of these
+  // fields did after saving.
+  await triggerBuild()
   takeSnapshot()
 }
 

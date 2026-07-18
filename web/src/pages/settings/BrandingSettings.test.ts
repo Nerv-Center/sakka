@@ -12,9 +12,10 @@ vi.mock('vue-router', () => ({ onBeforeRouteLeave: () => {} }))
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  triggerBuild: vi.fn(),
 }))
 
-import { getSettings, updateSettings } from '@/api/client'
+import { getSettings, updateSettings, triggerBuild } from '@/api/client'
 import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
@@ -54,6 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getSettings).mockResolvedValue(makeSettings() as never)
   vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+  vi.mocked(triggerBuild).mockResolvedValue(undefined as never)
 })
 
 describe('BrandingSettings — load', () => {
@@ -135,6 +137,24 @@ describe('BrandingSettings — save', () => {
 
     await ctx.save()
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ logo_position: '' }))
+  })
+
+  it('save rebuilds the public site after writing the scalars', async () => {
+    // The logo, title visibility, and footer text render into static HTML;
+    // without a rebuild after the PATCH the public site silently keeps the
+    // old branding (the portal page, this card's previous owner, always
+    // rebuilt after saving these fields).
+    const { wrapper, ctx } = mountWithCtx()
+    await flushPromises()
+
+    await wrapper.get('[data-setting-id="footer-text"] input').setValue('© Rebuilt')
+    await flushPromises()
+    await ctx.save()
+
+    expect(triggerBuild).toHaveBeenCalledTimes(1)
+    const patchOrder = vi.mocked(updateSettings).mock.invocationCallOrder[0]!
+    const buildOrder = vi.mocked(triggerBuild).mock.invocationCallOrder[0]!
+    expect(buildOrder).toBeGreaterThan(patchOrder)
   })
 
   it('toggling show_title marks dirty and saves a native boolean', async () => {
