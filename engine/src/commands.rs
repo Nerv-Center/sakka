@@ -130,6 +130,12 @@ fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()
 /// directory level at a time; [`extract_dir_overwrite`] calls this after
 /// recursing into each matched subdirectory, so nested retirees are pruned at
 /// their own level too.
+///
+/// `restore_default_theme` runs this unconditionally on every server
+/// startup, not just an explicit `sakka init`/restore — so a removal here is
+/// a real, user-visible behavior change (the old overwrite-only code left
+/// such a file alone) and gets a `tracing::warn!` per path, same as the
+/// sibling dangling-theme-assignment fallback logs its own automatic action.
 fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
     let Ok(entries) = std::fs::read_dir(target) else {
         return Ok(());
@@ -152,6 +158,7 @@ fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
         } else {
             std::fs::remove_file(&path)?;
         }
+        tracing::warn!("pruning file the scaffold no longer ships: {}", path.display());
     }
     Ok(())
 }
