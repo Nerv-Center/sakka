@@ -276,88 +276,77 @@ async function runMigration() {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Image Conversion -->
-      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.imageConversion.hint') }}
-        </p>
-
+      <SectionCard :title="t('settings.mediaSettings.imageConversion.title')" :description="t('settings.mediaSettings.imageConversion.hint')">
         <div class="space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-webp">
             <div>
               <div class="text-sm text-admin-fg">WebP</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.webpHint') }}</div>
             </div>
-            <ToggleSwitch v-model="convertWebp" />
+            <ToggleSwitch v-model="convertWebp" aria-label="WebP" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-avif">
             <div>
               <div class="text-sm text-admin-fg">AVIF</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.avifHint') }}</div>
             </div>
-            <ToggleSwitch v-model="convertAvif" />
+            <ToggleSwitch v-model="convertAvif" aria-label="AVIF" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="media-jxl">
             <div>
               <div class="text-sm text-admin-fg">JPEG XL</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.jxlHint') }}</div>
             </div>
-            <ToggleSwitch v-model="convertJxl" />
+            <ToggleSwitch v-model="convertJxl" aria-label="JPEG XL" />
           </div>
 
-          <FormField :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
+          <FormField data-setting-id="media-quality" :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
             <RangeSlider v-model="convertQuality" :min="50" :max="100" :step="5" />
           </FormField>
         </div>
       </SectionCard>
 
       <!-- Video -->
-      <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.videoProcessing.hint') }}
-        </p>
-        <div class="flex items-center justify-between">
+      <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')" :description="t('settings.mediaSettings.videoProcessing.hint')">
+        <div class="flex items-center justify-between" data-setting-id="video-thumbnails">
           <div>
             <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoProcessing.thumbnailsLabel') }}</div>
             <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoProcessing.thumbnailsHint') }}</div>
           </div>
-          <ToggleSwitch v-model="videoThumbnails" />
+          <ToggleSwitch v-model="videoThumbnails" :aria-label="t('settings.mediaSettings.videoProcessing.thumbnailsLabel')" />
         </div>
       </SectionCard>
 
       <!-- Video Transcoding -->
-      <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.videoTranscoding.hint') }}
-        </p>
-
+      <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')" :description="t('settings.mediaSettings.videoTranscoding.hint')">
         <div class="space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-normalize">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.normalizeLabel') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.normalizeHint') }}</div>
             </div>
-            <ToggleSwitch v-model="videoNormalize" />
+            <ToggleSwitch v-model="videoNormalize" :aria-label="t('settings.mediaSettings.videoTranscoding.normalizeLabel')" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-optimize">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.optimizeLabel') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.optimizeHint') }}</div>
             </div>
-            <ToggleSwitch v-model="videoOptimize" />
+            <ToggleSwitch v-model="videoOptimize" :aria-label="t('settings.mediaSettings.videoTranscoding.optimizeLabel')" />
           </div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="video-av1">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.av1Label') }}</div>
               <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.av1Hint') }}</div>
             </div>
-            <ToggleSwitch v-model="videoAv1" />
+            <ToggleSwitch v-model="videoAv1" :aria-label="t('settings.mediaSettings.videoTranscoding.av1Label')" />
           </div>
 
-          <FormField :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
+          <FormField data-setting-id="video-crf" :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
             <RangeSlider
               v-model="videoCrf"
               :min="0"
@@ -368,7 +357,7 @@ async function runMigration() {
             />
           </FormField>
 
-          <FormField :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
+          <FormField data-setting-id="video-max-height" :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
             <!-- 0 = no downscale, matching the old placeholder="0" hint semantics -->
             <NumberStepper
               :model-value="videoMaxHeight"
@@ -476,6 +465,7 @@ async function runMigration() {
               </div>
               <ToggleSwitch
                 :model-value="editing[b.name]!.pathStyle"
+                :aria-label="t('settings.mediaSettings.backends.pathStyleLabel')"
                 @update:model-value="editing[b.name]!.pathStyle = $event"
               />
             </div>
@@ -535,11 +525,7 @@ async function runMigration() {
       </SectionCard>
 
       <!-- Migration -->
-      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">
-          {{ t('settings.mediaSettings.migration.hint') }}
-        </p>
-
+      <SectionCard v-if="hasMultipleBackends" :title="t('settings.mediaSettings.migration.title')" :description="t('settings.mediaSettings.migration.hint')">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
@@ -562,7 +548,7 @@ async function runMigration() {
               <span class="text-sm text-admin-fg">{{ t('settings.mediaSettings.migration.deleteSourceLabel') }}</span>
               <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.mediaSettings.migration.deleteSourceHint') }}</p>
             </div>
-            <ToggleSwitch v-model="migrateDeleteSource" />
+            <ToggleSwitch v-model="migrateDeleteSource" :aria-label="t('settings.mediaSettings.migration.deleteSourceLabel')" />
           </div>
 
           <div class="flex items-center gap-3">

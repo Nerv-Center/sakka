@@ -25,8 +25,8 @@ test.describe('Card identity floor', { tag: '@heavy' }, () => {
   // @heavy release-build run is green.
   test('coverless space with source=og renders its identity card on the home grid', async ({ page, request }) => {
     // Force example onto its generated identity card: no cover, source=og.
-    const putRes = await request.put('/api/spaces/example/settings', {
-      data: { cover: '', card_source: 'og' },
+    const putRes = await request.patch('/api/settings/space/example', {
+      data: { cover: null, card_source: 'og' },
     })
     expect(putRes.ok()).toBe(true)
 
@@ -55,6 +55,6 @@ test.describe('Card identity floor', { tag: '@heavy' }, () => {
     expect(twImage).toContain('/blogs/example/og-image.png')
 
     // Cleanup.
-    await request.put('/api/spaces/example/settings', { data: { cover: '', card_source: '' } })
+    await request.patch('/api/settings/space/example', { data: { cover: null, card_source: null } })
   })
 })

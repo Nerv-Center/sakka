@@ -17,7 +17,7 @@ export const bundles: Record<string, Bundle> = {
       'dashboard',
       'posts', 'media', 'library', 'spaces', 'trash',
       'themes', 'addons', 'components', 'portal', 'layout', 'snippets', 'pages',
-      'settings', 'users', 'invitations', 'bot-protection', 'firewall', 'audit', 'baitai',
+      'settings', 'users', 'invitations', 'firewall', 'audit', 'baitai',
     ],
   },
 }

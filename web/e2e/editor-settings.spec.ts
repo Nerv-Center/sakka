@@ -5,7 +5,7 @@ test.describe('Editor Settings', () => {
     await page.goto('/_kanri/admin/settings/content')
     await expect(page.getByRole('heading', { name: 'Editor' })).toBeVisible()
 
-    const lsp = page.getByRole('checkbox', { name: 'Tinymist LSP' })
+    const lsp = page.getByRole('switch', { name: 'Tinymist LSP' })
     await expect(lsp).toBeVisible()
 
     // The standalone tinymist-path input was replaced by auto-detection; the

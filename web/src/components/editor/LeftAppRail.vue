@@ -21,7 +21,7 @@ const emit = defineEmits<{
   'toggle-rail': []
   'toggle-navigator': []
   'enter-focus': []
-  'open-prefs': []
+  'open-prefs': [e: MouseEvent]
   'open-avatar-menu': []
 }>()
 
@@ -147,7 +147,7 @@ function cycleTheme() {
       class="rail-btn"
       :title="t('editor.rail.prefs')"
       :aria-label="t('editor.rail.prefs')"
-      @click="emit('open-prefs')"
+      @click="emit('open-prefs', $event)"
     >
       <div class="i-carbon-settings text-lg"></div>
     </button>

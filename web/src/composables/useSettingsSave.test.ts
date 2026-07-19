@@ -51,7 +51,7 @@ function mountHarness(children: ReturnType<typeof makeChild>[]) {
   return { wrapper, get ctx() { return ctx! } }
 }
 
-describe('provideSettingsSave — single child (existing SettingsPage/BotProtectionPage usage)', () => {
+describe('provideSettingsSave — single child (existing SettingsPage usage)', () => {
   it('isDirty is false when no child is registered', () => {
     const { ctx } = mountHarness([])
     expect(ctx.isDirty.value).toBe(false)

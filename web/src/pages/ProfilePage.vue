@@ -1,28 +1,26 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
 import {
   listPasskeys,
-  startPasskeyRegistration,
-  finishPasskeyRegistration,
   deletePasskey,
   getTotpStatus,
-  startTotpSetup,
-  confirmTotpSetup,
   deleteTotp,
   getUserPreferences,
   updateUserPreferences,
   patchProfilePublicContributions,
   changePassword,
 } from '@/api/client'
-import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
-import { extractPublicKey } from '@/utils/webauthn'
 import { useAuth } from '@/composables/useAuth'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { usePasskeyEnrollment } from '@/composables/usePasskeyEnrollment'
+import { useTotpEnrollment } from '@/composables/useTotpEnrollment'
 import type { PasskeyInfo } from '@/api/types'
+import SectionCard from '@/components/ui/SectionCard.vue'
 import ItemRow from '@/components/ui/ItemRow.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
@@ -107,56 +105,102 @@ async function submitPassword() {
   }
 }
 
-const passkeys     = ref<PasskeyInfo[]>([])
-const loadError    = ref('')
-const actionError  = ref('')
-const actionBusy   = ref(false)
-const newKeyName   = ref('')
-const showNameForm = ref(false)
+// --- Passkeys ---
+const passkeys           = ref<PasskeyInfo[]>([])
+const loadError           = ref('')
+const passkeyDeleteBusy   = ref(false)
+const passkeyDeleteError  = ref('')
+const newKeyName          = ref('')
+const showNameForm        = ref(false)
 
-// --- TOTP state ---
-const totpEnabled   = ref(false)
-const totpError     = ref('')
-const totpBusy      = ref(false)
-const totpSecret    = ref('')
-const totpUri       = ref('')
-const totpCode      = ref('')
-const totpSetupStep = ref<'idle' | 'confirm'>('idle')
+const {
+  adding: passkeyAdding,
+  error: passkeyAddError,
+  addPasskey,
+} = usePasskeyEnrollment({
+  onEnrolled: (info) => {
+    passkeys.value.push(info)
+    newKeyName.value   = ''
+    showNameForm.value = false
+  },
+  registrationFailedMessage: t('profile.passkeys.registrationFailed'),
+})
 
-// --- Preferences state ---
-const fabVisible    = ref(true)
-const prefsLoading  = ref(false)
-const prefsError    = ref('')
-
-async function loadPrefs() {
-  prefsLoading.value = true
-  try {
-    const { preferences } = await getUserPreferences()
-    fabVisible.value = preferences['editor_fab_visible'] !== 'false'
-  } catch (e: unknown) {
-    prefsError.value = toErrorMessage(e, 'Failed to load preferences')
-  } finally {
-    prefsLoading.value = false
-  }
-}
-
-async function setFabVisible(v: boolean) {
-  fabVisible.value = v
-  prefsError.value = ''
-  try {
-    await updateUserPreferences({ editor_fab_visible: v ? 'true' : 'false' })
-  } catch (e: unknown) {
-    prefsError.value = toErrorMessage(e, 'Failed to save preference')
-    fabVisible.value = !v
-  }
-}
+// Any passkey action in flight (add or delete) — disables the whole card's
+// controls the same way the pre-extraction single shared busy flag did.
+const passkeyBusy  = computed(() => passkeyAdding.value || passkeyDeleteBusy.value)
+const passkeyError = computed(() => passkeyAddError.value || loadError.value || passkeyDeleteError.value)
 
 async function fetchPasskeys() {
   try {
     passkeys.value = await listPasskeys()
   } catch (e: unknown) {
-    loadError.value = toErrorMessage(e, 'Failed to load passkeys')
+    loadError.value = toErrorMessage(e, t('profile.passkeys.loadFailed'))
   }
+}
+
+async function onDeletePasskey(id: number) {
+  passkeyDeleteError.value = ''
+  passkeyDeleteBusy.value  = true
+  try {
+    await deletePasskey(id)
+    passkeys.value = passkeys.value.filter(p => p.id !== id)
+  } catch (e: unknown) {
+    passkeyDeleteError.value = toErrorMessage(e, t('profile.passkeys.deleteFailed'))
+  } finally {
+    passkeyDeleteBusy.value = false
+  }
+}
+
+function formatDate(ts: number): string {
+  return new Date(ts * 1000).toLocaleDateString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric',
+  })
+}
+
+// --- Two-factor (TOTP) ---
+const totpEnabled = ref(false)
+
+const {
+  step: totpStep,
+  secret: totpSecret,
+  // `uri` (the otpauth:// link) is deliberately not consumed here — Profile
+  // only ever showed the secret + code entry, never a clickable link;
+  // MfaSetupPage's onboarding layout is the one that renders it.
+  code: totpCode,
+  starting: totpStarting,
+  confirming: totpConfirming,
+  error: totpSetupError,
+  start: startTotpSetup,
+  confirm: confirmTotp,
+  copySecret,
+  reset: cancelTotpSetup,
+} = useTotpEnrollment({
+  onEnrolled: () => { totpEnabled.value = true },
+  startFailedMessage: t('profile.totp.startFailed'),
+  invalidCodeMessage: t('profile.totp.invalidCode'),
+})
+
+const totpDeleteError  = ref('')
+const totpDisplayError = computed(() => totpSetupError.value || totpDeleteError.value)
+
+const totpDeleteAction = useConfirmAction<void>()
+
+function askRemoveTotp() {
+  totpDeleteAction.request(undefined)
+}
+
+async function executeRemoveTotp() {
+  await totpDeleteAction.execute(async () => {
+    totpDeleteError.value = ''
+    try {
+      await deleteTotp()
+      totpEnabled.value = false
+    } catch (e: unknown) {
+      totpDeleteError.value = toErrorMessage(e, t('profile.totp.removeFailed'))
+      throw e
+    }
+  })
 }
 
 async function fetchTotpStatus() {
@@ -168,143 +212,75 @@ async function fetchTotpStatus() {
   }
 }
 
+// --- Preferences ---
+const fabVisible    = ref(true)
+const prefsLoading  = ref(false)
+const prefsError    = ref('')
+
+async function loadPrefs() {
+  prefsLoading.value = true
+  try {
+    const { preferences } = await getUserPreferences()
+    fabVisible.value = preferences['editor_fab_visible'] !== 'false'
+  } catch (e: unknown) {
+    prefsError.value = toErrorMessage(e, t('profile.preferences.loadFailed'))
+  } finally {
+    prefsLoading.value = false
+  }
+}
+
+async function setFabVisible(v: boolean) {
+  fabVisible.value = v
+  prefsError.value = ''
+  try {
+    await updateUserPreferences({ editor_fab_visible: v ? 'true' : 'false' })
+  } catch (e: unknown) {
+    prefsError.value = toErrorMessage(e, t('profile.preferences.saveFailed'))
+    fabVisible.value = !v
+  }
+}
+
 onMounted(() => {
   fetchPasskeys()
   fetchTotpStatus()
   loadPrefs()
 })
-
-async function onStartTotpSetup() {
-  totpError.value = ''
-  totpBusy.value  = true
-  try {
-    const { secret, otpauth_uri } = await startTotpSetup()
-    totpSecret.value    = secret
-    totpUri.value       = otpauth_uri
-    totpSetupStep.value = 'confirm'
-  } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, 'Failed to start setup')
-  } finally {
-    totpBusy.value = false
-  }
-}
-
-async function onConfirmTotp() {
-  totpError.value = ''
-  totpBusy.value  = true
-  try {
-    await confirmTotpSetup(totpCode.value.trim())
-    totpEnabled.value   = true
-    totpSetupStep.value = 'idle'
-    totpCode.value      = ''
-    totpSecret.value    = ''
-  } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, 'Invalid code')
-  } finally {
-    totpBusy.value = false
-  }
-}
-
-const totpDeleteAction = useConfirmAction<void>()
-
-function askRemoveTotp() {
-  totpDeleteAction.request(undefined)
-}
-
-async function executeRemoveTotp() {
-  await totpDeleteAction.execute(async () => {
-    totpError.value = ''
-    totpBusy.value  = true
-    try {
-      await deleteTotp()
-      totpEnabled.value = false
-    } catch (e: unknown) {
-      totpError.value = toErrorMessage(e, 'Failed to remove TOTP')
-      throw e
-    } finally {
-      totpBusy.value = false
-    }
-  })
-}
-
-function copySecret() {
-  navigator.clipboard.writeText(totpSecret.value).catch(() => {})
-}
-
-function formatDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  })
-}
-
-async function onAddPasskey() {
-  const name = newKeyName.value.trim()
-  if (!name) return
-  actionError.value = ''
-  actionBusy.value  = true
-  try {
-    const { state_id, options } = await startPasskeyRegistration()
-    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) as unknown as PublicKeyCredentialCreationOptionsJSON })
-    const info = await finishPasskeyRegistration(state_id, name, credential)
-    passkeys.value.push(info)
-    newKeyName.value   = ''
-    showNameForm.value = false
-  } catch (e: unknown) {
-    const msg = toErrorMessage(e, 'Registration failed')
-    if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-      actionError.value = msg || 'Registration failed'
-    }
-  } finally {
-    actionBusy.value = false
-  }
-}
-
-async function onDelete(id: number) {
-  actionError.value = ''
-  actionBusy.value  = true
-  try {
-    await deletePasskey(id)
-    passkeys.value = passkeys.value.filter(p => p.id !== id)
-  } catch (e: unknown) {
-    actionError.value = toErrorMessage(e, 'Delete failed')
-  } finally {
-    actionBusy.value = false
-  }
-}
 </script>
 
 <template>
-  <div class="p-8 max-w-2xl">
-    <h1 class="text-xl font-semibold text-admin-fg mb-6">Profile</h1>
+  <div class="p-8 max-w-[760px]">
+    <div class="flex items-baseline justify-between mb-6">
+      <h2 class="profile-heading">{{ t('profile.heading') }}</h2>
+      <RouterLink to="/settings/editor" class="shrink-0 inline-flex items-center gap-1 text-xs text-admin-accent hover:underline">
+        {{ t('profile.editorSettingsLink') }}
+        <span class="i-carbon-arrow-right text-xs"></span>
+      </RouterLink>
+    </div>
 
-    <!-- User info -->
-    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6">
-      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-3">Account</h2>
-      <div class="space-y-1 text-sm text-admin-muted">
-        <div class="flex gap-2">
-          <span class="text-admin-muted w-28">Username</span>
-          <span class="font-mono">{{ user?.username }}</span>
-        </div>
-        <div class="flex gap-2">
-          <span class="text-admin-muted w-28">Role</span>
-          <span>{{ user?.role }}</span>
-        </div>
-        <div v-if="user?.display_name" class="flex gap-2">
-          <span class="text-admin-muted w-28">Display name</span>
-          <span>{{ user.display_name }}</span>
-        </div>
-      </div>
-    </section>
+    <!-- Account -->
+    <SectionCard :title="t('profile.account.title')" data-testid="profile-account">
+      <template #actions>
+        <Badge variant="emerald" size="xs">{{ t('profile.account.signedInBadge') }}</Badge>
+      </template>
+      <dl class="grid grid-cols-[130px_1fr] gap-x-3.5 gap-y-1.5 text-sm">
+        <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.usernameLabel') }}</dt>
+        <dd class="font-mono text-admin-fg">{{ user?.username }}</dd>
+        <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.roleLabel') }}</dt>
+        <dd class="text-admin-fg">{{ user?.role }}</dd>
+        <template v-if="user?.display_name">
+          <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.displayNameLabel') }}</dt>
+          <dd class="text-admin-fg">{{ user.display_name }}</dd>
+        </template>
+      </dl>
+    </SectionCard>
 
     <!-- Change password -->
-    <section
-      class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6"
+    <SectionCard
+      :title="t('profile.passwordSection')"
+      :subtitle="t('profile.passwordSectionHint')"
+      class="mt-5"
       data-testid="profile-password"
     >
-      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
-        {{ t('profile.passwordSection') }}
-      </h2>
-
       <div
         v-if="pwError"
         class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
@@ -367,16 +343,14 @@ async function onDelete(id: number) {
           </button>
         </div>
       </form>
-    </section>
+    </SectionCard>
 
     <!-- Public contributions opt-in -->
-    <section
-      class="bg-admin-surface rounded-xl border border-admin-border p-5 mb-6"
+    <SectionCard
+      :title="t('profile.publicContributionsSection')"
+      class="mt-5"
       data-testid="profile-public-contributions"
     >
-      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
-        {{ t('profile.publicContributionsSection') }}
-      </h2>
       <div class="flex items-center justify-between py-2">
         <div class="pr-4">
           <div class="text-sm text-admin-fg">
@@ -389,6 +363,7 @@ async function onDelete(id: number) {
         <ToggleSwitch
           :model-value="publicContributions"
           data-testid="profile-public-contributions-toggle"
+          :aria-label="t('profile.publicContributionsToggle')"
           @update:model-value="setPublicContributions"
         />
       </div>
@@ -401,64 +376,63 @@ async function onDelete(id: number) {
       >
         {{ t('profile.publicContributionsSaved') }}
       </p>
-    </section>
+    </SectionCard>
 
     <!-- Passkeys -->
-    <section class="bg-admin-surface rounded-xl border border-admin-border p-5">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide">Passkeys</h2>
+    <SectionCard :title="t('profile.passkeys.title')" :subtitle="t('profile.passkeys.subtitle')" class="mt-5">
+      <template #actions>
         <button
           class="btn-secondary flex items-center gap-1.5"
-          :disabled="actionBusy"
+          :disabled="passkeyBusy"
           @click="showNameForm = !showNameForm"
         >
           <div class="i-carbon-add text-base"></div>
-          Add passkey
+          {{ t('profile.passkeys.addButton') }}
         </button>
-      </div>
+      </template>
 
       <!-- Error -->
       <div
-        v-if="actionError || loadError"
+        v-if="passkeyError"
         class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
       >
-        {{ actionError || loadError }}
+        {{ passkeyError }}
       </div>
 
       <!-- Name form -->
       <form
         v-if="showNameForm"
         class="flex gap-2 mb-4"
-        @submit.prevent="onAddPasskey"
+        @submit.prevent="addPasskey(newKeyName)"
       >
         <input
           v-model="newKeyName"
           type="text"
-          placeholder="Passkey name (e.g. MacBook Touch ID)"
+          :placeholder="t('profile.passkeys.namePlaceholder')"
           maxlength="64"
           required
           class="input-base flex-1"
-          :disabled="actionBusy"
+          :disabled="passkeyBusy"
         />
         <button
           type="submit"
           class="btn-primary"
-          :disabled="actionBusy || !newKeyName.trim()"
+          :disabled="passkeyBusy || !newKeyName.trim()"
         >
-          Register
+          {{ t('profile.passkeys.registerButton') }}
         </button>
         <button
           type="button"
           class="btn-secondary"
           @click="showNameForm = false; newKeyName = ''"
         >
-          Cancel
+          {{ t('profile.passkeys.cancelButton') }}
         </button>
       </form>
 
       <!-- Passkey list -->
       <div v-if="passkeys.length === 0 && !loadError" class="text-sm text-admin-muted py-4 text-center">
-        No passkeys registered yet.
+        {{ t('profile.passkeys.empty') }}
       </div>
       <div class="divide-y divide-admin-border">
         <ItemRow v-for="pk in passkeys" :key="pk.id">
@@ -466,62 +440,67 @@ async function onDelete(id: number) {
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-admin-fg truncate">{{ pk.name }}</div>
             <div class="text-xs text-admin-muted">
-              Added {{ formatDate(pk.created_at) }}
+              {{ t('profile.passkeys.addedOn', { date: formatDate(pk.created_at) }) }}
               <template v-if="pk.last_used_at">
-                · Last used {{ formatDate(pk.last_used_at) }}
+                · {{ t('profile.passkeys.lastUsedOn', { date: formatDate(pk.last_used_at) }) }}
               </template>
             </div>
           </div>
           <button
             class="btn-danger"
-            :disabled="actionBusy"
-            @click="onDelete(pk.id)"
+            :aria-label="`${t('profile.passkeys.removeButton')} — ${pk.name}`"
+            :disabled="passkeyBusy"
+            @click="onDeletePasskey(pk.id)"
           >
-            Remove
+            {{ t('profile.passkeys.removeButton') }}
           </button>
         </ItemRow>
       </div>
-    </section>
+    </SectionCard>
 
     <!-- Two-factor authentication -->
-    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mt-6">
-      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">
-        Two-factor authentication
-      </h2>
+    <SectionCard :title="t('profile.totp.title')" :subtitle="t('profile.totp.subtitle')" class="mt-5">
+      <template #actions>
+        <Badge :variant="totpEnabled ? 'emerald' : 'gray'" size="xs">
+          {{ totpEnabled ? t('profile.totp.enabledBadge') : t('profile.totp.notEnabledBadge') }}
+        </Badge>
+      </template>
 
       <div
-        v-if="totpError"
+        v-if="totpDisplayError"
         class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
       >
-        {{ totpError }}
+        {{ totpDisplayError }}
       </div>
 
       <!-- Enrolled state -->
       <template v-if="totpEnabled">
-        <div class="flex items-center gap-3 mb-3">
-          <div class="i-carbon-checkmark-filled text-green-500 text-lg shrink-0"></div>
-          <span class="text-sm text-admin-fg">Authenticator app is set up.</span>
-        </div>
-        <button
-          class="btn-danger"
-          :disabled="totpBusy"
-          @click="askRemoveTotp"
-        >
-          Remove authenticator app
-        </button>
+        <ItemRow>
+          <div class="i-carbon-two-factor-authentication text-xl text-admin-muted shrink-0"></div>
+          <div class="flex-1 min-w-0 text-sm font-medium text-admin-fg">
+            {{ t('profile.totp.enabledStatus') }}
+          </div>
+          <button
+            class="btn-danger"
+            :disabled="totpDeleteAction.loading.value"
+            @click="askRemoveTotp"
+          >
+            {{ t('profile.totp.removeButton') }}
+          </button>
+        </ItemRow>
       </template>
 
       <!-- Not enrolled: idle -->
-      <template v-else-if="totpSetupStep === 'idle'">
+      <template v-else-if="totpStep === 'idle'">
         <p class="text-sm text-admin-muted mb-3">
-          No authenticator app configured. Add one to require a time-based code on sign-in.
+          {{ t('profile.totp.notConfigured') }}
         </p>
         <button
           class="btn-secondary"
-          :disabled="totpBusy"
-          @click="onStartTotpSetup"
+          :disabled="totpStarting"
+          @click="startTotpSetup"
         >
-          {{ totpBusy ? 'Generating…' : 'Set up authenticator app' }}
+          {{ totpStarting ? t('profile.totp.generating') : t('profile.totp.setupButton') }}
         </button>
       </template>
 
@@ -529,19 +508,18 @@ async function onDelete(id: number) {
       <template v-else>
         <div class="space-y-3">
           <p class="text-sm text-admin-muted">
-            Add this key to your authenticator app (Google Authenticator, Aegis, etc.),
-            then enter the 6-digit code to confirm.
+            {{ t('profile.totp.confirmNote') }}
           </p>
           <div class="flex items-center gap-2">
             <code class="flex-1 text-xs font-mono bg-admin-surface rounded px-3 py-2 tracking-widest select-all break-all">
               {{ totpSecret }}
             </code>
             <button class="text-xs text-admin-accent hover:text-admin-accent shrink-0" @click="copySecret">
-              Copy
+              {{ t('profile.totp.copyButton') }}
             </button>
           </div>
 
-          <form class="flex gap-2" @submit.prevent="onConfirmTotp">
+          <form class="flex gap-2" @submit.prevent="confirmTotp">
             <input
               v-model="totpCode"
               type="text"
@@ -552,31 +530,29 @@ async function onDelete(id: number) {
               placeholder="000000"
               required
               class="input-base flex-1 text-center tracking-widest"
-              :disabled="totpBusy"
+              :disabled="totpConfirming"
             />
             <button
               type="submit"
               class="btn-primary"
-              :disabled="totpBusy || totpCode.length !== 6"
+              :disabled="totpConfirming || totpCode.length !== 6"
             >
-              Confirm
+              {{ t('profile.totp.confirmButton') }}
             </button>
           </form>
 
           <button
             class="text-xs text-admin-muted hover:text-admin-muted"
-            @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
+            @click="cancelTotpSetup"
           >
-            Cancel
+            {{ t('profile.totp.cancelButton') }}
           </button>
         </div>
       </template>
-    </section>
+    </SectionCard>
 
     <!-- Preferences -->
-    <section class="bg-admin-surface rounded-xl border border-admin-border p-5 mt-6">
-      <h2 class="text-sm font-semibold text-admin-fg uppercase tracking-wide mb-4">Preferences</h2>
-
+    <SectionCard :title="t('profile.preferences.title')" :subtitle="t('profile.preferences.subtitle')" class="mt-5">
       <div
         v-if="prefsError"
         class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"
@@ -586,17 +562,18 @@ async function onDelete(id: number) {
 
       <div class="flex items-center justify-between py-2">
         <div class="pr-4">
-          <div class="text-sm text-admin-fg">Show "New post" button on site</div>
+          <div class="text-sm text-admin-fg">{{ t('profile.preferences.fabLabel') }}</div>
           <p class="text-xs text-admin-muted mt-0.5">
-            A floating button on every public page for quick post creation.
+            {{ t('profile.preferences.fabHint') }}
           </p>
         </div>
         <ToggleSwitch
           :model-value="fabVisible"
+          :aria-label="t('profile.preferences.fabLabel')"
           @update:model-value="setFabVisible"
         />
       </div>
-    </section>
+    </SectionCard>
   </div>
 
   <!-- useConfirmAction<void>() has no payload, so a pending request holds
@@ -613,3 +590,16 @@ async function onDelete(id: number) {
     @cancel="totpDeleteAction.cancel"
   />
 </template>
+
+<style scoped>
+/* Same trio EditorSettingsPage.vue/SettingsPage.vue use for their content
+   H2 (minus the eyebrow — Profile isn't inside SettingsShell, it's its own
+   standalone page, so there's no rail section label to echo). */
+.profile-heading {
+  font-family: var(--admin-font-display);
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--admin-fg);
+}
+</style>

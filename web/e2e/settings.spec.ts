@@ -3,27 +3,44 @@ import { test, expect } from './fixtures'
 test.describe('Settings', () => {
   test('tabs navigate between sections', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
 
-    // Switch to Versions tab
-    await page.getByRole('link', { name: 'Versions' }).click()
+    // Switch to Versions via the shell rail (buttons with stable testids)
+    await page.getByTestId('shell-rail-item-git').click()
     await page.waitForURL('**/settings/git')
-    await expect(page.getByText('Version History')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
 
-    // Switch back to Site (scoped to main to avoid sidebar "View Site" link)
-    await page.getByRole('main').getByRole('link', { name: 'General' }).click()
+    // Switch back to General
+    await page.getByTestId('shell-rail-item-general').click()
     await page.waitForURL('**/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
   })
 
   test('tabs include media section', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByText('Site Identity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
 
-    // Switch to Media tab (scoped to main to avoid sidebar nav link)
-    await page.getByRole('main').getByRole('link', { name: 'Media' }).click()
+    // Switch to Media via the shell rail
+    await page.getByTestId('shell-rail-item-media').click()
     await page.waitForURL('**/settings/media')
     await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
+  })
+
+  test('tabs include branding section', async ({ page }) => {
+    await page.goto('/_kanri/admin/settings/general')
+    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
+
+    // Switch to Branding via the shell rail
+    await page.getByTestId('shell-rail-item-branding').click()
+    await page.waitForURL('**/settings/branding')
+    await expect(page.getByRole('heading', { name: 'Identity' })).toBeVisible()
+
+    // Site tools cross-links to the pages that keep their own editors.
+    await expect(page.getByRole('link', { name: /Open Portal/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Open Snippets/ })).toBeVisible()
+
+    // The full load -> change -> dirty -> save -> persist round-trip is
+    // covered deterministically in BrandingSettings.test.ts.
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {

@@ -80,7 +80,9 @@ async function mountPage() {
             'heroModes', 'theme', 'brand', 'previewHeader', 'previewFooter'],
           emits: ['update:modelValue'],
         },
-        ToggleSwitch: { template: '<input type="checkbox" />', props: ['modelValue'], emits: ['update:modelValue'] },
+        // The "logo & footer moved" notice links to Settings -> Branding via
+        // RouterLink; no real router is installed in this unit mount.
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
   })
@@ -97,11 +99,11 @@ beforeEach(() => {
   }))
 })
 
-describe('HomeSectionsPage — shell (tabs, branding, save)', () => {
-  it('renders all three tabs', async () => {
+describe('HomeSectionsPage — shell (tabs, save)', () => {
+  it('renders both tabs', async () => {
     const wrapper = await mountPage()
     const tabs = wrapper.findAll('.editor-tab')
-    expect(tabs.map(t => t.text())).toEqual(['Header', 'Content', 'Footer'])
+    expect(tabs.map(t => t.text())).toEqual(['Header', 'Content'])
   })
 
   it('defaults to Content tab and mounts SectionsEditor', async () => {
@@ -157,26 +159,27 @@ describe('HomeSectionsPage — shell (tabs, branding, save)', () => {
     expect(se.props('previewFooter')).toContain('Custom footer')
   })
 
-  it('shows Header tab content (branding) when Header tab is clicked', async () => {
+  it('shows Header tab content (nav links + a branding cross-link) when Header tab is clicked', async () => {
     const wrapper = await mountPage()
     const headerTab = wrapper.findAll('.editor-tab')[0]!
     await headerTab.trigger('click')
     expect(wrapper.find('.editor-tab--active').text()).toBe('Header')
-    // Branding section is visible
-    expect(wrapper.html()).toContain('Logo image')
+    // Logo/footer editing itself lives on Settings -> Branding now — this
+    // tab only keeps a link there, plus nav link editing.
     expect(wrapper.html()).toContain('Navigation')
+    expect(wrapper.html()).not.toContain('Logo image')
+    expect(wrapper.html()).not.toContain('Footer text')
     // SectionsEditor is hidden
     expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(false)
   })
 
-  it('shows Footer tab content when Footer tab is clicked', async () => {
+  it('the Header tab cross-link points at Settings -> Branding', async () => {
     const wrapper = await mountPage()
-    const footerTab = wrapper.findAll('.editor-tab')[2]!
-    await footerTab.trigger('click')
-    expect(wrapper.find('.editor-tab--active').text()).toBe('Footer')
-    expect(wrapper.html()).toContain('Footer text')
-    // SectionsEditor is hidden
-    expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(false)
+    const headerTab = wrapper.findAll('.editor-tab')[0]!
+    await headerTab.trigger('click')
+    const link = wrapper.find('.branding-moved-link')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toBe('/admin/settings/branding')
   })
 
   it('nav links from portal config appear in the Header tab', async () => {
@@ -221,7 +224,7 @@ describe('HomeSectionsPage — shell (tabs, branding, save)', () => {
     expect(vi.mocked(triggerBuild)).toHaveBeenCalledTimes(1)
   })
 
-  it('save includes nav_links, header, and footer in the call', async () => {
+  it('save includes nav_links but omits header and footer (Settings -> Branding owns those now)', async () => {
     const wrapper = await mountPage()
 
     // Make dirty by mutating section list.
@@ -234,7 +237,9 @@ describe('HomeSectionsPage — shell (tabs, branding, save)', () => {
 
     const call = vi.mocked(updatePortalConfig).mock.calls[0]![0] as Record<string, unknown>
     expect(call).toHaveProperty('nav_links')
-    expect(call).toHaveProperty('header')
-    expect(call).toHaveProperty('footer')
+    expect(call).toHaveProperty('sections')
+    expect(call).not.toHaveProperty('header')
+    expect(call).not.toHaveProperty('footer')
+    expect(Object.keys(call).sort()).toEqual(['nav_links', 'sections'])
   })
 })

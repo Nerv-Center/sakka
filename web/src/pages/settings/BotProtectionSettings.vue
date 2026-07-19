@@ -320,18 +320,12 @@ function formatTime(ts: number) {
 
   <template v-else>
     <div class="max-w-2xl space-y-5">
-      <div>
-        <h2 class="text-lg font-semibold text-admin-fg">{{ t('settings.botProtectionSettings.title') }}</h2>
-        <p class="text-sm text-admin-muted mt-1">
-          {{ t('settings.botProtectionSettings.subtitle') }}
-        </p>
-      </div>
-
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Preset + custom tier cards -->
       <div class="space-y-3">
         <RadioCardGroup
+          data-setting-id="bot-protection-policy"
           :model-value="policy"
           :options="tierOptions"
           :aria-label="t('settings.botProtectionSettings.tierAriaLabel')"
@@ -351,7 +345,7 @@ function formatTime(ts: number) {
         </RadioCardGroup>
 
         <!-- Custom flags panel -->
-        <div v-if="policy === 'custom'" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
+        <div v-if="policy === 'custom'" data-setting-id="bot-protection-flags" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
           <div class="space-y-3">
             <div
               v-for="flag in FLAG_DEFS"
@@ -361,6 +355,7 @@ function formatTime(ts: number) {
               <ToggleSwitch
                 :model-value="customFlags[flag.key]"
                 class="mt-0.5"
+                :aria-label="flag.label"
                 @update:model-value="customFlags[flag.key] = $event"
               />
               <div class="flex-1 min-w-0">
@@ -469,6 +464,7 @@ function formatTime(ts: number) {
       <!-- Canary token verification -->
       <DisclosureSection
         v-if="showCanary"
+        data-setting-id="bot-protection-honeypot"
         v-model:open="canaryOpen"
         :title="t('settings.botProtectionSettings.canary.title')"
         :subtitle="t('settings.botProtectionSettings.canary.subtitle')"

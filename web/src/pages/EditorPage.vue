@@ -19,12 +19,13 @@ import EditorDialog from '@/components/ui/EditorDialog.vue'
 import PublishingBlock from '@/components/editor/PublishingBlock.vue'
 import LicenseBlock from '@/components/editor/LicenseBlock.vue'
 import CoverBlock from '@/components/editor/CoverBlock.vue'
-import EditorSettingsDialog from '@/components/editor/EditorSettingsDialog.vue'
+import QuickSettingsPopover from '@/components/editor/QuickSettingsPopover.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
+import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
 import { useLiveBackendAutosave } from '@/composables/useLiveBackendAutosave'
 import { useMediaDragDrop } from '@/composables/useMediaDragDrop'
@@ -290,7 +291,6 @@ function setPreviewMode(m: PreviewMode) {
 const {
   previewHtml, previewBlocks, previewStatus,
   schedulePreview, compilePreview,
-  clearAllCaches: clearAllPreviewCaches,
   loadPersistentCache: loadPreviewCache,
   cleanup: cleanupPreview,
 } = useEditorPreview(
@@ -747,7 +747,20 @@ async function confirmDelete() {
 }
 
 // --- Dialogs (from ··· menu) ---
-const openDialog = ref<'publish' | 'license' | 'cover' | 'editor-settings' | null>(null)
+const openDialog = ref<'publish' | 'license' | 'cover' | null>(null)
+
+// --- Quick settings popover (left rail gear button) ---
+const quickSettingsOpen = ref(false)
+const quickSettingsAnchor = ref<{ top: number; left: number }>({ top: 0, left: 0 })
+function toggleQuickSettings(e: MouseEvent) {
+  if (quickSettingsOpen.value) {
+    quickSettingsOpen.value = false
+    return
+  }
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  quickSettingsAnchor.value = { top: rect.top, left: rect.right + 8 }
+  quickSettingsOpen.value = true
+}
 
 // Publish/Schedule confirmation modal — gate the deliberate action behind a
 // "review what you're committing to" step. Cancel/Escape dismisses without
@@ -805,6 +818,14 @@ function syncSettings() {
   outlinePlacement.value = placementRaw === 'floating' || placementRaw === 'pinned' ? placementRaw : 'inline'
 }
 
+// Subscribe once for the page's lifetime: any editor-preference change —
+// from the quick popover or the full /settings/editor page — re-syncs the
+// CodeMirror-facing refs above from localStorage. Same-tab only (matches
+// the prior dialog-driven @change behavior; a change from another tab is
+// not observed).
+const { onChange: onEditorPrefsChange } = useEditorPrefs()
+const unsubscribeEditorPrefsChange = onEditorPrefsChange(syncSettings)
+onBeforeUnmount(unsubscribeEditorPrefsChange)
 
 const splitZoneRef = ref<HTMLElement | null>(null)
 const { ratio: splitRatio, locked: splitLocked, dragging: splitDragging, startDrag: startSplitDrag, resetRatio: resetSplitRatio, toggleLock: toggleSplitLock } = useResizableSplit(editorView)
@@ -1101,7 +1122,7 @@ async function loadHistory() {
       @toggle-rail="toggleOutlineRail"
       @toggle-navigator="toggleNavigator"
       @enter-focus="enterFocus('editor')"
-      @open-prefs="openDialog = 'editor-settings'"
+      @open-prefs="toggleQuickSettings"
       @open-avatar-menu="router.push('/profile')"
     />
 
@@ -1528,7 +1549,12 @@ async function loadHistory() {
       <CoverBlock zone="panel" />
     </EditorDialog>
 
-    <EditorSettingsDialog v-if="openDialog === 'editor-settings'" @change="syncSettings" @clear-cache="clearAllPreviewCaches(); compilePreview()" @close="syncSettings(); openDialog = null" />
+    <QuickSettingsPopover
+      v-if="quickSettingsOpen"
+      :top="quickSettingsAnchor.top"
+      :left="quickSettingsAnchor.left"
+      @close="quickSettingsOpen = false"
+    />
 
     </div><!-- end v-show editor tab content -->
     <AttachmentsTab

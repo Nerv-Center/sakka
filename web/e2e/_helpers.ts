@@ -5,7 +5,24 @@
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { workerServer } from './fixtures'
+
+/**
+ * Raise a space's delegation ceiling so a grant above the default 'editor'
+ * cap can succeed. The RBAC ceiling binds every caller — a system admin
+ * included — and no HTTP surface writes the setting, so this writes the
+ * per-space override key straight into the worker's DB, the same sanctioned
+ * escape hatch the engine's capability-matrix test uses.
+ */
+export function raiseRoleCeiling(spaceSlug: string, role: string) {
+  const db = new DatabaseSync(workerServer().dbPath)
+  db.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, unixepoch())
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(`space.${spaceSlug}.role_ceiling`, role)
+  db.close()
+}
 
 /** Base API URL for the current worker's server (e.g. http://localhost:4703/api). */
 export function apiBase(): string {

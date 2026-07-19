@@ -28,7 +28,7 @@ interface RegisteredChild {
   discard?: () => Promise<void>
 }
 
-// ── Provider (used by SettingsPage.vue, BotProtectionPage.vue, kanri's SettingsPanel.vue) ──
+// ── Provider (used by SettingsPage.vue, kanri's SettingsPanel.vue) ──
 
 export function provideSettingsSave(): SettingsSaveContext {
   // shallowReactive so structural changes (register/unregister) invalidate
@@ -43,7 +43,6 @@ export function provideSettingsSave(): SettingsSaveContext {
   const children = shallowReactive(new Map<symbol, RegisteredChild>())
 
   const saving = ref(false)
-  const discarding = ref(false)
   const saveStatus = ref<'idle' | 'saved' | 'error'>('idle')
   const error = ref('')
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -101,24 +100,19 @@ export function provideSettingsSave(): SettingsSaveContext {
   async function discard() {
     const dirtyChildren = [...children.values()].filter(c => c.dirty.value && c.discard)
     if (dirtyChildren.length === 0) return
-    discarding.value = true
     error.value = ''
     let firstError: string | null = null
-    try {
-      for (const child of dirtyChildren) {
-        try {
-          await child.discard!()
-        } catch (e: unknown) {
-          firstError ??= toErrorMessage(e, 'Failed to reload settings')
-        }
+    for (const child of dirtyChildren) {
+      try {
+        await child.discard!()
+      } catch (e: unknown) {
+        firstError ??= toErrorMessage(e, 'Failed to reload settings')
       }
-      if (firstError !== null) {
-        error.value = firstError
-      } else {
-        saveStatus.value = 'idle'
-      }
-    } finally {
-      discarding.value = false
+    }
+    if (firstError !== null) {
+      error.value = firstError
+    } else {
+      saveStatus.value = 'idle'
     }
   }
 
@@ -161,7 +155,7 @@ export function useSettingsSave(isDirty: Ref<boolean>, saveFn: () => Promise<voi
   // Each consumer owns a private id so N concurrent children (e.g. kanri's
   // SettingsSurface + PresentationSection, mounted together) can register
   // without clobbering each other; a single child (SettingsPage tabs via
-  // RouterView, BotProtectionPage) is just the N=1 case.
+  // RouterView) is just the N=1 case.
   const id = Symbol('settings-save-child')
   ctx.register(id, isDirty, saveFn, discardFn)
   onBeforeUnmount(() => ctx.unregister(id))

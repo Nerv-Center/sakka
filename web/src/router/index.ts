@@ -72,6 +72,21 @@ const generalRoutes: RouteRecordRaw[] = [
     name: 'setup-mfa',
     component: () => import('../pages/MfaSetupPage.vue'),
   },
+  // Editor settings graduated from a modal to a full page on the settings
+  // shell (mockups/settings-shell-ia.html state 2) — user scope, gated the
+  // same as /profile (no requiredRole: any authenticated user, not just
+  // admins). ownScroll because the page roots on a flex-1 overflow-y-auto
+  // element, same as SettingsPage.vue. App.vue's isShellRoute and
+  // shell-nav-map.ts's resolveNav both special-case this path alongside
+  // /profile so it renders inside the scope-primary shell as an account
+  // page (rail + page only, no domain tabs) instead of falling through to
+  // the bare-fallback RouterView.
+  {
+    path: '/settings/editor',
+    name: 'editor-settings',
+    component: () => import('../pages/EditorSettingsPage.vue'),
+    meta: { ownScroll: true },
+  },
   // Post-writing surface (renamed from /editor to avoid colliding with editor bundle).
   // Takes over the full viewport — no bundle sidebar, the editor is its own room.
   {
@@ -194,9 +209,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
       { path: 'preferences', redirect: '/admin/settings/general' },
       { path: 'editor', redirect: '/admin/settings/content' },
       { path: 'invitations', redirect: '/admin/invitations' },
-      { path: 'crawlers', redirect: '/admin/bot-protection' },
+      { path: 'crawlers', redirect: '/admin/settings/bot-protection' },
     ],
   },
+  // Bot Protection joined the settings hub; the atom that generated
+  // /admin/bot-protection is gone, so this preserves old admin links.
+  { path: '/admin/bot-protection', redirect: '/admin/settings/bot-protection' },
 ]
 
 // Legacy redirects — preserve old bookmarks under /<atom> by 301-ing them
@@ -243,7 +261,7 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/settings', redirect: '/admin/settings' },
   { path: '/users', redirect: '/admin/users' },
   { path: '/invitations', redirect: '/admin/invitations' },
-  { path: '/bot-protection', redirect: '/admin/bot-protection' },
+  { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
   { path: '/audit', redirect: '/admin/audit' },
   // /components and /home-sections are first-class admin pages again (the

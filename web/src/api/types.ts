@@ -329,6 +329,7 @@ export interface UpdateSettings {
   logo_position?: string
   logo_size?: string
   show_title?: boolean
+  admin_bar_style?: string
   homepage_theme?: string
   // Media conversion
   media_convert_webp?: boolean

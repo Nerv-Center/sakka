@@ -1,88 +1,47 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { toErrorMessage } from '@/utils/error'
-import {
-  startPasskeyRegistration,
-  finishPasskeyRegistration,
-  startTotpSetup,
-  confirmTotpSetup,
-} from '@/api/client'
-import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser'
-import { extractPublicKey } from '@/utils/webauthn'
 import { useI18n } from 'vue-i18n'
+import { usePasskeyEnrollment } from '@/composables/usePasskeyEnrollment'
+import { useTotpEnrollment } from '@/composables/useTotpEnrollment'
 
 const { t } = useI18n()
-
 const router = useRouter()
 
 // --- Passkey section ---
-const passkeyError    = ref('')
-const passkeyBusy     = ref(false)
 const newKeyName      = ref('')
 const showPasskeyForm = ref(false)
 
+const {
+  adding: passkeyBusy,
+  error: passkeyError,
+  addPasskey,
+} = usePasskeyEnrollment({
+  // Done — redirect to dashboard. Not awaited: the composable's own
+  // `finally` (adding.value = false) runs right after this fires, which is
+  // harmless here since the component is about to unmount anyway.
+  onEnrolled: () => { router.push('/') },
+  registrationFailedMessage: t('pages.mfaSetupPage.passkeyRegistrationFailed'),
+})
+
 // --- TOTP section ---
-const totpError    = ref('')
-const totpBusy     = ref(false)
-const totpSecret   = ref('')
-const totpUri      = ref('')
-const totpCode     = ref('')
-const totpSetupStep = ref<'idle' | 'confirm'>('idle')
-
-async function onAddPasskey() {
-  const name = newKeyName.value.trim()
-  if (!name) return
-  passkeyError.value = ''
-  passkeyBusy.value  = true
-  try {
-    const { state_id, options } = await startPasskeyRegistration()
-    const credential = await startRegistration({ optionsJSON: extractPublicKey(options) as unknown as PublicKeyCredentialCreationOptionsJSON })
-    await finishPasskeyRegistration(state_id, name, credential)
-    // Done — redirect to dashboard
-    await router.push('/')
-  } catch (e: unknown) {
-    const msg = toErrorMessage(e, t('pages.mfaSetupPage.passkeyRegistrationFailed'))
-    if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-      passkeyError.value = msg || t('pages.mfaSetupPage.passkeyRegistrationFailed')
-    }
-  } finally {
-    passkeyBusy.value = false
-  }
-}
-
-async function onStartTotp() {
-  totpError.value = ''
-  totpBusy.value  = true
-  try {
-    const { secret, otpauth_uri } = await startTotpSetup()
-    totpSecret.value    = secret
-    totpUri.value       = otpauth_uri
-    totpSetupStep.value = 'confirm'
-  } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, t('pages.mfaSetupPage.totpStartFailed'))
-  } finally {
-    totpBusy.value = false
-  }
-}
-
-async function onConfirmTotp() {
-  totpError.value = ''
-  totpBusy.value  = true
-  try {
-    await confirmTotpSetup(totpCode.value.trim())
-    // Done — redirect to dashboard
-    await router.push('/')
-  } catch (e: unknown) {
-    totpError.value = toErrorMessage(e, t('pages.mfaSetupPage.totpInvalidCode'))
-  } finally {
-    totpBusy.value = false
-  }
-}
-
-function copySecret() {
-  navigator.clipboard.writeText(totpSecret.value).catch(() => {})
-}
+const {
+  step: totpSetupStep,
+  secret: totpSecret,
+  uri: totpUri,
+  code: totpCode,
+  starting: totpStarting,
+  confirming: totpConfirming,
+  error: totpError,
+  start: startTotpSetup,
+  confirm: confirmTotp,
+  copySecret,
+  reset: cancelTotpSetup,
+} = useTotpEnrollment({
+  onEnrolled: () => { router.push('/') },
+  startFailedMessage: t('pages.mfaSetupPage.totpStartFailed'),
+  invalidCodeMessage: t('pages.mfaSetupPage.totpInvalidCode'),
+})
 </script>
 
 <template>
@@ -116,7 +75,7 @@ function copySecret() {
           {{ passkeyError }}
         </div>
 
-        <form v-if="showPasskeyForm" class="flex gap-2" @submit.prevent="onAddPasskey">
+        <form v-if="showPasskeyForm" class="flex gap-2" @submit.prevent="addPasskey(newKeyName)">
           <input
             v-model="newKeyName"
             type="text"
@@ -173,10 +132,10 @@ function copySecret() {
         <template v-if="totpSetupStep === 'idle'">
           <button
             class="btn-secondary w-full"
-            :disabled="totpBusy"
-            @click="onStartTotp"
+            :disabled="totpStarting"
+            @click="startTotpSetup"
           >
-            {{ totpBusy ? t('pages.mfaSetupPage.generating') : t('pages.mfaSetupPage.setUpAuthenticator') }}
+            {{ totpStarting ? t('pages.mfaSetupPage.generating') : t('pages.mfaSetupPage.setUpAuthenticator') }}
           </button>
         </template>
 
@@ -203,7 +162,7 @@ function copySecret() {
             </p>
           </div>
 
-          <form class="flex gap-2" @submit.prevent="onConfirmTotp">
+          <form class="flex gap-2" @submit.prevent="confirmTotp">
             <input
               v-model="totpCode"
               type="text"
@@ -214,12 +173,12 @@ function copySecret() {
               placeholder="000000"
               required
               class="input-base flex-1 text-center tracking-widest"
-              :disabled="totpBusy"
+              :disabled="totpConfirming"
             />
             <button
               type="submit"
               class="btn-primary"
-              :disabled="totpBusy || totpCode.length !== 6"
+              :disabled="totpConfirming || totpCode.length !== 6"
             >
               {{ t('pages.mfaSetupPage.confirm') }}
             </button>
@@ -227,7 +186,7 @@ function copySecret() {
 
           <button
             class="text-xs text-admin-muted hover:text-admin-muted"
-            @click="totpSetupStep = 'idle'; totpCode = ''; totpSecret = ''"
+            @click="cancelTotpSetup"
           >
             {{ t('pages.mfaSetupPage.startOver') }}
           </button>

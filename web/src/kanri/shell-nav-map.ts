@@ -38,7 +38,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
       { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '/admin/invitations' },
     ] },
     { title: 'Defense', views: [
-      { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/bot-protection' },
+      { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
       { id: 'firewall',       label: 'Firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
       { id: 'audit',          label: 'Audit Log',      icon: 'i-carbon-activity', path: '/admin/audit' },
       { id: 'baitai',         label: 'Encoder Queue',  icon: 'i-carbon-task',     path: '/admin/baitai' },
@@ -102,11 +102,14 @@ export function spaceViewPath(space: string, viewId: string): string {
  */
 export function resolveNav(path: string, atom: string | undefined): Nav | null {
   // Account pages: rail + page only, no domain tabs (deriveShell empties them).
-  // `domain` is a placeholder — there is no account domain.
-  if (path === '/profile' || path === '/setup-mfa') {
+  // `domain` is a placeholder — there is no account domain. Editor settings
+  // joined this list when it graduated from a modal to a full page: it's a
+  // personal (user-scope) surface like profile/MFA, not an instance-wide one.
+  if (path === '/profile' || path === '/setup-mfa' || path === '/settings/editor') {
     return {
       level: 'account', domain: 'manage',
-      view: path === '/profile' ? 'profile' : 'setup-mfa', group: '',
+      view: path === '/profile' ? 'profile' : path === '/setup-mfa' ? 'setup-mfa' : 'editor-settings',
+      group: '',
     }
   }
   // Space level: /s/<space>(/<view>)?

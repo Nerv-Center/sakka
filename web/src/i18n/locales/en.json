@@ -20,7 +20,6 @@
     "settings": "Settings",
     "users": "Users",
     "invitations": "Invitations",
-    "bot_protection": "Bot Protection",
     "firewall": "Firewall",
     "audit_log": "Audit Log"
   },
@@ -316,6 +315,7 @@
       "previewCache": "Preview cache",
       "previewCacheDesc": "Cached previews load instantly. Max 20 posts.",
       "clearAll": "Clear all",
+      "cacheCleared": "Cleared",
       "reduceMotion": {
         "matchOs": "Match OS",
         "matchOsDesc": "Follow the system \"reduce motion\" preference (recommended).",
@@ -487,6 +487,13 @@
       "license": "License",
       "siteDefaultPlaceholder": "Site default",
       "inheritedHint": "Currently using {name} (inherited from site default). Pick a license above to override for this post."
+    },
+    "quickSettings": {
+      "heading": "Quick settings",
+      "splitRatio": "Split ratio",
+      "fontSize": "Font size",
+      "autosave": "Autosave",
+      "allSettingsLink": "All editor settings →"
     },
     "titleBlock": {
       "placeholder": "Post title"
@@ -740,7 +747,10 @@
     }
   },
   "profile": {
-    "passwordSection": "Password",
+    "heading": "Profile",
+    "editorSettingsLink": "Editor settings",
+    "passwordSection": "Change password",
+    "passwordSectionHint": "Signs out your other sessions.",
     "passwordCurrentLabel": "Current password",
     "passwordNewLabel": "New password",
     "passwordConfirmLabel": "Confirm new password",
@@ -755,7 +765,53 @@
     "publicContributionsHelp": "When off, your edits go to the audit log but your name doesn't appear in contributor stacks on public posts. Default: off.",
     "publicContributionsNote": "This only affects public posts. Private spaces already restrict contributor visibility to space members.",
     "publicContributionsSaved": "Saved",
+    "account": {
+      "title": "Account",
+      "signedInBadge": "Signed in",
+      "usernameLabel": "Username",
+      "roleLabel": "Role",
+      "displayNameLabel": "Display name"
+    },
+    "passkeys": {
+      "title": "Passkeys",
+      "subtitle": "Sign in without a password on devices you trust.",
+      "addButton": "Add passkey",
+      "namePlaceholder": "Passkey name (e.g. MacBook Touch ID)",
+      "registerButton": "Register",
+      "cancelButton": "Cancel",
+      "empty": "No passkeys registered yet.",
+      "addedOn": "Added {date}",
+      "lastUsedOn": "Last used {date}",
+      "removeButton": "Remove",
+      "loadFailed": "Failed to load passkeys",
+      "deleteFailed": "Delete failed",
+      "registrationFailed": "Registration failed"
+    },
+    "preferences": {
+      "title": "Preferences",
+      "subtitle": "Saved automatically.",
+      "fabLabel": "Show \"New post\" button on site",
+      "fabHint": "A floating button on every public page for quick post creation.",
+      "loadFailed": "Failed to load preferences",
+      "saveFailed": "Failed to save preference"
+    },
     "totp": {
+      "title": "Two-factor authentication",
+      "subtitle": "Required for admin sign-in outside your local network.",
+      "enabledBadge": "Enabled",
+      "notEnabledBadge": "Not enabled",
+      "enabledStatus": "Authenticator app is set up.",
+      "removeButton": "Remove authenticator app",
+      "removeFailed": "Failed to remove TOTP",
+      "notConfigured": "No authenticator app configured. Add one to require a time-based code on sign-in.",
+      "setupButton": "Set up authenticator app",
+      "generating": "Generating…",
+      "confirmNote": "Add this key to your authenticator app (Google Authenticator, Aegis, etc.), then enter the 6-digit code to confirm.",
+      "copyButton": "Copy",
+      "confirmButton": "Confirm",
+      "cancelButton": "Cancel",
+      "startFailed": "Failed to start setup",
+      "invalidCode": "Invalid code",
       "removeConfirmTitle": "Remove authenticator app",
       "removeConfirmMessage": "Remove your authenticator app? You will only be able to sign in with password or passkey.",
       "removeConfirmLabel": "Remove"
@@ -1263,6 +1319,41 @@
         "notFoundDesc": "The pasted content does not contain a canary watermark from this site."
       }
     },
+    "brandingSettings": {
+      "loadingSettings": "Loading settings...",
+      "identity": {
+        "title": "Identity",
+        "subtitle": "Shown on every public page.",
+        "logoUrlLabel": "Logo URL",
+        "logoUrlHint": "Shown in the header. Leave empty to show the site title as text.",
+        "logoPositionLabel": "Logo position",
+        "logoSizeLabel": "Logo size",
+        "positionLeft": "Left",
+        "positionRight": "Right",
+        "positionDefault": "Default",
+        "sizeSmall": "Small",
+        "sizeMedium": "Medium",
+        "sizeLarge": "Large",
+        "sizeDefault": "Default",
+        "showTitleLabel": "Show site title text",
+        "footerTextLabel": "Footer text",
+        "footerTextHint": "Leave empty to show the default footer with your site title.",
+        "adminBarStyleLabel": "Admin bar style",
+        "adminBarStyleHint": "How the admin toolbar appears when you browse your own site.",
+        "adminBarStyleFloating": "Floating",
+        "adminBarStyleStrip": "Strip"
+      },
+      "siteTools": {
+        "title": "Site tools",
+        "subtitle": "Structured editors keep their own pages — one home per field.",
+        "navLinksLabel": "Navigation links",
+        "navLinksWhere": "Ordering and structure live in the Portal editor",
+        "navLinksOpen": "Open Portal",
+        "snippetsLabel": "Custom snippets",
+        "snippetsWhere": "Code editing lives in the Snippets editor",
+        "snippetsOpen": "Open Snippets"
+      }
+    },
     "contentSettings": {
       "loadingSettings": "Loading settings...",
       "themes": {
@@ -1304,6 +1395,15 @@
         "notDetectedLspOff": "Not detected (LSP is disabled, so this is fine)."
       }
     },
+    "editorAutosaveChip": "Saved automatically",
+    "editorEyebrow": "Your preferences",
+    "editorLedes": {
+      "layout": "Outline rail placement and how the editor splits from its preview.",
+      "editor": "How the writing surface behaves for you, on every device you sign into.",
+      "appearance": "Theme mode, accent color, background, and typography for the admin console.",
+      "accessibility": "Contrast, motion, and keyboard behavior tuned to how you work."
+    },
+    "editorRailFoot": "Personal — only affects your account",
     "generalSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
@@ -1445,7 +1545,13 @@
         "mmdbPathHint": "Path to a MaxMind-format database file (e.g. DB-IP Lite).",
         "mmdbPathPlaceholder": "/path/to/dbip-country-lite.mmdb",
         "downloadLink": "Download DB-IP Lite",
-        "downloadNote": "(free, CC-BY-4.0)"
+        "downloadNote": "(free, CC-BY-4.0)",
+        "blockedCountriesLabel": "Blocked countries",
+        "blockedCountriesHint": "ISO 3166-1 alpha-2 codes, comma-separated. Visitors from these countries are refused.",
+        "blockedCountriesPlaceholder": "RU, CN, KP",
+        "allowedCountriesLabel": "Allowed countries",
+        "allowedCountriesHint": "If set, only visitors from these countries are let through — every other country is blocked.",
+        "allowedCountriesPlaceholder": "US, CA, GB"
       },
       "getipintel": {
         "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
@@ -1454,6 +1560,16 @@
         "emailPlaceholder": "admin{'@'}example.com",
         "description": "— returns probability (0-1) that an IP is a proxy/VPN"
       }
+    },
+    "ledes": {
+      "general": "Site identity, language, and how new accounts join.",
+      "content": "Default themes, post behavior, and the writing editor.",
+      "branding": "How your site presents itself: logo, footer, and the reader-facing admin bar.",
+      "git": "Version history and where your content backs up to.",
+      "media": "Image and video conversion, storage backends, and migration.",
+      "integrations": "Reputation and geolocation providers that feed the firewall.",
+      "security": "Access policies by role and network zone, with per-user overrides.",
+      "bot-protection": "Control how search engines and AI scrapers interact with your site."
     },
     "mediaSettings": {
       "loadingSettings": "Loading media settings...",
@@ -1542,8 +1658,29 @@
         "failed": "failed"
       }
     },
+    "railFoot": "{n} sections · from the settings manifest",
     "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
+    "scopeEditor": "Your editor settings",
+    "scopeInstance": "Instance",
+    "searchIndex": {
+      "countryFiltering": {
+        "label": "Country filtering",
+        "description": "Allow or block visitors by country using comma-separated country codes."
+      },
+      "customProtectionFlags": {
+        "label": "Custom protection flags",
+        "description": "Fine-tune AI scraper blocking and search engine indexing under the Custom policy tier."
+      },
+      "honeypotTarpitCanary": {
+        "label": "Honeypot, tarpit & canary token",
+        "description": "Trap and fingerprint bots that ignore robots.txt, and verify scraped content against a watermark."
+      },
+      "editorFabVisible": {
+        "label": "Show \"New post\" button",
+        "description": "A floating button on every public page for quick post creation."
+      }
+    },
     "securitySettings": {
       "loadingSettings": "Loading security settings...",
       "zones": {
@@ -2132,8 +2269,6 @@
       "pageOf": "Page {page} of {total}"
     },
     "botProtectionPage": {
-      "title": "Bot Protection",
-      "subtitle": "Control how search engines and AI scrapers interact with your site.",
       "trappedIpsTitle": "Trapped IPs",
       "trappedIpsSubtitle": "Bots that hit the honeypot link. Unblock false positives.",
       "noBotsTrapped": "No bots trapped yet.",
@@ -2227,13 +2362,7 @@
       "tabHeader": "Header",
       "tabContent": "Content",
       "tabFooter": "Footer",
-      "branding": "Branding",
-      "logoImage": "Logo image",
-      "logoPlaceholder": "filename.png (from media library)",
-      "logoAlt": "Logo preview",
-      "position": "Position",
-      "size": "Size",
-      "showSiteTitle": "Show site title text",
+      "brandingMovedNotice": "Logo & footer moved to Settings → Branding",
       "navigation": "Navigation",
       "navigationHint": "Custom links added to the site navigation bar, alongside auto-generated space links.",
       "iconPlaceholder": "🔗",
@@ -2243,11 +2372,7 @@
       "moveUpTitle": "Move up",
       "moveDownTitle": "Move down",
       "removeTitle": "Remove",
-      "addLink": "+ Add link",
-      "footerHint": "Custom footer text replaces the default \"Powered by Sakka\" footer.",
-      "footerTextLabel": "Footer text",
-      "footerPlaceholder": "© 2026 My Site. All rights reserved.",
-      "footerNote": "Leave empty to show the default footer with your site title."
+      "addLink": "+ Add link"
     },
     "layoutPage": {
       "loading": "Loading...",

@@ -2,12 +2,11 @@
 import { ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings, getHeroStyles } from '@/api/client'
+import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings, getHeroStyles, type PortalConfig } from '@/api/client'
 import type { SpaceInfo, PostEntry, SpaceSection, SpaceSectionTypeDef } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
 import { useAdminTheme } from '@/composables/useAdminTheme'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SectionsEditor from '@/kanri/panels/SectionsEditor.vue'
 
 const { t } = useI18n()
@@ -24,7 +23,9 @@ const themeSlug = computed(() => routeSlug.value ?? resolvedDefault.value)
 const { saving, saveStatus, error, save: doSave } = useSaveState()
 
 // ── Tabs ──────────────────────────────────────────────────────────────
-const activeTab = ref<'header' | 'content' | 'footer'>('content')
+// 'footer' retired with the footer-text field: it moved to Settings ->
+// Branding and had no other content on this tab.
+const activeTab = ref<'header' | 'content'>('content')
 
 // ── Nav links (Header tab) ────────────────────────────────────────────
 interface NavLinkEntry {
@@ -52,20 +53,18 @@ const validNavLinks = computed(() =>
   navLinks.value.filter(l => l.label.trim() && l.url.trim())
 )
 
-// ── Logo / branding (Header tab) ─────────────────────────────────────
-const logoUrl = ref('')
-const logoPosition = ref('left')
-const logoSize = ref('medium')
-const showTitle = ref(true)
-const originalBranding = ref('')
-
-function brandingSnapshot() {
-  return JSON.stringify({ logoUrl: logoUrl.value, logoPosition: logoPosition.value, logoSize: logoSize.value, showTitle: showTitle.value })
-}
-
-// ── Footer (Footer tab) ──────────────────────────────────────────────
-const footerText = ref('')
-const originalFooterText = ref('')
+// ── Header/footer chrome display (read-only) ──────────────────────────
+// Settings -> Branding (pages/settings/BrandingSettings.vue) is the only
+// editor for logo_url/logo_position/logo_size/show_title/footer_text now —
+// editing the same value in two places is exactly what that page exists to
+// prevent. This page still needs the *persisted* values, though: they feed
+// SectionsEditor's live preview (previewHeaderHtml/previewFooterHtml below,
+// and the homeChrome prop) so the section-editing view keeps rendering an
+// accurate header/footer around the sections being worked on here. Sourced
+// from the same getPortalConfig() call already made below; never written
+// back — updatePortalConfig's payload no longer sends header/footer at all.
+const displayHeader = ref<PortalConfig['header']>({ logo_url: '', logo_position: 'left', logo_size: 'medium', show_title: 'true' })
+const displayFooter = ref<PortalConfig['footer']>({ text: '' })
 
 type FieldDef = { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 
@@ -87,9 +86,7 @@ const heroModes = ref<Record<string, string>>({})
 const isDirty = computed(() => JSON.stringify(sections.value) !== original.value
   || showHeader.value !== originalToggles.header
   || showFooter.value !== originalToggles.footer
-  || JSON.stringify(validNavLinks.value) !== originalNavLinks.value
-  || footerText.value !== originalFooterText.value
-  || brandingSnapshot() !== originalBranding.value)
+  || JSON.stringify(validNavLinks.value) !== originalNavLinks.value)
 const originalToggles = { header: true, footer: true }
 
 const { loading } = usePageLoad(async () => {
@@ -115,15 +112,10 @@ const { loading } = usePageLoad(async () => {
   // Nav links from portal config
   navLinks.value = portal.nav_links?.length ? portal.nav_links.map(l => ({ label: l.label, url: l.url, icon: l.icon ?? '' })) : []
   originalNavLinks.value = JSON.stringify(validNavLinks.value)
-  // Footer text
-  footerText.value = portal.footer?.text || ''
-  originalFooterText.value = footerText.value
-  // Logo / branding
-  logoUrl.value = portal.header?.logo_url || ''
-  logoPosition.value = portal.header?.logo_position || 'left'
-  logoSize.value = portal.header?.logo_size || 'medium'
-  showTitle.value = portal.header?.show_title !== 'false'
-  originalBranding.value = brandingSnapshot()
+  // Header/footer chrome: read-only display data for the live preview (see
+  // the displayHeader/displayFooter declaration above for why).
+  displayHeader.value = portal.header
+  displayFooter.value = portal.footer
 }, error)
 
 // ── Preview chrome computeds ──────────────────────────────────────────
@@ -141,16 +133,17 @@ const previewHeaderHtml = computed((): string => {
     `<li><a href="${esc(l.url)}">${l.icon ? esc(l.icon) + ' ' : ''}${esc(l.label)}</a></li>`
   ).join('\n            ')
   const logoSizeMap: Record<string, string> = { small: '24px', medium: '32px', large: '48px' }
-  const logoHtml = logoUrl.value
-    ? `<img src="/media/${esc(logoUrl.value)}" alt="Logo" style="width:${logoSizeMap[logoSize.value] || '32px'};height:auto;object-fit:contain;">`
+  const logoUrl = displayHeader.value.logo_url
+  const logoHtml = logoUrl
+    ? `<img src="/media/${esc(logoUrl)}" alt="Logo" style="width:${logoSizeMap[displayHeader.value.logo_size] || '32px'};height:auto;object-fit:contain;">`
     : ''
-  const titleSpan = showTitle.value ? `<span>Homepage Preview</span>` : ''
-  const titleContent = logoUrl.value
-    ? (logoPosition.value === 'right' ? titleSpan + logoHtml : logoHtml + titleSpan)
+  const titleSpan = displayHeader.value.show_title !== 'false' ? `<span>Homepage Preview</span>` : ''
+  const titleContent = logoUrl
+    ? (displayHeader.value.logo_position === 'right' ? titleSpan + logoHtml : logoHtml + titleSpan)
     : titleSpan || 'Homepage Preview'
   return `<header class="site-header">
     <nav class="site-nav">
-        <a href="#" class="site-title${logoUrl.value ? ' site-title--has-logo' : ''}" style="${logoUrl.value ? 'display:flex;align-items:center;gap:0.5rem;' : ''}">${titleContent}</a>
+        <a href="#" class="site-title${logoUrl ? ' site-title--has-logo' : ''}" style="${logoUrl ? 'display:flex;align-items:center;gap:0.5rem;' : ''}">${titleContent}</a>
         <ul>
             ${navLinksHtml}
         </ul>
@@ -164,8 +157,9 @@ const previewHeaderHtml = computed((): string => {
 
 const previewFooterHtml = computed((): string => {
   if (!showFooter.value) return ''
-  const footerContent = footerText.value.trim()
-    ? `<p class="footer-custom">${esc(footerText.value)}</p>`
+  const footerText = displayFooter.value.text
+  const footerContent = footerText.trim()
+    ? `<p class="footer-custom">${esc(footerText)}</p>`
     : `<p class="footer-title">Homepage Preview</p>
         <p class="footer-powered">Powered by <a href="https://codeberg.org/sakka">Sakka</a></p>`
   return `<footer class="site-footer"><div class="footer-wrap">
@@ -193,24 +187,20 @@ function openPreviewTab() {
 }
 
 // ── Unified Save ──────────────────────────────────────────────────────
-// Saves sections + nav + header + footer in one call.
+// Saves sections + nav links in one call. header/footer are Settings ->
+// Branding's job now — see the save() body below for why they're absent.
 function save() {
   doSave(async () => {
+    // header/footer are intentionally absent: Settings -> Branding is their
+    // only writer now. The backend leaves those keys unchanged when absent
+    // from the PUT body (engine/src/api/home_sections.rs::update_portal_config
+    // treats them as Option and skips unset ones).
     await updatePortalConfig({
       sections: sections.value,
       nav_links: validNavLinks.value.map(l => ({ label: l.label, url: l.url, icon: l.icon || undefined })),
-      header: {
-        logo_url: logoUrl.value,
-        logo_position: logoPosition.value,
-        logo_size: logoSize.value,
-        show_title: showTitle.value ? 'true' : 'false',
-      },
-      footer: { text: footerText.value },
     })
     original.value = JSON.stringify(sections.value)
     originalNavLinks.value = JSON.stringify(validNavLinks.value)
-    originalFooterText.value = footerText.value
-    originalBranding.value = brandingSnapshot()
     await triggerBuild()
   })
 }
@@ -274,7 +264,6 @@ function save() {
           v-for="tab in [
             { id: 'header', label: t('pages.homeSectionsPage.tabHeader') },
             { id: 'content', label: t('pages.homeSectionsPage.tabContent') },
-            { id: 'footer', label: t('pages.homeSectionsPage.tabFooter') },
           ]"
           :key="tab.id"
           class="editor-tab"
@@ -300,71 +289,20 @@ function save() {
           :preview-footer="previewFooterHtml"
           :home-chrome="{
             nav_links: validNavLinks,
-            header: {
-              logo_url: logoUrl,
-              logo_position: logoPosition,
-              logo_size: logoSize,
-              show_title: showTitle ? 'true' : 'false',
-            },
-            footer: { text: footerText },
+            header: displayHeader,
+            footer: displayFooter,
           }"
         />
       </div>
 
       <!-- ─── Header tab ──────────────────────────────────────── -->
       <div v-else-if="activeTab === 'header'" class="tab-scroll">
-        <!-- Branding -->
+        <!-- Logo & footer moved to Settings -> Branding (one editor per field) -->
         <div class="tab-section">
-          <h3 class="tab-section-title">{{ t('pages.homeSectionsPage.branding') }}</h3>
-          <div class="branding-field">
-            <label class="field-label">{{ t('pages.homeSectionsPage.logoImage') }}</label>
-            <div class="logo-input-row">
-              <input
-                v-model="logoUrl"
-                type="text"
-                class="nav-link-input"
-                :placeholder="t('pages.homeSectionsPage.logoPlaceholder')"
-              >
-              <img
-                v-if="logoUrl"
-                :src="'/media/' + logoUrl"
-                class="logo-thumb"
-                :alt="t('pages.homeSectionsPage.logoAlt')"
-              >
-            </div>
-          </div>
-          <div class="branding-row">
-            <div class="branding-field">
-              <label class="field-label">{{ t('pages.homeSectionsPage.position') }}</label>
-              <div class="segmented">
-                <button
-                  v-for="opt in ['left', 'right']"
-                  :key="opt"
-                  class="segmented-btn"
-                  :class="{ 'segmented-btn--active': logoPosition === opt }"
-                  @click="logoPosition = opt"
-                >{{ opt }}</button>
-              </div>
-            </div>
-            <div class="branding-field">
-              <label class="field-label">{{ t('pages.homeSectionsPage.size') }}</label>
-              <div class="segmented">
-                <button
-                  v-for="opt in ['small', 'medium', 'large']"
-                  :key="opt"
-                  class="segmented-btn"
-                  :class="{ 'segmented-btn--active': logoSize === opt }"
-                  @click="logoSize = opt"
-                >{{ opt }}</button>
-              </div>
-            </div>
-          </div>
-          <div class="branding-field">
-            <div class="toggle-row">
-              <ToggleSwitch v-model="showTitle" />
-              <span>{{ t('pages.homeSectionsPage.showSiteTitle') }}</span>
-            </div>
-          </div>
+          <RouterLink to="/admin/settings/branding" class="branding-moved-link">
+            <span class="i-carbon-launch"></span>
+            {{ t('pages.homeSectionsPage.brandingMovedNotice') }}
+          </RouterLink>
         </div>
 
         <!-- Navigation links -->
@@ -402,23 +340,6 @@ function save() {
             </div>
           </div>
           <button class="add-nav-link" @click="addNavLink">{{ t('pages.homeSectionsPage.addLink') }}</button>
-        </div>
-      </div>
-
-      <!-- ─── Footer tab ──────────────────────────────────────── -->
-      <div v-else-if="activeTab === 'footer'" class="tab-scroll">
-        <div class="tab-section">
-          <p class="tab-hint">{{ t('pages.homeSectionsPage.footerHint') }}</p>
-          <div class="footer-editor">
-            <label class="footer-label">{{ t('pages.homeSectionsPage.footerTextLabel') }}</label>
-            <textarea
-              v-model="footerText"
-              rows="3"
-              :placeholder="t('pages.homeSectionsPage.footerPlaceholder')"
-              class="footer-textarea"
-            ></textarea>
-            <p class="footer-note">{{ t('pages.homeSectionsPage.footerNote') }}</p>
-          </div>
         </div>
       </div>
     </template>
@@ -602,7 +523,7 @@ function save() {
 }
 .add-nav-link:hover { color: var(--admin-accent); text-decoration: underline; }
 
-/* ── Branding / logo ─────────────────────────────────────────── */
+/* ── Tab section titles (Navigation) ───────────────────────────── */
 .tab-section-title {
   font-size: 0.72rem;
   font-weight: 600;
@@ -611,107 +532,17 @@ function save() {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.branding-field {
-  margin-bottom: 0.5rem;
-}
-.branding-row {
-  display: flex;
-  gap: 0.75rem;
-}
-.branding-row .branding-field {
-  flex: 1;
-}
-.field-label {
-  display: block;
-  font-size: 0.62rem;
-  font-weight: 500;
-  color: var(--admin-muted);
-  margin-bottom: 0.2rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-.logo-input-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.logo-input-row .nav-link-input {
-  flex: 1;
-}
-.logo-thumb {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-  border: 1px solid var(--admin-border);
-  border-radius: 0.25rem;
-  background: var(--admin-bg);
-}
-.segmented {
-  display: flex;
-  border: 1px solid var(--admin-border);
-  border-radius: 0.375rem;
-  overflow: hidden;
-}
-.segmented-btn {
-  flex: 1;
-  padding: 0.25rem 0.4rem;
-  font-size: 0.68rem;
-  font-weight: 500;
-  border: none;
-  background: var(--admin-surface);
-  color: var(--admin-muted);
-  cursor: pointer;
-  text-transform: capitalize;
-  transition: all 0.15s;
-}
-.segmented-btn:not(:last-child) {
-  border-right: 1px solid var(--admin-border);
-}
-.segmented-btn--active {
-  background: var(--admin-accent-soft);
-  color: var(--admin-accent);
-  font-weight: 600;
-}
-.segmented-btn:hover:not(.segmented-btn--active) {
-  background: var(--admin-bg);
-}
-.toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.75rem;
-  color: var(--admin-fg);
-}
 
-/* ── Footer editor ────────────────────────────────────────────── */
-.footer-label {
-  display: block;
-  font-size: 0.62rem;
-  font-weight: 500;
-  color: var(--admin-muted);
-  margin-bottom: 0.25rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+/* ── Branding cross-link (logo/footer moved to Settings) ───────── */
+.branding-moved-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--admin-accent);
+  text-decoration: none;
 }
-.footer-textarea {
-  width: 100%;
-  padding: 0.45rem;
-  border: 1px solid var(--admin-border);
-  border-radius: 0.375rem;
-  font-size: 0.8rem;
-  font-family: inherit;
-  background: var(--admin-surface);
-  color: var(--admin-fg);
-  outline: none;
-  resize: vertical;
-  box-sizing: border-box;
-}
-.footer-textarea:focus { border-color: var(--admin-accent); }
-.footer-note {
-  font-size: 0.65rem;
-  color: var(--admin-muted);
-  margin: 0.35rem 0 0;
-}
+.branding-moved-link:hover { text-decoration: underline; }
 
 /* ── Header-bar action buttons ─────────────────────────────────── */
 .preview-toggle {

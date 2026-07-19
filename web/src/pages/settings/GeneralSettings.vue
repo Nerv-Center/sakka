@@ -152,11 +152,11 @@ async function saveSettings() {
 
       <SectionCard :title="t('settings.generalSettings.identity.title')">
         <div class="space-y-3.5">
-          <FormField :label="t('settings.generalSettings.identity.siteTitleLabel')">
+          <FormField data-setting-id="site-title" :label="t('settings.generalSettings.identity.siteTitleLabel')">
             <input v-model="title" type="text" class="input-base">
           </FormField>
 
-          <FormField :label="t('settings.generalSettings.identity.baseUrlLabel')" :hint="t('settings.generalSettings.identity.baseUrlHint')">
+          <FormField data-setting-id="base-url" :label="t('settings.generalSettings.identity.baseUrlLabel')" :hint="t('settings.generalSettings.identity.baseUrlHint')">
             <template #labelSuffix>
               <Badge variant="warning" size="xs">{{ t('settings.restartBadge') }}</Badge>
             </template>
@@ -168,7 +168,7 @@ async function saveSettings() {
             >
           </FormField>
 
-          <FormField :label="t('settings.generalSettings.identity.descriptionLabel')" :hint="t('settings.generalSettings.identity.descriptionHint')">
+          <FormField data-setting-id="site-description" :label="t('settings.generalSettings.identity.descriptionLabel')" :hint="t('settings.generalSettings.identity.descriptionHint')">
             <div class="relative">
               <textarea
                 v-model="description"
@@ -189,12 +189,12 @@ async function saveSettings() {
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField :label="t('settings.generalSettings.language.siteLanguageLabel')" :hint="t('settings.generalSettings.language.siteLanguageHint')">
+              <FormField data-setting-id="site-language" :label="t('settings.generalSettings.language.siteLanguageLabel')" :hint="t('settings.generalSettings.language.siteLanguageHint')">
                 <SearchSelect v-model="siteLocale" :options="LOCALE_OPTIONS" :placeholder="t('settings.generalSettings.language.autoPlaceholder')" />
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField :label="t('settings.generalSettings.language.dateStyleLabel')" :hint="t('settings.generalSettings.language.dateStyleHint')">
+              <FormField data-setting-id="date-style" :label="t('settings.generalSettings.language.dateStyleLabel')" :hint="t('settings.generalSettings.language.dateStyleHint')">
                 <SearchSelect v-model="siteDateFormat" :options="DATE_FORMAT_OPTIONS" />
               </FormField>
             </div>
@@ -204,19 +204,19 @@ async function saveSettings() {
 
       <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <div class="space-y-3.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between" data-setting-id="registration-open">
             <div>
               <div class="text-sm text-admin-fg">{{ t('settings.generalSettings.registration.openLabel') }}</div>
               <p class="text-xs text-admin-muted mt-0.5">
                 {{ t('settings.generalSettings.registration.openHint') }}
               </p>
             </div>
-            <ToggleSwitch v-model="registrationOpen" />
+            <ToggleSwitch v-model="registrationOpen" :aria-label="t('settings.generalSettings.registration.openLabel')" />
           </div>
 
           <div class="flex gap-4">
             <div class="flex-1">
-              <FormField :label="t('settings.generalSettings.registration.defaultRoleLabel')" :hint="t('settings.generalSettings.registration.defaultRoleHint')">
+              <FormField data-setting-id="default-role" :label="t('settings.generalSettings.registration.defaultRoleLabel')" :hint="t('settings.generalSettings.registration.defaultRoleHint')">
                 <select v-model="defaultRole" class="input-base">
                   <option value="author">{{ t('settings.generalSettings.registration.roleAuthor') }}</option>
                   <option value="editor">{{ t('settings.generalSettings.registration.roleEditor') }}</option>
@@ -225,7 +225,7 @@ async function saveSettings() {
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField :label="t('settings.generalSettings.registration.inviteLifetimeLabel')" :hint="t('settings.generalSettings.registration.inviteLifetimeHint')">
+              <FormField data-setting-id="invite-lifetime" :label="t('settings.generalSettings.registration.inviteLifetimeLabel')" :hint="t('settings.generalSettings.registration.inviteLifetimeHint')">
                 <NumberStepper
                   :model-value="inviteTtlHours"
                   :min="1"
@@ -238,10 +238,7 @@ async function saveSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard :title="t('settings.generalSettings.exportImport.title')" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-3">
-          {{ t('settings.generalSettings.exportImport.hint') }}
-        </p>
+      <SectionCard data-setting-id="export-import" :title="t('settings.generalSettings.exportImport.title')" :description="t('settings.generalSettings.exportImport.hint')" class="mt-5">
         <div class="flex gap-3 items-start">
           <button class="btn-secondary" :disabled="exporting" @click="handleExport">
             <div class="i-carbon-export inline-block mr-1 text-base align-text-bottom" />

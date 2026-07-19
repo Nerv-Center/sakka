@@ -49,6 +49,11 @@ describe('NumberStepper', () => {
     expect(set.emitted('update:modelValue')?.[0]).toEqual([null])
   })
 
+  it('showReset=false hides the reset button even when a value is set', () => {
+    const w = mount(NumberStepper, { props: { modelValue: 9, showReset: false } })
+    expect(w.find('[data-testid="stepper-reset"]').exists()).toBe(false)
+  })
+
   it('typing a value into the input emits the parsed number', async () => {
     const w = mount(NumberStepper, { props: { modelValue: 6 } })
     await w.find('[data-testid="stepper-value"]').setValue('40')

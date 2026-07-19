@@ -19,6 +19,7 @@ import { getSpace, updateSpaceSettings, listRemixesForFile } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import SectionCard from '@/components/ui/SectionCard.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
@@ -228,7 +229,7 @@ useSettingsSave(isDirty, save, load)
           </p>
         </div>
 
-        <div v-if="error" class="pt-1 text-xs text-red-500">{{ error }}</div>
+        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
       </div>
     </SectionCard>
 

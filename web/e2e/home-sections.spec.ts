@@ -1,9 +1,10 @@
 import { test, expect, type Page } from './fixtures'
 
 // The home-sections editor is now the "Portal" tab of the theme workspace at
-// /admin/themes/:slug/portal. Its Content tab still renders the same section
-// cards (.section-card / .section-type-badge / .add-section-btn) and Move/Remove
-// controls. Saving persists via PUT /portal/config (then triggers a rebuild).
+// /admin/themes/:slug/portal. Its Content tab renders SectionsEditor's rows
+// (data-testid="portal-section-row") with per-type add chips
+// (data-testid="portal-add-<type>") and Move/Remove controls. Saving persists
+// via PUT /portal/config (then triggers a rebuild).
 // vanilla-base is the default theme, so its portal config is the home page.
 const PORTAL = '/_kanri/admin/themes/vanilla-base/portal'
 
@@ -16,7 +17,7 @@ const PORTAL = '/_kanri/admin/themes/vanilla-base/portal'
 async function waitForPortalLoaded(page: Page) {
   await expect(page.getByRole('heading', { name: 'Portal' })).toBeVisible()
   // The add-section toolbar is part of the loaded Content tab.
-  await expect(page.locator('.add-section-btn', { hasText: 'Text Block' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('portal-add-text')).toBeVisible({ timeout: 10_000 })
 }
 
 /** Wait for a portal-config PUT to complete, then for the Save button to settle. */
@@ -35,19 +36,19 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
 
-    const cardsBefore = await page.locator('.section-card').count()
+    const cardsBefore = await page.getByTestId('portal-section-row').count()
 
-    await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
+    await page.getByTestId('portal-add-text').click()
 
-    await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
-    await expect(page.locator('.section-type-badge', { hasText: 'Text Block' })).toBeVisible()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore + 1)
+    await expect(page.locator('.row-label', { hasText: 'Text Block' })).toBeVisible()
 
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await clickSaveAndWait(page)
 
     await page.reload()
     await waitForPortalLoaded(page)
-    await expect(page.locator('.section-card')).toHaveCount(cardsBefore + 1)
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore + 1)
 
     // Cleanup: remove and save
     const removeButtons = page.locator('[title="Remove"]')
@@ -59,47 +60,47 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
 
-    const countBaseline = await page.locator('.section-card').count()
+    const countBaseline = await page.getByTestId('portal-section-row').count()
 
     // Add a section first and persist it
-    await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
-    await expect(page.locator('.section-card')).toHaveCount(countBaseline + 1)
+    await page.getByTestId('portal-add-text').click()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBaseline + 1)
     await clickSaveAndWait(page)
 
     // Remove the last section
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
 
-    await expect(page.locator('.section-card')).toHaveCount(countBaseline)
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBaseline)
 
     await clickSaveAndWait(page)
 
     await page.reload()
     await waitForPortalLoaded(page)
-    await expect(page.locator('.section-card')).toHaveCount(countBaseline)
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBaseline)
   })
 
   test('add section and save persists', async ({ page }) => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
 
-    const countBefore = await page.locator('.section-card').count()
+    const countBefore = await page.getByTestId('portal-section-row').count()
 
-    await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
-    await expect(page.locator('.section-card')).toHaveCount(countBefore + 1)
+    await page.getByTestId('portal-add-text').click()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore + 1)
 
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await clickSaveAndWait(page)
 
     await page.reload()
     await waitForPortalLoaded(page)
-    await expect(page.locator('.section-card')).toHaveCount(countBefore + 1)
-    await expect(page.locator('.section-type-badge', { hasText: 'Text Block' }).last()).toBeVisible()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore + 1)
+    await expect(page.locator('.row-label', { hasText: 'Text Block' }).last()).toBeVisible()
 
     // Clean up
     const removeButtons = page.locator('[title="Remove"]')
     await removeButtons.last().click()
-    await expect(page.locator('.section-card')).toHaveCount(countBefore)
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore)
     await clickSaveAndWait(page)
   })
 
@@ -107,37 +108,37 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
 
-    const countBefore = await page.locator('.section-card').count()
+    const countBefore = await page.getByTestId('portal-section-row').count()
 
-    await page.locator('.add-section-btn', { hasText: 'Hero Banner' }).click()
-    await page.locator('.add-section-btn', { hasText: 'Text Block' }).click()
-    await expect(page.locator('.section-card')).toHaveCount(countBefore + 2)
+    await page.getByTestId('portal-add-hero').click()
+    await page.getByTestId('portal-add-text').click()
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore + 2)
 
-    const badges = page.locator('.section-type-badge')
+    const badges = page.locator('.row-label')
     const firstIdx = countBefore
     const secondIdx = countBefore + 1
 
-    await expect(badges.nth(firstIdx)).toHaveText('Hero Banner')
+    await expect(badges.nth(firstIdx)).toHaveText('Hero')
     await expect(badges.nth(secondIdx)).toHaveText('Text Block')
 
     const moveUpButtons = page.locator('[title="Move up"]')
     await moveUpButtons.nth(secondIdx).click()
 
     await expect(badges.nth(firstIdx)).toHaveText('Text Block')
-    await expect(badges.nth(secondIdx)).toHaveText('Hero Banner')
+    await expect(badges.nth(secondIdx)).toHaveText('Hero')
 
     await clickSaveAndWait(page)
 
     await page.reload()
     await waitForPortalLoaded(page)
-    const reloadedBadges = page.locator('.section-type-badge')
+    const reloadedBadges = page.locator('.row-label')
     await expect(reloadedBadges.nth(firstIdx)).toHaveText('Text Block')
-    await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero Banner')
+    await expect(reloadedBadges.nth(secondIdx)).toHaveText('Hero')
 
     // Clean up
     await page.locator('[title="Remove"]').nth(secondIdx).click()
     await page.locator('[title="Remove"]').nth(firstIdx).click()
-    await expect(page.locator('.section-card')).toHaveCount(countBefore)
+    await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore)
     await clickSaveAndWait(page)
   })
 })

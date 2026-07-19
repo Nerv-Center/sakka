@@ -101,21 +101,20 @@ async function saveSettings() {
 
       <SectionCard :title="t('settings.contentSettings.themes.title')">
         <div class="space-y-3.5">
-          <FormField :label="t('settings.contentSettings.themes.siteThemeLabel')" :hint="t('settings.contentSettings.themes.siteThemeHint')">
+          <FormField data-setting-id="site-theme" :label="t('settings.contentSettings.themes.siteThemeLabel')" :hint="t('settings.contentSettings.themes.siteThemeHint')">
             <SearchSelect v-model="defaultTheme" :options="themeOptions" :placeholder="t('settings.contentSettings.themes.defaultTheme')" />
           </FormField>
-          <FormField :label="t('settings.contentSettings.themes.homepageThemeLabel')" :hint="t('settings.contentSettings.themes.homepageThemeHint')">
+          <FormField data-setting-id="homepage-theme" :label="t('settings.contentSettings.themes.homepageThemeLabel')" :hint="t('settings.contentSettings.themes.homepageThemeHint')">
             <SearchSelect v-model="homepageTheme" :options="homepageThemeOptions" :placeholder="t('settings.contentSettings.themes.sameAsSiteTheme')" />
           </FormField>
         </div>
       </SectionCard>
 
-      <SectionCard :title="t('settings.contentSettings.defaults.title')" class="mt-5">
-        <p class="text-xs text-admin-muted -mt-3 mb-4">{{ t('settings.contentSettings.defaults.hint') }}</p>
+      <SectionCard :title="t('settings.contentSettings.defaults.title')" :description="t('settings.contentSettings.defaults.hint')" class="mt-5">
         <div class="space-y-3.5">
           <div class="flex gap-4">
             <div class="w-36">
-              <FormField :label="t('settings.contentSettings.defaults.postsPerPageLabel')" :hint="t('settings.contentSettings.defaults.postsPerPageHint')">
+              <FormField data-setting-id="posts-per-page" :label="t('settings.contentSettings.defaults.postsPerPageLabel')" :hint="t('settings.contentSettings.defaults.postsPerPageHint')">
                 <NumberStepper
                   :model-value="postsPerPage"
                   :min="1"
@@ -126,38 +125,42 @@ async function saveSettings() {
               </FormField>
             </div>
             <div class="flex-1">
-              <FormField :label="t('settings.contentSettings.defaults.defaultLicenseLabel')" :hint="t('settings.contentSettings.defaults.defaultLicenseHint')">
+              <FormField data-setting-id="default-license" :label="t('settings.contentSettings.defaults.defaultLicenseLabel')" :hint="t('settings.contentSettings.defaults.defaultLicenseHint')">
                 <LicensePicker v-model="defaultLicense" size="small" />
               </FormField>
             </div>
           </div>
 
-          <FormField :label="t('settings.contentSettings.defaults.defaultVisibilityLabel')" :hint="t('settings.contentSettings.defaults.defaultVisibilityHint')">
+          <FormField data-setting-id="default-visibility" :label="t('settings.contentSettings.defaults.defaultVisibilityLabel')" :hint="t('settings.contentSettings.defaults.defaultVisibilityHint')">
             <SearchSelect v-model="defaultVisibility" :options="visibilityOptions" data-testid="default-visibility" />
           </FormField>
 
           <div class="border-t border-admin-border pt-3.5 space-y-3">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between" data-setting-id="show-license-footer">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showFooterLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showFooterHint') }}</p>
               </div>
-              <ToggleSwitch v-model="showLicenseFooter" />
+              <ToggleSwitch v-model="showLicenseFooter" :aria-label="t('settings.contentSettings.license.showFooterLabel')" />
             </div>
 
-            <div class="flex items-center justify-between" :class="{ 'op-40 pointer-events-none': !showLicenseFooter }">
+            <div class="flex items-center justify-between" data-setting-id="show-license-badge" :class="{ 'op-40': !showLicenseFooter }">
               <div>
                 <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.license.showBadgeLabel') }}</span>
                 <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.contentSettings.license.showBadgeHint') }}</p>
               </div>
-              <ToggleSwitch v-model="showLicenseBadge" />
+              <ToggleSwitch
+                v-model="showLicenseBadge"
+                :disabled="!showLicenseFooter"
+                :aria-label="t('settings.contentSettings.license.showBadgeLabel')"
+              />
             </div>
           </div>
         </div>
       </SectionCard>
 
       <SectionCard :title="t('settings.contentSettings.editor.title')" class="mt-5">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between" data-setting-id="tinymist-lsp">
           <div>
             <span class="text-sm text-admin-fg">{{ t('settings.contentSettings.editor.tinymistLabel') }}</span>
             <Badge variant="warning" size="xs" class="ml-1.5">{{ t('settings.restartBadge') }}</Badge>
@@ -165,7 +168,7 @@ async function saveSettings() {
               {{ t('settings.contentSettings.editor.tinymistHint') }}
             </p>
           </div>
-          <ToggleSwitch v-model="tinymistLsp" />
+          <ToggleSwitch v-model="tinymistLsp" :aria-label="t('settings.contentSettings.editor.tinymistLabel')" />
         </div>
 
         <div

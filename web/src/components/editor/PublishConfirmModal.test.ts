@@ -22,6 +22,9 @@ vi.mock('../../composables/useEditorState', () => ({
 }))
 
 describe('PublishConfirmModal', () => {
+  // BaseModal renders via <Teleport to="body">; stub it out so the teleported
+  // content stays in the wrapper's own tree and is reachable via w.find/get
+  // (see ConfirmModal.test.ts for the same pattern).
   function makeWrapper(overrides = {}) {
     return mount(PublishConfirmModal, {
       props: {
@@ -39,27 +42,20 @@ describe('PublishConfirmModal', () => {
         wordCount: 500,
         ...overrides,
       },
-      global: { plugins: [i18n] },
-      attachTo: document.body, // Ensure it attaches to DOM for teleport
+      global: { plugins: [i18n], stubs: { Teleport: true } },
     })
   }
 
   it('emits confirm when the primary action is clicked', async () => {
     const w = makeWrapper()
-    const button = w.find('[data-testid="publish-modal-confirm"]')
-    if (button.exists()) {
-      await button.trigger('click')
-      expect(w.emitted('confirm')).toHaveLength(1)
-    }
+    await w.get('[data-testid="publish-modal-confirm"]').trigger('click')
+    expect(w.emitted('confirm')).toHaveLength(1)
   })
 
   it('emits cancel when the cancel button is clicked', async () => {
     const w = makeWrapper()
-    const button = w.find('[data-testid="publish-modal-cancel"]')
-    if (button.exists()) {
-      await button.trigger('click')
-      expect(w.emitted('cancel')).toHaveLength(1)
-    }
+    await w.get('[data-testid="publish-modal-cancel"]').trigger('click')
+    expect(w.emitted('cancel')).toHaveLength(1)
   })
 
   it('computes warnings list correctly when all fields are populated', () => {

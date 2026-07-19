@@ -914,45 +914,34 @@ test.describe('Editor chrome', () => {
   })
 })
 
-test.describe('Editor settings dialog', () => {
-  test('opens from the left rail prefs button with Layout + Editor tabs', async ({ page }) => {
+test.describe('Quick settings popover', () => {
+  test('opens from the left rail prefs button showing the six controls', async ({ page }) => {
     await openEditor(page, HELLO)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-prefs').click()
-    const dialog = page.locator('.z-100')
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-    // Tab buttons live inside the dialog; scope + exact name to avoid the rail's
-    // "Editor preferences" button.
-    await expect(dialog.getByRole('button', { name: 'Layout', exact: true })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Editor', exact: true })).toBeVisible()
+    const popover = page.getByTestId('quick-settings-popover')
+    await expect(popover).toBeVisible({ timeout: 5_000 })
+
+    await expect(popover.getByText('Preview layout')).toBeVisible()
+    await expect(popover.getByText('Split ratio')).toBeVisible()
+    // The font-size control's row label is "Font size" ("Editor font size" is
+    // only the settings-search catalog label, not the rendered row).
+    await expect(popover.getByText('Font size')).toBeVisible()
+    await expect(popover.getByText('Word wrap')).toBeVisible()
+    await expect(popover.getByText('Vim mode')).toBeVisible()
+    await expect(popover.getByText('Autosave')).toBeVisible()
   })
 
-  test('editor tab shows word wrap and font size', async ({ page }) => {
+  test('word-wrap toggle in the popover persists to the API', async ({ page }) => {
     await openEditor(page, HELLO)
     await expectEditorLoaded(page)
 
     await page.getByTestId('left-rail-prefs').click()
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-    const dialog = page.locator('.z-100')
-    await dialog.getByRole('button', { name: 'Editor', exact: true }).click()
+    const popover = page.getByTestId('quick-settings-popover')
+    await expect(popover).toBeVisible({ timeout: 5_000 })
 
-    await expect(page.getByText('Word wrap')).toBeVisible()
-    // The font-size control is a RangeSlider labelled "Font size" ("Editor font
-    // size" is only the settings-search catalog label, not the rendered row).
-    await expect(page.getByText('Font size')).toBeVisible()
-  })
-
-  test('word-wrap preference persists to the API', async ({ page }) => {
-    await openEditor(page, HELLO)
-    await expectEditorLoaded(page)
-
-    await page.getByTestId('left-rail-prefs').click()
-    await expect(page.getByText('Editor Settings')).toBeVisible({ timeout: 5_000 })
-    const dialog = page.locator('.z-100')
-    await dialog.getByRole('button', { name: 'Editor', exact: true }).click()
-
-    const wordWrapRow = page.locator('.flex.items-center.justify-between', { hasText: 'Word wrap' })
+    const wordWrapRow = popover.locator('.flex.items-center.justify-between', { hasText: 'Word wrap' })
     await wordWrapRow.getByRole('switch').click()
     await page.waitForTimeout(1000)  // intentional: debounced preference save
 
@@ -965,6 +954,24 @@ test.describe('Editor settings dialog', () => {
       method: 'PATCH',
       body: JSON.stringify({ 'word-wrap': '0' }),
     }).catch(() => {})
+  })
+
+  test('"All editor settings" link navigates to /settings/editor with the Editor section visible', async ({ page }) => {
+    await openEditor(page, HELLO)
+    await expectEditorLoaded(page)
+
+    await page.getByTestId('left-rail-prefs').click()
+    const popover = page.getByTestId('quick-settings-popover')
+    await expect(popover).toBeVisible({ timeout: 5_000 })
+
+    await popover.getByRole('link', { name: 'All editor settings' }).click()
+    await expect(page).toHaveURL(/\/settings\/editor$/)
+
+    // Lands on the shared settings shell (defaults to the Layout section);
+    // switch to Editor and confirm its real content renders, not just the
+    // rail item.
+    await page.getByTestId('shell-rail-item-editor').click()
+    await expect(page.getByText('Word wrap')).toBeVisible()
   })
 })
 
