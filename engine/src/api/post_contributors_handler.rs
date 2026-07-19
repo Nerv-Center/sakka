@@ -21,7 +21,7 @@ use crate::api::access::{can_read_post, require_space_read, PostMeta};
 use crate::api::posts::{try_extract_auth, Contributor, PostAccessQuery};
 use super::{validate_slug, ApiError};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ContributorsResponse {
     pub contributors: Vec<Contributor>,
     pub last_editor:  Option<Contributor>,

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BacklinkRef",
+  "description": "Response item for the backlinks endpoint.",
+  "type": "object",
+  "properties": {
+    "category_slug": {
+      "type": "string"
+    },
+    "context_snippet": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "slug": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "title",
+    "category_slug"
+  ]
+}

@@ -19,12 +19,16 @@
 
 #[cfg(test)]
 mod export {
+    use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::invitations_handler::InvitationListResponse;
-    use crate::api::posts::{PostFull, PostLight};
+    use crate::api::post_contributors_handler::ContributorsResponse;
+    use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings_manifest;
     use crate::api::spaces::SpaceInfo;
+    use crate::api::tags::TagInfo;
+    use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use sakka_auth::UserInfo;
@@ -61,7 +65,7 @@ mod export {
     }
 
     /// Every schema root the frontend consumes. Nested types (Contributor,
-    /// PostInfo, PostContribRef, InvitationEntry, RedeemerRow, StatusCounts,
+    /// PostContribRef, InvitationEntry, RedeemerRow, StatusCounts,
     /// FieldDef, ShowWhen) ride along inside these roots via `$defs` and are
     /// inlined by the TS generator - they do not need their own entry.
     fn roots() -> Vec<(&'static str, schemars::Schema)> {
@@ -70,6 +74,14 @@ mod export {
             ("post_light", schema_for_root::<PostLight>()),
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),
+            ("post_info", schema_for_root::<PostInfo>()),
+            ("post_entry", schema_for_root::<PostEntry>()),
+            ("backlink_ref", schema_for_root::<BacklinkRef>()),
+            ("contributors_response", schema_for_root::<ContributorsResponse>()),
+            ("category_info", schema_for_root::<CategoryInfo>()),
+            ("category_delete_response", schema_for_root::<CategoryDeleteResponse>()),
+            ("trashed_post", schema_for_root::<TrashedPost>()),
+            ("tag_info", schema_for_root::<TagInfo>()),
             ("user_entry", schema_for_root::<UserEntry>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
             ("user_profile_response", schema_for_root::<UserProfileResponse>()),

@@ -17,7 +17,7 @@ const SPACES: SpaceInfo[] = [
 function post(overrides: Partial<PostEntry>): PostEntry {
   return {
     slug: 'hello-world', title: 'Hello World', date: '2026-01-01', tags: [], summary: null,
-    draft: false, publish_at: null, visibility: 'public', sticky: false,
+    draft: false, content_type: 'post', publish_at: null, visibility: 'public', sticky: false,
     space: 'example', category: 'general',
     ...overrides,
   }

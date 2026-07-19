@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrashedPost",
+  "type": "object",
+  "properties": {
+    "category": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string"
+    },
+    "deleted_at": {
+      "type": "string"
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "space": {
+      "type": "string"
+    },
+    "summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "title",
+    "date",
+    "tags",
+    "draft",
+    "space",
+    "category",
+    "deleted_at"
+  ]
+}

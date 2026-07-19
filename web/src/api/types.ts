@@ -91,9 +91,9 @@ export interface SpaceSettingsUpdate {
 export interface CategoryInfo {
   slug: string
   name: string
-  description: string | null
-  icon: string | null
-  color: string | null
+  description?: string | null
+  icon?: string | null
+  color?: string | null
   post_count: number
 }
 
@@ -123,9 +123,10 @@ export interface PostInfo {
   title: string
   date: string
   tags: string[]
-  summary: string | null
+  summary?: string | null
   draft: boolean
-  publish_at: string | null
+  content_type: string
+  publish_at?: string | null
   visibility: string
   sticky: boolean
   parent_category?: string | null
@@ -141,7 +142,7 @@ export interface PostInfo {
 
 export interface Contributor {
   identity:     string
-  user_id:      number | null
+  user_id?:     number | null
   display_name: string
   edit_count:   number
   last_seen:    number   // unix seconds
@@ -167,12 +168,12 @@ export interface BacklinkRef {
   slug: string
   title: string
   category_slug: string
-  context_snippet: string | null
+  context_snippet?: string | null
 }
 
-// NOTE: PostLight is re-exported from ./generated. List endpoints that return
-// PostLight are validated; PostInfo (used by unvalidated list endpoints) stays
-// hand-written until those endpoints are covered.
+// NOTE: PostLight is re-exported from ./generated. PostInfo stays hand-written
+// (rather than re-exported) because PostEntry extends it with space/category;
+// both are now validated against the generated post_info/post_entry schemas.
 
 export interface CreatePost {
   title: string
@@ -215,7 +216,7 @@ export interface TrashedPost {
   title: string
   date: string
   tags: string[]
-  summary: string | null
+  summary?: string | null
   draft: boolean
   space: string
   category: string

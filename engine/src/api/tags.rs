@@ -8,7 +8,7 @@ use crate::serve::AppState;
 
 use super::ApiError;
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct TagInfo {
     pub name: String,
     pub count: usize,

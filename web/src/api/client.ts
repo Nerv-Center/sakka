@@ -63,6 +63,15 @@ import {
   PortalConfig as PortalConfigSchema,
   RenderTokenResponse as RenderTokenResponseSchema,
   OkResponse as OkResponseSchema,
+  DeletedName as DeletedNameSchema,
+  PostEntry as PostEntrySchema,
+  PostInfo as PostInfoSchema,
+  BacklinkRef as BacklinkRefSchema,
+  ContributorsResponse as ContributorsResponseSchema,
+  CategoryInfo as CategoryInfoSchema,
+  CategoryDeleteResponse as CategoryDeleteResponseSchema,
+  TrashedPost as TrashedPostSchema,
+  TagInfo as TagInfoSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -195,7 +204,7 @@ export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
 // --- Categories ---
 
 export function listCategories(space: string): Promise<CategoryInfo[]> {
-  return request(`/spaces/${e(space)}/categories`)
+  return request(`/spaces/${e(space)}/categories`, {}, Type.Array(CategoryInfoSchema))
 }
 
 export function createCategory(
@@ -205,7 +214,7 @@ export function createCategory(
   return request(`/spaces/${e(space)}/categories`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CategoryInfoSchema)
 }
 
 export function updateCategory(
@@ -216,7 +225,7 @@ export function updateCategory(
   return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, CategoryInfoSchema)
 }
 
 export function deleteCategory(
@@ -231,7 +240,7 @@ export function deleteCategory(
   return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
     method: 'DELETE',
     body: JSON.stringify(payload ?? {}),
-  })
+  }, CategoryDeleteResponseSchema)
 }
 
 // --- Posts ---
@@ -245,7 +254,7 @@ export function deleteCategory(
  *  500 published posts would still need a proper search endpoint to reach
  *  the rest — a bigger change than raising this cap. */
 export function listAllPosts(): Promise<PostEntry[]> {
-  return request('/posts?limit=500')
+  return request('/posts?limit=500', {}, Type.Array(PostEntrySchema))
 }
 
 /** Authenticated per-space management list: every post in `space` the caller
@@ -254,21 +263,21 @@ export function listAllPosts(): Promise<PostEntry[]> {
  *  the source for the space management panels, which must show drafts and
  *  private content. RBAC-scoped server-side. */
 export function listSpacePosts(space: string): Promise<PostEntry[]> {
-  return request(`/spaces/${e(space)}/posts`)
+  return request(`/spaces/${e(space)}/posts`, {}, Type.Array(PostEntrySchema))
 }
 
 /** Authenticated cross-space list: every post the caller may read across all
  *  spaces they can read — own drafts + readable spaces' content included.
  *  The house-level counterpart to listSpacePosts. RBAC-scoped server-side. */
 export function listReadablePosts(): Promise<PostEntry[]> {
-  return request('/posts/readable')
+  return request('/posts/readable', {}, Type.Array(PostEntrySchema))
 }
 
 export function listPosts(
   space: string,
   category: string,
 ): Promise<PostInfo[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts`, {}, Type.Array(PostInfoSchema))
 }
 
 export function getPost(
@@ -284,7 +293,7 @@ export function getBacklinks(
   space: string,
   slug: string,
 ): Promise<BacklinkRef[]> {
-  return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`)
+  return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`, {}, Type.Array(BacklinkRefSchema))
 }
 
 /** Lightweight list of all posts in a space, sorted by updated_at DESC.
@@ -305,7 +314,7 @@ export function createPost(
   return request(`/spaces/${e(space)}/${e(category)}/posts`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PostInfoSchema)
 }
 
 /** Visible contributors for a single post, sorted by edit_count DESC. */
@@ -319,7 +328,9 @@ export async function fetchContributors(
     { credentials: 'include' },
   )
   if (!res.ok) throw new Error(`fetchContributors failed: ${res.status}`)
-  return res.json()
+  const json = await res.json()
+  return validateResponse<ContributorsResponse>(ContributorsResponseSchema, json,
+    `/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`)
 }
 
 // fetchUserProfile — raw fetch keeps its 404 sentinel; validation moves to
@@ -378,7 +389,7 @@ export function updatePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, PostInfoSchema)
 }
 
 export function deletePost(
@@ -388,7 +399,7 @@ export function deletePost(
 ): Promise<{ deleted: string }> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 export function movePost(
@@ -400,13 +411,13 @@ export function movePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/move`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PostEntrySchema)
 }
 
 // --- Trash ---
 
 export function listTrash(): Promise<TrashedPost[]> {
-  return request('/trash')
+  return request('/trash', {}, Type.Array(TrashedPostSchema))
 }
 
 export function restorePost(
@@ -416,7 +427,7 @@ export function restorePost(
 ): Promise<TrashedPost> {
   return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
     method: 'POST',
-  })
+  }, TrashedPostSchema)
 }
 
 export function permanentlyDelete(
@@ -426,13 +437,13 @@ export function permanentlyDelete(
 ): Promise<{ deleted: string }> {
   return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Tags ---
 
 export function listTags(): Promise<TagInfo[]> {
-  return request('/tags')
+  return request('/tags', {}, Type.Array(TagInfoSchema))
 }
 
 // --- Media ---
