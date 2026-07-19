@@ -1637,9 +1637,9 @@ mod theme_migrate_tests {
         assert_eq!(rewrite_numeric_index_access("{{ name }}"), None);
     }
 
-    // ── Regression: the exact corruption cases a code review proved against
-    // the real regex crate before span-scoping + quote-awareness existed —
-    // each must now pass through UNCHANGED.
+    // ── Regression: corruption cases the rewriter produced before
+    // span-scoping + quote-awareness existed (verified against the real
+    // regex crate) — each must pass through UNCHANGED.
 
     #[test]
     fn does_not_touch_plain_html_outside_any_tera_span() {
