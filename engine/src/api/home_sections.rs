@@ -109,22 +109,24 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
                            group: Some("Mascot"), collapsible: true, ..Default::default() },
             ],
         },
+        // The merged posts section: one type, a `source` toggle between the
+        // two intents ("recent" = a self-filling stream tuned by count+space,
+        // "featured" = a hand-picked shelf of slugs). `recent_posts` and
+        // `featured_posts` stay valid forever as legacy aliases (see
+        // VALID_TYPES) — this is the shape the editor now writes for both.
         SectionTypeDef {
-            name: "recent_posts",
-            label: "Recent Posts",
+            name: "posts",
+            label: "Posts",
             fields: vec![
-                FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")), options: vec![], ..Default::default() },
-                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)), options: vec![], ..Default::default() },
-                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None, options: vec![], ..Default::default() },
-            ],
-        },
-        SectionTypeDef {
-            name: "featured_posts",
-            label: "Featured Posts",
-            fields: vec![
+                FieldDef { name: "source", label: "Source", field_type: "select", default: Some(serde_json::json!("recent")), options: vec!["recent", "featured"], ..Default::default() },
                 FieldDef { name: "layout", label: "Layout", field_type: "preset", default: Some(serde_json::json!("cards")), options: vec![], ..Default::default() },
                 FieldDef { name: "title", label: "Section title", field_type: "text", default: None, options: vec![], ..Default::default() },
-                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])), options: vec![], ..Default::default() },
+                FieldDef { name: "count", label: "Number of posts", field_type: "number", default: Some(serde_json::json!(6)), options: vec![],
+                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("recent") }), ..Default::default() },
+                FieldDef { name: "space", label: "Filter by space (slug)", field_type: "text", default: None, options: vec![],
+                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("recent") }), ..Default::default() },
+                FieldDef { name: "slugs", label: "Post slugs (space/category/post)", field_type: "slugs", default: Some(serde_json::json!([])), options: vec![],
+                           show_when: Some(ShowWhen { field: "source", eq: serde_json::json!("featured") }), ..Default::default() },
             ],
         },
         SectionTypeDef {
@@ -147,7 +149,10 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
     ]
 }
 
-const VALID_TYPES: &[&str] = &["hero", "recent_posts", "featured_posts", "spaces", "text"];
+// "recent_posts"/"featured_posts" stay valid forever: existing stored
+// sections and any raw API writer keep working (aliased into "posts" only
+// in the editor's GET response — see `normalize_legacy_posts`).
+const VALID_TYPES: &[&str] = &["hero", "posts", "recent_posts", "featured_posts", "spaces", "text"];
 
 #[derive(Serialize)]
 pub struct HomeSectionsResponse {
@@ -157,7 +162,9 @@ pub struct HomeSectionsResponse {
     layout_fields: Vec<FieldDef>,
 }
 
-/// Read the instance's home sections from settings (`home.sections`).
+/// Read the instance's home sections from settings (`home.sections`) — the
+/// raw stored shape, untouched (legacy `recent_posts`/`featured_posts` stay
+/// exactly as stored; see `normalize_legacy_posts` for the editor-facing view).
 async fn read_sections(pool: &sakka_db::Pool) -> Vec<serde_json::Value> {
     sakka_db::settings::get(pool, sakka_db::settings::HOME_SECTIONS)
         .await
@@ -167,15 +174,49 @@ async fn read_sections(pool: &sakka_db::Pool) -> Vec<serde_json::Value> {
         .unwrap_or_else(|| vec![serde_json::json!({"type": "spaces"})])
 }
 
+/// Normalize legacy-typed sections into the merged "posts" shape, GET-response
+/// only: `{type:"recent_posts", ...}` becomes `{type:"posts", source:"recent",
+/// ...}` (other fields carried through unchanged); `featured_posts` maps to
+/// `source:"featured"` the same way. A stored "posts" section, or any other
+/// type, passes through unchanged.
+///
+/// This never touches the stored settings row — `update_home_sections` /
+/// `update_portal_config` still accept and store `recent_posts`/`featured_posts`
+/// forever (see VALID_TYPES). The editor reads the merged shape here and
+/// writes it back on save, so existing homepages migrate lazily, one save at
+/// a time, with no migration step and no stored-data rewrite.
+fn normalize_legacy_posts(sections: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    sections
+        .into_iter()
+        .map(|mut sec| {
+            let legacy_source = match sec.get("type").and_then(|v| v.as_str()) {
+                Some("recent_posts") => Some("recent"),
+                Some("featured_posts") => Some("featured"),
+                _ => None,
+            };
+            if let Some(source) = legacy_source {
+                if let Some(obj) = sec.as_object_mut() {
+                    obj.insert("type".to_string(), serde_json::json!("posts"));
+                    obj.insert("source".to_string(), serde_json::json!(source));
+                }
+            }
+            sec
+        })
+        .collect()
+}
+
 /// `GET /api/home-sections` — read current home sections + available types.
 /// Portal data is instance-scoped; a `?theme=` param is accepted and ignored
-/// (older clients send it).
+/// (older clients send it). Sections are normalized (see
+/// `normalize_legacy_posts`) — this is the response the Sections editor binds
+/// its working copy to, so a legacy-typed homepage already shows as "Posts"
+/// with a source toggle instead of two separate legacy rows.
 pub async fn get_home_sections(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
 ) -> Result<Json<HomeSectionsResponse>, ApiError> {
     Ok(Json(HomeSectionsResponse {
-        sections: read_sections(&state.pool).await,
+        sections: normalize_legacy_posts(read_sections(&state.pool).await),
         types: section_type_defs(),
         layout_fields: layout_fields(),
     }))
@@ -475,7 +516,9 @@ pub struct PortalConfig {
 }
 
 /// `GET /api/portal/config` — read the portal config. `?theme=` accepted and
-/// ignored (older clients send it).
+/// ignored (older clients send it). `sections` is normalized the same way as
+/// `get_home_sections` (see `normalize_legacy_posts`) — the two GET responses
+/// must agree on shape since both read the same stored settings row.
 pub async fn get_portal_config(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
@@ -483,7 +526,7 @@ pub async fn get_portal_config(
     use sakka_db::settings as s;
     let kv = |v: Option<String>| v.unwrap_or_default();
 
-    let sections = read_sections(&state.pool).await;
+    let sections = normalize_legacy_posts(read_sections(&state.pool).await);
 
     let nav_links = s::get(&state.pool, s::NAV_LINKS).await?
         .and_then(|j| serde_json::from_str(&j).ok())
@@ -965,5 +1008,142 @@ mod tests {
         assert_eq!(sticky_h["group"], "Band");
         assert_eq!(sticky_h["show_when"]["field"], "sticky");
         assert_eq!(sticky_h["show_when"]["eq"], true);
+    }
+
+    // ── Posts section merge (recent_posts + featured_posts -> posts+source) ──
+
+    /// The editor catalog exposes one "posts" type with a source toggle, not
+    /// two separate legacy types — count/space only make sense while
+    /// source="recent", slugs only while source="featured".
+    #[test]
+    fn posts_type_def_replaces_the_legacy_pair_with_a_source_toggle() {
+        let defs = section_type_defs();
+        assert!(defs.iter().any(|d| d.name == "posts"), "the merged posts type must be in the catalog");
+        assert!(!defs.iter().any(|d| d.name == "recent_posts"), "recent_posts is no longer a distinct editor type");
+        assert!(!defs.iter().any(|d| d.name == "featured_posts"), "featured_posts is no longer a distinct editor type");
+
+        let posts = defs.iter().find(|d| d.name == "posts").unwrap();
+        let names: Vec<&str> = posts.fields.iter().map(|f| f.name).collect();
+        for expected in ["source", "layout", "title", "count", "space", "slugs"] {
+            assert!(names.contains(&expected), "posts fields must include {expected}");
+        }
+
+        let by_name = |n: &str| posts.fields.iter().find(|f| f.name == n).unwrap();
+
+        let source = by_name("source");
+        assert_eq!(source.label, "Source");
+        assert_eq!(source.field_type, "select");
+        assert_eq!(source.default, Some(serde_json::json!("recent")));
+        assert_eq!(source.options, vec!["recent", "featured"]);
+
+        // count/space only apply while source="recent"; slugs only while source="featured".
+        for recent_only in ["count", "space"] {
+            let sw = by_name(recent_only).show_when.as_ref()
+                .unwrap_or_else(|| panic!("{recent_only} needs show_when"));
+            assert_eq!(sw.field, "source");
+            assert_eq!(sw.eq, serde_json::json!("recent"));
+        }
+        let slugs_sw = by_name("slugs").show_when.as_ref().expect("slugs needs show_when");
+        assert_eq!(slugs_sw.field, "source");
+        assert_eq!(slugs_sw.eq, serde_json::json!("featured"));
+
+        // title has no show_when: it's shared by both sources.
+        assert!(by_name("title").show_when.is_none(), "title applies to both sources");
+    }
+
+    /// `recent_posts`/`featured_posts` are retired from the editor's type
+    /// catalog but never retired as a stored/written shape — any existing
+    /// homepage config and any raw API writer keeps validating forever.
+    #[test]
+    fn valid_types_accepts_posts_and_keeps_legacy_names_valid_forever() {
+        for t in ["posts", "recent_posts", "featured_posts"] {
+            let sections = vec![serde_json::json!({"type": t})];
+            assert!(validate_sections(&sections).is_ok(), "'{t}' must remain a valid section type");
+        }
+    }
+
+    #[test]
+    fn normalize_legacy_posts_converts_both_legacy_shapes_and_carries_fields() {
+        let input = vec![
+            serde_json::json!({"type":"recent_posts","count":3,"space":"blog","layout":"list","bg_color":"#fff"}),
+            serde_json::json!({"type":"featured_posts","title":"Staff Picks","slugs":["a/b/c"],"layout":"masonry"}),
+        ];
+        let out = normalize_legacy_posts(input);
+
+        assert_eq!(out[0]["type"], "posts");
+        assert_eq!(out[0]["source"], "recent");
+        assert_eq!(out[0]["count"], 3, "recent_posts fields carry through");
+        assert_eq!(out[0]["space"], "blog");
+        assert_eq!(out[0]["layout"], "list");
+        assert_eq!(out[0]["bg_color"], "#fff");
+
+        assert_eq!(out[1]["type"], "posts");
+        assert_eq!(out[1]["source"], "featured");
+        assert_eq!(out[1]["title"], "Staff Picks", "featured_posts fields carry through");
+        assert_eq!(out[1]["slugs"][0], "a/b/c");
+        assert_eq!(out[1]["layout"], "masonry");
+    }
+
+    #[test]
+    fn normalize_legacy_posts_passes_through_stored_posts_and_other_types_unchanged() {
+        let input = vec![
+            serde_json::json!({"type":"posts","source":"featured","slugs":["x/y/z"]}),
+            serde_json::json!({"type":"spaces","card_style":"chapter"}),
+            serde_json::json!({"type":"hero","source":"spaces"}),
+        ];
+        let out = normalize_legacy_posts(input.clone());
+        assert_eq!(out, input, "a stored \"posts\" section, and unrelated types, must pass through byte-identical");
+    }
+
+    /// End-to-end: a homepage saved before this feature (legacy-typed
+    /// sections stored) reads back through the editor's GET endpoint as the
+    /// merged shape. Stored data itself is untouched — this is a response-only
+    /// transform (the editor writes the new shape back on its own save).
+    #[tokio::test]
+    async fn get_home_sections_normalizes_legacy_stored_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let _ = update_home_sections(
+            State(state.clone()), theme_q(None),
+            Json(UpdateSections { sections: vec![
+                serde_json::json!({"type":"recent_posts","count":3,"space":"blog","layout":"list"}),
+                serde_json::json!({"type":"featured_posts","title":"Staff Picks","slugs":["a/b/c"]}),
+            ] }),
+        ).await.expect("seeding legacy sections must succeed: recent_posts/featured_posts stay valid");
+
+        let Json(resp) = get_home_sections(State(state.clone()), theme_q(None)).await.unwrap();
+        assert_eq!(resp.sections[0]["type"], "posts");
+        assert_eq!(resp.sections[0]["source"], "recent");
+        assert_eq!(resp.sections[0]["count"], 3);
+        assert_eq!(resp.sections[0]["space"], "blog");
+        assert_eq!(resp.sections[1]["type"], "posts");
+        assert_eq!(resp.sections[1]["source"], "featured");
+        assert_eq!(resp.sections[1]["title"], "Staff Picks");
+
+        // The stored row itself was never rewritten by the GET. (Keys
+        // serialize alphabetically — serde_json::Value's map is a BTreeMap
+        // in this workspace, not insertion-ordered.)
+        assert_eq!(
+            sakka_db::settings::home_sections(&state.pool).await,
+            r#"[{"count":3,"layout":"list","space":"blog","type":"recent_posts"},{"slugs":["a/b/c"],"title":"Staff Picks","type":"featured_posts"}]"#,
+        );
+    }
+
+    /// Same normalization, through `GET /api/portal/config` — the two GET
+    /// endpoints must agree on shape since both read the same stored row.
+    #[tokio::test]
+    async fn get_portal_config_normalizes_legacy_stored_sections() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let _ = update_home_sections(
+            State(state.clone()), theme_q(None),
+            Json(UpdateSections { sections: vec![serde_json::json!({"type":"recent_posts"})] }),
+        ).await.unwrap();
+
+        let Json(cfg) = get_portal_config(State(state), theme_q(None)).await.unwrap();
+        assert_eq!(cfg.sections[0]["type"], "posts");
+        assert_eq!(cfg.sections[0]["source"], "recent");
     }
 }
