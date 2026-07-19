@@ -14,7 +14,6 @@
 import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
 import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
-import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -110,14 +109,15 @@ async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerS
   // scaffold space. The RBAC delegation ceiling (default 'editor') binds every
   // caller — even a system admin — so a 'space-admin' grant is refused until
   // the space's own role_ceiling setting is raised first (the engine's
-  // capability-matrix contract). No HTTP surface writes that setting yet, so
-  // raise it in the worker's DB directly, exactly as the engine test does.
-  const db = new DatabaseSync(join(tempDir, 'sakka.sqlite'))
-  db.prepare(
-    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, unixepoch())
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).run('space.example.role_ceiling', 'space-admin')
-  db.close()
+  // capability-matrix contract). Raise it via the instance-admin endpoint.
+  const ceilingRes = await fetch(`${baseURL}/api/admin/spaces/example/invite-policy`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
+    body: JSON.stringify({ role_ceiling: 'space-admin' }),
+  })
+  if (!ceilingRes.ok) {
+    throw new Error(`worker ${workerIndex}: raise role ceiling failed: ${ceilingRes.status} ${await ceilingRes.text()}`)
+  }
 
   const grantRes = await fetch(`${baseURL}/api/admin/spaces/example/permissions/${adminId}`, {
     method: 'PUT',
