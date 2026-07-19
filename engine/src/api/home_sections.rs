@@ -328,6 +328,22 @@ fn validate_sections(sections: &[serde_json::Value]) -> Result<(), ApiError> {
                 }
             }
         }
+        // Only the merged "posts" type carries an explicit `source` — the
+        // legacy `recent_posts`/`featured_posts` names imply their own
+        // source from the type string and are never expected to carry this
+        // key, so they stay unvalidated for it (mirrors how they're already
+        // excluded from every other type-specific check in this function).
+        if sec_type == "posts" {
+            let str_enum = |key: &str, allowed: &[&str]| -> Result<(), ApiError> {
+                match sec.get(key).and_then(|v| v.as_str()) {
+                    Some(v) if !allowed.contains(&v) => Err(ApiError::bad_request(
+                        format!("Section {i}: '{key}' must be one of {allowed:?}")
+                    )),
+                    _ => Ok(()),
+                }
+            };
+            str_enum("source", &["recent", "featured"])?;
+        }
     }
     Ok(())
 }
@@ -1060,6 +1076,31 @@ mod tests {
             let sections = vec![serde_json::json!({"type": t})];
             assert!(validate_sections(&sections).is_ok(), "'{t}' must remain a valid section type");
         }
+    }
+
+    /// `posts.source` is validated at the write boundary the same way hero's
+    /// own `source` field already is (`str_enum` above) — an invalid value
+    /// is rejected with a 400 instead of only being caught by the render-side
+    /// clamp (`resolve_home_sections` in `sakka-content`, which still clamps
+    /// defensively regardless: belt and braces). The legacy `recent_posts`/
+    /// `featured_posts` names never carry an explicit `source` in normal use
+    /// — it's implied by the type name — so a stray `source` key on one of
+    /// them is never validated; `resolve_home_sections` only reads `source`
+    /// for the `"posts"` type, so it would be inert there anyway.
+    #[test]
+    fn home_validate_rejects_bad_posts_source_but_leaves_legacy_names_unvalidated() {
+        let bad = vec![serde_json::json!({"type":"posts","source":"bogus"})];
+        assert!(validate_sections(&bad).is_err(), "an invalid posts source must be rejected");
+
+        let recent = vec![serde_json::json!({"type":"posts","source":"recent"})];
+        assert!(validate_sections(&recent).is_ok(), "source:\"recent\" is valid");
+        let featured = vec![serde_json::json!({"type":"posts","source":"featured","slugs":[]})];
+        assert!(validate_sections(&featured).is_ok(), "source:\"featured\" is valid");
+
+        let legacy_recent = vec![serde_json::json!({"type":"recent_posts","source":"bogus"})];
+        assert!(validate_sections(&legacy_recent).is_ok(), "recent_posts never validates a source field");
+        let legacy_featured = vec![serde_json::json!({"type":"featured_posts","source":"bogus"})];
+        assert!(validate_sections(&legacy_featured).is_ok(), "featured_posts never validates a source field");
     }
 
     #[test]
