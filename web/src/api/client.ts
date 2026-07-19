@@ -343,7 +343,15 @@ export async function patchProfileDisplayName(value: string): Promise<{ display_
     headers:     { 'Content-Type': 'application/json' },
     body:        JSON.stringify({ display_name: value }),
   })
-  if (!res.ok) throw new Error(`patchProfileDisplayName failed: ${res.status}`)
+  if (!res.ok) {
+    // Surface the server's actual validation message (e.g. "Display name
+    // must be 64 characters or fewer") instead of a bare status code —
+    // same body shape + fallback request() already relies on.
+    const body: ApiError = await res.json().catch(() => ({
+      error: `patchProfileDisplayName failed: ${res.status}`,
+    }))
+    throw new Error(body.error)
+  }
   return res.json()
 }
 

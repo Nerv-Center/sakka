@@ -263,6 +263,23 @@ describe('ProfilePage — display name', () => {
     const input = w.find('[data-testid="profile-display-name-input"]')
     expect((input.element as HTMLInputElement).value).toBe('Bad Name')
   })
+
+  it('renders the server\'s validation message on a 400, not the generic fallback', async () => {
+    // client.ts's patchProfileDisplayName surfaces the server's actual
+    // `{"error": "..."}` body (see client.test.ts for the fetch-level
+    // regression test) — this confirms the component renders that message
+    // verbatim rather than replacing it with displayNameErrorGeneric.
+    patchProfileDisplayName.mockRejectedValueOnce(new Error('Display name must be 64 characters or fewer'))
+    const w = mountProfile()
+    await flushPromises()
+
+    await w.find('[data-testid="profile-display-name-input"]').setValue('a'.repeat(65))
+    await displayNameForm(w).trigger('submit.prevent')
+    await flushPromises()
+
+    expect(w.text()).toContain('Display name must be 64 characters or fewer')
+    expect(w.text()).not.toContain('Failed to update display name')
+  })
 })
 
 describe('ProfilePage — public contributions (behavior unchanged)', () => {

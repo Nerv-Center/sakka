@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { importTheme, exportTheme, listPostsLight, getSpace } from './client'
+import { importTheme, exportTheme, listPostsLight, getSpace, patchProfileDisplayName } from './client'
 
 // ── Regression tests for API client helper logic ──
 
@@ -90,6 +90,45 @@ describe('importTheme', () => {
 
     const file = new File(['zip-bytes'], 'dupe.zip', { type: 'application/zip' })
     await expect(importTheme(file)).rejects.toThrow('theme already exists')
+  })
+})
+
+// Regression: patchProfileDisplayName threw a bare `patchProfileDisplayName
+// failed: ${res.status}` on a non-ok response, discarding the server's JSON
+// error body — a real 400 (e.g. the control-character/64-char validation)
+// surfaced as "patchProfileDisplayName failed: 400" instead of the server's
+// actual reason. Fixed to parse the body the same way request() does.
+describe('patchProfileDisplayName (regression: surfaces the server error body)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('throws with the server error message on a non-ok response', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: () => Promise.resolve({ error: 'Display name must be 64 characters or fewer' }),
+    })
+
+    await expect(patchProfileDisplayName('a'.repeat(65)))
+      .rejects.toThrow('Display name must be 64 characters or fewer')
+  })
+
+  it('falls back to a status-code message when the body is not JSON', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.reject(new Error('not json')),
+    })
+
+    await expect(patchProfileDisplayName('Alice'))
+      .rejects.toThrow('patchProfileDisplayName failed: 500')
   })
 })
 

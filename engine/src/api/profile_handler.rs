@@ -35,14 +35,32 @@ pub struct UpdateProfileResponse {
     pub display_name: Option<String>,
 }
 
+/// Explicit bidi directional-formatting characters: LRE/RLE/PDF/LRO/RLO
+/// (`U+202A..=U+202E`) and LRI/RLI/FSI/PDI (`U+2066..=U+2069`). These can
+/// reorder how a display name *renders* without changing its content —
+/// e.g. `U+202E` (RLO) turns "Admin\u{202E}nimdA" into visible "AdminAdmin"-
+/// looking text, a spoofing primitive against anyone scanning a user list.
+///
+/// Deliberately narrower than "reject all Cf format characters": ZWJ
+/// (`U+200D`, emoji sequences), ZWNJ (`U+200C`, Persian/Indic shaping), and
+/// LRM/RLM (`U+200E`/`U+200F`, the standard way to fix a name's direction
+/// next to Latin punctuation) are legitimate in real names and must keep
+/// working — only the explicit override/embedding/isolate controls are
+/// rejected.
+fn is_bidi_format_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 /// Validate and normalize a display-name update.
 ///
 /// Trims surrounding whitespace; an empty/whitespace-only result clears the
-/// display name back to `NULL`. Rejects control characters and caps the
-/// trimmed value at 64 characters — both are 400 Bad Request.
+/// display name back to `NULL`. Rejects control characters (including bidi
+/// override/embedding/isolate formatting characters — see
+/// [`is_bidi_format_control`]) and caps the trimmed value at 64 characters —
+/// both are 400 Bad Request.
 fn normalize_display_name(raw: &str) -> Result<Option<String>, ApiError> {
     let trimmed = raw.trim();
-    if trimmed.chars().any(|c| c.is_control()) {
+    if trimmed.chars().any(|c| c.is_control() || is_bidi_format_control(c)) {
         return Err(ApiError::bad_request("Display name cannot contain control characters"));
     }
     if trimmed.chars().count() > 64 {
@@ -217,6 +235,41 @@ mod tests {
     #[test]
     fn normalize_display_name_allows_unicode() {
         let name = "用户-🦀-المستخدم";
+        assert_eq!(normalize_display_name(name).unwrap(), Some(name.to_string()));
+    }
+
+    /// U+202E RIGHT-TO-LEFT OVERRIDE can visually reorder a name to spoof
+    /// what it appears to say (e.g. rendering "Admin\u{202E}nimdA" as
+    /// something that *looks* like "AdminAdmin") — must be rejected.
+    #[test]
+    fn normalize_display_name_rejects_bidi_override() {
+        let err = normalize_display_name("Admin\u{202E}nimdA").unwrap_err();
+        assert_eq!(err.status(), axum::http::StatusCode::BAD_REQUEST);
+    }
+
+    /// ZERO WIDTH JOINER (U+200D) sequences (e.g. multi-person family emoji)
+    /// are not directional-formatting controls and must keep working.
+    #[test]
+    fn normalize_display_name_allows_zwj_emoji_sequence() {
+        let name = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        assert_eq!(normalize_display_name(name).unwrap(), Some(name.to_string()));
+    }
+
+    /// RIGHT-TO-LEFT MARK (U+200F) is the standard way to fix an Arabic/
+    /// Hebrew name's rendering direction next to Latin punctuation — a
+    /// legitimate real-world pattern, not a spoofing tool. Must keep working.
+    #[test]
+    fn normalize_display_name_allows_arabic_name_with_trailing_rlm() {
+        let name = "\u{0645}\u{062D}\u{0645}\u{062F}\u{200F}"; // "محمد" + RLM
+        assert_eq!(normalize_display_name(name).unwrap(), Some(name.to_string()));
+    }
+
+    /// A combining diacritic (Unicode category Mn, not Cf) was never in
+    /// scope for either the control-character or bidi-format rejection —
+    /// asserted explicitly so a future over-broad tightening trips this.
+    #[test]
+    fn normalize_display_name_allows_combining_accent() {
+        let name = "Jose\u{0301}"; // "José" via base letter + combining acute
         assert_eq!(normalize_display_name(name).unwrap(), Some(name.to_string()));
     }
 
