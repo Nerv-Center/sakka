@@ -5,9 +5,18 @@
 //
 // Each name is both a runtime TypeBox schema (for Value.Check) and a TS
 // type (via Static<>) - import whichever facet you need.
+export { DeletedFlag } from './deleted_flag.tb'
+export { DeletedId } from './deleted_id.tb'
+export { DeletedName } from './deleted_name.tb'
+export { HomeSectionsResponse } from './home_sections_response.tb'
 export { InvitationListResponse } from './invitation_list_response.tb'
+export { OkResponse } from './ok_response.tb'
+export { PortalConfig } from './portal_config.tb'
 export { PostFull } from './post_full.tb'
 export { PostLight } from './post_light.tb'
+export { RemovedResponse } from './removed_response.tb'
+export { RenderTokenResponse } from './render_token_response.tb'
+export { SectionTypeDef } from './section_type_def.tb'
 export { SpaceInfo } from './space_info.tb'
 export { UserEntry } from './user_entry.tb'
 export { UserInfo } from './user_info.tb'

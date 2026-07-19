@@ -7,24 +7,33 @@ use serde::{Deserialize, Serialize};
 use crate::serve::AppState;
 use super::ApiError;
 use super::components::ThemeQuery;
+use super::responses::OkResponse;
 
 /// Available section types and their field schemas. Shared with the space
 /// section-types catalog (api::spaces) — both editors consume one shape.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SectionTypeDef {
     pub(crate) name: &'static str,
     pub(crate) label: &'static str,
     pub(crate) fields: Vec<FieldDef>,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, schemars::JsonSchema)]
 pub struct FieldDef {
     pub(crate) name: &'static str,
     pub(crate) label: &'static str,
     pub(crate) field_type: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) default: Option<serde_json::Value>,
+    // `#[schemars(default)]` marks the field not-required in the generated
+    // schema, matching the wire: schemars only reads `Option<T>` as a signal
+    // of optionality by default, so a non-Option field with
+    // `skip_serializing_if` (this one, and `collapsible` below) would
+    // otherwise stay in the schema's `required` list even though the key is
+    // genuinely omitted whenever it's empty/false — Value.Check would then
+    // reject the majority of real catalog entries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     pub(crate) options: Vec<&'static str>,
     /// Purpose group the editor renders this field under (e.g. "Content",
     /// "Band", "Mascot"). Ungrouped fields render flat, as before.
@@ -44,10 +53,11 @@ pub struct FieldDef {
     /// This field's group renders as a collapsible disclosure, closed until
     /// any of the group's fields holds a value (e.g. the hero mascot).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(default)]
     pub(crate) collapsible: bool,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, schemars::JsonSchema)]
 pub struct ShowWhen {
     pub(crate) field: &'static str,
     pub(crate) eq: serde_json::Value,
@@ -154,7 +164,7 @@ fn section_type_defs() -> Vec<SectionTypeDef> {
 // in the editor's GET response — see `normalize_legacy_posts`).
 const VALID_TYPES: &[&str] = &["hero", "posts", "recent_posts", "featured_posts", "spaces", "text"];
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct HomeSectionsResponse {
     sections: Vec<serde_json::Value>,
     types: Vec<SectionTypeDef>,
@@ -354,7 +364,7 @@ pub async fn update_home_sections(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     validate_sections(&body.sections)?;
 
     let json = serde_json::to_string(&body.sections)
@@ -363,7 +373,7 @@ pub async fn update_home_sections(
 
     state.build_queue.build_background();
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 /// `POST /api/home-sections/preview?theme=<slug>` — render homepage from sections JSON.
@@ -372,7 +382,7 @@ pub async fn preview_home(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     // Same guard as the write paths and the render-to-token endpoint: cap the
     // section count and reject bad types/bg_color before ever rendering, so
     // this authenticated "server preview" button can't be driven into an
@@ -423,7 +433,7 @@ pub async fn preview_home(
     .map_err(|e| ApiError::internal(format!("Preview task failed: {}", e)))?
     .map_err(|e| ApiError::internal(format!("Preview render failed: {}", e)))?;
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 // ── Render-to-token endpoint ───────────────────────────────────────────────
@@ -441,12 +451,18 @@ pub struct RenderHome {
 
 fn default_mode() -> String { "light".into() }
 
+/// Single-use preview token for a render-to-token request.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct RenderTokenResponse {
+    pub token: String,
+}
+
 /// `POST /api/home-sections/render` — render the home 1:1 from unsaved config,
 /// store under a preview token, return `{ token }`.
 pub async fn render_home_endpoint(
     State(state): State<Arc<AppState>>,
     Json(body): Json<RenderHome>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RenderTokenResponse>, ApiError> {
     use sakka_content::render::pages::PreviewChrome;
 
     // Same guard as the write paths: cap the section count and reject bad types
@@ -513,22 +529,46 @@ pub async fn render_home_endpoint(
     // MAX_ENTRIES eviction apply here too (this endpoint fires on every editor
     // edit; without the sweep the store would grow unbounded within the TTL).
     let raw = crate::api::preview_handler::store_preview_html(&state, html).await;
-    Ok(Json(serde_json::json!({ "token": raw })))
+    Ok(Json(RenderTokenResponse { token: raw }))
 }
 
 // ── Portal config API ──────────────────────────────────────────────────────
+
+/// The header chrome block of `PortalConfig`. Always computed with exactly
+/// these four keys (see `get_portal_config`) — never free-form despite the
+/// surrounding response carrying genuinely free-form fields too, so it gets
+/// its own typed shape rather than `serde_json::Value`.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct PortalHeader {
+    pub logo_url: String,
+    pub logo_position: String,
+    pub logo_size: String,
+    pub show_title: String,
+}
+
+/// The footer chrome block of `PortalConfig`. Always exactly one key.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct PortalFooter {
+    pub text: String,
+}
 
 /// Full portal config (sections + header + nav + footer).
 ///
 /// Portal data is INSTANCE-scoped (the site has one homepage): it lives in
 /// settings — the same keys the build reads — not under any theme. Themes
 /// only decide how it renders.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PortalConfig {
     pub sections: Vec<serde_json::Value>,
-    pub nav_links: serde_json::Value,
-    pub header: serde_json::Value,
-    pub footer: serde_json::Value,
+    /// Stored verbatim from whatever was last PUT (`update_portal_config`
+    /// only checks `nav.is_array()`, not each entry's shape) — genuinely an
+    /// array of arbitrary link objects, so items stay `serde_json::Value`
+    /// rather than a typed `NavLink`; `Vec` (rather than a bare `Value`)
+    /// matches the sibling `RenderHome.nav_links` field and the read path
+    /// below, which always resolves to an array.
+    pub nav_links: Vec<serde_json::Value>,
+    pub header: PortalHeader,
+    pub footer: PortalFooter,
 }
 
 /// `GET /api/portal/config` — read the portal config. `?theme=` accepted and
@@ -544,18 +584,18 @@ pub async fn get_portal_config(
 
     let sections = normalize_legacy_posts(read_sections(&state.pool).await);
 
-    let nav_links = s::get(&state.pool, s::NAV_LINKS).await?
+    let nav_links: Vec<serde_json::Value> = s::get(&state.pool, s::NAV_LINKS).await?
         .and_then(|j| serde_json::from_str(&j).ok())
-        .unwrap_or_else(|| serde_json::json!([]));
+        .unwrap_or_default();
 
-    let header = serde_json::json!({
-        "logo_url":      kv(s::get(&state.pool, s::HEADER_LOGO_URL).await?),
-        "logo_position": s::get(&state.pool, s::HEADER_LOGO_POSITION).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "left".into()),
-        "logo_size":     s::get(&state.pool, s::HEADER_LOGO_SIZE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "medium".into()),
-        "show_title":    s::get(&state.pool, s::HEADER_SHOW_TITLE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "true".into()),
-    });
+    let header = PortalHeader {
+        logo_url:      kv(s::get(&state.pool, s::HEADER_LOGO_URL).await?),
+        logo_position: s::get(&state.pool, s::HEADER_LOGO_POSITION).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "left".into()),
+        logo_size:     s::get(&state.pool, s::HEADER_LOGO_SIZE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "medium".into()),
+        show_title:    s::get(&state.pool, s::HEADER_SHOW_TITLE).await?.filter(|v| !v.is_empty()).unwrap_or_else(|| "true".into()),
+    };
 
-    let footer = serde_json::json!({ "text": kv(s::get(&state.pool, s::SITE_FOOTER_TEXT).await?) });
+    let footer = PortalFooter { text: kv(s::get(&state.pool, s::SITE_FOOTER_TEXT).await?) };
 
     Ok(Json(PortalConfig { sections, nav_links, header, footer }))
 }
@@ -576,7 +616,7 @@ pub async fn update_portal_config(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdatePortalConfig>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     use sakka_db::settings as s;
 
     if let Some(sections) = body.sections {
@@ -621,7 +661,7 @@ pub async fn update_portal_config(
 
     state.build_queue.build_background();
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 #[cfg(test)]
@@ -660,9 +700,9 @@ mod tests {
         // GET echoes it back...
         let Json(cfg) = get_portal_config(State(state.clone()), theme_q(None)).await.unwrap();
         assert_eq!(cfg.nav_links[0]["label"], "Docs");
-        assert_eq!(cfg.header["logo_url"], "logo.png");
-        assert_eq!(cfg.header["show_title"], "false");
-        assert_eq!(cfg.footer["text"], "made with sakka");
+        assert_eq!(cfg.header.logo_url, "logo.png");
+        assert_eq!(cfg.header.show_title, "false");
+        assert_eq!(cfg.footer.text, "made with sakka");
 
         // ...and the BUILD sees the same values (the live store).
         let ov = sakka_db::settings::get_site_overrides(&state.pool).await.unwrap();
@@ -709,10 +749,10 @@ mod tests {
         ).await.expect("second update must succeed");
 
         let Json(cfg) = get_portal_config(State(state), theme_q(None)).await.unwrap();
-        assert_eq!(cfg.header["logo_url"], "logo.png", "header must survive an update that omits it");
-        assert_eq!(cfg.header["logo_position"], "right");
-        assert_eq!(cfg.header["show_title"], "false");
-        assert_eq!(cfg.footer["text"], "made with sakka", "footer must survive an update that omits it");
+        assert_eq!(cfg.header.logo_url, "logo.png", "header must survive an update that omits it");
+        assert_eq!(cfg.header.logo_position, "right");
+        assert_eq!(cfg.header.show_title, "false");
+        assert_eq!(cfg.footer.text, "made with sakka", "footer must survive an update that omits it");
         // The fields that WERE sent on the second write did apply.
         assert_eq!(cfg.nav_links[0]["label"], "Docs");
     }

@@ -19,28 +19,70 @@
 
 #[cfg(test)]
 mod export {
+    use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::invitations_handler::InvitationListResponse;
     use crate::api::posts::{PostFull, PostLight};
+    use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings_manifest;
     use crate::api::spaces::SpaceInfo;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use sakka_auth::UserInfo;
+    use schemars::transform::ReplaceBoolSchemas;
+
+    /// `schema_for!(T)` (used below) expands to a brand-new
+    /// `SchemaGenerator::default().into_root_schema_for::<T>()` per call, so
+    /// every root gets its own generator - no shared-generator state to worry
+    /// about, and no risk of one root's `$ref`s pointing at another root's
+    /// `$defs`. This does the same, but through a generator with one added
+    /// transform: `serde_json::Value`'s own `JsonSchema` impl emits the
+    /// literal JSON-Schema boolean `true` ("matches anything"), which
+    /// schema2typebox cannot lower to a valid TypeBox schema (`true` is not a
+    /// `TSchema`) - any free-form field anywhere in a root's tree would break
+    /// `pnpm build` at the generated-contract boundary. `ReplaceBoolSchemas`
+    /// rewrites those boolean schemas to the semantically identical `{}` (an
+    /// empty, unconstrained schema), which schema2typebox lowers to
+    /// `Type.Unknown()`. `skip_additional_properties: true` leaves
+    /// `"additionalProperties": true` untouched - the existing
+    /// `HashMap<String, Value>` free-form idiom (`SpaceInfo.sections`) already
+    /// produces a schema2typebox-friendly shape on its own and must not be
+    /// rewritten differently.
+    fn schema_for_root<T: schemars::JsonSchema + ?Sized>() -> schemars::Schema {
+        // `ReplaceBoolSchemas` is `#[non_exhaustive]` - built via `default()`
+        // + a field write rather than struct-literal syntax, which is
+        // blocked for non_exhaustive types outside their defining crate even
+        // with a `..Default::default()` base.
+        let mut replace_bool_schemas = ReplaceBoolSchemas::default();
+        replace_bool_schemas.skip_additional_properties = true;
+        schemars::generate::SchemaSettings::default()
+            .with_transform(replace_bool_schemas)
+            .into_generator()
+            .into_root_schema_for::<T>()
+    }
 
     /// Every schema root the frontend consumes. Nested types (Contributor,
-    /// PostInfo, PostContribRef, InvitationEntry, RedeemerRow, StatusCounts)
-    /// ride along inside these roots via `$defs` and are inlined by the TS
-    /// generator - they do not need their own entry.
+    /// PostInfo, PostContribRef, InvitationEntry, RedeemerRow, StatusCounts,
+    /// FieldDef, ShowWhen) ride along inside these roots via `$defs` and are
+    /// inlined by the TS generator - they do not need their own entry.
     fn roots() -> Vec<(&'static str, schemars::Schema)> {
         vec![
-            ("user_info", schemars::schema_for!(UserInfo)),
-            ("post_light", schemars::schema_for!(PostLight)),
-            ("space_info", schemars::schema_for!(SpaceInfo)),
-            ("post_full", schemars::schema_for!(PostFull)),
-            ("user_entry", schemars::schema_for!(UserEntry)),
-            ("user_list_response", schemars::schema_for!(UserListResponse)),
-            ("user_profile_response", schemars::schema_for!(UserProfileResponse)),
-            ("invitation_list_response", schemars::schema_for!(InvitationListResponse)),
+            ("user_info", schema_for_root::<UserInfo>()),
+            ("post_light", schema_for_root::<PostLight>()),
+            ("space_info", schema_for_root::<SpaceInfo>()),
+            ("post_full", schema_for_root::<PostFull>()),
+            ("user_entry", schema_for_root::<UserEntry>()),
+            ("user_list_response", schema_for_root::<UserListResponse>()),
+            ("user_profile_response", schema_for_root::<UserProfileResponse>()),
+            ("invitation_list_response", schema_for_root::<InvitationListResponse>()),
+            ("deleted_name", schema_for_root::<DeletedName>()),
+            ("deleted_flag", schema_for_root::<DeletedFlag>()),
+            ("deleted_id", schema_for_root::<DeletedId>()),
+            ("ok_response", schema_for_root::<OkResponse>()),
+            ("removed_response", schema_for_root::<RemovedResponse>()),
+            ("section_type_def", schema_for_root::<SectionTypeDef>()),
+            ("home_sections_response", schema_for_root::<HomeSectionsResponse>()),
+            ("portal_config", schema_for_root::<PortalConfig>()),
+            ("render_token_response", schema_for_root::<RenderTokenResponse>()),
         ]
     }
 

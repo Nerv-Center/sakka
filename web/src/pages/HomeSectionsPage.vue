@@ -109,8 +109,11 @@ const { loading } = usePageLoad(async () => {
   spacesData.value = spaces
   postsData.value = posts.sort((a: PostEntry, b: PostEntry) => (b.date || '').localeCompare(a.date || ''))
   heroModes.value = Object.fromEntries(heroStylePairs)
-  // Nav links from portal config
-  navLinks.value = portal.nav_links?.length ? portal.nav_links.map(l => ({ label: l.label, url: l.url, icon: l.icon ?? '' })) : []
+  // Nav links from portal config. The wire contract only guarantees "an
+  // array" (the engine validates `Array.isArray`, not each entry's shape),
+  // so this narrows the same way `data.sections as SpaceSection[]` does above.
+  const rawNavLinks = portal.nav_links as { label: string; url: string; icon?: string }[]
+  navLinks.value = rawNavLinks?.length ? rawNavLinks.map(l => ({ label: l.label, url: l.url, icon: l.icon ?? '' })) : []
   originalNavLinks.value = JSON.stringify(validNavLinks.value)
   // Header/footer chrome: read-only display data for the live preview (see
   // the displayHeader/displayFooter declaration above for why).

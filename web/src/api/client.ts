@@ -58,6 +58,11 @@ import {
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
   UserListResponse as UserListResponseSchema,
+  SectionTypeDef as SectionTypeDefSchema,
+  HomeSectionsResponse as HomeSectionsResponseSchema,
+  PortalConfig as PortalConfigSchema,
+  RenderTokenResponse as RenderTokenResponseSchema,
+  OkResponse as OkResponseSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -142,14 +147,14 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
   return request('/spaces', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, SpaceInfoSchema)
 }
 
 export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
   return request(`/spaces/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, SpaceInfoSchema)
 }
 
 /** Legacy adapter over PATCH /settings/space/{slug} — preserves the original
@@ -184,7 +189,7 @@ export async function updateSpaceSettings(slug: string, data: SpaceSettingsUpdat
 /** GET /api/spaces/section-types — the static landing-page section vocabulary
  *  for the space Portal editor (one entry per engine SECTION_TYPE). */
 export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
-  return request('/spaces/section-types')
+  return request('/spaces/section-types', {}, Type.Array(SectionTypeDefSchema))
 }
 
 // --- Categories ---
@@ -1895,10 +1900,16 @@ export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
   })
 }
 
-type FieldDef = { name: string; label: string; field_type: string; default?: unknown }
+// `options` is always present on the wire (possibly `[]`) but genuinely
+// optional in the validated contract: the engine only omits the key when
+// empty (`#[serde(skip_serializing_if = "Vec::is_empty")]`), and schemars
+// mirrors that via `#[schemars(default)]`.
+type FieldDef = { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 
 export interface HomeSectionsResponse {
-  sections: Record<string, unknown>[]
+  // Each section's own shape varies by `type` — genuinely free-form, same as
+  // `SpaceSection` elsewhere; callers narrow with `as SpaceSection[]`.
+  sections: unknown[]
   types: { name: string; label: string; fields: FieldDef[] }[]
   layout_fields: FieldDef[]
 }
@@ -1906,14 +1917,14 @@ export interface HomeSectionsResponse {
 // Portal data (sections, nav links, header branding, footer) is
 // instance-scoped — the site has one homepage; themes only render it.
 export function getHomeSections(): Promise<HomeSectionsResponse> {
-  return request('/home-sections')
+  return request('/home-sections', {}, HomeSectionsResponseSchema)
 }
 
 export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
   return request('/home-sections', {
     method: 'PUT',
     body: JSON.stringify({ sections }),
-  })
+  }, OkResponseSchema)
 }
 
 export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<void> {
@@ -1921,7 +1932,7 @@ export function previewHomeSections(sections: Record<string, unknown>[], theme?:
   return request(`/home-sections/preview${q}`, {
     method: 'POST',
     body: JSON.stringify({ sections }),
-  })
+  }, noContent)
 }
 
 export function renderHomePreview(body: {
@@ -1935,27 +1946,31 @@ export function renderHomePreview(body: {
   return request('/home-sections/render', {
     method: 'POST',
     body: JSON.stringify(body),
-  })
+  }, RenderTokenResponseSchema)
 }
 
 // ── Portal config ─────────────────────────────────────────────────────
 
 export interface PortalConfig {
-  sections: Record<string, unknown>[]
-  nav_links: { label: string; url: string; icon?: string }[]
+  // Free-form, same as HomeSectionsResponse.sections above.
+  sections: unknown[]
+  // Stored verbatim from whatever was last PUT (the engine only checks
+  // `Array.isArray`, not each entry's shape) — genuinely unvalidated past
+  // "is an array"; callers narrow with `as` at the point of use.
+  nav_links: unknown[]
   header: { logo_url: string; logo_position: string; logo_size: string; show_title: string }
   footer: { text: string }
 }
 
 export function getPortalConfig(): Promise<PortalConfig> {
-  return request('/portal/config')
+  return request('/portal/config', {}, PortalConfigSchema)
 }
 
 export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
   return request('/portal/config', {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, OkResponseSchema)
 }
 
 // ── Theme assignments ─────────────────────────────────────────────────
