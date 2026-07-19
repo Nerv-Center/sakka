@@ -247,11 +247,21 @@ function onFieldUpdate(i: number, f: FieldDef, value: string | number | boolean)
   }
 }
 
+/** True for a row PostsSectionBody owns: the home's merged "posts" type
+ *  (source: recent|featured). A space's own section catalog also defines a
+ *  type literally named "posts", but shaped completely differently
+ *  (section_style + limit, no source) — a distinct registry that happens to
+ *  share the name (see PostsSectionBody's file comment). Single source of
+ *  truth for that guard — used by the template, effectiveTypeFields, and
+ *  rowSummary alike, so it can't drift between them. */
+function isHomePostsSection(sec: SpaceSection): boolean {
+  return props.scope === null && sec.type === 'posts'
+}
+
 /** The bespoke posts body (PostsSectionBody) emits the whole next section
  *  object rather than one field at a time — same commit() contract as every
  *  other mutator here, just pre-assembled by the child instead of built
- *  field by field. Home-scope only; see PostsSectionBody's file comment for
- *  why a space's own (differently-shaped) "posts" type never reaches here. */
+ *  field by field. */
 function onPostsUpdate(i: number, next: SpaceSection) {
   const nextList = props.modelValue.slice()
   nextList[i] = next
@@ -265,15 +275,14 @@ function onPostsUpdate(i: number, next: SpaceSection) {
  *  keeps its full_bleed/sticky controls — this only strips the type-specific
  *  ones that PostsSectionBody now renders itself. */
 function effectiveTypeFields(sec: SpaceSection): FieldDef[] {
-  if (props.scope === null && sec.type === 'posts') return []
+  if (isHomePostsSection(sec)) return []
   return typeDef(sec.type)?.fields ?? []
 }
 
 /** Row-head summary text for a posts row ("· newest 6, all spaces" /
- *  "· 2 picked") — empty for every other row (and for a space's own,
- *  differently-shaped "posts" type; see PostsSectionBody's file comment). */
+ *  "· 2 picked") — empty for every other row. */
 function rowSummary(sec: SpaceSection): string {
-  if (props.scope !== null || sec.type !== 'posts') return ''
+  if (!isHomePostsSection(sec)) return ''
   return postsSummary(sec, props.spaces, t)
 }
 
@@ -521,7 +530,7 @@ onMounted(() => {
           </div>
           <div v-if="typeDef(sec.type)?.fields.length || layoutFields.length" class="row-fields">
             <PostsSectionBody
-              v-if="scope === null && sec.type === 'posts'"
+              v-if="isHomePostsSection(sec)"
               :model-value="sec"
               :posts="posts"
               :spaces="spaces"
