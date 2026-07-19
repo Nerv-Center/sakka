@@ -223,7 +223,14 @@ pub fn build(
 
     println!("Loading templates...");
     let theme_names = graph.unique_themes();
-    let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
+    let default_theme = graph.config().theme().to_string();
+    // A non-default theme whose templates fail to parse (or whose directory
+    // has gone missing) is excluded rather than failing the whole build; the
+    // default theme's own failure stays fatal. Excluded content falls back
+    // to the default theme via `clear_unavailable_themes`.
+    let (templates, excluded_themes) =
+        TemplateEngine::load_lenient(&themes_dir, &theme_names, &default_theme)?;
+    graph.clear_unavailable_themes(&excluded_themes);
 
     // Clean and create output directory
     if output_dir.exists() {
@@ -420,8 +427,7 @@ pub fn build(
     // (child files win). A child without its own static/ still gets the base
     // assets. Token CSS is emitted as base+delta so overridden tokens take
     // effect, and the theme's identity.css structural skin is appended last.
-    let default_theme = graph.config().theme();
-    copy_theme_static_assets(&themes_dir, output_dir, default_theme)?;
+    copy_theme_static_assets(&themes_dir, output_dir, &default_theme)?;
 
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
@@ -2537,6 +2543,88 @@ mod tests {
         let mut out = String::new();
         flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut out).unwrap();
         assert!(out.contains("/* custom */"), "style.css.gz was not refreshed after append");
+    }
+
+    // ── Full build pipeline: a broken theme must not kill the whole build ──
+
+    /// Writes a minimal but real project: a working `vanilla-base` (restored
+    /// from the embedded scaffold, exactly as a real project has it), plus a
+    /// second theme whose one template is unparseable Tera syntax, and one
+    /// space assigned to that broken theme.
+    fn broken_theme_project(tmp: &TempDir) {
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+
+        // A real, working default theme — the same file set a production
+        // site has, restored from the binary's embedded scaffold.
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+
+        // An extra theme whose template fails to parse: a filter Tera doesn't
+        // know, rejected while adding the raw template — the class of
+        // failure a Tera version bump can trigger in a pre-existing theme
+        // clone (e.g. a filter removed between majors, same as the removed
+        // `slice` filter this workspace's own Tera 1 -> 2 bump hit).
+        let broken = tmp.path().join("themes").join("broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+
+        // A space assigned to the broken theme.
+        let space_dir = tmp.path().join("content").join("kernel").join("notes");
+        fs::create_dir_all(&space_dir).unwrap();
+        fs::write(
+            tmp.path().join("content").join("kernel").join("_space.toml"),
+            "name = \"Kernel\"\ntheme = \"broken\"\n",
+        )
+        .unwrap();
+        fs::write(
+            space_dir.join("hello.typ"),
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
+        )
+        .unwrap();
+    }
+
+    /// The real-world bug: a theme that fails to parse (here, a broken extra
+    /// theme a space is assigned to) must not take down the entire build.
+    /// The broken theme is excluded with an error logged, the build
+    /// completes, and the affected space renders on the default theme
+    /// instead of 500ing the whole site.
+    #[test]
+    fn build_survives_a_broken_non_default_theme() {
+        let tmp = TempDir::new().unwrap();
+        broken_theme_project(&tmp);
+        let out_dir = tmp.path().join("public");
+
+        let result = build(
+            tmp.path(),
+            &out_dir,
+            false,
+            &sakka_db::settings::SiteOverrides::default(),
+            "",
+            "[]",
+            &[],
+            None,
+            false,
+            None,
+            &std::collections::HashMap::new(),
+        );
+        assert!(result.is_ok(), "a broken non-default theme must not fail the build: {result:?}");
+
+        let index_html = fs::read_to_string(out_dir.join("blogs").join("kernel").join("index.html"))
+            .expect("the space assigned to the broken theme must still render");
+        assert!(
+            !index_html.contains("/static/themes/broken"),
+            "the space must fall back to the default theme's static assets, not the excluded theme's:\n{index_html}"
+        );
+        assert!(index_html.contains("Kernel"), "the space's own content must still render:\n{index_html}");
+
+        let post_html = fs::read_to_string(
+            out_dir.join("blogs").join("kernel").join("notes").join("hello").join("index.html"),
+        )
+        .expect("a post in the affected space must still render on the default theme");
+        assert!(post_html.contains("Hello"), "the post content must still render:\n{post_html}");
     }
 
     fn minimal_config() -> SiteConfig {

@@ -10,55 +10,46 @@ pub struct TemplateEngine {
 }
 
 impl TemplateEngine {
-    pub fn load(themes_dir: &Path, theme_names: &[&str]) -> Result<Self> {
-        let mut engines = HashMap::new();
+    /// Load and parse a single theme's templates (resolving its `inherits`
+    /// base, if any) into a standalone Tera instance. Shared by [`load`]
+    /// (every theme is mandatory) and [`load_lenient`] (a non-default
+    /// theme's failure here is caught and excluded rather than fatal).
+    ///
+    /// [`load`]: Self::load
+    /// [`load_lenient`]: Self::load_lenient
+    fn load_one(themes_dir: &Path, name: &str) -> Result<Tera> {
+        let theme_path = themes_dir.join(name);
+        if !theme_path.exists() {
+            return Err(anyhow!("Theme directory not found: {}", theme_path.display()));
+        }
 
-        for name in theme_names {
-            let theme_path = themes_dir.join(name);
-            if !theme_path.exists() {
-                return Err(anyhow!("Theme directory not found: {}", theme_path.display()));
+        // Build Tera manually so template names always use forward slashes.
+        // Tera::new() uses OS path separators which breaks {% include %}
+        // on Windows (registers "partials\x.html" but include uses "partials/x.html").
+        // Collect all templates first, then batch-add them.
+        // add_raw_template() validates inheritance immediately and fails if
+        // a child is added before its parent. add_raw_templates() defers
+        // chain resolution until all templates are loaded.
+        //
+        // Template merging order: base first, then child — so child entries
+        // override base entries by rel-name key. BTreeMap is used so iteration
+        // order is deterministic (easier to reason about and test).
+        let mut template_map: BTreeMap<String, String> = BTreeMap::new();
+
+        // If this theme inherits a base, load the base templates first.
+        if let Some(base_name) = theme_inherits(&theme_path) {
+            let base_path = themes_dir.join(&base_name);
+            if !base_path.exists() {
+                return Err(anyhow!(
+                    "Theme '{}' inherits '{}' but base directory not found: {}",
+                    name,
+                    base_name,
+                    base_path.display()
+                ));
             }
-
-            // Build Tera manually so template names always use forward slashes.
-            // Tera::new() uses OS path separators which breaks {% include %}
-            // on Windows (registers "partials\x.html" but include uses "partials/x.html").
-            // Collect all templates first, then batch-add them.
-            // add_raw_template() validates inheritance immediately and fails if
-            // a child is added before its parent. add_raw_templates() defers
-            // chain resolution until all templates are loaded.
-            //
-            // Template merging order: base first, then child — so child entries
-            // override base entries by rel-name key. BTreeMap is used so iteration
-            // order is deterministic (easier to reason about and test).
-            let mut template_map: BTreeMap<String, String> = BTreeMap::new();
-
-            // If this theme inherits a base, load the base templates first.
-            if let Some(base_name) = theme_inherits(&theme_path) {
-                let base_path = themes_dir.join(&base_name);
-                if !base_path.exists() {
-                    return Err(anyhow!(
-                        "Theme '{}' inherits '{}' but base directory not found: {}",
-                        name,
-                        base_name,
-                        base_path.display()
-                    ));
-                }
-                for path in collect_html_files(&base_path) {
-                    let rel = path
-                        .strip_prefix(&base_path)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    let content = std::fs::read_to_string(&path)
-                        .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
-                    template_map.insert(rel, content);
-                }
-            }
-
-            // Walk the theme's own templates, overriding any base entries.
-            for path in collect_html_files(&theme_path) {
+            for path in collect_html_files(&base_path) {
                 let rel = path
-                    .strip_prefix(&theme_path)
+                    .strip_prefix(&base_path)
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .replace('\\', "/");
@@ -66,17 +57,73 @@ impl TemplateEngine {
                     .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
                 template_map.insert(rel, content);
             }
-
-            let mut tera = Tera::default();
-            let refs: Vec<(&str, &str)> =
-                template_map.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
-            tera.add_raw_templates(refs)
-                .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
-
-            engines.insert(name.to_string(), tera);
         }
 
+        // Walk the theme's own templates, overriding any base entries.
+        for path in collect_html_files(&theme_path) {
+            let rel = path
+                .strip_prefix(&theme_path)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
+            template_map.insert(rel, content);
+        }
+
+        let mut tera = Tera::default();
+        let refs: Vec<(&str, &str)> =
+            template_map.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
+        tera.add_raw_templates(refs)
+            .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
+
+        Ok(tera)
+    }
+
+    pub fn load(themes_dir: &Path, theme_names: &[&str]) -> Result<Self> {
+        let mut engines = HashMap::new();
+        for name in theme_names {
+            let tera = Self::load_one(themes_dir, name)?;
+            engines.insert(name.to_string(), tera);
+        }
         Ok(TemplateEngine { engines })
+    }
+
+    /// Like [`load`](Self::load), but a theme whose templates fail to load
+    /// (missing directory, a missing inherited base, or a Tera parse error)
+    /// is EXCLUDED from the result instead of failing the whole call —
+    /// *unless* it's `default_theme`, which stays fatal: there would be
+    /// nothing left to fall back content onto.
+    ///
+    /// Each excluded name is logged at ERROR level (naming the theme and the
+    /// underlying cause — Tera's `Display` carries the offending file/line)
+    /// and returned in the second tuple element, so the caller can re-point
+    /// any content assigned to it at `default_theme` (see
+    /// [`crate::content::graph::ContentGraph::clear_unavailable_themes`]).
+    pub fn load_lenient(
+        themes_dir: &Path,
+        theme_names: &[&str],
+        default_theme: &str,
+    ) -> Result<(Self, Vec<String>)> {
+        let mut engines = HashMap::new();
+        let mut excluded = Vec::new();
+        for name in theme_names {
+            match Self::load_one(themes_dir, name) {
+                Ok(tera) => {
+                    engines.insert(name.to_string(), tera);
+                }
+                Err(e) if *name == default_theme => {
+                    return Err(e.context(format!(
+                        "default theme '{default_theme}' failed to load"
+                    )));
+                }
+                Err(e) => {
+                    eprintln!("ERROR: theme '{name}' failed to load and is excluded from the build: {e}");
+                    excluded.push(name.to_string());
+                }
+            }
+        }
+        Ok((TemplateEngine { engines }, excluded))
     }
 
     /// Like [`load`](Self::load) for a single theme, but reuses a cached parsed
@@ -875,5 +922,104 @@ mod inheritance_tests {
         assert!(!Arc::ptr_eq(&e1, &e3), "a template edit invalidates the cache");
 
         std::fs::remove_dir_all(&tmp).ok();
+    }
+}
+
+#[cfg(test)]
+mod load_lenient_tests {
+    use super::*;
+
+    fn tmp_dir(suffix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("sakka_load_lenient_test_{suffix}_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A non-default theme whose template fails to parse (here: a filter Tera
+    /// doesn't know — `finalize_templates` rejects it while adding the raw
+    /// template, the same class of failure a Tera version bump can trigger in
+    /// a pre-existing theme clone, e.g. a filter removed between majors) is
+    /// excluded rather than failing the whole call; the healthy default theme
+    /// still loads.
+    #[test]
+    fn excludes_broken_non_default_theme() {
+        let root = tmp_dir("broken_non_default");
+        std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
+        std::fs::write(root.join("vanilla-base").join("page.html"), "<p>ok</p>").unwrap();
+        std::fs::create_dir_all(root.join("broken")).unwrap();
+        std::fs::write(root.join("broken").join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+
+        let (engine, excluded) =
+            TemplateEngine::load_lenient(&root, &["vanilla-base", "broken"], "vanilla-base")
+                .expect("a non-default theme's failure must not fail the whole load");
+
+        assert_eq!(excluded, vec!["broken".to_string()]);
+        assert!(
+            engine.has_template("vanilla-base", "page.html"),
+            "the healthy default theme must still load"
+        );
+        assert!(
+            !engine.engines.contains_key("broken"),
+            "the broken theme must not be present in the engine at all"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A non-default theme with no directory at all (e.g. a dangling
+    /// `theme_assignments` row surviving as a bare name) is excluded the same
+    /// way as a parse failure — the exclusion path doesn't care *why* a theme
+    /// couldn't be loaded.
+    #[test]
+    fn excludes_missing_non_default_theme_directory() {
+        let root = tmp_dir("missing_non_default");
+        std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
+        std::fs::write(root.join("vanilla-base").join("page.html"), "<p>ok</p>").unwrap();
+
+        let (engine, excluded) =
+            TemplateEngine::load_lenient(&root, &["vanilla-base", "ghost"], "vanilla-base")
+                .expect("a missing non-default theme directory must not fail the whole load");
+
+        assert_eq!(excluded, vec!["ghost".to_string()]);
+        assert!(engine.has_template("vanilla-base", "page.html"));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The default theme itself failing to load stays fatal — there is
+    /// nothing left to fall content back onto.
+    #[test]
+    fn default_theme_failure_is_fatal() {
+        let root = tmp_dir("default_broken");
+        std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
+        std::fs::write(root.join("vanilla-base").join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+
+        let result = TemplateEngine::load_lenient(&root, &["vanilla-base"], "vanilla-base");
+        assert!(result.is_err(), "the default theme's own failure must propagate");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// When every requested theme loads cleanly, `excluded` is empty and both
+    /// engines are present — the common case must not regress.
+    #[test]
+    fn returns_no_exclusions_when_everything_loads() {
+        let root = tmp_dir("all_healthy");
+        std::fs::create_dir_all(root.join("vanilla-base")).unwrap();
+        std::fs::write(root.join("vanilla-base").join("page.html"), "<p>base</p>").unwrap();
+        std::fs::create_dir_all(root.join("terminal")).unwrap();
+        std::fs::write(root.join("terminal").join("page.html"), "<p>terminal</p>").unwrap();
+
+        let (engine, excluded) =
+            TemplateEngine::load_lenient(&root, &["vanilla-base", "terminal"], "vanilla-base")
+                .expect("healthy themes must load");
+
+        assert!(excluded.is_empty());
+        assert!(engine.has_template("vanilla-base", "page.html"));
+        assert!(engine.has_template("terminal", "page.html"));
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }
