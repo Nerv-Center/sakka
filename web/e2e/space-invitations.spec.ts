@@ -19,8 +19,10 @@ import { apiBase, apiFetch, raiseRoleCeiling } from './_helpers'
 const SUFFIX = Date.now()
 const SPACE       = `inv-e2e-${SUFFIX}`
 const OTHER_SPACE = `inv-e2e-other-${SUFFIX}`
+const CEILING_SPACE = `inv-e2e-ceiling-${SUFFIX}`
 const SA_USER     = `inv-sa-${SUFFIX}`
 const JOINER      = `inv-joiner-${SUFFIX}`
+const CEILING_JOINER = `inv-ceiling-joiner-${SUFFIX}`
 const PASS        = 'inv-e2e-password-123'
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
@@ -78,8 +80,10 @@ test.describe('Delegated space invitations', () => {
     saId = await createUser(SA_USER)
 
     // Grant sa the space-admin role on SPACE. The grant sits above the
-    // default 'editor' delegation ceiling, so raise the space's ceiling first.
-    raiseRoleCeiling(SPACE, 'space-admin')
+    // default 'editor' delegation ceiling, so raise the space's ceiling
+    // first — raiseRoleCeiling throws on failure, so a bad raise fails
+    // loudly here rather than surfacing as a confusing 403 on the grant.
+    await raiseRoleCeiling(SPACE, 'space-admin')
     const grantRes = await apiFetch(`/admin/spaces/${SPACE}/permissions/${saId}`, {
       method: 'PUT',
       body: JSON.stringify({ role: 'space-admin' }),
@@ -93,7 +97,7 @@ test.describe('Delegated space invitations', () => {
     if (listRes?.ok) {
       const body = await listRes.json().catch(() => ({ users: [] })) as { users?: Array<{ id: number; username: string }> }
       const users = body.users ?? []
-      for (const u of [SA_USER, JOINER]) {
+      for (const u of [SA_USER, JOINER, CEILING_JOINER]) {
         const found = users.find(x => x.username === u)
         if (found) await apiFetch(`/admin/users/${found.id}`, { method: 'DELETE' }).catch(() => {})
       }
@@ -170,5 +174,58 @@ test.describe('Delegated space invitations', () => {
     // ── 5b. instance admin revokes any invite (oversight endpoint) ────────────
     const adminRevokeRes = await apiFetch(`/admin/invitations/${otherHash}`, { method: 'DELETE' })
     expect(adminRevokeRes.status, 'instance admin revoke should be 204').toBe(204)
+  })
+
+  test('instance admin raises the delegation ceiling on a fresh space; grant above it unlocks (red-first)', async () => {
+    // A fresh space, not SPACE — SPACE's ceiling was already raised in
+    // beforeAll to let the SA_USER space-admin grant through, so it can't
+    // demonstrate the unraised default here. The instance admin (apiFetch's
+    // session) passes require_space_admin on ANY space as a system admin, so
+    // no dedicated space-admin user is needed to attempt the grant.
+    const spaceRes = await apiFetch('/spaces', {
+      method: 'POST',
+      body: JSON.stringify({ slug: CEILING_SPACE, name: CEILING_SPACE, space_type: 'blog', visibility: 'public' }),
+    })
+    if (!spaceRes.ok && spaceRes.status !== 409) {
+      throw new Error(`Create space ${CEILING_SPACE}: ${spaceRes.status} ${await spaceRes.text()}`)
+    }
+
+    const attemptGrant = () => apiFetch(`/spaces/${CEILING_SPACE}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify({ role: 'space-admin', max_uses: 1 }),
+    })
+
+    // ── RED: default ceiling is 'editor'; a space-admin invite grant 403s —
+    // even for the instance admin, since the ceiling binds every caller.
+    const before = await attemptGrant()
+    expect(before.status, 'space-admin grant must 403 before the ceiling is raised').toBe(403)
+
+    // ── Instance admin raises CEILING_SPACE's ceiling via the new endpoint ──
+    // (raiseRoleCeiling throws on failure, so reaching the next line already
+    // proves the raise succeeded — just check the response shape.)
+    const raiseRes = await raiseRoleCeiling(CEILING_SPACE, 'space-admin')
+    const { role_ceiling } = await raiseRes.json() as { role_ceiling: string }
+    expect(role_ceiling).toBe('space-admin')
+
+    // ── GREEN: the identical grant now succeeds ─────────────────────────────
+    const after = await attemptGrant()
+    expect(after.ok, `grant at raised ceiling: ${after.status} ${await after.clone().text()}`).toBeTruthy()
+    const { token } = await after.json() as { token: string }
+
+    // ── A new user redeems the space-admin invite ───────────────────────────
+    const regRes = await fetch(`${apiBase()}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: CEILING_JOINER, password: PASS, invitation_token: token }),
+    })
+    expect(regRes.ok, `register ${CEILING_JOINER}: ${regRes.status} ${await regRes.clone().text()}`).toBeTruthy()
+    const { user: { id: joinerId } } = await regRes.json() as { user: { id: number } }
+
+    // ── Persistence check: the joiner actually holds 'space-admin' on CEILING_SPACE ─
+    const permsRes = await apiFetch(`/admin/spaces/${CEILING_SPACE}/permissions`)
+    expect(permsRes.ok).toBeTruthy()
+    const perms = await permsRes.json() as Array<{ user_id: number; role: string }>
+    const row = perms.find(p => p.user_id === joinerId)
+    expect(row?.role, `${CEILING_JOINER} should have space-admin role in ${CEILING_SPACE}`).toBe('space-admin')
   })
 })
