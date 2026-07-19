@@ -153,6 +153,7 @@ pub mod password_handler;
 pub mod post_access_handler;
 pub mod post_contributors_handler;
 pub mod post_shares_handler;
+pub mod space_invite_policy_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
@@ -951,6 +952,15 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/spaces/{space}/permissions/{user_id}",
                axum::routing::put(permissions_handler::set)
                .delete(permissions_handler::delete))
+        // Per-space invite delegation ceiling — instance admin ONLY (enforced
+        // by enforce_policy via the Admin classification in policy.rs; unlike
+        // the permissions routes above, a space-admin of this space cannot
+        // self-escalate their own ceiling). Governs the highest per-space
+        // role a space-admin may grant, via a direct permission PUT
+        // (permissions_handler::check_role_ceiling) or an invite token
+        // (invitations_handler::create_for_space) — both share this ceiling.
+        .route("/admin/spaces/{space}/invite-policy",
+               axum::routing::put(space_invite_policy_handler::set_invite_policy))
         // Space members — list (share suggestions, writers) + invite-by-username
         // (space-admin). The handlers gate themselves per-space.
         .route("/spaces/{space}/members",

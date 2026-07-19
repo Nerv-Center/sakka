@@ -49,6 +49,7 @@ pub mod actions {
     pub const PASSWORD_RESET_ADMIN: &str = "user.password_reset_by_admin";
     pub const INVITE_CREATE:        &str = "invite.create";
     pub const INVITE_REDEEM:        &str = "invite.redeem";
+    pub const SPACE_CEILING_UPDATE: &str = "space.role_ceiling_update";
 }
 
 #[allow(clippy::too_many_arguments)]
