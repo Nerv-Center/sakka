@@ -1,8 +1,8 @@
-<section class="home-recent-posts">
-    <h2>Recent Posts</h2>
+<section class="home-posts{% if section.posts_source == "featured" %} home-posts--featured home-featured-posts{% else %} home-posts--recent home-recent-posts{% endif %}">
+    {% if section.title %}<h2>{{ section.title }}</h2>{% elif section.posts_source == "featured" %}<h2>Featured</h2>{% else %}<h2>Recent Posts</h2>{% endif %}
     <div class="post-cards" data-layout="{{ section.layout | default(value='cards') }}">
     {% for p in section.posts %}
-        <article class="post-card">
+        <article class="post-card{% if section.posts_source == "featured" %} post-card--featured{% endif %}">
             {% if p.cover %}
             <div class="post-card-cover">
                 <img src="{{ p.cover }}" alt="{{ p.title }}" loading="lazy">
@@ -13,7 +13,7 @@
                 <div class="post-card-meta">
                     <time>{{ p.date }}</time>
                     {% if p.read_time > 0 %}<span class="read-time">{{ p.read_time }} min</span>{% endif %}
-                    <span class="post-card-space">{{ p.space_name }}</span>
+                    {% if section.posts_source == "recent" %}<span class="post-card-space">{{ p.space_name }}</span>{% endif %}
                 </div>
                 {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
             </div>

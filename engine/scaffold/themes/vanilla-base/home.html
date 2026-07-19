@@ -17,10 +17,12 @@
         <div class="{% if section.sticky %}section-sticky-content{% endif %}">
         {% if section.section_type == "hero" %}
             {% include "partials/hero.html" %}
+        {% elif section.section_type == "posts" %}
+            {% include "partials/home_posts.html" %}
         {% elif section.section_type == "recent_posts" %}
-            {% include "partials/home_recent_posts.html" %}
+            {% include "partials/home_posts.html" %}
         {% elif section.section_type == "featured_posts" %}
-            {% include "partials/home_featured_posts.html" %}
+            {% include "partials/home_posts.html" %}
         {% elif section.section_type == "spaces" %}
             {% include "partials/home_spaces.html" %}
         {% elif section.section_type == "text" %}
