@@ -343,8 +343,17 @@ pub async fn preview_home(
         // below shares the same cache, so neither re-walks + re-parses every
         // `.typ` across all spaces on each call.
         let graph = ContentGraph::load_cached(&project_dir, config, false, None)?;
-        let theme_names: Vec<&str> = graph.unique_themes().into_iter().collect();
-        let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
+        // `render_home` only ever renders `home.html` (+ its inherited base)
+        // through the HOME theme's own engine — card data and the catalog
+        // read manifests directly, not the TemplateEngine (see
+        // `render_home_endpoint` below, which makes the same observation).
+        // Loading `graph.unique_themes()` here pulled in every OTHER space's
+        // theme too, so a completely unrelated space's broken or dangling
+        // theme 500'd this preview; load only the theme this render actually
+        // touches. A broken home theme itself failing here is still
+        // coherent — the caller is explicitly previewing the home page.
+        let theme = graph.config().home_theme().to_string();
+        let templates = TemplateEngine::load(&themes_dir, &[theme.as_str()])?;
 
         let html = pages::render_home(&templates, &graph, &themes_dir, &sections_json)?;
 
@@ -800,6 +809,49 @@ mod tests {
         assert!(
             html.contains(r#"data-scope="homepage""#),
             "preview must be the production homepage render",
+        );
+    }
+
+    /// `render_home` only ever renders `home.html` through the HOME theme's
+    /// own engine — card data and the catalog read theme manifests directly
+    /// from disk, not through the TemplateEngine. This endpoint used to load
+    /// `graph.unique_themes()` (every space's theme, site-wide) strictly, so
+    /// a completely unrelated space's broken or dangling theme 500'd the
+    /// home preview even though `render_home` never touched it. Regression:
+    /// a second space assigned to a theme with no directory on disk at all
+    /// must not stop the home preview from rendering.
+    #[tokio::test]
+    async fn preview_home_survives_an_unrelated_dangling_theme() {
+        let tmp = TempDir::new().unwrap();
+        crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
+        std::fs::create_dir_all(tmp.path().join("public")).unwrap();
+
+        // A second space assigned to a theme that doesn't exist on disk at
+        // all. Not the home theme, so render_home never touches it directly
+        // — it was only ever reachable through the old unique_themes() scan.
+        let broken_space = tmp.path().join("content").join("elsewhere");
+        std::fs::create_dir_all(&broken_space).unwrap();
+        std::fs::write(
+            broken_space.join("_space.toml"),
+            "name = \"Elsewhere\"\ntheme = \"ghost\"\n",
+        )
+        .unwrap();
+
+        let state = make_state(tmp.path()).await;
+
+        let _ = preview_home(
+            State(state.clone()),
+            theme_q(None),
+            Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
+        )
+        .await
+        .expect("an unrelated space's dangling theme must not fail the home preview");
+
+        let html = std::fs::read_to_string(tmp.path().join("public").join("_home-preview.html"))
+            .expect("preview wrote _home-preview.html");
+        assert!(
+            html.contains(r#"data-scope="homepage""#),
+            "preview must still be the production homepage render:\n{html}"
         );
     }
 
