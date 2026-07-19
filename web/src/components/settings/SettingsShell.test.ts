@@ -146,6 +146,21 @@ describe('SettingsShell — \'/\' focuses the search box', () => {
     w.unmount()
   })
 
+  it('focuses on shift+/ — the only way German-family layouts type a slash', () => {
+    const w = mount(SettingsShell, {
+      props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index },
+      attachTo: document.body,
+    })
+    const input = w.find('[data-testid="settings-search-input"]').element as HTMLInputElement
+
+    const event = new KeyboardEvent('keydown', { key: '/', shiftKey: true, bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+
+    expect(document.activeElement).toBe(input)
+    expect(event.defaultPrevented).toBe(true)
+    w.unmount()
+  })
+
   it('removes the document keydown listener on unmount', () => {
     const addSpy = vi.spyOn(document, 'addEventListener')
     const removeSpy = vi.spyOn(document, 'removeEventListener')

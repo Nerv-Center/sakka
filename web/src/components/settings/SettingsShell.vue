@@ -65,7 +65,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
  */
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== '/') return
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  // No shiftKey in the guard: on German-family layouts '/' is Shift+7, so
+  // key === '/' with shiftKey held is the only way those keyboards can
+  // type it at all. ctrl/meta/alt combos stay reserved for the browser.
+  if (event.ctrlKey || event.metaKey || event.altKey) return
   if (isEditableTarget(event.target)) return
   if (!searchRef.value) return
   event.preventDefault()
