@@ -790,6 +790,8 @@ export interface OidcProvider {
 
 export interface TotpStatusResponse {
   enabled: boolean
+  /** Unix-seconds timestamp TOTP was enrolled at. `null` iff `enabled` is `false`. */
+  enrolled_at: number | null
 }
 
 export interface TotpSetupResponse {

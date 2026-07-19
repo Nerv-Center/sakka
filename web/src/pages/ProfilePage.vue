@@ -197,7 +197,8 @@ function formatDate(ts: number): string {
 }
 
 // --- Two-factor (TOTP) ---
-const totpEnabled = ref(false)
+const totpEnabled    = ref(false)
+const totpEnrolledAt = ref<number | null>(null)
 
 const {
   step: totpStep,
@@ -214,7 +215,10 @@ const {
   copySecret,
   reset: cancelTotpSetup,
 } = useTotpEnrollment({
-  onEnrolled: () => { totpEnabled.value = true },
+  // Re-fetch (rather than just flipping totpEnabled) so a fresh enrolment
+  // picks up its real enrolled_at instead of leaving the date line blank
+  // until the next reload.
+  onEnrolled: () => { fetchTotpStatus() },
   startFailedMessage: t('profile.totp.startFailed'),
   invalidCodeMessage: t('profile.totp.invalidCode'),
 })
@@ -234,6 +238,7 @@ async function executeRemoveTotp() {
     try {
       await deleteTotp()
       totpEnabled.value = false
+      totpEnrolledAt.value = null
     } catch (e: unknown) {
       totpDeleteError.value = toErrorMessage(e, t('profile.totp.removeFailed'))
       throw e
@@ -243,8 +248,9 @@ async function executeRemoveTotp() {
 
 async function fetchTotpStatus() {
   try {
-    const { enabled } = await getTotpStatus()
+    const { enabled, enrolled_at } = await getTotpStatus()
     totpEnabled.value = enabled
+    totpEnrolledAt.value = enrolled_at
   } catch {
     // Non-fatal: leave as false
   }
@@ -546,8 +552,13 @@ onMounted(() => {
       <template v-if="totpEnabled">
         <ItemRow>
           <div class="i-carbon-two-factor-authentication text-xl text-admin-muted shrink-0"></div>
-          <div class="flex-1 min-w-0 text-sm font-medium text-admin-fg">
-            {{ t('profile.totp.enabledStatus') }}
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium text-admin-fg">
+              {{ t('profile.totp.enabledStatus') }}
+            </div>
+            <div v-if="totpEnrolledAt" class="text-xs text-admin-muted">
+              {{ t('profile.totp.enrolledOn', { date: formatDate(totpEnrolledAt) }) }}
+            </div>
           </div>
           <button
             class="btn-danger"

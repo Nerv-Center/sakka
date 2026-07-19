@@ -69,7 +69,7 @@ function mountProfile() {
 beforeEach(() => {
   listPasskeys.mockReset().mockResolvedValue([])
   deletePasskey.mockReset().mockResolvedValue({ deleted: 1 })
-  getTotpStatus.mockReset().mockResolvedValue({ enabled: false })
+  getTotpStatus.mockReset().mockResolvedValue({ enabled: false, enrolled_at: null })
   deleteTotp.mockReset().mockResolvedValue(undefined)
   getUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
   updateUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
@@ -299,7 +299,7 @@ describe('ProfilePage — two-factor', () => {
   })
 
   it('shows the "Enabled" status badge and the remove flow when TOTP is already on', async () => {
-    getTotpStatus.mockResolvedValueOnce({ enabled: true })
+    getTotpStatus.mockResolvedValueOnce({ enabled: true, enrolled_at: 1700000000 })
     const w = mountProfile()
     await flushPromises()
 
@@ -309,7 +309,7 @@ describe('ProfilePage — two-factor', () => {
   })
 
   it('askRemoveTotp opens the ConfirmModal; confirming calls deleteTotp and turns TOTP off', async () => {
-    getTotpStatus.mockResolvedValueOnce({ enabled: true })
+    getTotpStatus.mockResolvedValueOnce({ enabled: true, enrolled_at: 1700000000 })
     const w = mountProfile()
     await flushPromises()
 
@@ -328,6 +328,26 @@ describe('ProfilePage — two-factor', () => {
     expect(w.find('[data-testid="confirm-modal-confirm"]').exists()).toBe(false)
     expect(w.text()).toContain('Not enabled')
     expect(w.text()).toContain('Set up authenticator app')
+  })
+
+  it('shows "Configured <date>" under the enabled state, formatted the same way passkey dates are', async () => {
+    const enrolledAt = 1700000000
+    getTotpStatus.mockResolvedValueOnce({ enabled: true, enrolled_at: enrolledAt })
+    const w = mountProfile()
+    await flushPromises()
+
+    const expectedDate = new Date(enrolledAt * 1000).toLocaleDateString(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric',
+    })
+    expect(w.text()).toContain(`Configured ${expectedDate}`)
+  })
+
+  it('does not show a Configured date when TOTP is disabled', async () => {
+    const w = mountProfile()
+    await flushPromises()
+
+    expect(w.text()).toContain('Not enabled')
+    expect(w.text()).not.toContain('Configured')
   })
 })
 

@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use axum::Extension;
 use axum::Json;
 use rand::RngExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
 
 use crate::serve::AppState;
@@ -37,6 +37,14 @@ pub struct VerifyRequest {
 #[derive(Deserialize)]
 pub struct ConfirmRequest {
     code: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TotpStatusResponse {
+    pub enabled: bool,
+    /// Unix-seconds timestamp TOTP was enrolled at (`user_totp.created_at`).
+    /// `None` iff `enabled` is `false`.
+    pub enrolled_at: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -188,13 +196,14 @@ pub async fn verify(
 
 /// `GET /auth/totp/status`
 ///
-/// Returns whether the current user has TOTP enrolled.
+/// Returns whether the current user has TOTP enrolled, and (when enrolled)
+/// the timestamp it was configured at.
 pub async fn status(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let enabled = sakka_db::totp::has_totp(&state.pool, auth_user.id).await?;
-    Ok(Json(serde_json::json!({ "enabled": enabled })))
+) -> Result<Json<TotpStatusResponse>, ApiError> {
+    let enrolled_at = sakka_db::totp::enrolled_at(&state.pool, auth_user.id).await?;
+    Ok(Json(TotpStatusResponse { enabled: enrolled_at.is_some(), enrolled_at }))
 }
 
 /// `POST /auth/totp/setup/start`
@@ -430,7 +439,8 @@ mod tests {
         let resp = status(State(state), Extension(make_auth_user(uid)))
             .await
             .unwrap();
-        assert_eq!(resp.0["enabled"], serde_json::json!(false));
+        assert!(!resp.0.enabled);
+        assert_eq!(resp.0.enrolled_at, None, "disabled must not report a timestamp");
     }
 
     #[tokio::test]
@@ -438,14 +448,18 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         let uid = create_user(&state).await;
+        let before = chrono::Utc::now().timestamp();
         sakka_db::totp::set_secret(&state.pool, uid, "JBSWY3DPEHPK3PXP")
             .await
             .unwrap();
+        let after = chrono::Utc::now().timestamp();
 
         let resp = status(State(state), Extension(make_auth_user(uid)))
             .await
             .unwrap();
-        assert_eq!(resp.0["enabled"], serde_json::json!(true));
+        assert!(resp.0.enabled);
+        let ts = resp.0.enrolled_at.expect("enabled user must report an enrolment timestamp");
+        assert!(ts >= before && ts <= after);
     }
 
     #[tokio::test]

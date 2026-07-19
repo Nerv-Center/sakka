@@ -44,6 +44,20 @@ pub async fn has_totp(pool: &Pool, user_id: i64) -> Result<bool> {
     Ok(row.0 > 0)
 }
 
+/// Returns the TOTP enrolment timestamp (unix seconds) if the user has
+/// TOTP configured, `None` otherwise. `Some(_)` is equivalent to
+/// `has_totp` returning `true` — both read the same row's existence, so
+/// callers that need both should prefer this over calling `has_totp`
+/// separately to avoid a redundant query.
+pub async fn enrolled_at(pool: &Pool, user_id: i64) -> Result<Option<i64>> {
+    let row: Option<(i64,)> =
+        sqlx::query_as(crate::sq("SELECT created_at FROM user_totp WHERE user_id = $1"))
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.map(|(c,)| c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +112,37 @@ mod tests {
         set_secret(&pool, uid, "SECRET2").await.unwrap();
         let s = get_secret(&pool, uid).await.unwrap();
         assert_eq!(s.as_deref(), Some("SECRET2"));
+    }
+
+    // ── enrolled_at ───────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_enrolled_at_none_when_not_enrolled() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        assert_eq!(enrolled_at(&pool, uid).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn test_enrolled_at_matches_created_at_after_setup() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        let before = chrono::Utc::now().timestamp();
+        set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
+        let after = chrono::Utc::now().timestamp();
+
+        let ts = enrolled_at(&pool, uid).await.unwrap().expect("must be enrolled");
+        assert!(ts >= before && ts <= after);
+    }
+
+    #[tokio::test]
+    async fn test_enrolled_at_none_after_delete() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool).await;
+        set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
+        assert!(enrolled_at(&pool, uid).await.unwrap().is_some());
+
+        delete(&pool, uid).await.unwrap();
+        assert_eq!(enrolled_at(&pool, uid).await.unwrap(), None);
     }
 }

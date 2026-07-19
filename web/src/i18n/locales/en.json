@@ -806,6 +806,7 @@
       "enabledBadge": "Enabled",
       "notEnabledBadge": "Not enabled",
       "enabledStatus": "Authenticator app is set up.",
+      "enrolledOn": "Configured {date}",
       "removeButton": "Remove authenticator app",
       "removeFailed": "Failed to remove TOTP",
       "notConfigured": "No authenticator app configured. Add one to require a time-based code on sign-in.",
