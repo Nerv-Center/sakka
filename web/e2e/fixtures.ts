@@ -165,7 +165,10 @@ export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
   // Fail any spec whose page logs an API contract-validation error. E2E
   // runs the release binary (prod-log mode), where a wrong or too-strict
   // schema degrades silently for users — this assertion is what makes it
-  // loud in CI, across every driven surface.
+  // loud in CI, for every page obtained via this fixture. A page built by
+  // hand (e.g. browser.newContext().newPage(), bypassing this override
+  // entirely — Playwright only instantiates fixtures a test destructures)
+  // is not covered; see security.spec.ts for the one such site.
   page: async ({ page }, use) => {
     const violations: string[] = []
     page.on('console', msg => {

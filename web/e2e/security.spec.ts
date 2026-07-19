@@ -15,6 +15,8 @@ test.describe('Security', () => {
   test('admin pages require authentication', async ({ browser }) => {
     // Use a fresh context with no auth state
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    // Hand-built page — bypasses fixtures.ts's page override, so this spec
+    // is not covered by the contract-console guard.
     const page = await context.newPage()
 
     await page.goto('/_kanri/dashboard')
