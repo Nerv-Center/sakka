@@ -245,7 +245,7 @@ struct HomeSectionView {
     // Text section
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
-    // Post cards (for recent_posts / featured_posts)
+    // Post cards (for posts / recent_posts / featured_posts)
     posts: Vec<PostCard>,
     // Spaces (for spaces section)
     spaces: Vec<SpaceView>,
@@ -253,9 +253,17 @@ struct HomeSectionView {
     #[serde(skip_serializing_if = "String::is_empty")]
     card_style: String,
     // Section arrangement ("cards"|"magazine"|"masonry"|"list"|"broadsheet") for
-    // spaces/recent_posts/featured_posts. Empty for hero/text (no layout control).
+    // spaces/posts/recent_posts/featured_posts. Empty for hero/text (no layout control).
     #[serde(skip_serializing_if = "String::is_empty")]
     layout: String,
+    // Effective posts source ("recent"|"featured") for the unified posts
+    // partial (home_posts.html): the "posts" type carries an explicit
+    // `source`, the two legacy type names each imply their own. Lets the
+    // template read one field instead of string-sniffing section_type,
+    // which may be "posts", "recent_posts", or "featured_posts" — all three
+    // route to the same partial. None for non-posts section types.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    posts_source: Option<String>,
     // Catalog hero (style/mode/items/props feed the shared partials/hero.html)
     #[serde(skip_serializing_if = "Option::is_none")]
     style: Option<String>,
@@ -1751,64 +1759,63 @@ fn resolve_home_sections(
                         body: None, posts: vec![], spaces: vec![], card_style: String::new(),
                         layout: String::new(),
                         style, mode, props, items,
+                        posts_source: None,
                     })
                 }
-                "recent_posts" => {
-                    let count = sec.get("count")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(6) as usize;
-                    let space_filter = sec.get("space")
-                        .and_then(|v| v.as_str());
+                "posts" | "recent_posts" | "featured_posts" => {
+                    // Effective source: the "posts" type carries an explicit
+                    // `source` field (clamped to "recent"/"featured", default
+                    // "recent" — mirrors resolve_home_layout's
+                    // clamp-unknown-to-a-safe-default philosophy); the two
+                    // legacy type names each imply their own source and
+                    // ignore any stray `source` key.
+                    let effective_source = match section_type.as_str() {
+                        "featured_posts" => "featured",
+                        "recent_posts" => "recent",
+                        _ => match sec.get("source").and_then(|v| v.as_str()) {
+                            Some("featured") => "featured",
+                            _ => "recent",
+                        },
+                    };
 
-                    let posts: Vec<PostCard> = all_posts
-                        .iter()
-                        .filter(|&&cid| {
-                            if let Some(slug) = space_filter {
-                                let (cat_id, _) = graph.parent_category(cid);
-                                let (_, space) = graph.parent_space_of_category(cat_id);
-                                space.slug == slug
-                            } else {
-                                true
-                            }
-                        })
-                        .take(count)
-                        .map(|&cid| post_card(graph, cid))
-                        .collect();
+                    let posts: Vec<PostCard> = if effective_source == "featured" {
+                        let slugs: Vec<&str> = sec.get("slugs")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+                            .unwrap_or_default();
+
+                        slugs
+                            .iter()
+                            .filter_map(|slug| find_post_by_path(graph, slug))
+                            .map(|cid| post_card(graph, cid))
+                            .collect()
+                    } else {
+                        let count = sec.get("count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(6) as usize;
+                        let space_filter = sec.get("space")
+                            .and_then(|v| v.as_str());
+
+                        all_posts
+                            .iter()
+                            .filter(|&&cid| {
+                                if let Some(slug) = space_filter {
+                                    let (cat_id, _) = graph.parent_category(cid);
+                                    let (_, space) = graph.parent_space_of_category(cat_id);
+                                    space.slug == slug
+                                } else {
+                                    true
+                                }
+                            })
+                            .take(count)
+                            .map(|&cid| post_card(graph, cid))
+                            .collect()
+                    };
 
                     Some(HomeSectionView {
                         section_type,
-                        title: None,
-                        subtitle: None,
-                        cta_text: None,
-                        cta_url: None,
-                        bg_image: None,
-                        bg_color,
-                        full_bleed,
-                        sticky,
-                        sticky_height: sticky_height.clone(),
-
-                        body: None,
-                        posts,
-                        spaces: vec![],
-                        card_style: String::new(),
-                        layout: resolve_home_layout(&sec),
-                        style: None, mode: None, props: HashMap::new(), items: vec![],
-                    })
-                }
-                "featured_posts" => {
-                    let slugs: Vec<&str> = sec.get("slugs")
-                        .and_then(|v| v.as_array())
-                        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
-                        .unwrap_or_default();
-
-                    let posts: Vec<PostCard> = slugs
-                        .iter()
-                        .filter_map(|slug| find_post_by_path(graph, slug))
-                        .map(|cid| post_card(graph, cid))
-                        .collect();
-
-                    Some(HomeSectionView {
-                        section_type,
+                        // Now flows for both sources — previously only
+                        // featured_posts read it, recent_posts hardcoded None.
                         title: sec.get("title").and_then(|v| v.as_str()).map(String::from),
                         subtitle: None,
                         cta_text: None,
@@ -1825,6 +1832,7 @@ fn resolve_home_sections(
                         card_style: String::new(),
                         layout: resolve_home_layout(&sec),
                         style: None, mode: None, props: HashMap::new(), items: vec![],
+                        posts_source: Some(effective_source.to_string()),
                     })
                 }
                 "spaces" => Some(HomeSectionView {
@@ -1854,6 +1862,7 @@ fn resolve_home_sections(
                         .to_string(),
                     layout: resolve_home_layout(&sec),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
+                    posts_source: None,
                 }),
                 "text" => Some(HomeSectionView {
                     section_type,
@@ -1872,6 +1881,7 @@ fn resolve_home_sections(
                     card_style: String::new(),
                     layout: String::new(),
                     style: None, mode: None, props: HashMap::new(), items: vec![],
+                    posts_source: None,
                 }),
                 _ => None,
             }
@@ -4086,6 +4096,148 @@ mod scope_threading_tests {
             "recent_posts layout reaches the container");
         assert!(render(r#"[{"type":"featured_posts","layout":"list"}]"#).contains(r#"data-layout="list""#),
             "featured_posts layout reaches the container");
+    }
+
+    // ── Posts section merge (recent_posts + featured_posts -> posts+source) ──
+    // These exercise `resolve_home_sections` directly (the Rust view-model
+    // layer this commit unifies) rather than the full `render_home` pipeline:
+    // `home.html` doesn't grow a "posts" branch until the next commit, so a
+    // "posts"-typed section renders nothing end-to-end until then. What's
+    // provable here — and what actually changed — is that the resolved VIEW
+    // (post selection, layout, title, section_type, and the new posts_source)
+    // is identical between a legacy-typed section and its "posts"+source
+    // equivalent.
+
+    fn resolve(graph: &ContentGraph, sections_json: &str) -> Vec<HomeSectionView> {
+        let all_posts = all_public_posts(graph);
+        let spaces_list = build_spaces_list(graph);
+        resolve_home_sections(graph, sections_json, &scaffold_themes_dir(), "vanilla-base", &all_posts, &spaces_list)
+    }
+
+    #[test]
+    fn posts_type_with_recent_source_resolves_like_recent_posts() {
+        let graph = build_test_graph();
+        let legacy = resolve(&graph, r#"[{"type":"recent_posts","count":1,"layout":"list","space":"anime"}]"#);
+        let merged = resolve(&graph, r#"[{"type":"posts","source":"recent","count":1,"layout":"list","space":"anime"}]"#);
+
+        assert_eq!(legacy[0].section_type, "recent_posts", "legacy sections keep emitting their legacy name");
+        assert_eq!(merged[0].section_type, "posts", "new sections emit posts verbatim");
+
+        // Same post selection (count+space filter) and layout for both.
+        let urls = |v: &[HomeSectionView]| v[0].posts.iter().map(|p| p.url.clone()).collect::<Vec<_>>();
+        assert_eq!(urls(&legacy), urls(&merged));
+        assert!(!urls(&legacy).is_empty(), "the fixture space must actually match a post");
+        assert_eq!(legacy[0].layout, merged[0].layout);
+
+        // Effective source is carried for the template to read.
+        assert_eq!(legacy[0].posts_source.as_deref(), Some("recent"));
+        assert_eq!(merged[0].posts_source.as_deref(), Some("recent"));
+    }
+
+    #[test]
+    fn posts_type_with_featured_source_resolves_like_featured_posts() {
+        let graph = build_test_graph();
+        let slug = "anime/dragonball/ep-001";
+        let legacy = resolve(&graph, &format!(r#"[{{"type":"featured_posts","slugs":["{slug}"],"layout":"masonry"}}]"#));
+        let merged = resolve(&graph, &format!(r#"[{{"type":"posts","source":"featured","slugs":["{slug}"],"layout":"masonry"}}]"#));
+
+        assert_eq!(legacy[0].section_type, "featured_posts");
+        assert_eq!(merged[0].section_type, "posts");
+
+        let urls = |v: &[HomeSectionView]| v[0].posts.iter().map(|p| p.url.clone()).collect::<Vec<_>>();
+        assert_eq!(urls(&legacy), urls(&merged));
+        assert_eq!(urls(&legacy).len(), 1, "the fixture slug must resolve to exactly one post");
+        assert_eq!(legacy[0].layout, merged[0].layout);
+
+        assert_eq!(legacy[0].posts_source.as_deref(), Some("featured"));
+        assert_eq!(merged[0].posts_source.as_deref(), Some("featured"));
+    }
+
+    #[test]
+    fn posts_title_flows_for_both_sources_blank_is_none() {
+        let graph = build_test_graph();
+
+        // Blank/absent title -> None for both sources (the template falls
+        // back to the per-source default heading — proved at the template
+        // layer once home_posts.html exists).
+        let recent_blank = resolve(&graph, r#"[{"type":"posts","source":"recent"}]"#);
+        assert_eq!(recent_blank[0].title, None);
+        let featured_blank = resolve(&graph, r#"[{"type":"posts","source":"featured","slugs":[]}]"#);
+        assert_eq!(featured_blank[0].title, None);
+
+        // An explicit title overrides, for both sources — recent_posts used
+        // to hardcode None regardless of a "title" key; it now reads it too.
+        let recent_titled = resolve(&graph, r#"[{"type":"posts","source":"recent","title":"Custom Recent"}]"#);
+        assert_eq!(recent_titled[0].title.as_deref(), Some("Custom Recent"));
+        let featured_titled = resolve(&graph, r#"[{"type":"posts","source":"featured","slugs":[],"title":"Custom Featured"}]"#);
+        assert_eq!(featured_titled[0].title.as_deref(), Some("Custom Featured"));
+
+        // The legacy recent_posts name also picks up title flowing now
+        // (previously hardcoded None regardless of a "title" key).
+        let legacy_recent_titled = resolve(&graph, r#"[{"type":"recent_posts","title":"Legacy Custom"}]"#);
+        assert_eq!(legacy_recent_titled[0].title.as_deref(), Some("Legacy Custom"));
+    }
+
+    #[test]
+    fn posts_type_with_unknown_source_clamps_to_recent() {
+        // Mirrors resolve_home_layout's clamp-unknown-to-a-safe-default
+        // philosophy: a garbage or missing `source` on a "posts" section
+        // must not panic or drop the section — it renders as "recent" (the
+        // field's own declared default in the editor schema).
+        let graph = build_test_graph();
+        let garbage = resolve(&graph, r#"[{"type":"posts","source":"bogus","count":1}]"#);
+        assert_eq!(garbage[0].posts_source.as_deref(), Some("recent"));
+        assert!(!garbage[0].posts.is_empty(), "clamped to recent selection, not dropped");
+
+        let missing = resolve(&graph, r#"[{"type":"posts","count":1}]"#);
+        assert_eq!(missing[0].posts_source.as_deref(), Some("recent"));
+    }
+
+    /// Template-level: `home_posts.html` is the ONE partial behind all three
+    /// type names. A legacy-typed section must render byte-for-byte the same
+    /// user-visible output as its "posts"+source equivalent — heading
+    /// (blank-title default AND an explicit override), the space-name line
+    /// (recent only), the featured card modifier (featured only), and the
+    /// legacy class kept alongside the new stable modifier class.
+    #[test]
+    fn home_posts_partial_serves_all_three_type_names_with_identical_output() {
+        let graph = build_test_graph();
+        let render = |sections: &str| {
+            render_home(&scaffold_engine(), &graph, &scaffold_themes_dir(), sections)
+                .expect("home renders")
+        };
+
+        let legacy_recent = render(r#"[{"type":"recent_posts","count":2}]"#);
+        let merged_recent = render(r#"[{"type":"posts","source":"recent","count":2}]"#);
+        for html in [&legacy_recent, &merged_recent] {
+            assert!(html.contains("<h2>Recent Posts</h2>"), "blank title falls back to the recent default heading");
+            assert!(html.contains("post-card-space"), "recent shows the space-name line");
+            assert!(!html.contains("post-card--featured"), "recent never gets the featured modifier");
+            assert!(html.contains(r#"class="home-posts home-posts--recent home-recent-posts""#),
+                "the legacy class survives alongside the new stable modifier");
+        }
+
+        let slug = "anime/dragonball/ep-001";
+        let legacy_featured = render(&format!(r#"[{{"type":"featured_posts","slugs":["{slug}"]}}]"#));
+        let merged_featured = render(&format!(r#"[{{"type":"posts","source":"featured","slugs":["{slug}"]}}]"#));
+        for html in [&legacy_featured, &merged_featured] {
+            assert!(html.contains("<h2>Featured</h2>"), "blank title falls back to the featured default heading");
+            assert!(html.contains("post-card--featured"), "featured gets the card modifier");
+            assert!(!html.contains("post-card-space"), "featured has no space-name line");
+            assert!(html.contains(r#"class="home-posts home-posts--featured home-featured-posts""#),
+                "the legacy class survives alongside the new stable modifier");
+        }
+
+        // A title override wins over the per-source default heading, for both sources.
+        let titled_recent = render(r#"[{"type":"posts","source":"recent","title":"Custom Heading"}]"#);
+        assert!(titled_recent.contains("<h2>Custom Heading</h2>"));
+        assert!(!titled_recent.contains("<h2>Recent Posts</h2>"));
+
+        let titled_featured = render(&format!(
+            r#"[{{"type":"posts","source":"featured","slugs":["{slug}"],"title":"Custom Featured"}}]"#
+        ));
+        assert!(titled_featured.contains("<h2>Custom Featured</h2>"));
+        assert!(!titled_featured.contains("<h2>Featured</h2>"));
     }
 
     #[test]
