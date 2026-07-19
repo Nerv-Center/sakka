@@ -223,8 +223,16 @@ export function deleteCategory(
 
 // --- Posts ---
 
+/** `GET /posts` — the anonymous public feed, page-sized to 100 by default
+ *  (the endpoint's own DEFAULT_PAGE_SIZE). The admin pickers that consume
+ *  this (the home Sections editor's posts-section "Hand-picked" picker,
+ *  hero picks) need the full practical candidate pool, not a front-page
+ *  slice, so this requests the endpoint's own documented ceiling (500)
+ *  instead of relying on the anonymous-feed default. A site with more than
+ *  500 published posts would still need a proper search endpoint to reach
+ *  the rest — a bigger change than raising this cap. */
 export function listAllPosts(): Promise<PostEntry[]> {
-  return request('/posts')
+  return request('/posts?limit=500')
 }
 
 /** Authenticated per-space management list: every post in `space` the caller
