@@ -20,7 +20,13 @@
     function save(obj) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(obj)); }
 
     var settings = load();
-    var mode = settings['bar-style'] || 'floating';
+    // The visitor's own stored choice always wins. If they've never chosen,
+    // the instance default (site.admin_bar_style, baked in by the server as
+    // a data attribute) fills in. An unrecognized/empty value — including no
+    // instance default at all — falls through to 'floating'.
+    var instanceBarStyle = root.getAttribute('data-admin-bar');
+    if (instanceBarStyle !== 'strip' && instanceBarStyle !== 'floating') instanceBarStyle = null;
+    var mode = settings['bar-style'] || instanceBarStyle || 'floating';
     // Force strip on small screens — FAB popover is too cramped on mobile
     if (window.innerWidth < 768) mode = 'strip';
 
