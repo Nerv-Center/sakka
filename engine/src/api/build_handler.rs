@@ -24,8 +24,15 @@ const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024;
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    state.build_queue.build().await?;
-    Ok(Json(serde_json::json!({ "status": "ok" })))
+    let report = state.build_queue.build().await?;
+    // Surface theme exclusions in the response itself: a build that silently
+    // reassigned a space or the homepage to the default theme (a broken
+    // theme, or a dangling theme_assignments row) must not read as a plain
+    // "ok" to a caller that isn't tailing server logs.
+    Ok(Json(serde_json::json!({
+        "status": "ok",
+        "theme_exclusions": report.theme_exclusions,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -96,5 +103,88 @@ pub async fn preview(
             }
             Ok(Json(serde_json::json!({ "html": html })))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
+    }
+
+    fn write_minimal_project(tmp: &std::path::Path) {
+        std::fs::write(
+            tmp.join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        crate::commands::restore_default_theme(tmp).unwrap();
+    }
+
+    /// A build whose only theme trouble is a dangling `theme_assignments` row
+    /// still returns `"status": "ok"` (the build genuinely did succeed) —
+    /// but the response's `theme_exclusions` must name what silently fell
+    /// back to the default theme. Without this, an admin who isn't tailing
+    /// server logs has no way to learn a space (or the homepage) just lost
+    /// its assigned theme on this exact request.
+    #[tokio::test]
+    async fn trigger_build_surfaces_theme_exclusions_in_the_response() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_project(tmp.path());
+
+        let space_dir = tmp.path().join("content").join("kernel").join("notes");
+        std::fs::create_dir_all(&space_dir).unwrap();
+        std::fs::write(
+            space_dir.join("hello.typ"),
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
+        )
+        .unwrap();
+
+        let state = make_state(tmp.path()).await;
+        sakka_db::spaces::insert(&state.pool, &sakka_db::spaces::SpaceRow {
+            slug: "kernel".into(), name: "Kernel".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+        // Dangling: "ghost" has no directory under themes/ at all.
+        sakka_db::theme_assignments::set(&state.pool, "space.kernel", "ghost").await.unwrap();
+
+        let Json(body) = trigger_build(State(state))
+            .await
+            .expect("a dangling assignment must not fail the build");
+
+        assert_eq!(body["status"], "ok");
+        let exclusions = body["theme_exclusions"]
+            .as_array()
+            .expect("theme_exclusions must be present in the response");
+        assert_eq!(exclusions.len(), 1, "the dangling assignment must surface: {body}");
+        assert_eq!(exclusions[0]["theme"], "ghost");
+        assert!(
+            exclusions[0]["reason"].as_str().unwrap().contains("space.kernel"),
+            "the reason must name the affected scope: {body}"
+        );
+    }
+
+    /// The common case: nothing excluded, `theme_exclusions` is present but
+    /// empty — callers can always index it without an extra presence check.
+    #[tokio::test]
+    async fn trigger_build_reports_empty_exclusions_for_a_healthy_build() {
+        let tmp = TempDir::new().unwrap();
+        write_minimal_project(tmp.path());
+        let state = make_state(tmp.path()).await;
+
+        let Json(body) = trigger_build(State(state)).await.expect("a healthy project must build");
+
+        assert_eq!(body["status"], "ok");
+        assert_eq!(body["theme_exclusions"].as_array().unwrap().len(), 0);
     }
 }

@@ -644,10 +644,15 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // production serves compressed assets; debug (dev) builds skip the cost
         // for fast iteration. Incremental rebuilds then keep the precompressed
         // variants fresh via the refresh in the injectors + custom-asset writers.
-        if let Err(e) = builder::build_async(
+        match builder::build_async(
             project_dir.clone(), output_dir.clone(), !cfg!(debug_assertions), pool.clone(),
         ).await {
-            tracing::error!("Build failed: {}", e);
+            Ok(report) => {
+                for ex in &report.theme_exclusions {
+                    tracing::warn!("Startup build: theme '{}' excluded ({})", ex.theme, ex.reason);
+                }
+            }
+            Err(e) => tracing::error!("Build failed: {}", e),
         }
 
         // One-time migration: import legacy .manifest.json into the media table.
@@ -1036,8 +1041,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                         ).await;
                         tracing::info!("Published {} scheduled post(s), rebuilding...", count);
                         match builder::build_async(proj.clone(), out.clone(), false, sched_pool.clone()).await {
-                            Ok(()) => {
+                            Ok(report) => {
                                 tracing::info!("Scheduled rebuild complete.");
+                                for ex in &report.theme_exclusions {
+                                    tracing::warn!("Scheduled rebuild: theme '{}' excluded ({})", ex.theme, ex.reason);
+                                }
                                 let content_dir = proj.join("content");
                                 if let Err(e) = db::posts::sync_from_dir(&sched_pool, &content_dir).await {
                                     tracing::warn!("DB sync after scheduled rebuild failed: {}", e);

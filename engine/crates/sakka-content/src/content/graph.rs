@@ -731,6 +731,53 @@ impl ContentGraph {
         set.into_iter().collect()
     }
 
+    /// Clear any homepage or space theme assignment that names an `excluded`
+    /// theme back to `None`, so [`SiteConfig::home_theme`]'s and
+    /// [`SpaceConfig`]-consuming code's existing "no override → site default"
+    /// fallback resolves the scope onto the default theme instead of a theme
+    /// that isn't in the loaded [`TemplateEngine`].
+    ///
+    /// [`SiteConfig`]'s own top-level `default_theme` is never touched here —
+    /// by construction it can't be in `excluded`: a build fails fast instead
+    /// (see `TemplateEngine::load_lenient`'s default-theme handling), since
+    /// there would be nothing left to fall back to.
+    ///
+    /// Shared by two callers with the same "content assigned to an
+    /// unavailable theme falls back to the default theme" contract: the
+    /// build excluding a theme whose templates failed to parse, and a
+    /// dangling `theme_assignments` row resolved before this graph was even
+    /// built (that caller passes a single-element slice).
+    ///
+    /// [`SiteConfig::home_theme`]: crate::config::SiteConfig::home_theme
+    /// [`SpaceConfig`]: super::space::SpaceConfig
+    /// [`TemplateEngine`]: crate::render::templates::TemplateEngine
+    pub fn clear_unavailable_themes(&mut self, excluded: &[String]) {
+        if excluded.is_empty() {
+            return;
+        }
+        let is_excluded = |t: &str| excluded.iter().any(|e| e == t);
+
+        if let NodeKind::Site(data) = &mut self.graph[self.site]
+            && data.config.homepage_theme.as_deref().is_some_and(is_excluded)
+        {
+            data.config.homepage_theme = None;
+        }
+
+        let space_indices: Vec<NodeIndex> = self
+            .graph
+            .edges_directed(self.site, Direction::Outgoing)
+            .filter(|e| *e.weight() == EdgeKind::Contains)
+            .map(|e| e.target())
+            .collect();
+        for idx in space_indices {
+            if let NodeKind::Space(data) = &mut self.graph[idx]
+                && data.config.theme.as_deref().is_some_and(is_excluded)
+            {
+                data.config.theme = None;
+            }
+        }
+    }
+
     /// The resolved structural-variant values for `theme`, rendered as a
     /// leading-space-prefixed `<body>` attribute string, e.g.
     /// ` data-chrome="on" data-prompts="off"`. Returns `""` when the theme
@@ -1575,5 +1622,65 @@ mod tests {
         // Invalid string → not future (graceful fallback)
         fm.publish_at = Some("not-a-date".to_string());
         assert!(!is_future_publish_at(&fm));
+    }
+
+    // ── clear_unavailable_themes ──────────────────────────────────────
+
+    #[test]
+    fn clear_unavailable_themes_resets_excluded_space_theme_to_none() {
+        let mut g = build_test_graph();
+        let space_id = g.spaces()[0].0;
+        if let NodeKind::Space(data) = &mut g.graph[space_id.0] {
+            data.config.theme = Some("broken".to_string());
+        }
+
+        g.clear_unavailable_themes(&["broken".to_string()]);
+
+        assert_eq!(
+            g.space(space_id).config.theme, None,
+            "a space assigned to an excluded theme must fall back to the site default"
+        );
+    }
+
+    #[test]
+    fn clear_unavailable_themes_resets_excluded_homepage_theme_to_none() {
+        let mut g = build_test_graph();
+        if let NodeKind::Site(data) = &mut g.graph[g.site] {
+            data.config.homepage_theme = Some("broken".to_string());
+        }
+
+        g.clear_unavailable_themes(&["broken".to_string()]);
+
+        assert_eq!(
+            g.config().homepage_theme.as_deref(), None,
+            "a homepage assigned to an excluded theme must fall back to the site default"
+        );
+    }
+
+    #[test]
+    fn clear_unavailable_themes_leaves_healthy_assignments_untouched() {
+        let mut g = build_test_graph();
+        let space_id = g.spaces()[0].0;
+        if let NodeKind::Space(data) = &mut g.graph[space_id.0] {
+            data.config.theme = Some("terminal".to_string());
+        }
+
+        // "broken" is excluded, but this space uses "terminal" — unaffected.
+        g.clear_unavailable_themes(&["broken".to_string()]);
+
+        assert_eq!(g.space(space_id).config.theme.as_deref(), Some("terminal"));
+    }
+
+    #[test]
+    fn clear_unavailable_themes_noop_on_empty_excluded_list() {
+        let mut g = build_test_graph();
+        let space_id = g.spaces()[0].0;
+        if let NodeKind::Space(data) = &mut g.graph[space_id.0] {
+            data.config.theme = Some("terminal".to_string());
+        }
+
+        g.clear_unavailable_themes(&[]);
+
+        assert_eq!(g.space(space_id).config.theme.as_deref(), Some("terminal"));
     }
 }

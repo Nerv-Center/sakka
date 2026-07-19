@@ -25,7 +25,7 @@ anyhow       = { workspace = true }
 resvg        = "0.47"
 fontdb       = "0.23"
 image        = { workspace = true, features = ["png", "jpeg", "webp"] }
-regex        = "1"
+regex        = { workspace = true }
 ammonia      = "4"
 schemars     = { workspace = true }
 

@@ -5380,6 +5380,7 @@ dependencies = [
  "qrcode",
  "rand 0.10.2",
  "rayon",
+ "regex",
  "rpassword",
  "rquickjs",
  "rust-embed",

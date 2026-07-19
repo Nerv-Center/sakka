@@ -57,6 +57,7 @@ ureq       = "3"
 mime_guess = "2"
 clap       = { version = "4", features = ["derive"] }
 image      = { version = "0.25", default-features = false }
+regex      = "1"
 # Linux-only sandbox primitive (engine + sakka-media)
 landlock = "0.4"
 # Shared dev-dependencies

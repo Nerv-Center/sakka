@@ -57,6 +57,11 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// Overwrite the default theme with the scaffold's copy.
 /// The default theme is immutable — always matches the binary's embedded version.
 /// This ensures new partials, bug fixes, and template updates are applied.
+///
+/// A true sync, not just an overwrite: files the scaffold no longer ships
+/// (e.g. a partial retired in a later release) are deleted from the target
+/// too, so a stale file left over from an older binary can't linger and break
+/// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
     let default_theme_scaffold = SCAFFOLD
         .get_dir("themes/vanilla-base")
@@ -64,7 +69,7 @@ pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
 
     let target = project_dir.join("themes").join("vanilla-base");
     std::fs::create_dir_all(&target)?;
-    extract_dir_overwrite(default_theme_scaffold, &target)?;
+    extract_dir_overwrite(default_theme_scaffold, &target, true)?;
     Ok(())
 }
 
@@ -82,12 +87,25 @@ pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
     };
     let target = project_dir.join("addons");
     std::fs::create_dir_all(&target)?;
-    extract_dir_overwrite(addons_scaffold, &target)?;
+    // No pruning here: `target` (project_dir/addons/) is a MIX of the
+    // scaffold's built-in ids and user-authored addons — pruning at this
+    // level would delete every user addon the scaffold doesn't happen to
+    // ship. `restore_default_theme`'s target is a single scaffold-owned
+    // theme directory, so pruning there is safe.
+    extract_dir_overwrite(addons_scaffold, &target, false)?;
     Ok(())
 }
 
 /// Recursively extract an embedded directory, overwriting existing files.
-fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
+///
+/// When `prune` is true, also deletes files/dirs directly under `target`
+/// (at every level) that have no same-named counterpart in `dir` — the other
+/// half of a true sync. Only pass `true` when `dir` and `target` represent
+/// the SAME scaffold-owned unit end to end (e.g. one theme directory), so
+/// every descendant is safe to remove; a `target` that mixes scaffold-owned
+/// and user-owned entries (like the shared `addons/` directory) must pass
+/// `false`.
+fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()> {
     for file in dir.files() {
         let rel = file.path().strip_prefix(dir.path()).unwrap_or(file.path());
         let dest = target.join(rel);
@@ -98,7 +116,49 @@ fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
     }
     for sub in dir.dirs() {
         let sub_name = sub.path().strip_prefix(dir.path()).unwrap_or(sub.path());
-        extract_dir_overwrite(sub, &target.join(sub_name))?;
+        extract_dir_overwrite(sub, &target.join(sub_name), prune)?;
+    }
+    if prune {
+        prune_extra_entries(dir, target)?;
+    }
+    Ok(())
+}
+
+/// Delete files/dirs directly under `target` that have no same-named file or
+/// subdirectory in `dir` — entries the embedded scaffold used to ship but no
+/// longer does (e.g. a retired partial). Compares base names only, one
+/// directory level at a time; [`extract_dir_overwrite`] calls this after
+/// recursing into each matched subdirectory, so nested retirees are pruned at
+/// their own level too.
+///
+/// `restore_default_theme` runs this unconditionally on every server
+/// startup, not just an explicit `sakka init`/restore — so a removal here is
+/// a real, user-visible behavior change (the old overwrite-only code left
+/// such a file alone) and gets a `tracing::warn!` per path, same as the
+/// sibling dangling-theme-assignment fallback logs its own automatic action.
+fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(target) else {
+        return Ok(());
+    };
+
+    let keep: std::collections::HashSet<std::ffi::OsString> = dir
+        .files()
+        .filter_map(|f| f.path().file_name().map(|n| n.to_os_string()))
+        .chain(dir.dirs().filter_map(|d| d.path().file_name().map(|n| n.to_os_string())))
+        .collect();
+
+    for entry in entries {
+        let entry = entry?;
+        if keep.contains(&entry.file_name()) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path)?;
+        } else {
+            std::fs::remove_file(&path)?;
+        }
+        tracing::warn!("pruning file the scaffold no longer ships: {}", path.display());
     }
     Ok(())
 }
@@ -243,6 +303,364 @@ fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
         println!("  (based on '{}')", from);
     }
     Ok(())
+}
+
+pub fn theme(project_dir: &Path, action: crate::cli::ThemeAction) -> Result<()> {
+    use crate::cli::ThemeAction;
+    match action {
+        ThemeAction::Migrate { write } => theme_migrate(project_dir, write),
+    }
+}
+
+/// One legacy-syntax finding from scanning a theme template.
+struct MigrationFinding {
+    theme: String,
+    file: std::path::PathBuf,
+    line: usize,
+    kind: FindingKind,
+}
+
+enum FindingKind {
+    /// `ident.0` -> `ident[0]` (numeric-general): auto-fixable.
+    NumericIndex { before: String, after: String },
+    /// The removed `slice` filter: report-only, no direct replacement.
+    RemovedSliceFilter { line_text: String },
+}
+
+/// `sakka theme migrate [--write]` — scan every USER theme (any directory
+/// under `themes/` the embedded scaffold doesn't ship) for legacy Tera syntax
+/// the current Tera major version rejects, and either report the findings
+/// (default) or apply the fixable rewrites (`--write`).
+///
+/// Scaffold-shipped themes (vanilla-base and friends) are always rebuilt from
+/// the binary on startup — see [`restore_default_theme`] — so they're never
+/// stale and are excluded from the scan. The scaffold's own `themes/`
+/// children are enumerated at scan time, not hardcoded, so a future addition
+/// to the scaffold is automatically skipped too.
+fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
+    let themes_dir = project_dir.join("themes");
+    if !themes_dir.exists() {
+        println!("No themes/ directory found under {}", project_dir.display());
+        return Ok(());
+    }
+
+    let scaffold_theme_names: std::collections::HashSet<String> = SCAFFOLD
+        .get_dir("themes")
+        .map(|d| {
+            d.dirs()
+                .filter_map(|sub| sub.path().file_name().and_then(|n| n.to_str()).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut user_theme_dirs: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&themes_dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (!scaffold_theme_names.contains(&name)).then_some((name, e.path()))
+        })
+        .collect();
+    user_theme_dirs.sort();
+
+    if user_theme_dirs.is_empty() {
+        println!(
+            "No user themes found under {} (scaffold themes are always in sync with the binary).",
+            themes_dir.display()
+        );
+        return Ok(());
+    }
+
+    let mut findings = Vec::new();
+    for (theme_name, theme_dir) in &user_theme_dirs {
+        for path in collect_html_files(theme_dir) {
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
+            for (i, line) in content.lines().enumerate() {
+                let line_no = i + 1;
+                // Fast-path skip for a line with no Tera delimiter at all —
+                // the real correctness guarantee is span-scoping inside
+                // `rewrite_numeric_index_access`/`line_uses_slice_filter`
+                // themselves (only inside {{ }}/{% %}, never inside a quoted
+                // string within one), not this line-level pre-check; this
+                // just avoids running two regex scans on every plain-HTML
+                // line in a theme.
+                if !line.contains("{{") && !line.contains("{%") {
+                    continue;
+                }
+                if line_uses_slice_filter(line) {
+                    findings.push(MigrationFinding {
+                        theme: theme_name.clone(),
+                        file: path.clone(),
+                        line: line_no,
+                        kind: FindingKind::RemovedSliceFilter { line_text: line.to_string() },
+                    });
+                }
+                if let Some(after) = rewrite_numeric_index_access(line) {
+                    findings.push(MigrationFinding {
+                        theme: theme_name.clone(),
+                        file: path.clone(),
+                        line: line_no,
+                        kind: FindingKind::NumericIndex { before: line.to_string(), after },
+                    });
+                }
+            }
+        }
+    }
+
+    if findings.is_empty() {
+        println!(
+            "No legacy Tera syntax found across {} user theme{}.",
+            user_theme_dirs.len(),
+            if user_theme_dirs.len() == 1 { "" } else { "s" }
+        );
+        return Ok(());
+    }
+
+    let numeric_count =
+        findings.iter().filter(|f| matches!(f.kind, FindingKind::NumericIndex { .. })).count();
+    let slice_count = findings.len() - numeric_count;
+
+    println!(
+        "Found {} legacy pattern{} across {} user theme{}:\n",
+        findings.len(),
+        if findings.len() == 1 { "" } else { "s" },
+        user_theme_dirs.len(),
+        if user_theme_dirs.len() == 1 { "" } else { "s" },
+    );
+    for f in &findings {
+        let rel = f.file.strip_prefix(project_dir).unwrap_or(&f.file);
+        match &f.kind {
+            FindingKind::NumericIndex { before, after } => {
+                println!("  [{}] {}:{}", f.theme, rel.display(), f.line);
+                println!("      - {}", before.trim());
+                println!("      + {}", after.trim());
+            }
+            FindingKind::RemovedSliceFilter { line_text } => {
+                println!(
+                    "  [{}] {}:{}  removed filter `slice` (Tera 2 has no direct replacement)",
+                    f.theme, rel.display(), f.line
+                );
+                println!("      {}", line_text.trim());
+                println!(
+                    "      No automatic fix — restructure the template (e.g. slice the value \
+                     before it reaches the template, or add a custom filter) and re-run migrate."
+                );
+            }
+        }
+    }
+
+    if write {
+        // Group by file so each file is read/written exactly once even when
+        // it has multiple findings.
+        let mut by_file: std::collections::BTreeMap<std::path::PathBuf, Vec<(usize, String)>> =
+            Default::default();
+        for f in &findings {
+            if let FindingKind::NumericIndex { after, .. } = &f.kind {
+                by_file.entry(f.file.clone()).or_default().push((f.line, after.clone()));
+            }
+        }
+        for (path, edits) in by_file {
+            let content = std::fs::read_to_string(&path)?;
+            let had_trailing_newline = content.ends_with('\n');
+            let mut lines: Vec<String> = content.lines().map(String::from).collect();
+            for (line_no, new_line) in edits {
+                if let Some(l) = lines.get_mut(line_no - 1) {
+                    *l = new_line;
+                }
+            }
+            let mut out = lines.join("\n");
+            if had_trailing_newline {
+                out.push('\n');
+            }
+            std::fs::write(&path, out)?;
+        }
+        println!(
+            "\nApplied {numeric_count} rewrite{}. Rebuild the site (`sakka build`, or restart \
+             the server) to pick up the fix.",
+            if numeric_count == 1 { "" } else { "s" }
+        );
+        if slice_count > 0 {
+            println!(
+                "{slice_count} `slice` usage{} still need{} a manual fix — see above.",
+                if slice_count == 1 { "" } else { "s" },
+                if slice_count == 1 { "s" } else { "" },
+            );
+        }
+    } else {
+        println!(
+            "\nDry run — no files changed. Re-run with --write to apply the {numeric_count} \
+             fixable rewrite{}.",
+            if numeric_count == 1 { "" } else { "s" }
+        );
+        if slice_count > 0 {
+            println!(
+                "{slice_count} `slice` usage{} need{} a manual fix (no automatic rewrite exists).",
+                if slice_count == 1 { "" } else { "s" },
+                if slice_count == 1 { "s" } else { "" },
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Recursively collect every `.html` file under `dir`.
+fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("html"))
+        .collect()
+}
+
+/// Matches one `{{ ... }}` or `{% ... %}` span. Non-greedy so two
+/// expressions on the same line don't merge into one match, and Tera
+/// doesn't nest `{{ }}` inside `{{ }}`, so this never needs to be
+/// balance-aware. This is the hard boundary both `rewrite_numeric_index_
+/// access_once` and `line_uses_slice_filter` operate inside of — plain
+/// HTML/CSS/JS/text surrounding a Tera expression on the same line (e.g.
+/// `<img src="v1.0/logo.png" alt="{{ page.title }}">`) is never visible to
+/// either, because it's never part of a match.
+static TERA_SPAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").expect("static regex is valid")
+});
+
+/// Byte ranges of `s` that fall inside a quoted string literal (`"..."` or
+/// `'...'`, backslash-escapes honored). A Tera expression can itself embed
+/// arbitrary text in a string — `{{ "v1.0" }}`, `{% if v == "prefix.0" %}` —
+/// that's DATA, not an identifier-path access, and must never be rewritten
+/// or matched as one. Byte-level scanning is UTF-8-safe here because the
+/// only bytes compared against (`"` `'` `\`) are all ASCII, and a UTF-8
+/// continuation byte is always >= 0x80 so it can never be mistaken for one.
+fn quoted_ranges(s: &str) -> Vec<(usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut ranges = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' || b == b'\'' {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            ranges.push((start, i));
+        } else {
+            i += 1;
+        }
+    }
+    ranges
+}
+
+fn in_quoted_range(ranges: &[(usize, usize)], pos: usize) -> bool {
+    ranges.iter().any(|&(start, end)| pos >= start && pos < end)
+}
+
+/// One pass of the numeric-index rewrite: `ident.0`, `ident.0.field`,
+/// `ident.bar.0` -> `ident[0]`, `ident[0].field`, `ident.bar[0]`, scoped to
+/// `{{ ... }}` / `{% ... %}` spans and never inside a quoted string literal
+/// within one. The path prefix a trailing `.N` can attach to may itself
+/// contain earlier `[N]` segments (not just named ones) — the piece that
+/// lets [`rewrite_numeric_index_access`]'s fixpoint loop reach a CHAINED
+/// index (`items.0.1`) one segment per pass, since bracketing the first `.0`
+/// changes what the second `.1` is now adjacent to.
+///
+/// Returns `None` when nothing in the line changed, INCLUDING a plain
+/// floating-point literal like `3.14` (the leading digit can't start the
+/// identifier-path match, so a bare number is never touched), an index
+/// that's already fully bracketed, or any match that only exists outside a
+/// Tera span or inside a quoted string.
+fn rewrite_numeric_index_access_once(line: &str) -> Option<String> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*\.(\d+)\b",
+        )
+        .expect("static regex is valid")
+    });
+
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    let mut changed = false;
+
+    for span_match in TERA_SPAN.find_iter(line) {
+        out.push_str(&line[last..span_match.start()]);
+
+        let span = span_match.as_str();
+        let quoted = quoted_ranges(span);
+
+        let mut span_out = String::with_capacity(span.len());
+        let mut span_last = 0;
+        for caps in RE.captures_iter(span) {
+            let whole = caps.get(0).unwrap();
+            if in_quoted_range(&quoted, whole.start()) {
+                continue;
+            }
+            let digits = caps.get(1).unwrap().as_str();
+            // Strip the trailing ".N" (a dot + the captured digits) off the
+            // whole match; everything before that is the path prefix, kept
+            // as-is (it may already contain earlier [N] segments from a
+            // previous fixpoint pass).
+            let prefix_end = whole.end() - digits.len() - 1;
+            span_out.push_str(&span[span_last..prefix_end]);
+            span_out.push('[');
+            span_out.push_str(digits);
+            span_out.push(']');
+            span_last = whole.end();
+            changed = true;
+        }
+        span_out.push_str(&span[span_last..]);
+
+        out.push_str(&span_out);
+        last = span_match.end();
+    }
+    out.push_str(&line[last..]);
+
+    changed.then_some(out)
+}
+
+/// Rewrite legacy Tera numeric attribute access to a fixpoint: a chained
+/// index (`items.0.1`) only gets its FIRST segment bracketed per pass —
+/// `items[0]` breaks the identifier-path the regex needs immediately before
+/// `.1` in that same pass — so repeat until a pass makes no further change.
+/// Each pass strictly converts one more `.N` into `[N]`, so this always
+/// terminates; the iteration cap is a defensive backstop, not a load-bearing
+/// limit for any real template.
+fn rewrite_numeric_index_access(line: &str) -> Option<String> {
+    let mut current: Option<String> = None;
+    for _ in 0..32 {
+        let next = rewrite_numeric_index_access_once(current.as_deref().unwrap_or(line));
+        match next {
+            Some(next) => current = Some(next),
+            None => break,
+        }
+    }
+    current
+}
+
+/// Detect a use of the `slice` filter, which Tera 2 removed with no direct
+/// replacement (see `sakka theme migrate`'s report guidance). Scoped to Tera
+/// spans and never inside a quoted string, same as the numeric-index
+/// rewrite — `{{ "a | slice" }}` is a string literal, not a filter chain.
+fn line_uses_slice_filter(line: &str) -> bool {
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\|\s*slice\b").expect("static regex is valid"));
+    TERA_SPAN.find_iter(line).any(|span_match| {
+        let span = span_match.as_str();
+        let quoted = quoted_ranges(span);
+        RE.find_iter(span).any(|m| !in_quoted_range(&quoted, m.start()))
+    })
 }
 
 pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
@@ -1047,5 +1465,384 @@ mod addon_scaffold_tests {
             .join("crt-screen")
             .join("style.css")
             .exists());
+    }
+
+    /// `restore_builtin_addons`'s target (`addons/`) mixes the scaffold's
+    /// built-in ids with user-authored addons — it must never prune, or the
+    /// next startup would silently delete a user's own addon just because
+    /// the scaffold doesn't happen to ship one with the same name.
+    #[test]
+    fn restore_builtin_addons_never_deletes_user_authored_addons() {
+        let tmp = TempDir::new().unwrap();
+        let user_addon = tmp.path().join("addons").join("my-custom-addon");
+        std::fs::create_dir_all(&user_addon).unwrap();
+        std::fs::write(user_addon.join("addon.toml"), "id = \"my-custom-addon\"\n").unwrap();
+
+        restore_builtin_addons(tmp.path()).unwrap();
+
+        assert!(
+            user_addon.join("addon.toml").exists(),
+            "a user-authored addon must survive restoring the built-ins"
+        );
+    }
+}
+
+#[cfg(test)]
+mod theme_scaffold_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    /// A true sync: a file left over from an older binary (a partial the
+    /// scaffold has since retired) is deleted on restore, while every file
+    /// the current scaffold ships stays intact. Regression for retired
+    /// partials lingering in `themes/vanilla-base/` and breaking template
+    /// loading.
+    #[test]
+    fn restore_default_theme_prunes_retired_files() {
+        let tmp = TempDir::new().unwrap();
+        let vanilla_base = tmp.path().join("themes").join("vanilla-base");
+
+        // Seed a real vanilla-base first so we can plant leftovers into it.
+        restore_default_theme(tmp.path()).unwrap();
+
+        // A retired top-level file and a retired nested partial — files an
+        // older scaffold shipped that the current one no longer does.
+        std::fs::write(vanilla_base.join("retired.html"), "gone").unwrap();
+        let retired_partial = vanilla_base.join("partials").join("retired-partial.html");
+        std::fs::write(&retired_partial, "gone").unwrap();
+        // A whole retired subdirectory too.
+        let retired_dir = vanilla_base.join("retired-dir");
+        std::fs::create_dir_all(&retired_dir).unwrap();
+        std::fs::write(retired_dir.join("leftover.html"), "gone").unwrap();
+
+        restore_default_theme(tmp.path()).unwrap();
+
+        assert!(!vanilla_base.join("retired.html").exists(), "top-level retired file must be pruned");
+        assert!(!retired_partial.exists(), "retired nested partial must be pruned");
+        assert!(!retired_dir.exists(), "retired subdirectory must be pruned entirely");
+
+        // The scaffold's own files must be untouched by the sync.
+        assert!(vanilla_base.join("base.html").exists(), "scaffold file base.html must remain");
+        assert!(
+            vanilla_base.join("partials").join("hero.html").exists(),
+            "scaffold partial hero.html must remain"
+        );
+    }
+
+    /// Pruning is scoped to the single scaffold-owned theme directory being
+    /// restored — a sibling user-authored theme (not part of the scaffold at
+    /// all) is never even visited, let alone pruned.
+    #[test]
+    fn restore_default_theme_never_touches_sibling_user_themes() {
+        let tmp = TempDir::new().unwrap();
+        let user_theme = tmp.path().join("themes").join("my-custom-theme");
+        std::fs::create_dir_all(&user_theme).unwrap();
+        std::fs::write(user_theme.join("theme.toml"), "name = \"My Custom Theme\"\n").unwrap();
+        std::fs::write(user_theme.join("page.html"), "<p>custom</p>").unwrap();
+
+        restore_default_theme(tmp.path()).unwrap();
+
+        assert!(user_theme.join("theme.toml").exists(), "a sibling user theme must survive");
+        assert!(user_theme.join("page.html").exists(), "a sibling user theme's files must survive");
+    }
+}
+
+#[cfg(test)]
+mod theme_migrate_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    // ── rewrite_numeric_index_access: all shapes, incl. non-matches ────────
+
+    #[test]
+    fn rewrites_bare_numeric_index() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0 }}"),
+            Some("{{ items[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_with_trailing_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.name }}"),
+            Some("{{ items[0].name }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_after_named_fields() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ sb.slots.0 }}"),
+            Some("{{ sb.slots[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_after_named_fields_with_trailing_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{% if sb.slots.0.region == \"title\" %}"),
+            Some("{% if sb.slots[0].region == \"title\" %}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_multi_digit_index() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.10 }}"),
+            Some("{{ items[10] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_identifier_ending_in_a_digit() {
+        // The identifier itself may end in a digit (item2) — only the
+        // trailing `.0` attribute access gets bracketed.
+        assert_eq!(
+            rewrite_numeric_index_access("{{ item2.0 }}"),
+            Some("{{ item2[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_multiple_occurrences_on_one_line() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ a.0 }} and {{ b.1 }}"),
+            Some("{{ a[0] }} and {{ b[1] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn does_not_rewrite_a_float_literal() {
+        assert_eq!(rewrite_numeric_index_access("{{ 3.14 }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_a_float_literal_in_an_expression() {
+        assert_eq!(rewrite_numeric_index_access("{{ x + 3.14 }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_already_bracketed_index() {
+        assert_eq!(rewrite_numeric_index_access("{{ items[0] }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_a_named_field_access() {
+        assert_eq!(rewrite_numeric_index_access("{{ sb.name }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_plain_text_with_no_dots() {
+        assert_eq!(rewrite_numeric_index_access("{{ name }}"), None);
+    }
+
+    // ── Regression: corruption cases the rewriter produced before
+    // span-scoping + quote-awareness existed (verified against the real
+    // regex crate) — each must pass through UNCHANGED.
+
+    #[test]
+    fn does_not_touch_plain_html_outside_any_tera_span() {
+        // The version string lives in plain markup, not inside {{ }}/{% %}
+        // at all — only the adjacent Tera expression is ever eligible.
+        let line = r#"<img src="v1.0/logo.png" alt="{{ page.title }}">"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    #[test]
+    fn does_not_touch_a_string_literal_inside_an_expression() {
+        let line = r#"{{ "prefix.0" }}"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    #[test]
+    fn does_not_touch_a_string_literal_inside_an_if_statement() {
+        let line = r#"{% if version == "v1.0" %}"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    /// A line can carry BOTH plain text with a decimal-looking string AND a
+    /// genuine numeric-index access — only the latter may change.
+    #[test]
+    fn rewrites_the_real_access_while_leaving_a_sibling_string_literal_alone() {
+        let line = r#"<span data-v="1.0">{{ sb.slots.0 }}</span>"#;
+        assert_eq!(
+            rewrite_numeric_index_access(line),
+            Some(r#"<span data-v="1.0">{{ sb.slots[0] }}</span>"#.to_string())
+        );
+    }
+
+    // ── Regression: a chained numeric index must fully convert, not just
+    // its first segment, and a fully-converted line must report clean on a
+    // second scan (not silently drop the still-broken remainder).
+
+    #[test]
+    fn rewrites_a_two_level_chained_numeric_index_to_a_fixpoint() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.10.2 }}"),
+            Some("{{ items[10][2] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_a_three_level_chained_numeric_index_to_a_fixpoint() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.1.2 }}"),
+            Some("{{ items[0][1][2] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_a_chained_index_with_a_trailing_named_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.1.name }}"),
+            Some("{{ items[0][1].name }}".to_string())
+        );
+    }
+
+    /// The rescan-honesty half: a fully-converted line must report NOTHING
+    /// on a second pass — a `sakka theme migrate` re-run after `--write`
+    /// must not claim a theme is clean while a chained index is still half
+    /// bracketed.
+    #[test]
+    fn a_fully_converted_chained_index_reports_clean_on_rescan() {
+        let once = rewrite_numeric_index_access("{{ items.10.2 }}").unwrap();
+        assert_eq!(once, "{{ items[10][2] }}");
+        assert_eq!(
+            rewrite_numeric_index_access(&once), None,
+            "a fully-converted line must report no further findings on rescan"
+        );
+    }
+
+    // ── line_uses_slice_filter ──────────────────────────────────────────
+
+    #[test]
+    fn detects_slice_filter_with_args() {
+        assert!(line_uses_slice_filter("{{ items | slice(start=0, end=3) }}"));
+    }
+
+    #[test]
+    fn detects_slice_filter_with_no_surrounding_space() {
+        assert!(line_uses_slice_filter("{{items|slice(end=3)}}"));
+    }
+
+    #[test]
+    fn does_not_detect_unrelated_filter() {
+        assert!(!line_uses_slice_filter("{{ items | length }}"));
+    }
+
+    #[test]
+    fn does_not_false_positive_on_a_filter_name_prefixed_with_slice() {
+        // `slice` as a whole word only — a differently-named filter that
+        // merely starts with "slice" must not match.
+        assert!(!line_uses_slice_filter("{{ items | slicey }}"));
+    }
+
+    #[test]
+    fn does_not_detect_slice_as_plain_text() {
+        assert!(!line_uses_slice_filter("a slice of cake"));
+    }
+
+    /// Same quote-awareness contract as the numeric-index rewriter: `slice`
+    /// appearing inside a string literal is data, not a filter chain.
+    #[test]
+    fn does_not_detect_slice_inside_a_string_literal() {
+        assert!(!line_uses_slice_filter(r#"{{ "a | slice example" }}"#));
+    }
+
+    #[test]
+    fn does_not_detect_slice_outside_any_tera_span() {
+        assert!(!line_uses_slice_filter("<!-- pipe the water | slice it -->"));
+    }
+
+    // ── theme_migrate: end-to-end scan/report/write ─────────────────────
+
+    fn write_scaffold_and_user_themes(tmp: &TempDir) {
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        restore_default_theme(tmp.path()).unwrap();
+
+        let legacy = tmp.path().join("themes").join("legacy");
+        std::fs::create_dir_all(legacy.join("partials")).unwrap();
+        std::fs::write(
+            legacy.join("page.html"),
+            "<div>{{ sb.slots.0.name }}</div>\n<p>{{ items | slice(end=3) }}</p>\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("partials").join("card.html"),
+            "<span>{{ card.0 }}</span>\n",
+        )
+        .unwrap();
+    }
+
+    /// Dry run reports every finding but changes nothing on disk, and never
+    /// descends into the scaffold-shipped vanilla-base theme.
+    #[test]
+    fn migrate_dry_run_reports_without_writing() {
+        let tmp = TempDir::new().unwrap();
+        write_scaffold_and_user_themes(&tmp);
+        let legacy_page = tmp.path().join("themes").join("legacy").join("page.html");
+        let before = std::fs::read_to_string(&legacy_page).unwrap();
+
+        theme_migrate(tmp.path(), false).unwrap();
+
+        let after = std::fs::read_to_string(&legacy_page).unwrap();
+        assert_eq!(before, after, "dry run must not modify any file");
+    }
+
+    /// `--write` rewrites every numeric-index finding in place, across
+    /// multiple files in the same theme, while leaving `slice` untouched
+    /// (report-only) and never touching the scaffold theme's own files.
+    #[test]
+    fn migrate_write_rewrites_numeric_index_only() {
+        let tmp = TempDir::new().unwrap();
+        write_scaffold_and_user_themes(&tmp);
+        let vanilla_base_page = tmp.path().join("themes").join("vanilla-base").join("base.html");
+        let vanilla_base_before = std::fs::read_to_string(&vanilla_base_page).unwrap();
+
+        theme_migrate(tmp.path(), true).unwrap();
+
+        let page = std::fs::read_to_string(
+            tmp.path().join("themes").join("legacy").join("page.html"),
+        )
+        .unwrap();
+        assert!(page.contains("{{ sb.slots[0].name }}"), "numeric index must be rewritten:\n{page}");
+        assert!(
+            page.contains("{{ items | slice(end=3) }}"),
+            "the slice filter usage must be left untouched (report-only):\n{page}"
+        );
+
+        let card = std::fs::read_to_string(
+            tmp.path().join("themes").join("legacy").join("partials").join("card.html"),
+        )
+        .unwrap();
+        assert!(card.contains("{{ card[0] }}"), "nested-file numeric index must be rewritten:\n{card}");
+
+        // The scaffold-shipped default theme is never scanned or touched.
+        let vanilla_base_after = std::fs::read_to_string(&vanilla_base_page).unwrap();
+        assert_eq!(
+            vanilla_base_before, vanilla_base_after,
+            "the scaffold-shipped default theme must never be touched by migrate"
+        );
+    }
+
+    /// A project with only scaffold themes (no user themes at all) reports
+    /// cleanly instead of erroring.
+    #[test]
+    fn migrate_with_no_user_themes_is_a_clean_noop() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        restore_default_theme(tmp.path()).unwrap();
+
+        theme_migrate(tmp.path(), false).unwrap();
+        theme_migrate(tmp.path(), true).unwrap();
     }
 }

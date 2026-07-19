@@ -28,6 +28,104 @@ pub struct PageData {
     pub in_nav: bool,
 }
 
+/// One theme (or per-scope theme assignment) that couldn't be used as
+/// configured and fell back to the site default — surfaced through the
+/// build result so a caller doesn't need to tail server logs to notice.
+/// `theme` is the name/slug that couldn't be used; `reason` is a one-line
+/// human-readable cause (the underlying Tera error, or which scope's
+/// assignment was dangling).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ThemeExclusion {
+    pub theme: String,
+    pub reason: String,
+}
+
+/// Outcome of a build beyond plain success/failure: right now, just which
+/// themes (if any) were silently excluded and fell back to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct BuildReport {
+    pub theme_exclusions: Vec<ThemeExclusion>,
+}
+
+/// Resolve "the default theme" the one way it's meant everywhere in this
+/// module: TOML `default_theme`, overridden by the DB `site.default_theme`
+/// setting. This is the value `TemplateEngine::load_lenient` treats as
+/// fatal-if-broken and every "excluded theme -> default" fallback in
+/// `build()`/`build_async()` anchors on — both used to recompute it via their
+/// own separately-typed-out `SiteConfig::load` + `apply_overrides` +
+/// `.theme()` sequence, which is exactly the kind of duplication that lets
+/// the two silently drift apart if only one call site is ever updated.
+fn resolve_default_theme(
+    project_dir: &Path,
+    overrides: &sakka_db::settings::SiteOverrides,
+) -> Result<String> {
+    let mut cfg = SiteConfig::load(project_dir)?;
+    cfg.apply_overrides(overrides);
+    Ok(cfg.theme().to_string())
+}
+
+/// Resolve one scope's effective theme from `theme_assignments`, falling
+/// back to `default_theme` when the assigned slug has no directory under
+/// `themes/` (e.g. the theme was deleted after being assigned) — and, from
+/// that EFFECTIVE theme, its default card style (`[components.cards]
+/// image_style`, DB override wins over the theme's own manifest).
+///
+/// Extracted out of `build_async`'s preload loop so both halves of what a
+/// dangling assignment breaks are independently testable. The `is_dir()`
+/// check is what stops the space's theme from being a bare dangling slug at
+/// all — `TemplateEngine::load_lenient` would also catch it one layer later
+/// via its own exclusion mechanism, so a regression here doesn't fail the
+/// build or even change which template renders. But `theme_card_default` has
+/// no such backstop: a regression here silently drops the space's card style
+/// with no error, no warning, and no test failure unless something asserts
+/// on it directly — which is exactly what this function exists to let a test
+/// do without standing up a full `build_async` + rendered-HTML round trip.
+///
+/// Returns `(effective theme, that theme's default card style, an exclusion
+/// notice if the assignment was dangling)`.
+async fn resolve_space_theme(
+    pool: &sakka_db::Pool,
+    themes_dir: &Path,
+    scope: &str,
+    default_theme: &str,
+    card_default_by_theme: &mut std::collections::HashMap<String, Option<String>>,
+) -> (Option<String>, Option<String>, Option<ThemeExclusion>) {
+    let (space_theme, notice) = match sakka_db::theme_assignments::resolve(pool, scope).await {
+        Ok(slug) if themes_dir.join(&slug).is_dir() => (Some(slug), None),
+        Ok(slug) => {
+            let reason = format!(
+                "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
+            );
+            tracing::warn!("{reason}");
+            let notice = ThemeExclusion { theme: slug.clone(), reason };
+            (Some(default_theme.to_string()), Some(notice))
+        }
+        Err(_) => (None, None),
+    };
+
+    // The effective theme's default card style — the theme-default card
+    // structure: the DB cards config, else the theme's manifest
+    // [components.cards] declaration.
+    let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
+    let theme_card_default = match card_default_by_theme.get(&eff_theme) {
+        Some(v) => v.clone(),
+        None => {
+            let v = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
+                .await.ok().flatten()
+                .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
+                .or_else(|| {
+                    sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(&eff_theme))
+                        .ok().flatten()
+                        .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
+                });
+            card_default_by_theme.insert(eff_theme, v.clone());
+            v
+        }
+    };
+
+    (space_theme, theme_card_default, notice)
+}
+
 pub fn build(
     project_dir: &Path,
     output_dir: &Path,
@@ -43,7 +141,7 @@ pub fn build(
     // has encoded. A normalized H.264 MP4 always exists for any entry. Empty for
     // CLI/watcher builds (no DB); `build_async` fills it from `baitai_jobs`.
     video_variants: &std::collections::HashMap<String, bool>,
-) -> Result<()> {
+) -> Result<BuildReport> {
     let mut config = SiteConfig::load(project_dir)?;
     config.apply_overrides(overrides);
     // Set standalone pages nav entries on config
@@ -223,7 +321,20 @@ pub fn build(
 
     println!("Loading templates...");
     let theme_names = graph.unique_themes();
-    let templates = TemplateEngine::load(&themes_dir, &theme_names)?;
+    let default_theme = resolve_default_theme(project_dir, overrides)?;
+    // A non-default theme whose templates fail to parse (or whose directory
+    // has gone missing) is excluded rather than failing the whole build; the
+    // default theme's own failure stays fatal. Excluded content falls back
+    // to the default theme via `clear_unavailable_themes`.
+    let (templates, excluded) =
+        TemplateEngine::load_lenient(&themes_dir, &theme_names, &default_theme)?;
+    let excluded_theme_names: Vec<String> =
+        excluded.iter().map(|(name, _)| name.clone()).collect();
+    graph.clear_unavailable_themes(&excluded_theme_names);
+    let theme_exclusions: Vec<ThemeExclusion> = excluded
+        .into_iter()
+        .map(|(theme, reason)| ThemeExclusion { theme, reason })
+        .collect();
 
     // Clean and create output directory
     if output_dir.exists() {
@@ -420,8 +531,7 @@ pub fn build(
     // (child files win). A child without its own static/ still gets the base
     // assets. Token CSS is emitted as base+delta so overridden tokens take
     // effect, and the theme's identity.css structural skin is appended last.
-    let default_theme = graph.config().theme();
-    copy_theme_static_assets(&themes_dir, output_dir, default_theme)?;
+    copy_theme_static_assets(&themes_dir, output_dir, &default_theme)?;
 
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
@@ -440,8 +550,17 @@ pub fn build(
         compiled, cached_hits, errors
     );
     println!("Output: {}", output_dir.display());
+    if !theme_exclusions.is_empty() {
+        println!(
+            "{} theme exclusion(s) — content assigned to these fell back to the default theme:",
+            theme_exclusions.len()
+        );
+        for ex in &theme_exclusions {
+            println!("  - {}: {}", ex.theme, ex.reason);
+        }
+    }
 
-    Ok(())
+    Ok(BuildReport { theme_exclusions })
 }
 
 /// Copy every theme's static assets into the output tree and append its
@@ -1540,7 +1659,7 @@ pub async fn build_async(
     output_dir: PathBuf,
     include_drafts: bool,
     pool: sakka_db::Pool,
-) -> Result<()> {
+) -> Result<BuildReport> {
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let active_theme = sakka_db::theme_assignments::get_default(&pool)
@@ -1590,6 +1709,17 @@ pub async fn build_async(
     // overrides reach the rendered site as `<body data-<key>="<value>">`.
     let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await;
 
+    let themes_dir = project_dir.join("themes");
+    // Computed once here so a dangling space assignment (below) falls back
+    // onto the exact theme the build will actually use as its anchor.
+    let default_theme = resolve_default_theme(&project_dir, &overrides)?;
+
+    // Theme assignments that turned out to be dangling (a scope's assigned
+    // slug has no directory under themes/) — collected during preload below,
+    // merged into the returned BuildReport alongside any theme
+    // `TemplateEngine::load_lenient` itself excludes during `build()`.
+    let mut dangling_notices: Vec<ThemeExclusion> = Vec::new();
+
     // Pre-load space/category metadata from DB for the content graph
     let preloaded = {
         use sakka_content::content::graph::PreloadedConfig;
@@ -1618,33 +1748,15 @@ pub async fn build_async(
                 None
             };
 
-            // Resolve theme from theme_assignments (single source of truth).
-            // `resolve` already falls back to the default-scope assignment, so
-            // this is the space's EFFECTIVE theme.
-            let space_theme = sakka_db::theme_assignments::resolve(&pool, &format!("space.{}", sr.slug))
-                .await.ok();
-
-            // The effective theme's default card style — the theme-default
-            // card structure: the DB cards config, else the theme's manifest
-            // [components.cards] declaration.
-            let eff_theme = space_theme.clone().unwrap_or_else(|| "vanilla-base".to_string());
-            let theme_card_default = match card_default_by_theme.get(&eff_theme) {
-                Some(v) => v.clone(),
-                None => {
-                    let v = sakka_db::theme_configs::get(&pool, &eff_theme, "component", "cards")
-                        .await.ok().flatten()
-                        .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
-                        .or_else(|| {
-                            sakka_content::render::manifest::ThemeManifest::load(
-                                &project_dir.join("themes").join(&eff_theme),
-                            )
-                            .ok().flatten()
-                            .and_then(|m| m.components.get("cards").and_then(|c| c.get("image_style")).cloned())
-                        });
-                    card_default_by_theme.insert(eff_theme, v.clone());
-                    v
-                }
-            };
+            // Resolve theme from theme_assignments (single source of truth),
+            // falling back to the site default when the assignment is
+            // dangling — see `resolve_space_theme`'s own doc comment.
+            let scope = format!("space.{}", sr.slug);
+            let (space_theme, theme_card_default, notice) =
+                resolve_space_theme(&pool, &themes_dir, &scope, &default_theme, &mut card_default_by_theme).await;
+            if let Some(notice) = notice {
+                dangling_notices.push(notice);
+            }
 
             spaces.insert(sr.slug.clone(), SpaceConfig {
                 name: sr.name.clone(),
@@ -1699,11 +1811,15 @@ pub async fn build_async(
             let _ = tx.send(result);
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
-    rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))??;
+    let mut report = rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))??;
+    // Dangling-assignment notices, discovered during preload above, come
+    // first — chronologically earlier than any exclusion `build()`'s own
+    // `load_lenient` pass finds while actually loading templates.
+    report.theme_exclusions.splice(0..0, dangling_notices);
 
     // Append component CSS vars to output/static/style.css so they override
     // any hardcoded vars without requiring a template change.
-    append_component_vars(&output_dir, &project_dir.join("themes"), &pool).await?;
+    append_component_vars(&output_dir, &themes_dir, &pool).await?;
 
     // Resolve custom code snippets (CSS + JS) from DB.
     let config = sakka_content::config::SiteConfig::load(&project_dir)?;
@@ -1717,7 +1833,6 @@ pub async fn build_async(
     refresh_appended_static_variants(&output_dir).await?;
 
     // Inject per-scope background effect config into all HTML pages
-    let themes_dir = project_dir.join("themes");
     inject_bg_effect(&output_dir, &pool, &themes_dir).await?;
 
     // Inject per-scope decoration layer config into all HTML pages
@@ -1727,7 +1842,7 @@ pub async fn build_async(
     #[cfg(feature = "analytics")]
     inject_analytics(&project_dir, &output_dir)?;
 
-    Ok(())
+    Ok(report)
 }
 
 /// Serializes site rebuilds so concurrent API mutations don't race.
@@ -1749,18 +1864,31 @@ pub struct BuildQueue {
     /// Callers snapshot the value before requesting, then wait until
     /// it advances — meaning a rebuild ran after their request.
     generation: watch::Sender<u64>,
+    /// The most recent successful build's report (theme exclusions, etc.).
+    /// A caller whose request gets coalesced into a concurrent build (see
+    /// `build()` below) never runs `build_async` itself, so it has no report
+    /// of its own — it's handed this one, which reflects the build that
+    /// actually just ran and incorporated its request.
+    last_report: Mutex<BuildReport>,
 }
 
 impl BuildQueue {
     pub fn new(project_dir: PathBuf, output_dir: PathBuf, pool: sakka_db::Pool) -> Arc<Self> {
         let (generation, _) = watch::channel(0u64);
-        Arc::new(Self { project_dir, output_dir, pool, lock: Mutex::new(()), generation })
+        Arc::new(Self {
+            project_dir,
+            output_dir,
+            pool,
+            lock: Mutex::new(()),
+            generation,
+            last_report: Mutex::new(BuildReport::default()),
+        })
     }
 
-    /// Request a rebuild and wait for it to complete. Returns the build result.
-    /// If a rebuild is already running, waits for it to finish, then runs one
-    /// more (the state may have changed while the previous build ran).
-    pub async fn build(&self) -> Result<()> {
+    /// Request a rebuild and wait for it to complete. Returns the build
+    /// result. If a rebuild is already running, waits for it to finish, then
+    /// runs one more (the state may have changed while the previous build ran).
+    pub async fn build(&self) -> Result<BuildReport> {
         // Snapshot current generation before acquiring the lock.
         let before = *self.generation.borrow();
 
@@ -1768,9 +1896,10 @@ impl BuildQueue {
         let _guard = self.lock.lock().await;
 
         // If generation advanced while we waited, a rebuild already ran
-        // that incorporated our changes (it started after our request).
+        // that incorporated our changes (it started after our request) —
+        // hand back that build's own report rather than a synthesized one.
         if *self.generation.borrow() > before {
-            return Ok(());
+            return Ok(self.last_report.lock().await.clone());
         }
 
         let result = build_async(
@@ -1780,7 +1909,12 @@ impl BuildQueue {
             self.pool.clone(),
         ).await;
 
-        // Advance generation to unblock other waiters.
+        if let Ok(report) = &result {
+            *self.last_report.lock().await = report.clone();
+        }
+
+        // Advance generation to unblock other waiters — even on failure, so
+        // waiters don't retry the same broken state forever.
         let next = *self.generation.borrow() + 1;
         let _ = self.generation.send(next);
 
@@ -2537,6 +2671,202 @@ mod tests {
         let mut out = String::new();
         flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut out).unwrap();
         assert!(out.contains("/* custom */"), "style.css.gz was not refreshed after append");
+    }
+
+    // ── Full build pipeline: a broken theme must not kill the whole build ──
+
+    /// Writes a minimal but real project: a working `vanilla-base` (restored
+    /// from the embedded scaffold, exactly as a real project has it), plus a
+    /// second theme whose one template is unparseable Tera syntax, and one
+    /// space assigned to that broken theme.
+    fn broken_theme_project(tmp: &TempDir) {
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+
+        // A real, working default theme — the same file set a production
+        // site has, restored from the binary's embedded scaffold.
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+
+        // An extra theme whose template fails to parse: a filter Tera doesn't
+        // know, rejected while adding the raw template — the class of
+        // failure a Tera version bump can trigger in a pre-existing theme
+        // clone (e.g. a filter removed between majors, same as the removed
+        // `slice` filter this workspace's own Tera 1 -> 2 bump hit).
+        let broken = tmp.path().join("themes").join("broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("page.html"), "<p>{{ 1 | no_such_filter }}</p>").unwrap();
+
+        // A space assigned to the broken theme.
+        let space_dir = tmp.path().join("content").join("kernel").join("notes");
+        fs::create_dir_all(&space_dir).unwrap();
+        fs::write(
+            tmp.path().join("content").join("kernel").join("_space.toml"),
+            "name = \"Kernel\"\ntheme = \"broken\"\n",
+        )
+        .unwrap();
+        fs::write(
+            space_dir.join("hello.typ"),
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
+        )
+        .unwrap();
+    }
+
+    /// The real-world bug: a theme that fails to parse (here, a broken extra
+    /// theme a space is assigned to) must not take down the entire build.
+    /// The broken theme is excluded with an error logged, the build
+    /// completes, and the affected space renders on the default theme
+    /// instead of 500ing the whole site.
+    #[test]
+    fn build_survives_a_broken_non_default_theme() {
+        let tmp = TempDir::new().unwrap();
+        broken_theme_project(&tmp);
+        let out_dir = tmp.path().join("public");
+
+        let result = build(
+            tmp.path(),
+            &out_dir,
+            false,
+            &sakka_db::settings::SiteOverrides::default(),
+            "",
+            "[]",
+            &[],
+            None,
+            false,
+            None,
+            &std::collections::HashMap::new(),
+        );
+        assert!(result.is_ok(), "a broken non-default theme must not fail the build: {result:?}");
+
+        let index_html = fs::read_to_string(out_dir.join("blogs").join("kernel").join("index.html"))
+            .expect("the space assigned to the broken theme must still render");
+        assert!(
+            !index_html.contains("/static/themes/broken"),
+            "the space must fall back to the default theme's static assets, not the excluded theme's:\n{index_html}"
+        );
+        assert!(index_html.contains("Kernel"), "the space's own content must still render:\n{index_html}");
+
+        let post_html = fs::read_to_string(
+            out_dir.join("blogs").join("kernel").join("notes").join("hello").join("index.html"),
+        )
+        .expect("a post in the affected space must still render on the default theme");
+        assert!(post_html.contains("Hello"), "the post content must still render:\n{post_html}");
+    }
+
+    /// The other real-world bug: a `theme_assignments` row whose slug has no
+    /// directory under `themes/` at all (the theme was deleted after being
+    /// assigned) must not fail the build either — it warns and falls back to
+    /// the default theme, same as a broken theme's exclusion.
+    #[tokio::test]
+    async fn build_async_survives_a_dangling_theme_assignment() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+
+        let space_dir = tmp.path().join("content").join("kernel").join("notes");
+        fs::create_dir_all(&space_dir).unwrap();
+        fs::write(
+            space_dir.join("hello.typ"),
+            "---\ntitle = \"Hello\"\ndate = \"2026-01-01\"\n---\n= Hello",
+        )
+        .unwrap();
+
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::spaces::insert(&pool, &sakka_db::spaces::SpaceRow {
+            slug: "kernel".into(), name: "Kernel".into(), description: None,
+            theme: None, space_type: "blog".into(),
+            layout: None, sections_json: None, cover: None,
+            cover_remix_id: None,
+            visibility: "public".into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None, git_remote: None,
+            cover_video: None, card_label: None, accent_color: None,
+            card_source: None, card_animation: None,
+        }).await.unwrap();
+
+        // Dangling: "ghost" has no directory under themes/ at all — e.g. the
+        // theme was deleted after this space was assigned to it.
+        sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
+
+        let out_dir = tmp.path().join("public");
+        let result = build_async(tmp.path().to_path_buf(), out_dir.clone(), false, pool).await;
+        assert!(result.is_ok(), "a dangling theme_assignments row must not fail the build: {result:?}");
+
+        let index_html = fs::read_to_string(out_dir.join("blogs").join("kernel").join("index.html"))
+            .expect("the space with a dangling assignment must still render");
+        assert!(
+            !index_html.contains("/static/themes/ghost"),
+            "the space must fall back to the default theme's (vanilla-base) static assets:\n{index_html}"
+        );
+        assert!(index_html.contains("Kernel"), "the space's own content must still render:\n{index_html}");
+    }
+
+    // ── resolve_space_theme: the dangling-assignment fallback in isolation ─
+    //
+    // `build_async_survives_a_dangling_theme_assignment` above proves the
+    // build doesn't crash — but that's actually commit 1's `load_lenient`
+    // exclusion mechanism doing the work one layer later; it still passes
+    // even with the `is_dir()` check below reverted to a bare `.ok()`. The
+    // tests below exercise `resolve_space_theme` directly so they fail on
+    // exactly that revert, by asserting the one thing nothing else
+    // backstops: the card-style fallback.
+
+    /// A dangling assignment falls back to the default theme AND that
+    /// theme's card style — not just a theme name that happens to render.
+    /// Reverting the `is_dir()` check (back to a bare `.ok()`) would let
+    /// "ghost" through as the effective theme; `theme_card_default` would
+    /// then resolve against a theme with no directory, no DB config, and no
+    /// manifest to read — silently `None` — so this assertion is what
+    /// catches that regression, not just "the build still succeeds".
+    #[tokio::test]
+    async fn resolve_space_theme_dangling_assignment_falls_back_card_default_too() {
+        let tmp = TempDir::new().unwrap();
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
+
+        let mut cache = std::collections::HashMap::new();
+        let (theme, card_default, notice) =
+            resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await;
+
+        assert_eq!(
+            theme.as_deref(), Some("vanilla-base"),
+            "a dangling assignment must fall back to the default theme"
+        );
+        // vanilla-base's theme.toml declares [components.cards] image_style = "dominant".
+        assert_eq!(
+            card_default.as_deref(), Some("dominant"),
+            "the card-default fallback must resolve against the DEFAULT theme's manifest, \
+             not silently disappear because the dangling slug has no manifest of its own"
+        );
+        let notice = notice.expect("a dangling assignment must produce an exclusion notice");
+        assert_eq!(notice.theme, "ghost");
+        assert!(notice.reason.contains("space.kernel"), "the reason must name the scope: {}", notice.reason);
+    }
+
+    /// The healthy case: a live assignment is used as-is, its own card
+    /// default resolves, and no exclusion notice is produced.
+    #[tokio::test]
+    async fn resolve_space_theme_live_assignment_is_used_as_is() {
+        let tmp = TempDir::new().unwrap();
+        crate::commands::restore_default_theme(tmp.path()).unwrap();
+        let themes_dir = tmp.path().join("themes");
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        sakka_db::theme_assignments::set(&pool, "space.kernel", "vanilla-base").await.unwrap();
+
+        let mut cache = std::collections::HashMap::new();
+        let (theme, card_default, notice) =
+            resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await;
+
+        assert_eq!(theme.as_deref(), Some("vanilla-base"));
+        assert_eq!(card_default.as_deref(), Some("dominant"));
+        assert!(notice.is_none(), "a live assignment must not produce an exclusion notice");
     }
 
     fn minimal_config() -> SiteConfig {
