@@ -43,6 +43,15 @@ const emit = defineEmits<{ jump: [entry: SettingsSearchEntry]; 'query-change': [
 const MAX_RESULTS = 12
 
 const query = ref('')
+const inputRef = ref<HTMLInputElement | null>(null)
+
+/** Imperative focus target for SettingsShell's '/' hotkey — the shell sits
+ *  on the other side of the component boundary from this component's own
+ *  <input>, so it calls this instead of reaching into internals. Every
+ *  other interaction stays event-driven (`jump` / `query-change`). */
+defineExpose({
+  focus: () => inputRef.value?.focus(),
+})
 
 // Live query text, for callers that need to drive their own content-pane
 // filtering in step with what's typed (e.g. EditorSettingsPage.vue mirrors
@@ -124,6 +133,7 @@ function onKeydown(event: KeyboardEvent) {
     >
       <span class="i-carbon-search text-xs opacity-70 shrink-0"></span>
       <input
+        ref="inputRef"
         v-model="query"
         type="search"
         data-testid="settings-search-input"

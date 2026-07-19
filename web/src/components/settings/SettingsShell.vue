@@ -10,6 +10,7 @@
  * `jump`, the page decides what to do with them) and no save-context
  * coupling (pages keep owning their own SaveFooter).
  */
+import { onMounted, onUnmounted, ref } from 'vue'
 import SettingsSearch, { type SettingsSearchEntry } from './SettingsSearch.vue'
 
 export interface ShellSection {
@@ -19,7 +20,7 @@ export interface ShellSection {
   icon?: string
 }
 
-defineProps<{
+withDefaults(defineProps<{
   sections: ShellSection[]
   activeId: string
   /** Rail eyebrow, e.g. "Instance settings" / "Your editor settings". */
@@ -28,9 +29,14 @@ defineProps<{
   footLabel?: string
   /** Omit to hide the search box entirely. */
   searchIndex?: SettingsSearchEntry[]
-  /** Text for the search box's idle-state keyboard-shortcut chip, e.g. "Ctrl K". Passed through to SettingsSearch, which renders it only when given — omit while no global shortcut is wired. */
+  /** Text for the search box's idle-state keyboard-shortcut chip. Defaults
+   *  to "/", matching this shell's own '/'-focuses-search hotkey below, so
+   *  the chip never advertises a keybinding that doesn't actually work.
+   *  Override only if a future consumer wires a different local shortcut. */
   shortcutHint?: string
-}>()
+}>(), {
+  shortcutHint: '/',
+})
 
 const emit = defineEmits<{
   navigate: [id: string]
@@ -41,6 +47,33 @@ const emit = defineEmits<{
    *  it and rely on `jump` alone. */
   'query-change': [query: string]
 }>()
+
+const searchRef = ref<{ focus: () => void } | null>(null)
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
+}
+
+/**
+ * '/' focuses the search box, the familiar GitHub/Slack-style local search
+ * shortcut. Deliberately shell-local — not the global Ctrl-K launcher,
+ * which is HybridShell's own concern — so it works identically on both
+ * consumers (the admin hub and /settings/editor) purely by living here,
+ * with no wiring needed at either call site.
+ */
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== '/') return
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  if (isEditableTarget(event.target)) return
+  if (!searchRef.value) return
+  event.preventDefault()
+  searchRef.value.focus()
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown))
+onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -50,6 +83,7 @@ const emit = defineEmits<{
 
       <SettingsSearch
         v-if="searchIndex"
+        ref="searchRef"
         :index="searchIndex"
         :shortcut-hint="shortcutHint"
         @jump="emit('jump', $event)"

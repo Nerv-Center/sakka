@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SettingsShell, { type ShellSection } from './SettingsShell.vue'
 import type { SettingsSearchEntry } from './SettingsSearch.vue'
@@ -71,10 +71,18 @@ describe('SettingsShell', () => {
     expect(w.emitted('jump')?.[0]).toEqual([index[0]])
   })
 
-  it('omits the search box shortcut-hint chip when shortcutHint is not given', () => {
+  it('shows "/" as the search box shortcut-hint chip by default', () => {
     const index: SettingsSearchEntry[] = [{ id: 'font-size', sectionId: 'editor', label: 'Font size' }]
     const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
-    expect(w.find('[data-testid="settings-search-shortcut-hint"]').exists()).toBe(false)
+    expect(w.find('[data-testid="settings-search-shortcut-hint"]').text()).toBe('/')
+  })
+
+  it('lets a caller override the default shortcut-hint text', () => {
+    const index: SettingsSearchEntry[] = [{ id: 'font-size', sectionId: 'editor', label: 'Font size' }]
+    const w = mount(SettingsShell, {
+      props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index, shortcutHint: 'Ctrl K' },
+    })
+    expect(w.find('[data-testid="settings-search-shortcut-hint"]').text()).toBe('Ctrl K')
   })
 
   it('re-emits query-change from the search box', async () => {
@@ -82,5 +90,75 @@ describe('SettingsShell', () => {
     const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
     await w.find('[data-testid="settings-search-input"]').setValue('font')
     expect(w.emitted('query-change')?.at(-1)).toEqual(['font'])
+  })
+})
+
+describe('SettingsShell — \'/\' focuses the search box', () => {
+  const index: SettingsSearchEntry[] = [{ id: 'font-size', sectionId: 'editor', label: 'Font size' }]
+
+  it('pressing / with no editable element focused focuses the search input and prevents the default keystroke', () => {
+    const w = mount(SettingsShell, {
+      props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index },
+      attachTo: document.body,
+    })
+    const input = w.find('[data-testid="settings-search-input"]').element as HTMLInputElement
+    expect(document.activeElement).not.toBe(input)
+
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+
+    expect(document.activeElement).toBe(input)
+    expect(event.defaultPrevented).toBe(true)
+    w.unmount()
+  })
+
+  it('/ typed while an input already has focus is not hijacked', () => {
+    const w = mount(SettingsShell, {
+      props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index },
+      attachTo: document.body,
+    })
+    const input = w.find('[data-testid="settings-search-input"]').element as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+
+    // Typing '/' into the already-focused search input is a normal
+    // keystroke — the hotkey must not preventDefault it (that would break
+    // typing a literal '/' into the query).
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
+    w.unmount()
+  })
+
+  it('ignores / with a modifier held', () => {
+    const w = mount(SettingsShell, {
+      props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index },
+      attachTo: document.body,
+    })
+    const input = w.find('[data-testid="settings-search-input"]').element as HTMLInputElement
+
+    const event = new KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+
+    expect(document.activeElement).not.toBe(input)
+    expect(event.defaultPrevented).toBe(false)
+    w.unmount()
+  })
+
+  it('removes the document keydown listener on unmount', () => {
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings', searchIndex: index } })
+
+    const registered = addSpy.mock.calls.find(([type]) => type === 'keydown')
+    expect(registered).toBeDefined()
+    const [, handler] = registered!
+
+    w.unmount()
+    expect(removeSpy).toHaveBeenCalledWith('keydown', handler)
+
+    addSpy.mockRestore()
+    removeSpy.mockRestore()
   })
 })
