@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { importTheme, exportTheme, listPostsLight, getSpace, patchProfileDisplayName } from './client'
+import {
+  importTheme, exportTheme, listPostsLight, getSpace, patchProfileDisplayName,
+  changePassword, getThemeConfig,
+} from './client'
 
 // ── Regression tests for API client helper logic ──
 
@@ -239,5 +242,21 @@ describe('request() schema validation', () => {
     expect((result as Record<string, unknown>).evil_extra).toBeUndefined()
     expect(result.slug).toBe('tech')
     expect(result.name).toBe('Tech')
+  })
+
+  it('noContent endpoint resolves void without reading the body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: () => { throw new Error('body must not be parsed') },
+    } as unknown as Response))
+    await expect(changePassword('a', 'b')).resolves.toBeUndefined()
+  })
+
+  it('unvalidated endpoint returns the raw payload', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ anything: ['goes'] }),
+    } as unknown as Response))
+    await expect(getThemeConfig('default', 'k')).resolves.toEqual({ anything: ['goes'] })
   })
 })

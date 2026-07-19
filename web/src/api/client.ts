@@ -50,7 +50,7 @@ import type {
 import { ref } from 'vue'
 import { removeToken } from '@/utils/auth'
 import { Type, type TSchema, type Static } from '@sinclair/typebox'
-import { Value } from '@sinclair/typebox/value'
+import { validateResponse, noContent, isUnvalidated, unvalidated, type NoContent, type Unvalidated } from './validate'
 import {
   PostLight as PostLightSchema,
   InvitationListResponse as InvitationListResponseSchema,
@@ -67,20 +67,34 @@ const e = encodeURIComponent
 
 // Overloads: with a schema the return type flows from the schema itself
 // (Static<S>), so a contract change in Rust propagates to call sites as a
-// compile error after regeneration - the schema cannot drift from the type.
-async function request<T>(path: string, options?: RequestInit): Promise<T>
+// compile error after regeneration — the schema cannot drift from the type.
+// `noContent` marks endpoints whose body the client never reads (the body is
+// not parsed at all). `unvalidated(reason)` is the explicit, reason-carrying
+// escape hatch — it returns `unknown`, so trusting the payload requires a
+// visible cast at the call site.
 async function request<S extends TSchema>(
   path: string,
   options: RequestInit | undefined,
-  // Runtime validator for the response body (a generated TypeBox schema -
-  // see ./generated). On shape mismatch (backend drift) it throws loudly
-  // instead of returning malformed data that the UI renders blank.
   schema: S,
 ): Promise<Static<S>>
 async function request(
   path: string,
+  options: RequestInit | undefined,
+  schema: NoContent,
+): Promise<void>
+async function request(
+  path: string,
+  options: RequestInit | undefined,
+  schema: Unvalidated,
+): Promise<unknown>
+// Schema-less legacy form — every remaining caller is being migrated to one
+// of the three contracts above, after which this overload is deleted and the
+// compiler enforces coverage.
+async function request<T>(path: string, options?: RequestInit): Promise<T>
+async function request(
+  path: string,
   options: RequestInit = {},
-  schema?: TSchema,
+  schema?: TSchema | NoContent | Unvalidated,
 ): Promise<unknown> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -104,20 +118,14 @@ async function request(
     throw new Error(body.error)
   }
 
+  // Declared no-body contract: never parse (robust to empty 200 bodies,
+  // which res.json() rejects).
+  if (schema === noContent) return undefined
   if (res.status === 204) return undefined
 
   const json = await res.json()
-  if (schema && !Value.Check(schema, json)) {
-    console.error(
-      `[api] ${path} response failed validation — backend shape drift?`,
-      [...Value.Errors(schema, json)],
-    )
-    throw new Error(`Unexpected response shape from ${path}`)
-  }
-  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
-  // from a buggy/hostile backend never reach reactive state. Clean mutates
-  // the freshly-parsed json in place (it is unaliased here).
-  return schema ? Value.Clean(schema, json) : json
+  if (schema === undefined || isUnvalidated(schema)) return json
+  return validateResponse(schema, json, path)
 }
 
 // --- Spaces ---
@@ -309,7 +317,8 @@ export async function fetchContributors(
   return res.json()
 }
 
-/** Public profile for a federation identity. Throws `'not-found'` on 404. */
+// fetchUserProfile — raw fetch keeps its 404 sentinel; validation moves to
+// the shared policy helper (dev-throw / prod-log-and-continue).
 export async function fetchUserProfile(identity: string): Promise<UserProfileResponse> {
   const res = await fetch(
     `${API_BASE}/users/${e(identity)}`,
@@ -318,15 +327,7 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
   if (res.status === 404) throw new Error('not-found')
   if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
   const json = await res.json()
-  if (!Value.Check(UserProfileResponseSchema, json)) {
-    console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, [...Value.Errors(UserProfileResponseSchema, json)])
-    throw new Error(`Unexpected response shape from /users/${e(identity)}`)
-  }
-  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
-  // from a buggy/hostile backend never reach reactive state. Clean mutates
-  // the freshly-parsed json in place (it is unaliased here).
-  Value.Clean(UserProfileResponseSchema, json)
-  return json
+  return validateResponse<UserProfileResponse>(UserProfileResponseSchema, json, `/users/${e(identity)}`)
 }
 
 /** Toggle the caller's public_contributions flag on their own profile. */
@@ -1173,7 +1174,7 @@ export function changePassword(current: string, newPassword: string): Promise<vo
   return request('/auth/password', {
     method: 'PUT',
     body: JSON.stringify({ current, new: newPassword }),
-  })
+  }, noContent)
 }
 
 export function resetUserPassword(userId: number, newPassword: string): Promise<void> {
@@ -1978,7 +1979,8 @@ export function deleteThemeAssignment(scope: string): Promise<{ ok: boolean }> {
 
 export function getThemeConfig(scope: string, key: string, theme?: string): Promise<unknown> {
   const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`)
+  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`, {},
+    unvalidated('free-form per-key theme config — shape is defined by each consumer'))
 }
 
 export function setThemeConfig(scope: string, key: string, data: unknown, theme?: string): Promise<{ ok: boolean }> {
