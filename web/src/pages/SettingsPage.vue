@@ -50,7 +50,7 @@ async function onJump(entry: SettingsSearchEntry) {
   await router.push(`/admin/settings/${entry.sectionId}`)
   await nextTick()
   requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+    const el = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(entry.id)}"]`)
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })
     el.classList.add('setting-highlight')

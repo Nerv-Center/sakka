@@ -140,7 +140,10 @@ function onKeydown(event: KeyboardEvent) {
         class="flex-1 min-w-0 bg-transparent border-none outline-none text-[13px] text-inherit placeholder:text-current placeholder:opacity-70"
         :placeholder="placeholder"
         :aria-label="placeholder"
+        role="combobox"
         aria-autocomplete="list"
+        :aria-expanded="query.trim() !== '' && displayResults.length > 0"
+        aria-controls="settings-search-listbox"
         :aria-activedescendant="results.length ? `search-hit-${results[highlightedIdx]!.id}` : undefined"
         @keydown.escape="query = ''"
         @keydown="onKeydown"
@@ -154,6 +157,8 @@ function onKeydown(event: KeyboardEvent) {
 
     <div
       v-if="query.trim() && displayResults.length"
+      id="settings-search-listbox"
+      role="listbox"
       class="search-pop absolute top-[40px] left-[6px] right-[6px] z-10 overflow-hidden
              bg-admin-surface text-admin-fg border border-admin-border rounded-[9px]
              shadow-[0_12px_32px_rgba(0,0,0,0.35)]"

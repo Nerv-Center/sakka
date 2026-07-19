@@ -157,3 +157,48 @@ describe('SettingsSearch', () => {
     expect(w.find('[data-testid="results-header"]').text()).toBe('3 results for "font"')
   })
 })
+
+describe('SettingsSearch — combobox ARIA contract', () => {
+  it('the input has role="combobox" and aria-controls pointing at the results listbox', () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    expect(input.attributes('role')).toBe('combobox')
+    expect(input.attributes('aria-controls')).toBe('settings-search-listbox')
+  })
+
+  it('aria-expanded is false while idle or when the query has no matches, true only while results are open', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    expect(input.attributes('aria-expanded')).toBe('false')
+
+    await input.setValue('font')
+    expect(input.attributes('aria-expanded')).toBe('true')
+
+    await input.setValue('zzz-no-match')
+    expect(input.attributes('aria-expanded')).toBe('false')
+
+    await input.setValue('')
+    expect(input.attributes('aria-expanded')).toBe('false')
+  })
+
+  it('the results container carries id="settings-search-listbox" and role="listbox" whenever it is open', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    await w.find('[data-testid="settings-search-input"]').setValue('font')
+    const listbox = w.find('#settings-search-listbox')
+    expect(listbox.exists()).toBe(true)
+    expect(listbox.attributes('role')).toBe('listbox')
+  })
+
+  it('each result row is a stable-id role="option", and aria-activedescendant tracks the highlighted one', async () => {
+    const w = mount(SettingsSearch, { props: { index } })
+    const input = w.find('[data-testid="settings-search-input"]')
+    await input.setValue('font') // matches font-size, font-display, editor-theme, in that order
+
+    expect(input.attributes('aria-activedescendant')).toBe(`search-hit-${index[0]!.id}`)
+    expect(w.find(`#search-hit-${index[0]!.id}`).attributes('role')).toBe('option')
+
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(input.attributes('aria-activedescendant')).toBe(`search-hit-${index[1]!.id}`)
+    expect(w.find(`#search-hit-${index[1]!.id}`).attributes('role')).toBe('option')
+  })
+})

@@ -34,6 +34,14 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // useEditorPrefs' saveTimer is module-level singleton state (by design —
+  // see the module's own top comment) that outlives any single test within
+  // this file. A test that calls a setter without ever advancing past the
+  // 500ms debounce would otherwise leave a dangling pending timer that the
+  // *next* test's load() sees and treats as a real in-flight write. Flush
+  // it here — same as letting the debounce fire naturally in production —
+  // so every test starts load()'s pending-write guard from a clean slate.
+  vi.runOnlyPendingTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -173,6 +181,41 @@ describe('useEditorPrefs — load() API override', () => {
     const { wordWrap, load } = useEditorPrefs()
     await expect(load()).resolves.toBeUndefined()
     expect(wordWrap.value).toBe(true)
+  })
+})
+
+describe('useEditorPrefs — load() does not clobber a pending debounced write', () => {
+  it('set() then an immediate load() keeps the pending local edit, which still gets PATCHed', async () => {
+    // Simulates reopening the popover inside the 500ms debounce window:
+    // the API still reflects pre-edit server state.
+    getUserPreferencesMock.mockResolvedValueOnce({ preferences: { 'font-size': '13' } })
+
+    const { fontSize, setFontSize, load } = useEditorPrefs()
+    setFontSize(20) // schedules the debounced PATCH; saveTimer is now pending
+    await load()
+
+    // The stale API response did not clobber the pending local edit, in
+    // either the reactive ref or localStorage.
+    expect(fontSize.value).toBe(20)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('20')
+
+    // The originally scheduled debounced write still fires, carrying the
+    // real (fresh) local value rather than the stale one load() saw.
+    vi.advanceTimersByTime(500)
+    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
+    expect(updateUserPreferencesMock.mock.calls[0]![0]).toMatchObject({ 'font-size': '20' })
+  })
+
+  it('load() still applies the API override once the pending write has flushed', async () => {
+    const { fontSize, setFontSize, load } = useEditorPrefs()
+    setFontSize(20)
+    vi.advanceTimersByTime(500) // flush the debounced write — saveTimer resets to null
+    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
+
+    getUserPreferencesMock.mockResolvedValueOnce({ preferences: { 'font-size': '30' } })
+    await load()
+
+    expect(fontSize.value).toBe(30) // no write pending now, so the override applies normally
   })
 })
 

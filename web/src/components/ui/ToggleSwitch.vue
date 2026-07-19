@@ -48,7 +48,6 @@ function toggle() {
     class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
     :class="modelValue ? colorClass[color] : 'bg-admin-border'"
     @click="toggle"
-    @keydown.space.prevent="toggle"
   >
     <span
       class="pointer-events-none absolute inset-y-0 my-auto h-4 w-4 rounded-full bg-admin-surface shadow transition-transform"

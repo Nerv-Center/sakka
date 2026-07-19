@@ -17,11 +17,13 @@ describe('ToggleSwitch', () => {
     expect(w.emitted('update:modelValue')).toEqual([[true]])
   })
 
-  it('pressing Space emits update:modelValue with the negated value', async () => {
-    const w = mount(ToggleSwitch, { props: { modelValue: false } })
-    await w.find('button').trigger('keydown', { key: ' ' })
-    expect(w.emitted('update:modelValue')).toEqual([[true]])
-  })
+  // No bespoke Space-key handler exists here (or is needed): the control
+  // renders a real native <button>, and browsers already synthesize a
+  // click when a focused button receives Space or Enter — the click test
+  // above is the activation contract. happy-dom doesn't replay that
+  // native key-to-click synthesis from a raw dispatched keydown, so a
+  // from-scratch "pressing Space emits..." test would only be exercising
+  // a handler that no longer exists, not real browser behavior.
 
   it('has no aria-label by default, and renders one when given', () => {
     const bare = mount(ToggleSwitch, { props: { modelValue: false } })
@@ -43,10 +45,12 @@ describe('ToggleSwitch', () => {
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('disabled blocks keydown-space activation too', async () => {
-    const w = mount(ToggleSwitch, { props: { modelValue: false, disabled: true } })
-    await w.find('button').trigger('keydown', { key: ' ' })
-    expect(w.emitted('update:modelValue')).toBeUndefined()
+  it('disabled buttons cannot receive focus, so Space/Enter keyboard activation can never reach them', () => {
+    const w = mount(ToggleSwitch, { props: { modelValue: false, disabled: true }, attachTo: document.body })
+    const button = w.find('button').element as HTMLButtonElement
+    button.focus()
+    expect(document.activeElement).not.toBe(button)
+    w.unmount()
   })
 
   it('the amber color variant swaps the on-state background class', () => {

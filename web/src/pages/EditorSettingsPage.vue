@@ -114,13 +114,13 @@ async function onJump(entry: SettingsSearchEntry) {
   activeId.value = entry.sectionId as SectionId
   await nextTick()
   requestAnimationFrame(async () => {
-    let el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+    let el = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(entry.id)}"]`)
     if (!el) {
       // Not in the DOM: the anchor sits inside AppearanceSettings' closed
       // Advanced disclosure. Open it and look again.
       appearanceRef.value?.expandAdvanced()
       await nextTick()
-      el = document.querySelector<HTMLElement>(`[data-setting-id="${entry.id}"]`)
+      el = document.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(entry.id)}"]`)
     }
     if (!el) return
     el.scrollIntoView({ block: 'center', behavior: 'smooth' })

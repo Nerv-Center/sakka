@@ -119,6 +119,7 @@ function set(key: string, value: string) {
 }
 
 function saveToApi() {
+  saveTimer = null
   const prefs: Record<string, string> = {}
   for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
     const val = localStorage.getItem(lsKey)
@@ -138,6 +139,17 @@ async function load(): Promise<void> {
   loadFromLocalStorageSync()
   try {
     const { preferences } = await getUserPreferences()
+    if (saveTimer) {
+      // A set() call still has a debounced write in flight (e.g. the
+      // popover closed and reopened inside the 500ms window) — this
+      // response reflects pre-edit server state. Applying it now would
+      // both stomp the reactive refs and, worse, overwrite localStorage
+      // with the stale value moments before saveToApi() reads localStorage
+      // to build its PATCH body, silently discarding the user's own
+      // pending edit. Local state is newer, so leave it alone; the
+      // already-scheduled saveToApi() will flush it on its own.
+      return
+    }
     if (Object.keys(preferences).length > 0) {
       loadFromMap(preferences)
       // Sync API values back to localStorage
