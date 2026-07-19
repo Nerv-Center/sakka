@@ -378,9 +378,13 @@ fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
                 .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
             for (i, line) in content.lines().enumerate() {
                 let line_no = i + 1;
-                // Never touch a line with no Tera expression on it at all —
-                // guards CSS/JS/plain text from ever being considered, even
-                // if it happens to contain something that looks numeric.
+                // Fast-path skip for a line with no Tera delimiter at all —
+                // the real correctness guarantee is span-scoping inside
+                // `rewrite_numeric_index_access`/`line_uses_slice_filter`
+                // themselves (only inside {{ }}/{% %}, never inside a quoted
+                // string within one), not this line-level pre-check; this
+                // just avoids running two regex scans on every plain-HTML
+                // line in a theme.
                 if !line.contains("{{") && !line.contains("{%") {
                     continue;
                 }
@@ -512,33 +516,151 @@ fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// Rewrite legacy Tera numeric attribute access — `ident.0`, `ident.0.field`,
-/// `ident.bar.0` — to the bracket syntax Tera 2 requires (`ident[0]`,
-/// `ident[0].field`, `ident.bar[0]`). Only the numeric segment gains
-/// brackets; a trailing named field (`.field`) is left as dot access, which
-/// is still valid.
-///
-/// Returns `None` when the line has no such pattern, INCLUDING a plain
-/// floating-point literal like `3.14` (the leading digit can't start the
-/// identifier-path match, so a bare number is never touched) or an index
-/// that's already bracketed.
-fn rewrite_numeric_index_access(line: &str) -> Option<String> {
-    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(\d+)\b")
-            .expect("static regex is valid")
-    });
-    if !RE.is_match(line) {
-        return None;
+/// Matches one `{{ ... }}` or `{% ... %}` span. Non-greedy so two
+/// expressions on the same line don't merge into one match, and Tera
+/// doesn't nest `{{ }}` inside `{{ }}`, so this never needs to be
+/// balance-aware. This is the hard boundary both `rewrite_numeric_index_
+/// access_once` and `line_uses_slice_filter` operate inside of — plain
+/// HTML/CSS/JS/text surrounding a Tera expression on the same line (e.g.
+/// `<img src="v1.0/logo.png" alt="{{ page.title }}">`) is never visible to
+/// either, because it's never part of a match.
+static TERA_SPAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").expect("static regex is valid")
+});
+
+/// Byte ranges of `s` that fall inside a quoted string literal (`"..."` or
+/// `'...'`, backslash-escapes honored). A Tera expression can itself embed
+/// arbitrary text in a string — `{{ "v1.0" }}`, `{% if v == "prefix.0" %}` —
+/// that's DATA, not an identifier-path access, and must never be rewritten
+/// or matched as one. Byte-level scanning is UTF-8-safe here because the
+/// only bytes compared against (`"` `'` `\`) are all ASCII, and a UTF-8
+/// continuation byte is always >= 0x80 so it can never be mistaken for one.
+fn quoted_ranges(s: &str) -> Vec<(usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut ranges = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' || b == b'\'' {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            ranges.push((start, i));
+        } else {
+            i += 1;
+        }
     }
-    Some(RE.replace_all(line, "$1[$2]").into_owned())
+    ranges
+}
+
+fn in_quoted_range(ranges: &[(usize, usize)], pos: usize) -> bool {
+    ranges.iter().any(|&(start, end)| pos >= start && pos < end)
+}
+
+/// One pass of the numeric-index rewrite: `ident.0`, `ident.0.field`,
+/// `ident.bar.0` -> `ident[0]`, `ident[0].field`, `ident.bar[0]`, scoped to
+/// `{{ ... }}` / `{% ... %}` spans and never inside a quoted string literal
+/// within one. The path prefix a trailing `.N` can attach to may itself
+/// contain earlier `[N]` segments (not just named ones) — the piece that
+/// lets [`rewrite_numeric_index_access`]'s fixpoint loop reach a CHAINED
+/// index (`items.0.1`) one segment per pass, since bracketing the first `.0`
+/// changes what the second `.1` is now adjacent to.
+///
+/// Returns `None` when nothing in the line changed, INCLUDING a plain
+/// floating-point literal like `3.14` (the leading digit can't start the
+/// identifier-path match, so a bare number is never touched), an index
+/// that's already fully bracketed, or any match that only exists outside a
+/// Tera span or inside a quoted string.
+fn rewrite_numeric_index_access_once(line: &str) -> Option<String> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*\.(\d+)\b",
+        )
+        .expect("static regex is valid")
+    });
+
+    let mut out = String::with_capacity(line.len());
+    let mut last = 0;
+    let mut changed = false;
+
+    for span_match in TERA_SPAN.find_iter(line) {
+        out.push_str(&line[last..span_match.start()]);
+
+        let span = span_match.as_str();
+        let quoted = quoted_ranges(span);
+
+        let mut span_out = String::with_capacity(span.len());
+        let mut span_last = 0;
+        for caps in RE.captures_iter(span) {
+            let whole = caps.get(0).unwrap();
+            if in_quoted_range(&quoted, whole.start()) {
+                continue;
+            }
+            let digits = caps.get(1).unwrap().as_str();
+            // Strip the trailing ".N" (a dot + the captured digits) off the
+            // whole match; everything before that is the path prefix, kept
+            // as-is (it may already contain earlier [N] segments from a
+            // previous fixpoint pass).
+            let prefix_end = whole.end() - digits.len() - 1;
+            span_out.push_str(&span[span_last..prefix_end]);
+            span_out.push('[');
+            span_out.push_str(digits);
+            span_out.push(']');
+            span_last = whole.end();
+            changed = true;
+        }
+        span_out.push_str(&span[span_last..]);
+
+        out.push_str(&span_out);
+        last = span_match.end();
+    }
+    out.push_str(&line[last..]);
+
+    changed.then_some(out)
+}
+
+/// Rewrite legacy Tera numeric attribute access to a fixpoint: a chained
+/// index (`items.0.1`) only gets its FIRST segment bracketed per pass —
+/// `items[0]` breaks the identifier-path the regex needs immediately before
+/// `.1` in that same pass — so repeat until a pass makes no further change.
+/// Each pass strictly converts one more `.N` into `[N]`, so this always
+/// terminates; the iteration cap is a defensive backstop, not a load-bearing
+/// limit for any real template.
+fn rewrite_numeric_index_access(line: &str) -> Option<String> {
+    let mut current: Option<String> = None;
+    for _ in 0..32 {
+        let next = rewrite_numeric_index_access_once(current.as_deref().unwrap_or(line));
+        match next {
+            Some(next) => current = Some(next),
+            None => break,
+        }
+    }
+    current
 }
 
 /// Detect a use of the `slice` filter, which Tera 2 removed with no direct
-/// replacement (see `sakka theme migrate`'s report guidance).
+/// replacement (see `sakka theme migrate`'s report guidance). Scoped to Tera
+/// spans and never inside a quoted string, same as the numeric-index
+/// rewrite — `{{ "a | slice" }}` is a string literal, not a filter chain.
 fn line_uses_slice_filter(line: &str) -> bool {
     static RE: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\|\s*slice\b").expect("static regex is valid"));
-    RE.is_match(line)
+    TERA_SPAN.find_iter(line).any(|span_match| {
+        let span = span_match.as_str();
+        let quoted = quoted_ranges(span);
+        RE.find_iter(span).any(|m| !in_quoted_range(&quoted, m.start()))
+    })
 }
 
 pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
@@ -1515,6 +1637,83 @@ mod theme_migrate_tests {
         assert_eq!(rewrite_numeric_index_access("{{ name }}"), None);
     }
 
+    // ── Regression: the exact corruption cases a code review proved against
+    // the real regex crate before span-scoping + quote-awareness existed —
+    // each must now pass through UNCHANGED.
+
+    #[test]
+    fn does_not_touch_plain_html_outside_any_tera_span() {
+        // The version string lives in plain markup, not inside {{ }}/{% %}
+        // at all — only the adjacent Tera expression is ever eligible.
+        let line = r#"<img src="v1.0/logo.png" alt="{{ page.title }}">"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    #[test]
+    fn does_not_touch_a_string_literal_inside_an_expression() {
+        let line = r#"{{ "prefix.0" }}"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    #[test]
+    fn does_not_touch_a_string_literal_inside_an_if_statement() {
+        let line = r#"{% if version == "v1.0" %}"#;
+        assert_eq!(rewrite_numeric_index_access(line), None);
+    }
+
+    /// A line can carry BOTH plain text with a decimal-looking string AND a
+    /// genuine numeric-index access — only the latter may change.
+    #[test]
+    fn rewrites_the_real_access_while_leaving_a_sibling_string_literal_alone() {
+        let line = r#"<span data-v="1.0">{{ sb.slots.0 }}</span>"#;
+        assert_eq!(
+            rewrite_numeric_index_access(line),
+            Some(r#"<span data-v="1.0">{{ sb.slots[0] }}</span>"#.to_string())
+        );
+    }
+
+    // ── Regression: a chained numeric index must fully convert, not just
+    // its first segment, and a fully-converted line must report clean on a
+    // second scan (not silently drop the still-broken remainder).
+
+    #[test]
+    fn rewrites_a_two_level_chained_numeric_index_to_a_fixpoint() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.10.2 }}"),
+            Some("{{ items[10][2] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_a_three_level_chained_numeric_index_to_a_fixpoint() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.1.2 }}"),
+            Some("{{ items[0][1][2] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_a_chained_index_with_a_trailing_named_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.1.name }}"),
+            Some("{{ items[0][1].name }}".to_string())
+        );
+    }
+
+    /// The rescan-honesty half: a fully-converted line must report NOTHING
+    /// on a second pass — a `sakka theme migrate` re-run after `--write`
+    /// must not claim a theme is clean while a chained index is still half
+    /// bracketed.
+    #[test]
+    fn a_fully_converted_chained_index_reports_clean_on_rescan() {
+        let once = rewrite_numeric_index_access("{{ items.10.2 }}").unwrap();
+        assert_eq!(once, "{{ items[10][2] }}");
+        assert_eq!(
+            rewrite_numeric_index_access(&once), None,
+            "a fully-converted line must report no further findings on rescan"
+        );
+    }
+
     // ── line_uses_slice_filter ──────────────────────────────────────────
 
     #[test]
@@ -1542,6 +1741,18 @@ mod theme_migrate_tests {
     #[test]
     fn does_not_detect_slice_as_plain_text() {
         assert!(!line_uses_slice_filter("a slice of cake"));
+    }
+
+    /// Same quote-awareness contract as the numeric-index rewriter: `slice`
+    /// appearing inside a string literal is data, not a filter chain.
+    #[test]
+    fn does_not_detect_slice_inside_a_string_literal() {
+        assert!(!line_uses_slice_filter(r#"{{ "a | slice example" }}"#));
+    }
+
+    #[test]
+    fn does_not_detect_slice_outside_any_tera_span() {
+        assert!(!line_uses_slice_filter("<!-- pipe the water | slice it -->"));
     }
 
     // ── theme_migrate: end-to-end scan/report/write ─────────────────────
