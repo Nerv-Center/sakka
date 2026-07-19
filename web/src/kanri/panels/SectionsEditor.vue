@@ -30,6 +30,7 @@ import { heroPreview, renderHomePreview } from '@/api/client'
 import { escHtml } from '@/kanri/portal/esc'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
 import SectionFieldRow from '@/kanri/panels/SectionFieldRow.vue'
+import PostsSectionBody, { postsSummary } from '@/kanri/panels/PostsSectionBody.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PresetPicker, { type PresetDef } from '@/components/ui/PresetPicker.vue'
@@ -244,6 +245,36 @@ function onFieldUpdate(i: number, f: FieldDef, value: string | number | boolean)
     default:
       setStringField(i, f.name, String(value))
   }
+}
+
+/** The bespoke posts body (PostsSectionBody) emits the whole next section
+ *  object rather than one field at a time — same commit() contract as every
+ *  other mutator here, just pre-assembled by the child instead of built
+ *  field by field. Home-scope only; see PostsSectionBody's file comment for
+ *  why a space's own (differently-shaped) "posts" type never reaches here. */
+function onPostsUpdate(i: number, next: SpaceSection) {
+  const nextList = props.modelValue.slice()
+  nextList[i] = next
+  commit(nextList)
+}
+
+/** The fields SectionsEditor renders generically for a row: every type's
+ *  fields, except the home posts type, which PostsSectionBody owns entirely
+ *  (source/layout/title/count/space/slugs). Shared layoutFields (the Band
+ *  group) are still appended by fieldGroups() regardless, so a posts row
+ *  keeps its full_bleed/sticky controls — this only strips the type-specific
+ *  ones that PostsSectionBody now renders itself. */
+function effectiveTypeFields(sec: SpaceSection): FieldDef[] {
+  if (props.scope === null && sec.type === 'posts') return []
+  return typeDef(sec.type)?.fields ?? []
+}
+
+/** Row-head summary text for a posts row ("· newest 6, all spaces" /
+ *  "· 2 picked") — empty for every other row (and for a space's own,
+ *  differently-shaped "posts" type; see PostsSectionBody's file comment). */
+function rowSummary(sec: SpaceSection): string {
+  if (props.scope !== null || sec.type !== 'posts') return ''
+  return postsSummary(sec, props.spaces, t)
 }
 
 // ── Preset picker (optional) ─────────────────────────────────────────
@@ -472,7 +503,10 @@ onMounted(() => {
           data-testid="portal-section-row"
         >
           <div class="row-head">
-            <span class="row-label">{{ typeDef(sec.type)?.label ?? sec.type }}</span>
+            <span class="row-label">
+              {{ typeDef(sec.type)?.label ?? sec.type }}
+              <span v-if="rowSummary(sec)" class="row-summary">{{ rowSummary(sec) }}</span>
+            </span>
             <span class="row-actions">
               <button class="icon-btn" :disabled="i === 0" :title="t('kanri.panels.sectionsEditor.moveUp')" @click="move(i, -1)">
                 <span class="i-carbon-chevron-up"></span>
@@ -486,7 +520,16 @@ onMounted(() => {
             </span>
           </div>
           <div v-if="typeDef(sec.type)?.fields.length || layoutFields.length" class="row-fields">
-            <template v-for="g in fieldGroups(typeDef(sec.type)?.fields ?? [])" :key="g.name ?? 'flat'">
+            <PostsSectionBody
+              v-if="scope === null && sec.type === 'posts'"
+              :model-value="sec"
+              :posts="posts"
+              :spaces="spaces"
+              :layout-field="typeDef('posts')?.fields.find(f => f.name === 'layout')"
+              :theme="theme"
+              @update:model-value="onPostsUpdate(i, $event)"
+            />
+            <template v-for="g in fieldGroups(effectiveTypeFields(sec))" :key="g.name ?? 'flat'">
               <!-- Ungrouped fields: flat in the row flow, as before. -->
               <template v-if="!g.name">
                 <template v-for="f in g.fields" :key="f.name">
@@ -592,6 +635,7 @@ onMounted(() => {
 }
 .row-head { display: flex; align-items: center; justify-content: space-between; }
 .row-label { font-size: 13px; font-weight: 600; color: var(--admin-fg); }
+.row-summary { font-size: 11.5px; color: var(--admin-muted); margin-left: 8px; font-weight: 400; }
 .row-actions { display: flex; gap: 2px; }
 .icon-btn {
   width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
