@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures'
+import { seedPost, deletePost } from './_helpers'
 
 // The home-sections editor is now the "Portal" tab of the theme workspace at
 // /admin/themes/:slug/portal. Its Content tab renders SectionsEditor's rows
@@ -140,5 +141,73 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await page.locator('[title="Remove"]').nth(firstIdx).click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore)
     await clickSaveAndWait(page)
+  })
+
+  test('posts section: switch to hand-picked, pick a post via the searchable picker, and persist it', async ({ page }) => {
+    const slug = 'home-sections-e2e-post'
+    const title = 'Home Sections E2E Post'
+    await seedPost(slug, title, {}) // defaults to space "example", category "general"
+
+    try {
+      await page.goto(PORTAL)
+      await waitForPortalLoaded(page)
+
+      // The merged "posts" type replaced the two legacy section types — their
+      // add chips must be gone, not just unused.
+      await expect(page.getByTestId('portal-add-recent_posts')).toHaveCount(0)
+      await expect(page.getByTestId('portal-add-featured_posts')).toHaveCount(0)
+
+      const cardsBefore = await page.getByTestId('portal-section-row').count()
+      await page.getByTestId('portal-add-posts').click()
+      await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore + 1)
+
+      const row = page.getByTestId('portal-section-row').last()
+      await expect(row.locator('.row-label', { hasText: 'Posts' })).toBeVisible()
+      // A freshly-added posts section defaults to Recent.
+      await expect(row.getByTestId('posts-recent-body')).toBeVisible()
+
+      // Switch to Hand-picked.
+      await row.getByTestId('posts-mode-featured').click()
+      await expect(row.getByTestId('posts-picked-body')).toBeVisible()
+
+      // Pick the seeded post through the inline searchable picker.
+      await row.getByTestId('posts-add-pick').click()
+      await row.getByTestId('posts-picker-input').fill(title)
+      await expect(row.getByTestId('posts-picker-hit')).toHaveCount(1)
+      await expect(row.getByTestId('posts-picker-hit')).toContainText(title)
+      await row.getByTestId('posts-picker-hit').click()
+
+      // The tray now shows the picked post.
+      await expect(row.getByTestId('posts-pick-row')).toHaveCount(1)
+      await expect(row.getByTestId('posts-pick-row')).toContainText(title)
+
+      await clickSaveAndWait(page)
+
+      await page.reload()
+      await waitForPortalLoaded(page)
+
+      // The stored shape round-trips through the API exactly: source
+      // "featured" and the picked "space/category/post" slug.
+      const config = await (await page.request.get('/api/portal/config')).json() as {
+        sections: { type: string; source?: string; slugs?: string[] }[]
+      }
+      const saved = config.sections.find(s => s.type === 'posts' && s.source === 'featured')
+      expect(saved, 'a saved posts section with source "featured"').toBeTruthy()
+      expect(saved!.slugs).toEqual([`example/general/${slug}`])
+
+      // The reloaded UI reflects the same thing.
+      const reloadedRow = page.getByTestId('portal-section-row').last()
+      await expect(reloadedRow.getByTestId('posts-picked-body')).toBeVisible()
+      await expect(reloadedRow.getByTestId('posts-pick-row')).toContainText(title)
+
+      // Clean up: remove the section and save. Scoped to .row-actions — the
+      // row now also contains the tray pick's OWN "Remove" button (.p-actions),
+      // so the bare title selector would match two elements here.
+      await reloadedRow.locator('.row-actions [title="Remove"]').click()
+      await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore)
+      await clickSaveAndWait(page)
+    } finally {
+      await deletePost(slug, {})
+    }
   })
 })
