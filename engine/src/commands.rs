@@ -57,6 +57,11 @@ pub fn init(project_dir: &Path, name: Option<String>) -> Result<()> {
 /// Overwrite the default theme with the scaffold's copy.
 /// The default theme is immutable — always matches the binary's embedded version.
 /// This ensures new partials, bug fixes, and template updates are applied.
+///
+/// A true sync, not just an overwrite: files the scaffold no longer ships
+/// (e.g. a partial retired in a later release) are deleted from the target
+/// too, so a stale file left over from an older binary can't linger and break
+/// template loading.
 pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
     let default_theme_scaffold = SCAFFOLD
         .get_dir("themes/vanilla-base")
@@ -64,7 +69,7 @@ pub fn restore_default_theme(project_dir: &Path) -> Result<()> {
 
     let target = project_dir.join("themes").join("vanilla-base");
     std::fs::create_dir_all(&target)?;
-    extract_dir_overwrite(default_theme_scaffold, &target)?;
+    extract_dir_overwrite(default_theme_scaffold, &target, true)?;
     Ok(())
 }
 
@@ -82,12 +87,25 @@ pub fn restore_builtin_addons(project_dir: &Path) -> Result<()> {
     };
     let target = project_dir.join("addons");
     std::fs::create_dir_all(&target)?;
-    extract_dir_overwrite(addons_scaffold, &target)?;
+    // No pruning here: `target` (project_dir/addons/) is a MIX of the
+    // scaffold's built-in ids and user-authored addons — pruning at this
+    // level would delete every user addon the scaffold doesn't happen to
+    // ship. `restore_default_theme`'s target is a single scaffold-owned
+    // theme directory, so pruning there is safe.
+    extract_dir_overwrite(addons_scaffold, &target, false)?;
     Ok(())
 }
 
 /// Recursively extract an embedded directory, overwriting existing files.
-fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
+///
+/// When `prune` is true, also deletes files/dirs directly under `target`
+/// (at every level) that have no same-named counterpart in `dir` — the other
+/// half of a true sync. Only pass `true` when `dir` and `target` represent
+/// the SAME scaffold-owned unit end to end (e.g. one theme directory), so
+/// every descendant is safe to remove; a `target` that mixes scaffold-owned
+/// and user-owned entries (like the shared `addons/` directory) must pass
+/// `false`.
+fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path, prune: bool) -> Result<()> {
     for file in dir.files() {
         let rel = file.path().strip_prefix(dir.path()).unwrap_or(file.path());
         let dest = target.join(rel);
@@ -98,7 +116,42 @@ fn extract_dir_overwrite(dir: &Dir<'_>, target: &Path) -> Result<()> {
     }
     for sub in dir.dirs() {
         let sub_name = sub.path().strip_prefix(dir.path()).unwrap_or(sub.path());
-        extract_dir_overwrite(sub, &target.join(sub_name))?;
+        extract_dir_overwrite(sub, &target.join(sub_name), prune)?;
+    }
+    if prune {
+        prune_extra_entries(dir, target)?;
+    }
+    Ok(())
+}
+
+/// Delete files/dirs directly under `target` that have no same-named file or
+/// subdirectory in `dir` — entries the embedded scaffold used to ship but no
+/// longer does (e.g. a retired partial). Compares base names only, one
+/// directory level at a time; [`extract_dir_overwrite`] calls this after
+/// recursing into each matched subdirectory, so nested retirees are pruned at
+/// their own level too.
+fn prune_extra_entries(dir: &Dir<'_>, target: &Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(target) else {
+        return Ok(());
+    };
+
+    let keep: std::collections::HashSet<std::ffi::OsString> = dir
+        .files()
+        .filter_map(|f| f.path().file_name().map(|n| n.to_os_string()))
+        .chain(dir.dirs().filter_map(|d| d.path().file_name().map(|n| n.to_os_string())))
+        .collect();
+
+    for entry in entries {
+        let entry = entry?;
+        if keep.contains(&entry.file_name()) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path)?;
+        } else {
+            std::fs::remove_file(&path)?;
+        }
     }
     Ok(())
 }
@@ -1047,5 +1100,84 @@ mod addon_scaffold_tests {
             .join("crt-screen")
             .join("style.css")
             .exists());
+    }
+
+    /// `restore_builtin_addons`'s target (`addons/`) mixes the scaffold's
+    /// built-in ids with user-authored addons — it must never prune, or the
+    /// next startup would silently delete a user's own addon just because
+    /// the scaffold doesn't happen to ship one with the same name.
+    #[test]
+    fn restore_builtin_addons_never_deletes_user_authored_addons() {
+        let tmp = TempDir::new().unwrap();
+        let user_addon = tmp.path().join("addons").join("my-custom-addon");
+        std::fs::create_dir_all(&user_addon).unwrap();
+        std::fs::write(user_addon.join("addon.toml"), "id = \"my-custom-addon\"\n").unwrap();
+
+        restore_builtin_addons(tmp.path()).unwrap();
+
+        assert!(
+            user_addon.join("addon.toml").exists(),
+            "a user-authored addon must survive restoring the built-ins"
+        );
+    }
+}
+
+#[cfg(test)]
+mod theme_scaffold_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    /// A true sync: a file left over from an older binary (a partial the
+    /// scaffold has since retired) is deleted on restore, while every file
+    /// the current scaffold ships stays intact. Regression for retired
+    /// partials lingering in `themes/vanilla-base/` and breaking template
+    /// loading.
+    #[test]
+    fn restore_default_theme_prunes_retired_files() {
+        let tmp = TempDir::new().unwrap();
+        let vanilla_base = tmp.path().join("themes").join("vanilla-base");
+
+        // Seed a real vanilla-base first so we can plant leftovers into it.
+        restore_default_theme(tmp.path()).unwrap();
+
+        // A retired top-level file and a retired nested partial — files an
+        // older scaffold shipped that the current one no longer does.
+        std::fs::write(vanilla_base.join("retired.html"), "gone").unwrap();
+        let retired_partial = vanilla_base.join("partials").join("retired-partial.html");
+        std::fs::write(&retired_partial, "gone").unwrap();
+        // A whole retired subdirectory too.
+        let retired_dir = vanilla_base.join("retired-dir");
+        std::fs::create_dir_all(&retired_dir).unwrap();
+        std::fs::write(retired_dir.join("leftover.html"), "gone").unwrap();
+
+        restore_default_theme(tmp.path()).unwrap();
+
+        assert!(!vanilla_base.join("retired.html").exists(), "top-level retired file must be pruned");
+        assert!(!retired_partial.exists(), "retired nested partial must be pruned");
+        assert!(!retired_dir.exists(), "retired subdirectory must be pruned entirely");
+
+        // The scaffold's own files must be untouched by the sync.
+        assert!(vanilla_base.join("base.html").exists(), "scaffold file base.html must remain");
+        assert!(
+            vanilla_base.join("partials").join("hero.html").exists(),
+            "scaffold partial hero.html must remain"
+        );
+    }
+
+    /// Pruning is scoped to the single scaffold-owned theme directory being
+    /// restored — a sibling user-authored theme (not part of the scaffold at
+    /// all) is never even visited, let alone pruned.
+    #[test]
+    fn restore_default_theme_never_touches_sibling_user_themes() {
+        let tmp = TempDir::new().unwrap();
+        let user_theme = tmp.path().join("themes").join("my-custom-theme");
+        std::fs::create_dir_all(&user_theme).unwrap();
+        std::fs::write(user_theme.join("theme.toml"), "name = \"My Custom Theme\"\n").unwrap();
+        std::fs::write(user_theme.join("page.html"), "<p>custom</p>").unwrap();
+
+        restore_default_theme(tmp.path()).unwrap();
+
+        assert!(user_theme.join("theme.toml").exists(), "a sibling user theme must survive");
+        assert!(user_theme.join("page.html").exists(), "a sibling user theme's files must survive");
     }
 }
