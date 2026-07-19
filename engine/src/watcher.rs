@@ -172,8 +172,11 @@ pub fn watch_and_rebuild(
                 }).collect()
             };
             match builder::build(project_dir, output_dir, false, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), false, Some(&preloaded), &std::collections::HashMap::new()) {
-                Ok(()) => {
+                Ok(report) => {
                     tracing::info!("Rebuild complete.");
+                    for ex in &report.theme_exclusions {
+                        tracing::warn!("Rebuild: theme '{}' excluded ({})", ex.theme, ex.reason);
+                    }
                     let content_dir = project_dir.join("content");
                     if let Err(e) = handle.block_on(db::posts::sync_from_dir(&pool, &content_dir)) {
                         tracing::warn!("DB sync after rebuild failed: {}", e);

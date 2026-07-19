@@ -97,14 +97,18 @@ impl TemplateEngine {
     ///
     /// Each excluded name is logged at ERROR level (naming the theme and the
     /// underlying cause — Tera's `Display` carries the offending file/line)
-    /// and returned in the second tuple element, so the caller can re-point
-    /// any content assigned to it at `default_theme` (see
-    /// [`crate::content::graph::ContentGraph::clear_unavailable_themes`]).
+    /// and returned as a `(theme, reason)` pair in the second tuple element,
+    /// so the caller can both re-point any content assigned to it at
+    /// `default_theme` (see
+    /// [`crate::content::graph::ContentGraph::clear_unavailable_themes`]) and
+    /// surface *why* to whoever triggered the build — a caller that only
+    /// logs `excluded` and returns `{"status": "ok"}` leaves an admin no way
+    /// to notice a theme silently vanished short of tailing server logs.
     pub fn load_lenient(
         themes_dir: &Path,
         theme_names: &[&str],
         default_theme: &str,
-    ) -> Result<(Self, Vec<String>)> {
+    ) -> Result<(Self, Vec<(String, String)>)> {
         let mut engines = HashMap::new();
         let mut excluded = Vec::new();
         for name in theme_names {
@@ -118,8 +122,9 @@ impl TemplateEngine {
                     )));
                 }
                 Err(e) => {
-                    eprintln!("ERROR: theme '{name}' failed to load and is excluded from the build: {e}");
-                    excluded.push(name.to_string());
+                    let reason = e.to_string();
+                    eprintln!("ERROR: theme '{name}' failed to load and is excluded from the build: {reason}");
+                    excluded.push((name.to_string(), reason));
                 }
             }
         }
@@ -955,7 +960,13 @@ mod load_lenient_tests {
             TemplateEngine::load_lenient(&root, &["vanilla-base", "broken"], "vanilla-base")
                 .expect("a non-default theme's failure must not fail the whole load");
 
-        assert_eq!(excluded, vec!["broken".to_string()]);
+        assert_eq!(excluded.len(), 1);
+        assert_eq!(excluded[0].0, "broken");
+        assert!(
+            excluded[0].1.contains("no_such_filter") || excluded[0].1.contains("filter"),
+            "the reason must name the underlying cause, not just the theme: {}",
+            excluded[0].1
+        );
         assert!(
             engine.has_template("vanilla-base", "page.html"),
             "the healthy default theme must still load"
@@ -971,7 +982,7 @@ mod load_lenient_tests {
     /// A non-default theme with no directory at all (e.g. a dangling
     /// `theme_assignments` row surviving as a bare name) is excluded the same
     /// way as a parse failure — the exclusion path doesn't care *why* a theme
-    /// couldn't be loaded.
+    /// couldn't be loaded. The reason names the missing directory.
     #[test]
     fn excludes_missing_non_default_theme_directory() {
         let root = tmp_dir("missing_non_default");
@@ -982,7 +993,13 @@ mod load_lenient_tests {
             TemplateEngine::load_lenient(&root, &["vanilla-base", "ghost"], "vanilla-base")
                 .expect("a missing non-default theme directory must not fail the whole load");
 
-        assert_eq!(excluded, vec!["ghost".to_string()]);
+        assert_eq!(excluded.len(), 1);
+        assert_eq!(excluded[0].0, "ghost");
+        assert!(
+            excluded[0].1.contains("not found"),
+            "the reason must say the directory was not found: {}",
+            excluded[0].1
+        );
         assert!(engine.has_template("vanilla-base", "page.html"));
 
         std::fs::remove_dir_all(&root).ok();

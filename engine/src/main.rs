@@ -36,7 +36,11 @@ fn main() -> Result<()> {
             true, // minify
             None, // No preloaded DB data in CLI build (reads TOML)
             &std::collections::HashMap::new(), // No baitai variant manifest (no DB)
-        ),
+        )
+        // Per-theme exclusions are already printed by `build()` itself
+        // (and, per-theme, by `TemplateEngine::load_lenient`); the CLI's
+        // exit code only needs success/failure.
+        .map(|_report| ()),
         #[cfg(feature = "serve")]
         Command::Serve { port, bind, watch } => {
             let output = project_dir.join("public");
