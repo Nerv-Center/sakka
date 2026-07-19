@@ -14,6 +14,7 @@ const deleteTotp = vi.fn()
 const getUserPreferences = vi.fn()
 const updateUserPreferences = vi.fn()
 const patchProfilePublicContributions = vi.fn()
+const patchProfileDisplayName = vi.fn()
 const changePassword = vi.fn()
 const startPasskeyRegistration = vi.fn()
 const finishPasskeyRegistration = vi.fn()
@@ -31,6 +32,7 @@ vi.mock('@/api/client', () => ({
   getUserPreferences: (...a: unknown[]) => getUserPreferences(...a),
   updateUserPreferences: (...a: unknown[]) => updateUserPreferences(...a),
   patchProfilePublicContributions: (...a: unknown[]) => patchProfilePublicContributions(...a),
+  patchProfileDisplayName: (...a: unknown[]) => patchProfileDisplayName(...a),
   changePassword: (...a: unknown[]) => changePassword(...a),
   startPasskeyRegistration: (...a: unknown[]) => startPasskeyRegistration(...a),
   finishPasskeyRegistration: (...a: unknown[]) => finishPasskeyRegistration(...a),
@@ -72,6 +74,7 @@ beforeEach(() => {
   getUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
   updateUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
   patchProfilePublicContributions.mockReset().mockResolvedValue(undefined)
+  patchProfileDisplayName.mockReset().mockResolvedValue({ display_name: 'Flynn' })
   changePassword.mockReset().mockResolvedValue(undefined)
   startPasskeyRegistration.mockReset()
   finishPasskeyRegistration.mockReset()
@@ -105,8 +108,10 @@ describe('ProfilePage — structure', () => {
     expect(w.text()).toContain('Account')
     expect(w.text()).toContain('flynn')
     expect(w.text()).toContain('admin')
-    expect(w.text()).toContain('Flynn')
     expect(w.text()).toContain('Signed in')
+    const input = w.find<HTMLInputElement>('[data-testid="profile-display-name-input"]')
+    expect(input.exists()).toBe(true)
+    expect(input.element.value).toBe('Flynn')
   })
 
   it('renders every SectionCard', async () => {
@@ -198,6 +203,65 @@ describe('ProfilePage — passkeys', () => {
     expect(w.text()).toContain('YubiKey')
     // The form collapses back on success (onEnrolled resets showNameForm).
     expect(w.find('input[placeholder*="Passkey name"]').exists()).toBe(false)
+  })
+})
+
+describe('ProfilePage — display name', () => {
+  function displayNameForm(w: ReturnType<typeof mountProfile>) {
+    return w.findAll('form').find(f => f.find('[data-testid="profile-display-name-input"]').exists())!
+  }
+
+  it('seeds the input from the current user and disables Save until it changes', async () => {
+    const w = mountProfile()
+    await flushPromises()
+    const submit = w.find('[data-testid="profile-display-name-submit"]')
+    expect(submit.attributes('disabled')).toBeDefined()
+
+    await w.find('[data-testid="profile-display-name-input"]').setValue('Flynn Rider')
+    expect(submit.attributes('disabled')).toBeUndefined()
+  })
+
+  it('editing and saving calls the API with the trimmed value', async () => {
+    patchProfileDisplayName.mockResolvedValueOnce({ display_name: 'Flynn Rider' })
+    const w = mountProfile()
+    await flushPromises()
+
+    await w.find('[data-testid="profile-display-name-input"]').setValue('  Flynn Rider  ')
+    await displayNameForm(w).trigger('submit.prevent')
+    await flushPromises()
+
+    expect(patchProfileDisplayName).toHaveBeenCalledWith('Flynn Rider')
+    const input = w.find('[data-testid="profile-display-name-input"]')
+    expect((input.element as HTMLInputElement).value).toBe('Flynn Rider')
+    expect(w.text()).toContain('Saved')
+  })
+
+  it('submitting an empty value clears the display name', async () => {
+    patchProfileDisplayName.mockResolvedValueOnce({ display_name: null })
+    const w = mountProfile()
+    await flushPromises()
+
+    await w.find('[data-testid="profile-display-name-input"]').setValue('')
+    await displayNameForm(w).trigger('submit.prevent')
+    await flushPromises()
+
+    expect(patchProfileDisplayName).toHaveBeenCalledWith('')
+    const input = w.find('[data-testid="profile-display-name-input"]')
+    expect((input.element as HTMLInputElement).value).toBe('')
+  })
+
+  it('renders an error banner when saving fails, without touching the input value', async () => {
+    patchProfileDisplayName.mockRejectedValueOnce(new Error('server exploded'))
+    const w = mountProfile()
+    await flushPromises()
+
+    await w.find('[data-testid="profile-display-name-input"]').setValue('Bad Name')
+    await displayNameForm(w).trigger('submit.prevent')
+    await flushPromises()
+
+    expect(w.text()).toContain('server exploded')
+    const input = w.find('[data-testid="profile-display-name-input"]')
+    expect((input.element as HTMLInputElement).value).toBe('Bad Name')
   })
 })
 

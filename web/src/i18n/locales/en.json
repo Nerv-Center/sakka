@@ -770,7 +770,12 @@
       "signedInBadge": "Signed in",
       "usernameLabel": "Username",
       "roleLabel": "Role",
-      "displayNameLabel": "Display name"
+      "displayNameLabel": "Display name",
+      "displayNameHint": "Shown instead of your username. Leave blank to use your username.",
+      "displayNameSave": "Save",
+      "displayNameSaving": "Saving...",
+      "displayNameSaved": "Saved",
+      "displayNameErrorGeneric": "Failed to update display name"
     },
     "passkeys": {
       "title": "Passkeys",

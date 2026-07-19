@@ -259,6 +259,19 @@ pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
     Ok(row.map(|r| r.0 != 0).unwrap_or(false))
 }
 
+/// Set (or clear) the display name for a user. `None` clears it back to
+/// `NULL`, so callers (e.g. the profile page) fall back to showing the
+/// username instead. Callers are responsible for trimming/validating —
+/// this is a plain setter, matching [`set_public_contributions`].
+pub async fn set_display_name(pool: &Pool, id: i64, display_name: Option<&str>) -> Result<()> {
+    sqlx::query(crate::sq("UPDATE users SET display_name = $1 WHERE id = $2"))
+        .bind(display_name)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Batch sibling of [`is_public_contributor`].  Given a set of user ids,
 /// returns the subset that **exist and have opted in** to public
 /// contributions.  Missing ids and opted-out users are simply absent from the
@@ -603,5 +616,34 @@ mod tests {
     async fn public_contributor_ids_empty_input() {
         let pool = crate::init_in_memory().await.unwrap();
         assert!(public_contributor_ids(&pool, &[]).await.unwrap().is_empty());
+    }
+
+    // ── Display name (profile self-service) ─────────────────────────────
+
+    #[tokio::test]
+    async fn set_display_name_stores_value() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
+        set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
+        let row = find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert_eq!(row.display_name.as_deref(), Some("Alice W."));
+    }
+
+    #[tokio::test]
+    async fn set_display_name_none_clears_to_null() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
+        set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
+        set_display_name(&pool, uid, None).await.unwrap();
+        let row = find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert_eq!(row.display_name, None);
+    }
+
+    #[tokio::test]
+    async fn set_display_name_defaults_to_null() {
+        let pool = crate::init_in_memory().await.unwrap();
+        let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
+        let row = find_by_id(&pool, uid).await.unwrap().unwrap();
+        assert_eq!(row.display_name, None, "no display name set at creation");
     }
 }

@@ -10,6 +10,7 @@ import {
   getUserPreferences,
   updateUserPreferences,
   patchProfilePublicContributions,
+  patchProfileDisplayName,
   changePassword,
 } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
@@ -22,9 +23,46 @@ import ItemRow from '@/components/ui/ItemRow.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import FormField from '@/components/ui/FormField.vue'
+import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 
 const { t } = useI18n()
 const { user } = useAuth()
+
+// --- Display name (per-form save, like Change password below — not
+// auto-save like the toggle-based cards) ---
+const displayNameInput      = ref(user.value?.display_name ?? '')
+const displayNameSubmitting = ref(false)
+const displayNameError      = ref('')
+const displayNameSaved      = ref(false)
+let displayNameSavedTimer: number | null = null
+
+const displayNameDirty = computed(() => displayNameInput.value !== (user.value?.display_name ?? ''))
+
+watch(() => user.value?.display_name, (v) => {
+  displayNameInput.value = v ?? ''
+})
+
+async function submitDisplayName() {
+  displayNameError.value = ''
+  displayNameSaved.value = false
+  displayNameSubmitting.value = true
+  try {
+    const { display_name } = await patchProfileDisplayName(displayNameInput.value.trim())
+    displayNameInput.value = display_name ?? ''
+    if (user.value) user.value.display_name = display_name
+    displayNameSaved.value = true
+    if (displayNameSavedTimer !== null) window.clearTimeout(displayNameSavedTimer)
+    displayNameSavedTimer = window.setTimeout(() => {
+      displayNameSaved.value = false
+      displayNameSavedTimer = null
+    }, 2000)
+  } catch (e: unknown) {
+    displayNameError.value = toErrorMessage(e, t('profile.account.displayNameErrorGeneric'))
+  } finally {
+    displayNameSubmitting.value = false
+  }
+}
 
 // --- Public contributions opt-in ---
 // Mirrors `user.public_contributions` from `useAuth()`. The `useAuth`
@@ -267,11 +305,42 @@ onMounted(() => {
         <dd class="font-mono text-admin-fg">{{ user?.username }}</dd>
         <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.roleLabel') }}</dt>
         <dd class="text-admin-fg">{{ user?.role }}</dd>
-        <template v-if="user?.display_name">
-          <dt class="text-admin-muted text-xs pt-px">{{ t('profile.account.displayNameLabel') }}</dt>
-          <dd class="text-admin-fg">{{ user.display_name }}</dd>
-        </template>
       </dl>
+
+      <!-- Display name: its own per-form save, same doctrine as Change
+           password below — not auto-save like the toggle cards. -->
+      <form class="mt-3.5 flex items-end gap-2" @submit.prevent="submitDisplayName">
+        <FormField :label="t('profile.account.displayNameLabel')" :hint="t('profile.account.displayNameHint')" class="flex-1">
+          <template #default="{ id }">
+            <input
+              :id="id"
+              v-model="displayNameInput"
+              type="text"
+              maxlength="64"
+              data-testid="profile-display-name-input"
+              class="input-base w-full"
+              :disabled="displayNameSubmitting"
+            />
+          </template>
+        </FormField>
+        <button
+          type="submit"
+          class="btn-secondary shrink-0"
+          data-testid="profile-display-name-submit"
+          :disabled="displayNameSubmitting || !displayNameDirty"
+        >
+          {{ displayNameSubmitting ? t('profile.account.displayNameSaving') : t('profile.account.displayNameSave') }}
+        </button>
+      </form>
+      <ErrorBanner
+        v-if="displayNameError"
+        :message="displayNameError"
+        :dismissible="false"
+        class="mt-2"
+      />
+      <p v-if="displayNameSaved" class="text-xs text-emerald-600 mt-2">
+        {{ t('profile.account.displayNameSaved') }}
+      </p>
     </SectionCard>
 
     <!-- Change password -->

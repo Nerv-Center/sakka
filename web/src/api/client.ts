@@ -332,6 +332,21 @@ export async function patchProfilePublicContributions(value: boolean): Promise<v
   if (!res.ok) throw new Error(`patchProfilePublicContributions failed: ${res.status}`)
 }
 
+/** Update the caller's display name. `value` should already be trimmed —
+ *  an empty string clears it back to `null` (the UI then falls back to
+ *  showing the username). Returns the server's normalized value so the
+ *  caller doesn't have to guess how trimming/clearing resolved. */
+export async function patchProfileDisplayName(value: string): Promise<{ display_name: string | null }> {
+  const res = await fetch(`${API_BASE}/profile`, {
+    method:      'PATCH',
+    credentials: 'include',
+    headers:     { 'Content-Type': 'application/json' },
+    body:        JSON.stringify({ display_name: value }),
+  })
+  if (!res.ok) throw new Error(`patchProfileDisplayName failed: ${res.status}`)
+  return res.json()
+}
+
 export function updatePost(
   space: string,
   category: string,
