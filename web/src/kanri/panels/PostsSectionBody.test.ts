@@ -61,6 +61,28 @@ describe('PostsSectionBody', () => {
     w.unmount()
   })
 
+  it('switching modes preserves the inactive mode\'s fields instead of clearing them', async () => {
+    // setSource() spreads {...modelValue, source} — count/space from Recent
+    // must survive a round trip through Featured and back, same as the
+    // generic renderer's show_when hides a field without deleting its value.
+    const w = mountBody({ type: 'posts', source: 'recent', count: 15, space: 'karryns-prison' })
+
+    await w.find('[data-testid="posts-mode-featured"]').trigger('click')
+    let next = lastEmitted(w)
+    expect(next.source).toBe('featured')
+    expect(next.count).toBe(15)
+    expect(next.space).toBe('karryns-prison')
+
+    // Re-drive modelValue like SectionsEditor would, then switch back.
+    await w.setProps({ modelValue: next })
+    await w.find('[data-testid="posts-mode-recent"]').trigger('click')
+    next = lastEmitted(w)
+    expect(next.source).toBe('recent')
+    expect(next.count).toBe(15)
+    expect(next.space).toBe('karryns-prison')
+    w.unmount()
+  })
+
   it('does not re-emit when clicking the already-active tile', async () => {
     const w = mountBody({ type: 'posts', source: 'recent' })
     await w.find('[data-testid="posts-mode-recent"]').trigger('click')

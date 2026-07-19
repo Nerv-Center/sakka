@@ -353,3 +353,67 @@ describe('SectionsEditor home server-render path', () => {
     vi.unstubAllGlobals(); w.unmount()
   })
 })
+
+describe('SectionsEditor posts-body scope guard', () => {
+  // Both catalogs are named "posts" but are unrelated shapes from separate
+  // registries — home_sections.rs::section_type_defs vs.
+  // spaces.rs::section_types. isHomePostsSection() (SectionsEditor.vue) is
+  // what keeps them from crossing streams; these tests pin BOTH directions
+  // of that guard directly, at the level where it lives — PostsSectionBody's
+  // own tests mount it standalone and can't reach a routing decision made
+  // one component up.
+  const HOME_POSTS_TYPE = {
+    name: 'posts', label: 'Posts',
+    fields: [
+      { name: 'source', label: 'Source', field_type: 'select', default: 'recent', options: ['recent', 'featured'] },
+      { name: 'layout', label: 'Layout', field_type: 'preset', default: 'cards', options: [] },
+      { name: 'title', label: 'Section title', field_type: 'text' },
+      { name: 'count', label: 'Number of posts', field_type: 'number', default: 6 },
+      { name: 'space', label: 'Filter by space (slug)', field_type: 'text' },
+      { name: 'slugs', label: 'Post slugs (space/category/post)', field_type: 'slugs', default: [] },
+    ],
+  }
+  const SPACE_POSTS_TYPE = {
+    name: 'posts', label: 'Posts',
+    fields: [
+      { name: 'section_style', label: 'Style', field_type: 'section_style', default: 'grid' },
+      { name: 'limit', label: 'Posts to show', field_type: 'number' },
+    ],
+  }
+
+  it('scope===null (home) mounts the bespoke PostsSectionBody, not the generic field renderer', () => {
+    const w = mount(SectionsEditor, {
+      props: {
+        scope: null,
+        modelValue: [{ type: 'posts', source: 'recent', count: 6 }],
+        sectionTypes: [HOME_POSTS_TYPE],
+        theme: 'vanilla-base', brand: 'Home',
+      },
+      global: { stubs: { teleport: true } },
+    })
+    expect(w.find('[data-testid="posts-section-body"]').exists()).toBe(true)
+    // PostsSectionBody itself reuses SectionFieldRow (-> FieldRenderer) for
+    // exactly one field (Layout) — see PostsSectionBody.vue. Exactly 1 here
+    // confirms only that reuse ran; the generic per-type-field loop (which
+    // would add a FieldRenderer for each of source/title/count/space/slugs
+    // too, 6 total) never fired for this row.
+    expect(w.findAllComponents(FieldRenderer)).toHaveLength(1)
+    expect(w.text()).not.toContain('Number of posts') // count's generic-renderer label
+    w.unmount()
+  })
+
+  it('a space-scoped "posts" row (different shape, same name) renders generically — bespoke body never mounts', () => {
+    const w = mount(SectionsEditor, {
+      props: {
+        scope: { slug: 'x', name: 'X', space_type: 'blog' } as never,
+        modelValue: [{ type: 'posts', section_style: 'grid' }],
+        sectionTypes: [SPACE_POSTS_TYPE],
+        theme: 'vanilla-base', brand: 'X',
+      },
+      global: { stubs: { teleport: true } },
+    })
+    expect(w.find('[data-testid="posts-section-body"]').exists()).toBe(false)
+    expect(w.findComponent(FieldRenderer).exists()).toBe(true)
+    w.unmount()
+  })
+})

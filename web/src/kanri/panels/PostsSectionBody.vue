@@ -34,12 +34,12 @@ export function postsSummary(
 /**
  * PostsSectionBody — the bespoke editor body for the home's merged "posts"
  * section type (`source: "recent" | "featured"`; see
- * engine/src/api/home_sections.rs::section_type_defs and the approved
- * reference mockups/posts-merge.html). SectionsEditor swaps this in for the
- * generic def-driven field rendering whenever a row is
- * `scope === null && sec.type === 'posts'` — the section body becomes two
- * different experiences (a tuned stream vs. a curated shelf), not one form
- * that rearranges its fields.
+ * engine/src/api/home_sections.rs::section_type_defs). SectionsEditor swaps
+ * this in for the generic def-driven field rendering whenever a row is
+ * `scope === null && sec.type === 'posts'` — the section body has two intent
+ * modes, not one form that rearranges its fields: an auto-filling stream
+ * configured as a rule (a count + a space), and a hand-arranged shelf built
+ * with a searchable picker (an ordered list of picked posts).
  *
  * IMPORTANT — do not widen that guard to "any sec.type === 'posts'": a
  * space's own section catalog (engine/src/api/spaces.rs::section_types) also
@@ -511,6 +511,14 @@ function onTitleChange(raw: string) {
   width: 100%; border: none; outline: none; padding: 9px 12px; font-size: 13px;
   background: transparent; color: var(--admin-fg); border-bottom: 1px solid var(--admin-border);
   box-sizing: border-box; font-family: inherit;
+}
+/* Replaces the browser default outline (removed above) with the same
+ * ring-on-accent pairing SearchSelect.vue uses for its own search input —
+ * inset via a negative offset (not SearchSelect's box-shadow ring) because
+ * .picker clips overflow, and an outset ring would be cut off by that. */
+.picker input:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: -2px;
 }
 .picker .hit { display: flex; align-items: baseline; gap: 8px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; }
 .picker .hit:hover, .picker .hit.hl { background: var(--admin-accent-soft); }
