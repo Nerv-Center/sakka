@@ -215,7 +215,7 @@ const {
   copySecret,
   reset: cancelTotpSetup,
 } = useTotpEnrollment({
-  // Re-fetch (rather than just flipping totpEnabled) so a fresh enrolment
+  // Re-fetch, rather than just flipping totpEnabled, so a fresh enrolment
   // picks up its real enrolled_at instead of leaving the date line blank
   // until the next reload.
   onEnrolled: () => { fetchTotpStatus() },
