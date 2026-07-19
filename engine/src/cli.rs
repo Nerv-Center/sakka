@@ -30,6 +30,11 @@ pub enum Command {
         #[arg(short, long, default_value = "public")]
         output: PathBuf,
     },
+    /// Manage themes
+    Theme {
+        #[command(subcommand)]
+        action: ThemeAction,
+    },
     /// Start a local development server
     #[cfg(feature = "serve")]
     Serve {
@@ -71,6 +76,19 @@ pub enum Command {
     BaitaiKey {
         #[command(subcommand)]
         action: BaitaiKeyAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ThemeAction {
+    /// Scan user themes under themes/ for legacy Tera syntax the current
+    /// Tera version rejects, and report what was found (or fix it with
+    /// --write). Built-in scaffold themes (vanilla-base and friends) are
+    /// always in sync with the binary and are skipped.
+    Migrate {
+        /// Apply the fixable rewrites instead of only reporting them
+        #[arg(long)]
+        write: bool,
     },
 }
 

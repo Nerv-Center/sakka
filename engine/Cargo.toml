@@ -51,6 +51,7 @@ walkdir            = "2"
 slug               = "0.1"
 chrono             = { workspace = true }
 anyhow             = { workspace = true }
+regex              = { workspace = true }
 zeroize            = { workspace = true, features = ["derive"] }
 rand               = { workspace = true }
 sha2               = { workspace = true }

@@ -298,6 +298,242 @@ fn new_theme(project_dir: &Path, name: &str, from: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn theme(project_dir: &Path, action: crate::cli::ThemeAction) -> Result<()> {
+    use crate::cli::ThemeAction;
+    match action {
+        ThemeAction::Migrate { write } => theme_migrate(project_dir, write),
+    }
+}
+
+/// One legacy-syntax finding from scanning a theme template.
+struct MigrationFinding {
+    theme: String,
+    file: std::path::PathBuf,
+    line: usize,
+    kind: FindingKind,
+}
+
+enum FindingKind {
+    /// `ident.0` -> `ident[0]` (numeric-general): auto-fixable.
+    NumericIndex { before: String, after: String },
+    /// The removed `slice` filter: report-only, no direct replacement.
+    RemovedSliceFilter { line_text: String },
+}
+
+/// `sakka theme migrate [--write]` — scan every USER theme (any directory
+/// under `themes/` the embedded scaffold doesn't ship) for legacy Tera syntax
+/// the current Tera major version rejects, and either report the findings
+/// (default) or apply the fixable rewrites (`--write`).
+///
+/// Scaffold-shipped themes (vanilla-base and friends) are always rebuilt from
+/// the binary on startup — see [`restore_default_theme`] — so they're never
+/// stale and are excluded from the scan. The scaffold's own `themes/`
+/// children are enumerated at scan time, not hardcoded, so a future addition
+/// to the scaffold is automatically skipped too.
+fn theme_migrate(project_dir: &Path, write: bool) -> Result<()> {
+    let themes_dir = project_dir.join("themes");
+    if !themes_dir.exists() {
+        println!("No themes/ directory found under {}", project_dir.display());
+        return Ok(());
+    }
+
+    let scaffold_theme_names: std::collections::HashSet<String> = SCAFFOLD
+        .get_dir("themes")
+        .map(|d| {
+            d.dirs()
+                .filter_map(|sub| sub.path().file_name().and_then(|n| n.to_str()).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut user_theme_dirs: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&themes_dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (!scaffold_theme_names.contains(&name)).then_some((name, e.path()))
+        })
+        .collect();
+    user_theme_dirs.sort();
+
+    if user_theme_dirs.is_empty() {
+        println!(
+            "No user themes found under {} (scaffold themes are always in sync with the binary).",
+            themes_dir.display()
+        );
+        return Ok(());
+    }
+
+    let mut findings = Vec::new();
+    for (theme_name, theme_dir) in &user_theme_dirs {
+        for path in collect_html_files(theme_dir) {
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
+            for (i, line) in content.lines().enumerate() {
+                let line_no = i + 1;
+                // Never touch a line with no Tera expression on it at all —
+                // guards CSS/JS/plain text from ever being considered, even
+                // if it happens to contain something that looks numeric.
+                if !line.contains("{{") && !line.contains("{%") {
+                    continue;
+                }
+                if line_uses_slice_filter(line) {
+                    findings.push(MigrationFinding {
+                        theme: theme_name.clone(),
+                        file: path.clone(),
+                        line: line_no,
+                        kind: FindingKind::RemovedSliceFilter { line_text: line.to_string() },
+                    });
+                }
+                if let Some(after) = rewrite_numeric_index_access(line) {
+                    findings.push(MigrationFinding {
+                        theme: theme_name.clone(),
+                        file: path.clone(),
+                        line: line_no,
+                        kind: FindingKind::NumericIndex { before: line.to_string(), after },
+                    });
+                }
+            }
+        }
+    }
+
+    if findings.is_empty() {
+        println!(
+            "No legacy Tera syntax found across {} user theme{}.",
+            user_theme_dirs.len(),
+            if user_theme_dirs.len() == 1 { "" } else { "s" }
+        );
+        return Ok(());
+    }
+
+    let numeric_count =
+        findings.iter().filter(|f| matches!(f.kind, FindingKind::NumericIndex { .. })).count();
+    let slice_count = findings.len() - numeric_count;
+
+    println!(
+        "Found {} legacy pattern{} across {} user theme{}:\n",
+        findings.len(),
+        if findings.len() == 1 { "" } else { "s" },
+        user_theme_dirs.len(),
+        if user_theme_dirs.len() == 1 { "" } else { "s" },
+    );
+    for f in &findings {
+        let rel = f.file.strip_prefix(project_dir).unwrap_or(&f.file);
+        match &f.kind {
+            FindingKind::NumericIndex { before, after } => {
+                println!("  [{}] {}:{}", f.theme, rel.display(), f.line);
+                println!("      - {}", before.trim());
+                println!("      + {}", after.trim());
+            }
+            FindingKind::RemovedSliceFilter { line_text } => {
+                println!(
+                    "  [{}] {}:{}  removed filter `slice` (Tera 2 has no direct replacement)",
+                    f.theme, rel.display(), f.line
+                );
+                println!("      {}", line_text.trim());
+                println!(
+                    "      No automatic fix — restructure the template (e.g. slice the value \
+                     before it reaches the template, or add a custom filter) and re-run migrate."
+                );
+            }
+        }
+    }
+
+    if write {
+        // Group by file so each file is read/written exactly once even when
+        // it has multiple findings.
+        let mut by_file: std::collections::BTreeMap<std::path::PathBuf, Vec<(usize, String)>> =
+            Default::default();
+        for f in &findings {
+            if let FindingKind::NumericIndex { after, .. } = &f.kind {
+                by_file.entry(f.file.clone()).or_default().push((f.line, after.clone()));
+            }
+        }
+        for (path, edits) in by_file {
+            let content = std::fs::read_to_string(&path)?;
+            let had_trailing_newline = content.ends_with('\n');
+            let mut lines: Vec<String> = content.lines().map(String::from).collect();
+            for (line_no, new_line) in edits {
+                if let Some(l) = lines.get_mut(line_no - 1) {
+                    *l = new_line;
+                }
+            }
+            let mut out = lines.join("\n");
+            if had_trailing_newline {
+                out.push('\n');
+            }
+            std::fs::write(&path, out)?;
+        }
+        println!(
+            "\nApplied {numeric_count} rewrite{}. Rebuild the site (`sakka build`, or restart \
+             the server) to pick up the fix.",
+            if numeric_count == 1 { "" } else { "s" }
+        );
+        if slice_count > 0 {
+            println!(
+                "{slice_count} `slice` usage{} still need{} a manual fix — see above.",
+                if slice_count == 1 { "" } else { "s" },
+                if slice_count == 1 { "s" } else { "" },
+            );
+        }
+    } else {
+        println!(
+            "\nDry run — no files changed. Re-run with --write to apply the {numeric_count} \
+             fixable rewrite{}.",
+            if numeric_count == 1 { "" } else { "s" }
+        );
+        if slice_count > 0 {
+            println!(
+                "{slice_count} `slice` usage{} need{} a manual fix (no automatic rewrite exists).",
+                if slice_count == 1 { "" } else { "s" },
+                if slice_count == 1 { "s" } else { "" },
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Recursively collect every `.html` file under `dir`.
+fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(walkdir::DirEntry::into_path)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("html"))
+        .collect()
+}
+
+/// Rewrite legacy Tera numeric attribute access — `ident.0`, `ident.0.field`,
+/// `ident.bar.0` — to the bracket syntax Tera 2 requires (`ident[0]`,
+/// `ident[0].field`, `ident.bar[0]`). Only the numeric segment gains
+/// brackets; a trailing named field (`.field`) is left as dot access, which
+/// is still valid.
+///
+/// Returns `None` when the line has no such pattern, INCLUDING a plain
+/// floating-point literal like `3.14` (the leading digit can't start the
+/// identifier-path match, so a bare number is never touched) or an index
+/// that's already bracketed.
+fn rewrite_numeric_index_access(line: &str) -> Option<String> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(\d+)\b")
+            .expect("static regex is valid")
+    });
+    if !RE.is_match(line) {
+        return None;
+    }
+    Some(RE.replace_all(line, "$1[$2]").into_owned())
+}
+
+/// Detect a use of the `slice` filter, which Tera 2 removed with no direct
+/// replacement (see `sakka theme migrate`'s report guidance).
+fn line_uses_slice_filter(line: &str) -> bool {
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\|\s*slice\b").expect("static regex is valid"));
+    RE.is_match(line)
+}
+
 pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
@@ -1179,5 +1415,216 @@ mod theme_scaffold_tests {
 
         assert!(user_theme.join("theme.toml").exists(), "a sibling user theme must survive");
         assert!(user_theme.join("page.html").exists(), "a sibling user theme's files must survive");
+    }
+}
+
+#[cfg(test)]
+mod theme_migrate_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    // ── rewrite_numeric_index_access: all shapes, incl. non-matches ────────
+
+    #[test]
+    fn rewrites_bare_numeric_index() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0 }}"),
+            Some("{{ items[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_with_trailing_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.0.name }}"),
+            Some("{{ items[0].name }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_after_named_fields() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ sb.slots.0 }}"),
+            Some("{{ sb.slots[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_numeric_index_after_named_fields_with_trailing_field() {
+        assert_eq!(
+            rewrite_numeric_index_access("{% if sb.slots.0.region == \"title\" %}"),
+            Some("{% if sb.slots[0].region == \"title\" %}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_multi_digit_index() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ items.10 }}"),
+            Some("{{ items[10] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_identifier_ending_in_a_digit() {
+        // The identifier itself may end in a digit (item2) — only the
+        // trailing `.0` attribute access gets bracketed.
+        assert_eq!(
+            rewrite_numeric_index_access("{{ item2.0 }}"),
+            Some("{{ item2[0] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn rewrites_multiple_occurrences_on_one_line() {
+        assert_eq!(
+            rewrite_numeric_index_access("{{ a.0 }} and {{ b.1 }}"),
+            Some("{{ a[0] }} and {{ b[1] }}".to_string())
+        );
+    }
+
+    #[test]
+    fn does_not_rewrite_a_float_literal() {
+        assert_eq!(rewrite_numeric_index_access("{{ 3.14 }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_a_float_literal_in_an_expression() {
+        assert_eq!(rewrite_numeric_index_access("{{ x + 3.14 }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_already_bracketed_index() {
+        assert_eq!(rewrite_numeric_index_access("{{ items[0] }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_a_named_field_access() {
+        assert_eq!(rewrite_numeric_index_access("{{ sb.name }}"), None);
+    }
+
+    #[test]
+    fn does_not_rewrite_plain_text_with_no_dots() {
+        assert_eq!(rewrite_numeric_index_access("{{ name }}"), None);
+    }
+
+    // ── line_uses_slice_filter ──────────────────────────────────────────
+
+    #[test]
+    fn detects_slice_filter_with_args() {
+        assert!(line_uses_slice_filter("{{ items | slice(start=0, end=3) }}"));
+    }
+
+    #[test]
+    fn detects_slice_filter_with_no_surrounding_space() {
+        assert!(line_uses_slice_filter("{{items|slice(end=3)}}"));
+    }
+
+    #[test]
+    fn does_not_detect_unrelated_filter() {
+        assert!(!line_uses_slice_filter("{{ items | length }}"));
+    }
+
+    #[test]
+    fn does_not_false_positive_on_a_filter_name_prefixed_with_slice() {
+        // `slice` as a whole word only — a differently-named filter that
+        // merely starts with "slice" must not match.
+        assert!(!line_uses_slice_filter("{{ items | slicey }}"));
+    }
+
+    #[test]
+    fn does_not_detect_slice_as_plain_text() {
+        assert!(!line_uses_slice_filter("a slice of cake"));
+    }
+
+    // ── theme_migrate: end-to-end scan/report/write ─────────────────────
+
+    fn write_scaffold_and_user_themes(tmp: &TempDir) {
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        restore_default_theme(tmp.path()).unwrap();
+
+        let legacy = tmp.path().join("themes").join("legacy");
+        std::fs::create_dir_all(legacy.join("partials")).unwrap();
+        std::fs::write(
+            legacy.join("page.html"),
+            "<div>{{ sb.slots.0.name }}</div>\n<p>{{ items | slice(end=3) }}</p>\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("partials").join("card.html"),
+            "<span>{{ card.0 }}</span>\n",
+        )
+        .unwrap();
+    }
+
+    /// Dry run reports every finding but changes nothing on disk, and never
+    /// descends into the scaffold-shipped vanilla-base theme.
+    #[test]
+    fn migrate_dry_run_reports_without_writing() {
+        let tmp = TempDir::new().unwrap();
+        write_scaffold_and_user_themes(&tmp);
+        let legacy_page = tmp.path().join("themes").join("legacy").join("page.html");
+        let before = std::fs::read_to_string(&legacy_page).unwrap();
+
+        theme_migrate(tmp.path(), false).unwrap();
+
+        let after = std::fs::read_to_string(&legacy_page).unwrap();
+        assert_eq!(before, after, "dry run must not modify any file");
+    }
+
+    /// `--write` rewrites every numeric-index finding in place, across
+    /// multiple files in the same theme, while leaving `slice` untouched
+    /// (report-only) and never touching the scaffold theme's own files.
+    #[test]
+    fn migrate_write_rewrites_numeric_index_only() {
+        let tmp = TempDir::new().unwrap();
+        write_scaffold_and_user_themes(&tmp);
+        let vanilla_base_page = tmp.path().join("themes").join("vanilla-base").join("base.html");
+        let vanilla_base_before = std::fs::read_to_string(&vanilla_base_page).unwrap();
+
+        theme_migrate(tmp.path(), true).unwrap();
+
+        let page = std::fs::read_to_string(
+            tmp.path().join("themes").join("legacy").join("page.html"),
+        )
+        .unwrap();
+        assert!(page.contains("{{ sb.slots[0].name }}"), "numeric index must be rewritten:\n{page}");
+        assert!(
+            page.contains("{{ items | slice(end=3) }}"),
+            "the slice filter usage must be left untouched (report-only):\n{page}"
+        );
+
+        let card = std::fs::read_to_string(
+            tmp.path().join("themes").join("legacy").join("partials").join("card.html"),
+        )
+        .unwrap();
+        assert!(card.contains("{{ card[0] }}"), "nested-file numeric index must be rewritten:\n{card}");
+
+        // The scaffold-shipped default theme is never scanned or touched.
+        let vanilla_base_after = std::fs::read_to_string(&vanilla_base_page).unwrap();
+        assert_eq!(
+            vanilla_base_before, vanilla_base_after,
+            "the scaffold-shipped default theme must never be touched by migrate"
+        );
+    }
+
+    /// A project with only scaffold themes (no user themes at all) reports
+    /// cleanly instead of erroring.
+    #[test]
+    fn migrate_with_no_user_themes_is_a_clean_noop() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test\"\nbase_url = \"https://example.com\"\n",
+        )
+        .unwrap();
+        restore_default_theme(tmp.path()).unwrap();
+
+        theme_migrate(tmp.path(), false).unwrap();
+        theme_migrate(tmp.path(), true).unwrap();
     }
 }

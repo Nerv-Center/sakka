@@ -42,6 +42,7 @@ fn main() -> Result<()> {
             let output = project_dir.join("public");
             serve::run(project_dir, output, port, &bind, watch)
         }
+        Command::Theme { action } => commands::theme(&project_dir, action),
         Command::Token { action } => commands::token(&project_dir, action),
         Command::SetupToken { action } => commands::setup_token(&project_dir, action),
         #[cfg(feature = "serve")]
