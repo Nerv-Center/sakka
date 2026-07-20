@@ -154,7 +154,7 @@ describe('MoveMediaResponse (moveMedia)', () => {
 
 describe('BulkMoveResponse (bulkMoveMedia)', () => {
   const valid = { moved: [{ from: 'a.jpg', to: 'blog/a.jpg' }], failed: [] as { filename: string; error: string }[] }
-  it('accepts the envelope with db_sync_error present or omitted (the widened Option trap)', () => {
+  it('accepts the envelope with db_sync_error present or omitted (Option fields are optional and nullable)', () => {
     expect(Value.Check(BulkMoveResponse, valid)).toBe(true)
     expect(Value.Check(BulkMoveResponse, { ...valid, db_sync_error: null })).toBe(true)
     expect(Value.Check(BulkMoveResponse, { ...valid, db_sync_error: 'resync needed' })).toBe(true)
@@ -176,7 +176,7 @@ describe('SetVisibilityResponse (setMediaVisibility)', () => {
 
 describe('MigrateResponse (migrateMedia)', () => {
   const valid = { migrated: 3, skipped: 0, failed: [] as { filename: string; error: string }[] }
-  it('accepts total_bytes present (dry-run), null, or omitted (the widened Option trap)', () => {
+  it('accepts total_bytes present (dry-run), null, or omitted (Option fields are optional and nullable)', () => {
     expect(Value.Check(MigrateResponse, valid)).toBe(true)
     expect(Value.Check(MigrateResponse, { ...valid, total_bytes: 4096 })).toBe(true)
     expect(Value.Check(MigrateResponse, { ...valid, total_bytes: null })).toBe(true)

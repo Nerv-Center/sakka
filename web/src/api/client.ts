@@ -573,7 +573,7 @@ export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry
 
 // db_sync_error is `Option<String>`, which schemars models as optional AND
 // nullable (the field's absence and an explicit `null` are indistinguishable
-// in the generated contract) - widened here to match, per the Option trap.
+// in the generated contract) - widened here to match.
 export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string | null }> {
   return request('/admin/media/bulk-move', {
     method: 'POST',
