@@ -5525,6 +5525,7 @@ dependencies = [
  "rand 0.10.2",
  "rust-s3",
  "sakka-content",
+ "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",

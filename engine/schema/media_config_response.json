@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaConfigResponse",
+  "type": "object",
+  "properties": {
+    "backends": {
+      "description": "All configured backends.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BackendConfigResponse"
+      }
+    },
+    "default_backend": {
+      "description": "The name of the default backend.",
+      "type": "string"
+    },
+    "s3_available": {
+      "description": "Whether S3 support is compiled in.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "default_backend",
+    "backends",
+    "s3_available"
+  ],
+  "$defs": {
+    "BackendConfigResponse": {
+      "description": "Response for a single named backend's configuration.",
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_access_key": {
+          "type": "boolean"
+        },
+        "has_secret_key": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path_style": {
+          "type": "boolean"
+        },
+        "public_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "path_style",
+        "has_access_key",
+        "has_secret_key"
+      ]
+    }
+  }
+}

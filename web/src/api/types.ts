@@ -253,8 +253,8 @@ export interface AdminMediaEntry {
   size: number
   sha256: string
   uploaded_at: number
-  uploaded_by: number | null
-  uploaded_by_name: string | null
+  uploaded_by?: number | null
+  uploaded_by_name?: string | null
   url: string
   backend: string
   backend_kind: 'local' | 's3'
@@ -612,10 +612,10 @@ export interface GitRemoteSyncResponse {
 export interface BackendConfigResponse {
   name: string
   type: string
-  endpoint: string | null
-  bucket: string | null
-  region: string | null
-  public_url: string | null
+  endpoint?: string | null
+  bucket?: string | null
+  region?: string | null
+  public_url?: string | null
   path_style: boolean
   has_access_key: boolean
   has_secret_key: boolean

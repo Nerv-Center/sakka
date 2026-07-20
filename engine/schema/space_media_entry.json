@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpaceMediaEntry",
+  "description": "A single media file scoped to one space, as returned to contributors.\n\nDeliberately slimmer than [`AdminMediaEntry`]: it omits uploader identity,\nsha256, timestamps, and backend internals. Those are admin-console details;\na space contributor only needs to reference the file (filename + URL) and\nsee its size, type, and privacy flag.",
+  "type": "object",
+  "properties": {
+    "content_type": {
+      "type": "string"
+    },
+    "filename": {
+      "type": "string"
+    },
+    "is_private": {
+      "type": "boolean"
+    },
+    "size": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "filename",
+    "url",
+    "size",
+    "content_type",
+    "is_private"
+  ]
+}

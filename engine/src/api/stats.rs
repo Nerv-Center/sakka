@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::api::ApiError;
 use crate::serve::AppState;
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct DiskUsage {
     /// Size of the media directory in bytes.
     pub media_bytes: u64,
@@ -27,7 +27,7 @@ pub struct DiskUsage {
     pub quota: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct MediaTypeBreakdown {
     pub images: u64,
     pub video: u64,
@@ -35,14 +35,14 @@ pub struct MediaTypeBreakdown {
     pub other: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BackendStats {
     pub name: String,
     pub file_count: u64,
     pub total_bytes: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct StatsResponse {
     pub disk: DiskUsage,
     pub media_types: MediaTypeBreakdown,

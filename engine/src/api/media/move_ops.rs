@@ -21,12 +21,12 @@ pub struct MoveMediaRequest {
     pub to: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct MoveMediaResponse {
     pub entry: MediaEntry,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, schemars::JsonSchema)]
 pub struct BulkMoveEntry {
     pub from: String,
     pub to: String,
@@ -38,7 +38,7 @@ pub struct BulkMoveRequest {
     pub target_space: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BulkMoveResponse {
     pub moved: Vec<BulkMoveEntry>,
     pub failed: Vec<BulkDeleteFailure>,
@@ -392,7 +392,7 @@ pub struct MigrateRequest {
     pub dry_run: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct MigrateResponse {
     pub migrated: usize,
     pub skipped: usize,

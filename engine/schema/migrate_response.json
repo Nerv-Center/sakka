@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MigrateResponse",
+  "type": "object",
+  "properties": {
+    "failed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BulkDeleteFailure"
+      }
+    },
+    "migrated": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "skipped": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "total_bytes": {
+      "description": "Total bytes that would be transferred (populated in dry-run mode).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    }
+  },
+  "required": [
+    "migrated",
+    "skipped",
+    "failed"
+  ],
+  "$defs": {
+    "BulkDeleteFailure": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "error"
+      ]
+    }
+  }
+}

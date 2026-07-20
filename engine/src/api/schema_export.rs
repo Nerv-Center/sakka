@@ -22,16 +22,21 @@ mod export {
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::invitations_handler::InvitationListResponse;
+    use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
+    use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
+    use crate::api::media_config::MediaConfigResponse;
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings_manifest;
     use crate::api::spaces::SpaceInfo;
+    use crate::api::stats::StatsResponse;
     use crate::api::tags::TagInfo;
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use sakka_auth::UserInfo;
+    use sakka_media::MediaEntry;
     use schemars::transform::ReplaceBoolSchemas;
 
     /// `schema_for!(T)` (used below) expands to a brand-new
@@ -95,6 +100,17 @@ mod export {
             ("home_sections_response", schema_for_root::<HomeSectionsResponse>()),
             ("portal_config", schema_for_root::<PortalConfig>()),
             ("render_token_response", schema_for_root::<RenderTokenResponse>()),
+            ("media_entry", schema_for_root::<MediaEntry>()),
+            ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
+            ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
+            ("media_usage", schema_for_root::<MediaUsage>()),
+            ("bulk_delete_response", schema_for_root::<BulkDeleteResponse>()),
+            ("move_media_response", schema_for_root::<MoveMediaResponse>()),
+            ("bulk_move_response", schema_for_root::<BulkMoveResponse>()),
+            ("set_visibility_response", schema_for_root::<SetVisibilityResponse>()),
+            ("migrate_response", schema_for_root::<MigrateResponse>()),
+            ("media_config_response", schema_for_root::<MediaConfigResponse>()),
+            ("stats_response", schema_for_root::<StatsResponse>()),
         ]
     }
 

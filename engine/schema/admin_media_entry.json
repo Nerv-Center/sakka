@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AdminMediaEntry",
+  "type": "object",
+  "properties": {
+    "backend": {
+      "type": "string"
+    },
+    "backend_kind": {
+      "$ref": "#/$defs/BackendKind"
+    },
+    "content_type": {
+      "type": "string"
+    },
+    "filename": {
+      "type": "string"
+    },
+    "is_private": {
+      "type": "boolean"
+    },
+    "sha256": {
+      "type": "string"
+    },
+    "size": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "uploaded_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "uploaded_by": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "uploaded_by_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "filename",
+    "content_type",
+    "size",
+    "sha256",
+    "uploaded_at",
+    "url",
+    "backend",
+    "backend_kind",
+    "is_private"
+  ],
+  "$defs": {
+    "BackendKind": {
+      "description": "Discriminator for the underlying backend type. The wire format\n(Serialize) maps to lowercase strings `\"local\"` / `\"s3\"`.",
+      "type": "string",
+      "enum": [
+        "local",
+        "s3"
+      ]
+    }
+  }
+}

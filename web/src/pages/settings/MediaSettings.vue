@@ -218,8 +218,8 @@ const migrateSource = ref('')
 const migrateDest = ref('')
 const migrateDeleteSource = ref(false)
 const migrating = ref(false)
-const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[]; total_bytes?: number } | null>(null)
-const dryRunResult = ref<{ migrated: number; total_bytes?: number } | null>(null)
+const migrateResult = ref<{ migrated: number; failed: { filename: string; error: string }[]; total_bytes?: number | null } | null>(null)
+const dryRunResult = ref<{ migrated: number; total_bytes?: number | null } | null>(null)
 
 const hasMultipleBackends = computed(() => (config.value?.backends.length ?? 0) >= 2)
 
