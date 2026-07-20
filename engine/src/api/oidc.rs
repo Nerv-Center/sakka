@@ -146,7 +146,7 @@ fn validate_id_token(
 // Response types
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct OidcProviderInfo {
     pub name:         String,
     pub display_name: String,

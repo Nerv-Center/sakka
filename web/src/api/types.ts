@@ -276,13 +276,16 @@ export interface EditorConfig {
   tinymist_lsp?: boolean
 }
 
+// `path`/`source` are `Option<T>` in Rust (with no `skip_serializing_if`), so
+// schemars marks them schema-optional as well as nullable — the wire response
+// always sends both keys, but the generated contract allows absence too.
 export interface LspStatus {
   /** True when `editor.tinymist_lsp` is enabled in sakka.toml. */
   enabled: boolean
   /** Absolute path to the resolved binary; null when not detected. */
-  path: string | null
+  path?: string | null
   /** "env" if discovered via SAKKA_TINYMIST_PATH, "path" via PATH lookup. */
-  source: 'env' | 'path' | null
+  source?: 'env' | 'path' | null
 }
 
 export interface SiteConfig {
@@ -732,11 +735,14 @@ export interface AuthResponse {
   user: UserInfo
 }
 
+// `last_used_at` is `Option<i64>` in Rust, so schemars marks it schema-optional
+// as well as nullable — widened from the always-present wire reality.
 export interface PasskeyInfo {
   id: number
+  user_id: number
   name: string
   created_at: number
-  last_used_at: number | null
+  last_used_at?: number | null
 }
 
 // NOTE: InviteRedeemer, InvitationEntry, StatusCounts, InvitationListResponse
@@ -795,10 +801,12 @@ export interface OidcProvider {
 
 // --- TOTP / MFA ---
 
+// `enrolled_at` is `Option<i64>` in Rust, so schemars marks it schema-optional
+// as well as nullable — widened from the always-present wire reality.
 export interface TotpStatusResponse {
   enabled: boolean
   /** Unix-seconds timestamp TOTP was enrolled at. `null` iff `enabled` is `false`. */
-  enrolled_at: number | null
+  enrolled_at?: number | null
 }
 
 export interface TotpSetupResponse {
@@ -806,8 +814,12 @@ export interface TotpSetupResponse {
   otpauth_uri: string
 }
 
+// `needs_totp` is `bool` in Rust (always sent as `true` in practice, but the
+// generated contract has no literal-boolean construct — see LoginResult in
+// api/client.ts), not a TS literal-true type. Callers narrow the `LoginResult`
+// union with `'needs_totp' in result`, not by comparing against `true`.
 export interface MfaRequiredResponse {
-  needs_totp: true
+  needs_totp: boolean
   mfa_token:  string
 }
 

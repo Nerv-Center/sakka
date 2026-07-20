@@ -143,6 +143,17 @@ import {
   GitRemoteStatus as GitRemoteStatusSchema,
   GitRemoteSyncResponse as GitRemoteSyncResponseSchema,
   RemoteDeleteResponse as RemoteDeleteResponseSchema,
+  LoginResult as LoginResultSchema,
+  AuthResponse as AuthResponseSchema,
+  StateOptions as StateOptionsSchema,
+  PasskeyInfo as PasskeyInfoSchema,
+  LspStatus as LspStatusSchema,
+  BootstrapStatus as BootstrapStatusSchema,
+  TotpStatusResponse as TotpStatusResponseSchema,
+  TotpSetupResponse as TotpSetupResponseSchema,
+  AuthTheme as AuthThemeSchema,
+  OidcProviderInfo as OidcProviderSchema,
+  UserInfo as UserInfoSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1559,11 +1570,18 @@ export function preview(data: PreviewRequest): Promise<PreviewResult> {
 
 // --- Auth ---
 
+// `login`'s wire response is a union: a full session (`AuthResponse`) or an
+// MFA challenge (`MfaRequiredResponse`) when TOTP is enrolled and required —
+// there is no discriminant field, only the two disjoint field sets. Rust
+// models this as an untagged enum (`sakka_auth::LoginResult`); schemars
+// renders it as a faithful `anyOf` of the two object shapes, and
+// schema2typebox lowers that to `Type.Union([...])`, so validation
+// discriminates correctly between the two branches.
 export async function login(username: string, password: string): Promise<LoginResult> {
   return request('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
-  })
+  }, LoginResultSchema)
 }
 
 export async function logout(): Promise<void> {
@@ -1574,13 +1592,13 @@ export async function logout(): Promise<void> {
 }
 
 export function getMe(): Promise<import('./types').UserInfo> {
-  return request('/auth/me')
+  return request('/auth/me', {}, UserInfoSchema)
 }
 
 // --- Passkeys ---
 
 export function startPasskeyRegistration(): Promise<{ state_id: string; options: unknown }> {
-  return request('/auth/passkey/register/start', { method: 'POST' })
+  return request('/auth/passkey/register/start', { method: 'POST' }, StateOptionsSchema)
 }
 
 export function finishPasskeyRegistration(
@@ -1591,33 +1609,36 @@ export function finishPasskeyRegistration(
   return request('/auth/passkey/register/finish', {
     method: 'POST',
     body: JSON.stringify({ state_id, name, credential }),
-  })
+  }, PasskeyInfoSchema)
 }
 
 export function startPasskeyAuthentication(): Promise<{ state_id: string; options: unknown }> {
-  return request('/auth/passkey/authenticate/start', { method: 'POST' })
+  return request('/auth/passkey/authenticate/start', { method: 'POST' }, StateOptionsSchema)
 }
 
+// Same union as `login` (see comment there): the passkey-finish handler can
+// ALSO issue an MFA challenge instead of a session when TOTP is enrolled and
+// required, so its wire shape is `LoginResult`, not a bare `AuthResponse`.
 export function finishPasskeyAuthentication(
   state_id: string,
   credential: unknown,
-): Promise<import('./types').AuthResponse> {
+): Promise<LoginResult> {
   return request('/auth/passkey/authenticate/finish', {
     method: 'POST',
     body: JSON.stringify({ state_id, credential }),
-  })
+  }, LoginResultSchema)
 }
 
 export function listPasskeys(): Promise<import('./types').PasskeyInfo[]> {
-  return request('/auth/passkeys')
+  return request('/auth/passkeys', {}, Type.Array(PasskeyInfoSchema))
 }
 
 export function deletePasskey(id: number): Promise<{ deleted: number }> {
-  return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
+  return request(`/auth/passkeys/${id}`, { method: 'DELETE' }, DeletedIdSchema)
 }
 
 export function getLspStatus(): Promise<import('./types').LspStatus> {
-  return request('/lsp/status')
+  return request('/lsp/status', {}, LspStatusSchema)
 }
 
 export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup: boolean }> {
@@ -1625,7 +1646,7 @@ export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup
     ? {
         headers: { 'X-Sakka-Setup-Token': setupToken },
       }
-    : undefined)
+    : undefined, BootstrapStatusSchema)
 }
 
 export function registerAdmin(
@@ -1636,7 +1657,7 @@ export function registerAdmin(
   return request('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username, password, setup_token: setupToken }),
-  })
+  }, AuthResponseSchema)
 }
 
 export function register(
@@ -1647,7 +1668,7 @@ export function register(
   return request('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username, password, invitation_token: invitationToken }),
-  })
+  }, AuthResponseSchema)
 }
 
 // --- Invitations ---
@@ -1718,21 +1739,28 @@ export interface AuthBgEffect {
  * design `tokens` (`:root{…}` + `[data-theme=dark]{…}`) the card colours
  * resolve against. Consumed by `AuthShell`.
  */
+// `effect` is `Option<serde_json::Value>` in Rust (free-form background-effect
+// config — each effect kind has different fields), so the validated contract
+// types it `unknown` and marks it optional (schemars models Option<T> as
+// schema-optional regardless of skip_serializing_if). `AuthTheme` keeps the
+// narrower `AuthBgEffect` facade every consumer (`AuthShell`) already trusted
+// under the pre-validation legacy overload; `getLoginTheme`/`getInviteTheme`
+// cast back to it after the real `unknown`-typed runtime check has run.
 export interface AuthTheme {
   theme: string
-  effect: AuthBgEffect | null
+  effect?: AuthBgEffect | null
   cardStyle: string
   tokens: string
 }
 
 /** Public — no auth required. Returns the login/register themed-card payload. */
 export function getLoginTheme(): Promise<AuthTheme> {
-  return request('/auth/login-theme')
+  return request('/auth/login-theme', {}, AuthThemeSchema) as Promise<AuthTheme>
 }
 
 /** Public — no auth required. Returns the invitation themed-card payload. */
 export function getInviteTheme(): Promise<AuthTheme> {
-  return request('/auth/invite-theme')
+  return request('/auth/invite-theme', {}, AuthThemeSchema) as Promise<AuthTheme>
 }
 
 /** Public — no auth required */
@@ -1743,14 +1771,14 @@ export function getPublicInvitation(token: string): Promise<PublicInvitation> {
 // --- OIDC ---
 
 export function getOidcProviders(): Promise<OidcProvider[]> {
-  return request('/auth/oidc/providers')
+  return request('/auth/oidc/providers', {}, Type.Array(OidcProviderSchema))
 }
 
 export function exchangeOidcCode(code: string): Promise<AuthResponse> {
   return request('/auth/oidc/exchange', {
     method: 'POST',
     body: JSON.stringify({ code }),
-  })
+  }, AuthResponseSchema)
 }
 
 // --- TOTP ---
@@ -1759,26 +1787,26 @@ export function verifyTotp(mfaToken: string, code: string): Promise<AuthResponse
   return request('/auth/totp/verify', {
     method: 'POST',
     body: JSON.stringify({ mfa_token: mfaToken, code }),
-  })
+  }, AuthResponseSchema)
 }
 
 export function getTotpStatus(): Promise<TotpStatusResponse> {
-  return request('/auth/totp/status')
+  return request('/auth/totp/status', {}, TotpStatusResponseSchema)
 }
 
 export function startTotpSetup(): Promise<TotpSetupResponse> {
-  return request('/auth/totp/setup/start', { method: 'POST' })
+  return request('/auth/totp/setup/start', { method: 'POST' }, TotpSetupResponseSchema)
 }
 
 export function confirmTotpSetup(code: string): Promise<void> {
   return request('/auth/totp/setup/confirm', {
     method: 'POST',
     body: JSON.stringify({ code }),
-  })
+  }, noContent)
 }
 
 export function deleteTotp(): Promise<void> {
-  return request('/auth/totp', { method: 'DELETE' })
+  return request('/auth/totp', { method: 'DELETE' }, noContent)
 }
 
 // --- Snippets ---

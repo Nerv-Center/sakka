@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::access;
 use crate::api::auth::AuthUser;
+use crate::api::responses::DeletedId;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
@@ -125,7 +126,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedId>, ApiError> {
     // Verify ownership before deletion.
     let owned = sakka_db::api_tokens::list_for_user(&state.pool, auth_user.id)
         .await?
@@ -137,7 +138,7 @@ pub async fn delete(
     }
 
     sakka_db::api_tokens::delete(&state.pool, id).await?;
-    Ok(Json(serde_json::json!({ "deleted": id })))
+    Ok(Json(DeletedId { deleted: id }))
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +388,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resp["deleted"], serde_json::json!(created.id));
+        assert_eq!(resp.deleted, created.id);
 
         // Confirm it's gone
         let Json(entries) = list(State(state), Extension(auth))

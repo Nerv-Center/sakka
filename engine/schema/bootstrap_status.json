@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BootstrapStatus",
+  "type": "object",
+  "properties": {
+    "needs_setup": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "needs_setup"
+  ]
+}

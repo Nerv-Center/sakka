@@ -15,7 +15,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 import { usePasskeyEnrollment } from './usePasskeyEnrollment'
 import type { PasskeyInfo } from '@/api/types'
 
-const FAKE_INFO: PasskeyInfo = { id: 1, name: 'MacBook', created_at: 1700000000, last_used_at: null }
+const FAKE_INFO: PasskeyInfo = { id: 1, user_id: 1, name: 'MacBook', created_at: 1700000000, last_used_at: null }
 
 function make(onEnrolled = vi.fn()) {
   return { onEnrolled, enrollment: usePasskeyEnrollment({ onEnrolled, registrationFailedMessage: 'Registration failed' }) }

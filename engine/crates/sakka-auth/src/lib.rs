@@ -25,10 +25,36 @@ pub struct AuthUser {
 }
 
 /// Successful authentication response (session token + user info).
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct AuthResponse {
     pub token: String,
     pub user:  UserInfo,
+}
+
+/// The MFA-challenge shape an interactive login issues instead of a session
+/// when TOTP is enrolled and required: the caller must redeem `mfa_token`
+/// via `POST /auth/totp/verify` before a session is created. `needs_totp` is
+/// always `true` on the wire (its presence, not its value, is what a caller
+/// branches on) — modeled as `bool` rather than a literal-true type since no
+/// schemars/TypeBox construct in this codebase's generator pipeline
+/// expresses a single-value boolean constant.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct MfaRequiredResponse {
+    pub needs_totp: bool,
+    pub mfa_token:  String,
+}
+
+/// The response shape of every interactive login entry point (password
+/// login, passkey authentication): either a full session (`AuthResponse`)
+/// or an MFA challenge (`MfaRequiredResponse`) when TOTP is enrolled and the
+/// MAC policy requires it. `#[serde(untagged)]` matches the handlers' actual
+/// wire behavior exactly — there is no discriminant field on the wire, only
+/// the two disjoint field sets (`token`+`user` vs. `needs_totp`+`mfa_token`).
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum LoginResult {
+    Success(AuthResponse),
+    MfaRequired(MfaRequiredResponse),
 }
 
 /// Public-facing user info (subset of the full DB row).

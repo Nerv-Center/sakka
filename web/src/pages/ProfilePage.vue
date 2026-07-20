@@ -250,7 +250,7 @@ async function fetchTotpStatus() {
   try {
     const { enabled, enrolled_at } = await getTotpStatus()
     totpEnabled.value = enabled
-    totpEnrolledAt.value = enrolled_at
+    totpEnrolledAt.value = enrolled_at ?? null
   } catch {
     // Non-fatal: leave as false
   }

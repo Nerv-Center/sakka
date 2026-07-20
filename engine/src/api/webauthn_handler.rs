@@ -7,7 +7,8 @@ use axum::response::IntoResponse;
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use crate::api::auth::{AuthUser, build_auth_response, session_cookie};
+use crate::api::auth::{AuthUser, build_auth_response, session_cookie, LoginResult, MfaRequiredResponse};
+use crate::api::responses::DeletedId;
 use crate::serve::AppState;
 use sakka_auth::{classify_ip, mac::{MacDecision, MfaRequirement}};
 
@@ -18,7 +19,7 @@ use super::{ApiError, ClientIp};
 // ---------------------------------------------------------------------------
 
 /// Passkey metadata returned to the client (no credential bytes).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PasskeyInfo {
     pub id:           i64,
     pub user_id:      i64,
@@ -31,6 +32,21 @@ pub struct PasskeyInfo {
 pub struct RegisterStartResponse {
     pub state_id: String,
     pub options:  webauthn_rs::prelude::CreationChallengeResponse,
+}
+
+/// Schema witness for the wire shape both WebAuthn "start" endpoints share:
+/// a ceremony `state_id` plus the browser-facing challenge `options` blob.
+/// The handlers keep constructing `RegisterStartResponse`/
+/// `AuthenticateStartResponse` (whose `options` is a concrete `webauthn_rs`
+/// challenge type, serializing identically to this) — this type exists only
+/// so `schemars::schema_for!` has a shape to reflect over, letting the
+/// client validate `options` as opaque JSON per the free-form rule, without
+/// schemars needing a `JsonSchema` impl for `webauthn_rs`'s types.
+#[allow(dead_code, reason = "schema-generation witness — reflected by schemars::schema_for!, never constructed")]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct StateOptions {
+    pub state_id: String,
+    pub options:  serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -292,9 +308,9 @@ pub async fn authenticate_finish(
                     }
                     map.insert(mfa_token.clone(), (user.id, now));
                 }
-                return Ok(Json(serde_json::json!({
-                    "needs_totp": true,
-                    "mfa_token": mfa_token,
+                return Ok(Json(LoginResult::MfaRequired(MfaRequiredResponse {
+                    needs_totp: true,
+                    mfa_token,
                 })).into_response());
             }
             // No TOTP enrolled but MFA required — block login.
@@ -319,7 +335,7 @@ pub async fn authenticate_finish(
     let cookie = session_cookie(&token, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
-        Json(build_auth_response(token, &user)),
+        Json(LoginResult::Success(build_auth_response(token, &user))),
     ).into_response())
 }
 
@@ -356,7 +372,7 @@ pub async fn delete_passkey(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedId>, ApiError> {
     let deleted = sakka_db::passkeys::delete(&state.pool, id, auth_user.id).await?;
     if !deleted {
         return Err(ApiError::not_found("passkey not found"));
@@ -374,7 +390,7 @@ pub async fn delete_passkey(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({ "deleted": id })))
+    Ok(Json(DeletedId { deleted: id }))
 }
 
 // ---------------------------------------------------------------------------

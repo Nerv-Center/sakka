@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TotpStatusResponse",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "enrolled_at": {
+      "description": "Unix-seconds timestamp TOTP was enrolled at (`user_totp.created_at`).\n`None` iff `enabled` is `false`.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    }
+  },
+  "required": [
+    "enabled"
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LoginResult",
+  "description": "The response shape of every interactive login entry point (password\nlogin, passkey authentication): either a full session (`AuthResponse`)\nor an MFA challenge (`MfaRequiredResponse`) when TOTP is enrolled and the\nMAC policy requires it. `#[serde(untagged)]` matches the handlers' actual\nwire behavior exactly — there is no discriminant field on the wire, only\nthe two disjoint field sets (`token`+`user` vs. `needs_totp`+`mfa_token`).",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/AuthResponse"
+    },
+    {
+      "$ref": "#/$defs/MfaRequiredResponse"
+    }
+  ],
+  "$defs": {
+    "AuthResponse": {
+      "description": "Successful authentication response (session token + user info).",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/UserInfo"
+        }
+      },
+      "required": [
+        "token",
+        "user"
+      ]
+    },
+    "MfaRequiredResponse": {
+      "description": "The MFA-challenge shape an interactive login issues instead of a session\nwhen TOTP is enrolled and required: the caller must redeem `mfa_token`\nvia `POST /auth/totp/verify` before a session is created. `needs_totp` is\nalways `true` on the wire (its presence, not its value, is what a caller\nbranches on) — modeled as `bool` rather than a literal-true type since no\nschemars/TypeBox construct in this codebase's generator pipeline\nexpresses a single-value boolean constant.",
+      "type": "object",
+      "properties": {
+        "mfa_token": {
+          "type": "string"
+        },
+        "needs_totp": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "needs_totp",
+        "mfa_token"
+      ]
+    },
+    "UserInfo": {
+      "description": "Public-facing user info (subset of the full DB row).",
+      "type": "object",
+      "properties": {
+        "default_bundle": {
+          "description": "Persona-bundle the user lands in after login.\n`None` when the user has no admin access (viewer role).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "public_contributions": {
+          "description": "Opt-in to surface the user's name in public contributor stacks.\nDefaults to `false` (privacy-by-default). Toggled via\n`PATCH /api/profile`. `#[serde(default)]` ensures backwards\ncompatibility with older clients/serialized payloads.",
+          "type": "boolean",
+          "default": false
+        },
+        "role": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "role"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TotpSetupResponse",
+  "type": "object",
+  "properties": {
+    "otpauth_uri": {
+      "type": "string"
+    },
+    "secret": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "secret",
+    "otpauth_uri"
+  ]
+}

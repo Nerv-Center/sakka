@@ -39,12 +39,18 @@ pub struct ConfirmRequest {
     code: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TotpStatusResponse {
     pub enabled: bool,
     /// Unix-seconds timestamp TOTP was enrolled at (`user_totp.created_at`).
     /// `None` iff `enabled` is `false`.
     pub enrolled_at: Option<i64>,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct TotpSetupResponse {
+    pub secret:      String,
+    pub otpauth_uri: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +220,7 @@ pub async fn status(
 pub async fn setup_start(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<TotpSetupResponse>, ApiError> {
     // Generate a 20-byte (160-bit) secret — same size as Google Authenticator expects
     let mut secret_bytes = [0u8; 20];
     rand::rng().fill(&mut secret_bytes);
@@ -252,10 +258,7 @@ pub async fn setup_start(
         map.insert(auth_user.id, (zeroize::Zeroizing::new(base32.clone()), now));
     }
 
-    Ok(Json(serde_json::json!({
-        "secret":      base32,
-        "otpauth_uri": otpauth_uri,
-    })))
+    Ok(Json(TotpSetupResponse { secret: base32, otpauth_uri }))
 }
 
 /// `POST /auth/totp/setup/confirm`
@@ -471,8 +474,8 @@ mod tests {
         let resp = setup_start(State(state.clone()), Extension(make_auth_user(uid)))
             .await
             .unwrap();
-        assert!(resp.0["secret"].as_str().is_some());
-        assert!(resp.0["otpauth_uri"].as_str().unwrap().starts_with("otpauth://"));
+        assert!(!resp.0.secret.is_empty());
+        assert!(resp.0.otpauth_uri.starts_with("otpauth://"));
 
         // Pending secret must be stored
         assert!(state.totp_pending.lock().await.contains_key(&uid));

@@ -21,6 +21,11 @@
 mod export {
     use crate::api::addons::{AddonPlacement, AddonSlot, AddonType, CssResponse};
     use crate::api::audit_handler::AuditEntry;
+    use crate::api::auth::{AuthTheme, BootstrapStatus};
+    use crate::api::lsp::LspStatus;
+    use crate::api::oidc::OidcProviderInfo;
+    use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
+    use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
@@ -64,7 +69,7 @@ mod export {
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
-    use sakka_auth::UserInfo;
+    use sakka_auth::{AuthResponse, LoginResult, UserInfo};
     use sakka_content::render::manifest::ThemeManifest;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
     use sakka_git::VersionEntry;
@@ -140,6 +145,16 @@ mod export {
     fn roots() -> Vec<(&'static str, schemars::Schema)> {
         vec![
             ("user_info", schema_for_root::<UserInfo>()),
+            ("login_result", schema_for_root::<LoginResult>()),
+            ("auth_response", schema_for_root::<AuthResponse>()),
+            ("state_options", schema_for_root::<StateOptions>()),
+            ("passkey_info", schema_for_root::<PasskeyInfo>()),
+            ("lsp_status", schema_for_root::<LspStatus>()),
+            ("bootstrap_status", schema_for_root::<BootstrapStatus>()),
+            ("totp_status_response", schema_for_root::<TotpStatusResponse>()),
+            ("totp_setup_response", schema_for_root::<TotpSetupResponse>()),
+            ("auth_theme", schema_for_root::<AuthTheme>()),
+            ("oidc_provider", schema_for_root::<OidcProviderInfo>()),
             ("post_light", schema_for_root::<PostLight>()),
             ("space_info", schema_for_root::<SpaceInfo>()),
             ("post_full", schema_for_root::<PostFull>()),
