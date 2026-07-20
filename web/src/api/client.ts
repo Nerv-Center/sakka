@@ -1763,12 +1763,12 @@ export function listComponents(): Promise<ComponentInfo[]> {
   return request('/components', {}, Type.Array(ComponentInfoSchema))
 }
 
-// `sources` values are always 'instance' | 'theme' | 'builtin' at runtime
-// (see resolve_source in components.rs), but the Rust field is a bare
-// `&'static str`, not an enum — the generated contract is a plain string.
+/** Where a component-chrome value comes from in the cascade — `resolve_source`
+ *  in components.rs returns this as a closed enum (`ComponentSource`). */
+export type ComponentSource = 'instance' | 'theme' | 'builtin'
 export interface ComponentConfigState {
   values: Record<string, string>
-  sources: Record<string, string>
+  sources: Record<string, ComponentSource>
   /** What each key becomes on reset (theme manifest else builtin). */
   inherited: Record<string, string>
 }
@@ -1840,7 +1840,11 @@ export async function heroPreview(theme: string, props: Record<string, unknown>)
   if (!res.ok) return ''
   const data = await res.json()
   try {
-    return validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path).html
+    // validateResponse only THROWS in dev (contractMode.throwOnMismatch);
+    // a prod build logs and returns the payload as-is, so a drifted shape
+    // (missing/mistyped html) must still be guarded here, not just caught.
+    const r = validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path)
+    return typeof r.html === 'string' ? r.html : ''
   } catch {
     return ''
   }
@@ -2237,10 +2241,11 @@ export interface AddonType {
   preview_slot?: string | null
 }
 
-// `severity` is a bare `&'static str` in Rust (FindingDto), not an enum, so
-// the generated contract is a plain string, not this closed union.
+// `severity` is `FindingSeverity` in Rust (a local enum mirroring
+// sakka_css::Severity — see addons.rs), so the generated contract is this
+// closed union.
 export interface AddonFinding {
-  severity: string
+  severity: 'reject' | 'warn'
   rule: string
   message: string
 }

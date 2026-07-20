@@ -31,13 +31,21 @@
           "type": "string"
         },
         "severity": {
-          "type": "string"
+          "$ref": "#/$defs/FindingSeverity"
         }
       },
       "required": [
         "severity",
         "rule",
         "message"
+      ]
+    },
+    "FindingSeverity": {
+      "description": "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+      "type": "string",
+      "enum": [
+        "reject",
+        "warn"
       ]
     },
     "ScanDto": {

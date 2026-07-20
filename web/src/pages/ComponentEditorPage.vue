@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getComponentConfig, updateComponentConfig } from '@/api/client'
-import type { ComponentConfigState } from '@/api/client'
+import type { ComponentConfigState, ComponentSource } from '@/api/client'
 import { useSaveState } from '@/composables/useSaveState'
 import { usePageLoad } from '@/composables/usePageLoad'
 import UiEditor from '@/components/ui/UiEditor.vue'
@@ -22,9 +22,8 @@ const editor = EDITORS[componentName]
 const loadError = ref('')
 const config = ref<Record<string, string>>({})
 const originalConfig = ref<Record<string, string>>({})
-// The cascade: where each value comes from + what reset restores. Values are
-// always 'instance' | 'theme' | 'builtin' at runtime (see chipLabel below).
-const sources = ref<Record<string, string>>({})
+// The cascade: where each value comes from + what reset restores.
+const sources = ref<Record<string, ComponentSource>>({})
 const inherited = ref<Record<string, string>>({})
 const pendingResets = ref<Set<string>>(new Set())
 const previewRef = ref<HTMLIFrameElement | null>(null)

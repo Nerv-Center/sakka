@@ -13,7 +13,7 @@
     "sources": {
       "type": "object",
       "additionalProperties": {
-        "type": "string"
+        "$ref": "#/$defs/ComponentSource"
       }
     },
     "values": {
@@ -27,5 +27,16 @@
     "values",
     "sources",
     "inherited"
-  ]
+  ],
+  "$defs": {
+    "ComponentSource": {
+      "description": "Where a component-chrome value comes from in the cascade — the visible\nleg [`resolve_source`] reports.",
+      "type": "string",
+      "enum": [
+        "instance",
+        "theme",
+        "builtin"
+      ]
+    }
+  }
 }

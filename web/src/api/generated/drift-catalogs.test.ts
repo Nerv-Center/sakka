@@ -82,8 +82,8 @@ describe('ComponentConfigState (getComponentConfig, updateComponentConfig)', () 
     const { inherited: _i, ...drifted } = valid
     expect(Value.Check(ComponentConfigState, drifted)).toBe(false)
   })
-  it('rejects a retyped map value (sources values are plain strings, not objects)', () => {
-    expect(Value.Check(ComponentConfigState, { ...valid, sources: { depth: 42 } })).toBe(false)
+  it('rejects an out-of-enum source value', () => {
+    expect(Value.Check(ComponentConfigState, { ...valid, sources: { depth: 'bogus' } })).toBe(false)
   })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(ComponentConfigState, { ...valid, new_backend_field: 42 })).toBe(true)
@@ -166,6 +166,12 @@ describe('AddonPlacement (getAddonPlacements)', () => {
     expect(Value.Check(AddonPlacement, {
       ...valid,
       scan: { ...valid.scan, findings: [{ ...valid.scan.findings[0], severity: 42 }] },
+    })).toBe(false)
+  })
+  it('rejects an out-of-enum severity value', () => {
+    expect(Value.Check(AddonPlacement, {
+      ...valid,
+      scan: { ...valid.scan, findings: [{ ...valid.scan.findings[0], severity: 'critical' }] },
     })).toBe(false)
   })
   it('accepts an additive backend field (forward-compatible)', () => {

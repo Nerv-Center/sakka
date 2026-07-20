@@ -21,13 +21,34 @@ export type ComponentConfigState = Static<typeof ComponentConfigState>;
 export const ComponentConfigState = Type.Object(
   {
     inherited: Type.Record(Type.String(), Type.String()),
-    sources: Type.Record(Type.String(), Type.String()),
+    sources: Type.Record(
+      Type.String(),
+      Type.Union(
+        [
+          Type.Literal("instance"),
+          Type.Literal("theme"),
+          Type.Literal("builtin"),
+        ],
+        {
+          description:
+            "Where a component-chrome value comes from in the cascade — the visible\nleg [`resolve_source`] reports.",
+        }
+      )
+    ),
     values: Type.Record(Type.String(), Type.String()),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     description:
       "GET/PUT response: effective values, each value's provenance, and what each\nkey becomes on reset (the no-override resolution).",
+    $defs: {
+      ComponentSource: {
+        description:
+          "Where a component-chrome value comes from in the cascade — the visible\nleg [`resolve_source`] reports.",
+        type: "string",
+        enum: ["instance", "theme", "builtin"],
+      },
+    },
     $id: "ComponentConfigState",
   }
 );

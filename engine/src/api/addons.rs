@@ -186,9 +186,19 @@ pub async fn list_addon_types(
     Ok(Json(list))
 }
 
+/// Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather
+/// than adding `serde`/`schemars` derives to `Severity` itself, since
+/// `sakka-css`'s dependency-free `Cargo.toml` is deliberate.
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FindingSeverity {
+    Reject,
+    Warn,
+}
+
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct FindingDto {
-    severity: &'static str,
+    severity: FindingSeverity,
     rule: &'static str,
     message: String,
 }
@@ -210,8 +220,8 @@ pub struct AddonPlacement {
 fn finding_dto(f: &Finding) -> FindingDto {
     FindingDto {
         severity: match f.severity {
-            Severity::Reject => "reject",
-            Severity::Warn => "warn",
+            Severity::Reject => FindingSeverity::Reject,
+            Severity::Warn => FindingSeverity::Warn,
         },
         rule: f.rule,
         message: f.message.clone(),
@@ -249,14 +259,14 @@ pub async fn list_placements(
                     },
                     Err(e) => ScanDto {
                         rejected: true,
-                        findings: vec![FindingDto { severity: "reject", rule: "scope-error", message: e }],
+                        findings: vec![FindingDto { severity: FindingSeverity::Reject, rule: "scope-error", message: e }],
                     },
                 }
             }
             Err(_) => ScanDto {
                 rejected: true,
                 findings: vec![FindingDto {
-                    severity: "reject",
+                    severity: FindingSeverity::Reject,
                     rule: "addon-missing",
                     message: format!("addon `{}` is not installed", p.addon_id),
                 }],

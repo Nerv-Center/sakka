@@ -27,7 +27,10 @@ export const AddonPlacement = Type.Object(
         Type.Object({
           message: Type.String(),
           rule: Type.String(),
-          severity: Type.String(),
+          severity: Type.Union([Type.Literal("reject"), Type.Literal("warn")], {
+            description:
+              "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+          }),
         })
       ),
       rejected: Type.Boolean(),
@@ -42,9 +45,20 @@ export const AddonPlacement = Type.Object(
         properties: {
           message: { type: "string" },
           rule: { type: "string" },
-          severity: { type: "string" },
+          severity: {
+            description:
+              "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+            type: "string",
+            enum: ["reject", "warn"],
+          },
         },
         required: ["severity", "rule", "message"],
+      },
+      FindingSeverity: {
+        description:
+          "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+        type: "string",
+        enum: ["reject", "warn"],
       },
       ScanDto: {
         type: "object",
@@ -56,7 +70,12 @@ export const AddonPlacement = Type.Object(
               properties: {
                 message: { type: "string" },
                 rule: { type: "string" },
-                severity: { type: "string" },
+                severity: {
+                  description:
+                    "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+                  type: "string",
+                  enum: ["reject", "warn"],
+                },
               },
               required: ["severity", "rule", "message"],
             },
