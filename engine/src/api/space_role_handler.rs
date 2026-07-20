@@ -21,14 +21,19 @@ use crate::api::ApiError;
 use crate::serve::AppState;
 
 /// Response body for `GET /spaces/:space/permissions/me`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct MySpacePermission {
-    /// Space visibility: "public" | "unlisted" | "private"
+    /// Space visibility: "public" | "unlisted" | "private". Mirrors
+    /// `SpaceInfo.visibility` — a direct passthrough of `spaces.visibility`,
+    /// so it stays a plain string rather than a closed union for the same
+    /// reason that field does.
     pub space_visibility: String,
     /// Caller's per-space role, or null when they have no explicit row.
     /// Anonymous on a public space → null (but this endpoint requires auth, so
-    /// the caller is always authenticated here).
-    pub role: Option<String>,
+    /// the caller is always authenticated here). Closed to the 4-tier model:
+    /// unlike the raw `space_permissions.role` column, this value has already
+    /// passed through `SpaceRole::from_str`'s legacy normalization.
+    pub role: Option<SpaceRole>,
     /// Convenience flag: caller can read posts in this space per the locked model.
     /// True when the space is public/unlisted OR when the caller has any per-space role.
     pub can_read: bool,
@@ -56,15 +61,9 @@ pub async fn get_my_permission(
 
     // Look up the caller's per-space role (None → no explicit row).
     let role_enum = user_space_role(&state, &auth_user, &space_slug).await?;
-    let role_str = role_enum.map(|r| match r {
-        SpaceRole::Reader     => "reader",
-        SpaceRole::Author     => "author",
-        SpaceRole::Editor     => "editor",
-        SpaceRole::SpaceAdmin => "space-admin",
-    });
 
     // For private spaces, if the caller has no role, 404 to avoid leaking existence.
-    if visibility == "private" && role_str.is_none() {
+    if visibility == "private" && role_enum.is_none() {
         return Err(ApiError::not_found(format!(
             "Space '{space_slug}' not found"
         )));
@@ -72,14 +71,14 @@ pub async fn get_my_permission(
 
     // can_read: public/unlisted spaces are readable by any authenticated user;
     // private spaces require an explicit per-space role (which we checked above).
-    let can_read = matches!(visibility, "public" | "unlisted") || role_str.is_some();
+    let can_read = matches!(visibility, "public" | "unlisted") || role_enum.is_some();
 
     // can_write: author, editor, or space-admin per-space role required.
     let can_write = matches!(role_enum, Some(SpaceRole::Author | SpaceRole::Editor | SpaceRole::SpaceAdmin));
 
     Ok(Json(MySpacePermission {
         space_visibility: space.visibility,
-        role:             role_str.map(str::to_string),
+        role:             role_enum,
         can_read,
         can_write,
     }))

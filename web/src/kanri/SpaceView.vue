@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { SpaceInfo } from '@/api/types'
-import { listSpaces, getMySpacePermission } from '@/api/client'
+import { listSpaces, getMySpacePermission, type MySpacePermission } from '@/api/client'
 import { useAuth } from '@/composables/useAuth'
 import { spaceViewPath } from './shell-nav-map'
 import OverviewPanel from './panels/OverviewPanel.vue'
@@ -23,7 +23,7 @@ const slug = computed(() => route.params.space as string)
 const view = computed(() => (route.params.view as string) || 'overview')
 
 const space = ref<SpaceInfo | null>(null)
-const perm = ref<{ role: string | null; can_write: boolean } | null>(null)
+const perm = ref<MySpacePermission | null>(null)
 const loading = ref(true)
 
 let loadSeq = 0

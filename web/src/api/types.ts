@@ -780,9 +780,9 @@ export interface CreateInvitationResponse {
 export interface PublicInvitation {
   role: string
   scope_type: string
-  scope_value: string | null
-  theme: string | null
-  message: string | null
+  scope_value?: string | null
+  theme?: string | null
+  message?: string | null
   expires_at: number
   site_title: string
   site_description: string
@@ -863,10 +863,11 @@ export interface PermissionEntry {
 /** Caller's per-space role + read/write capabilities for a single space.
  *  Returned by GET /spaces/:space/permissions/me. */
 export interface MySpacePermission {
-  /** "public" | "unlisted" | "private" */
-  space_visibility: 'public' | 'unlisted' | 'private'
-  /** The caller's per-space role, or null when they have no explicit row. */
-  role: 'reader' | 'author' | 'editor' | 'space-admin' | null
+  /** "public" | "unlisted" | "private" — a plain string, like `SpaceInfo.visibility`
+   *  (a direct passthrough of the space row, not a closed contract). */
+  space_visibility: string
+  /** The caller's per-space role, or null/absent when they have no explicit row. */
+  role?: 'reader' | 'author' | 'editor' | 'space-admin' | null
   /** True when the caller can read posts in this space. */
   can_read: boolean
   /** True when the caller has author+ per-space role (can create/edit posts). */

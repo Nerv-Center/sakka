@@ -153,7 +153,7 @@ pub struct CreateInvitation {
     pub message:        Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CreateInvitationResponse {
     pub token:      String,
     pub token_hash: String,
@@ -496,8 +496,13 @@ pub async fn get_public(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PublicInvitationResponse {
+    // Raw `invitations.role`/`scope_type` passthrough — not a closed union.
+    // Unlike `MySpacePermission.role`, this value is never normalized through
+    // an exhaustive enum match: `role` alone spans two disjoint vocabularies
+    // (system roles from `create`'s VALID_ROLES, or per-space roles from
+    // `create_for_space`'s ceiling check) depending on `scope_type`.
     pub role:             String,
     pub scope_type:       String,
     pub scope_value:      Option<String>,
@@ -521,7 +526,7 @@ pub async fn list_themes(
     }).collect()))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct ThemeResponse {
     pub id:   String,
     pub name: String,

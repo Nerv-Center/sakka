@@ -27,18 +27,24 @@ mod export {
     use crate::api::firewall_handler::{ConnectionLogResponse, FirewallStatus};
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::honeypot_handler::HoneypotListResponse;
-    use crate::api::invitations_handler::InvitationListResponse;
+    use crate::api::invitations_handler::{
+        CreateInvitationResponse, InvitationEntry, InvitationListResponse, PublicInvitationResponse,
+        ThemeResponse,
+    };
     use crate::api::layout::LayoutState;
     use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media_config::MediaConfigResponse;
+    use crate::api::permissions_handler::{PermissionEntry, SpaceMemberEntry};
     use crate::api::post_contributors_handler::ContributorsResponse;
+    use crate::api::post_shares_handler::SharedUser;
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
     use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
     use crate::api::snippets::SnippetDef;
+    use crate::api::space_role_handler::MySpacePermission;
     use crate::api::spaces::SpaceInfo;
     use crate::api::stats::StatsResponse;
     use crate::api::tags::TagInfo;
@@ -121,9 +127,9 @@ mod export {
     }
 
     /// Every schema root the frontend consumes. Nested types (Contributor,
-    /// PostContribRef, InvitationEntry, RedeemerRow, StatusCounts,
-    /// FieldDef, ShowWhen) ride along inside these roots via `$defs` and are
-    /// inlined by the TS generator - they do not need their own entry.
+    /// PostContribRef, RedeemerRow, StatusCounts, FieldDef, ShowWhen) ride
+    /// along inside these roots via `$defs` and are inlined by the TS
+    /// generator - they do not need their own entry.
     fn roots() -> Vec<(&'static str, schemars::Schema)> {
         vec![
             ("user_info", schema_for_root::<UserInfo>()),
@@ -141,7 +147,15 @@ mod export {
             ("user_entry", schema_for_root::<UserEntry>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
             ("user_profile_response", schema_for_root::<UserProfileResponse>()),
+            ("my_space_permission", schema_for_root::<MySpacePermission>()),
+            ("permission_entry", schema_for_root::<PermissionEntry>()),
+            ("space_member", schema_for_root::<SpaceMemberEntry>()),
+            ("shared_user", schema_for_root::<SharedUser>()),
             ("invitation_list_response", schema_for_root::<InvitationListResponse>()),
+            ("invitation_entry", schema_for_root::<InvitationEntry>()),
+            ("create_invitation_response", schema_for_root::<CreateInvitationResponse>()),
+            ("invitation_theme", schema_for_root::<ThemeResponse>()),
+            ("public_invitation", schema_for_root::<PublicInvitationResponse>()),
             ("deleted_name", schema_for_root::<DeletedName>()),
             ("deleted_flag", schema_for_root::<DeletedFlag>()),
             ("deleted_id", schema_for_root::<DeletedId>()),

@@ -54,10 +54,15 @@ import { validateResponse, noContent, isUnvalidated, unvalidated, type NoContent
 import {
   PostLight as PostLightSchema,
   InvitationListResponse as InvitationListResponseSchema,
+  InvitationEntry as InvitationEntrySchema,
+  CreateInvitationResponse as CreateInvitationResponseSchema,
+  ThemeResponse as InvitationThemeSchema,
+  PublicInvitationResponse as PublicInvitationSchema,
   SpaceInfo as SpaceInfoSchema,
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
   UserListResponse as UserListResponseSchema,
+  UserEntry as UserEntrySchema,
   SectionTypeDef as SectionTypeDefSchema,
   HomeSectionsResponse as HomeSectionsResponseSchema,
   PortalConfig as PortalConfigSchema,
@@ -65,6 +70,8 @@ import {
   OkResponse as OkResponseSchema,
   RemovedResponse as RemovedResponseSchema,
   DeletedName as DeletedNameSchema,
+  DeletedFlag as DeletedFlagSchema,
+  DeletedId as DeletedIdSchema,
   PostEntry as PostEntrySchema,
   PostInfo as PostInfoSchema,
   BacklinkRef as BacklinkRefSchema,
@@ -122,6 +129,10 @@ import {
   RobotsPreviewResponse as RobotsPreviewResponseSchema,
   CanaryVerifyResponse as CanaryVerifyResponseSchema,
   AuditEntry as AuditEntrySchema,
+  MySpacePermission as MySpacePermissionSchema,
+  PermissionEntry as PermissionEntrySchema,
+  SpaceMemberEntry as SpaceMemberSchema,
+  SharedUser as SharedUserSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1255,11 +1266,13 @@ export function updateUserRole(id: number, role: string): Promise<UserEntry> {
   return request(`/admin/users/${id}/role`, {
     method: 'PATCH',
     body: JSON.stringify({ role }),
-  })
+  }, UserEntrySchema)
 }
 
-export function deleteUser(id: number): Promise<{ deleted: boolean }> {
-  return request(`/admin/users/${id}`, { method: 'DELETE' })
+/** The engine returns `{ deleted: <user id> }`, not a flag — the deleted
+ *  user's own id echoed back, same shape as `DeletedId` elsewhere. */
+export function deleteUser(id: number): Promise<{ deleted: number }> {
+  return request(`/admin/users/${id}`, { method: 'DELETE' }, DeletedIdSchema)
 }
 
 export function changePassword(current: string, newPassword: string): Promise<void> {
@@ -1273,7 +1286,7 @@ export function resetUserPassword(userId: number, newPassword: string): Promise<
   return request(`/admin/users/${userId}/reset_password`, {
     method: 'PUT',
     body: JSON.stringify({ new: newPassword }),
-  })
+  }, noContent)
 }
 
 // --- Audit ---
@@ -1291,22 +1304,22 @@ export type { MySpacePermission }
  *  Requires authentication (401 for anonymous). Returns 404 when the space does
  *  not exist or is private and the caller has no explicit role. */
 export function getMySpacePermission(space: string): Promise<MySpacePermission> {
-  return request(`/spaces/${e(space)}/permissions/me`)
+  return request(`/spaces/${e(space)}/permissions/me`, {}, MySpacePermissionSchema)
 }
 
 export function listSpacePermissions(space: string): Promise<PermissionEntry[]> {
-  return request(`/admin/spaces/${e(space)}/permissions`)
+  return request(`/admin/spaces/${e(space)}/permissions`, {}, Type.Array(PermissionEntrySchema))
 }
 
 export function setSpacePermission(space: string, userId: number, role: string): Promise<PermissionEntry> {
   return request(`/admin/spaces/${e(space)}/permissions/${userId}`, {
     method: 'PUT',
     body: JSON.stringify({ role }),
-  })
+  }, PermissionEntrySchema)
 }
 
 export function deleteSpacePermission(space: string, userId: number): Promise<{ deleted: boolean }> {
-  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' })
+  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' }, DeletedFlagSchema)
 }
 
 // ── Draft sharing ────────────────────────────────────────────────────────
@@ -1315,7 +1328,7 @@ export interface SpaceMember { user_id: number; username: string; role: string }
 
 /** List the users a draft is shared with (author-only; 404 for non-authors). */
 export function listShares(space: string, category: string, slug: string): Promise<SharedUser[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`, {}, Type.Array(SharedUserSchema))
 }
 
 /** Share a draft with a user by username; returns the updated list. */
@@ -1323,19 +1336,19 @@ export function addShare(space: string, category: string, slug: string, username
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`, {
     method: 'POST',
     body: JSON.stringify({ username }),
-  })
+  }, Type.Array(SharedUserSchema))
 }
 
 /** Revoke a user's share; returns the updated list. */
 export function removeShare(space: string, category: string, slug: string, username: string): Promise<SharedUser[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares/${e(username)}`, { method: 'DELETE' })
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares/${e(username)}`, { method: 'DELETE' }, Type.Array(SharedUserSchema))
 }
 
 /** Members of a space (username + role). Gated to space writers (author+);
  *  the caller is excluded server-side. Used for both draft-share suggestions
  *  and the space-admin management view. */
 export function listSpaceMembers(space: string): Promise<SpaceMember[]> {
-  return request(`/spaces/${e(space)}/members`)
+  return request(`/spaces/${e(space)}/members`, {}, Type.Array(SpaceMemberSchema))
 }
 
 /** Invite a user to a space by username at a role (space-admin only). Resolves
@@ -1344,7 +1357,7 @@ export function inviteSpaceMember(space: string, username: string, role: string)
   return request(`/spaces/${e(space)}/members`, {
     method: 'POST',
     body: JSON.stringify({ username, role }),
-  })
+  }, Type.Array(SpaceMemberSchema))
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {
@@ -1639,26 +1652,26 @@ export function createInvitation(
   return request('/admin/invitations', {
     method: 'POST',
     body: JSON.stringify(payload),
-  })
+  }, CreateInvitationResponseSchema)
 }
 
 export function updateInvitation(tokenHash: string, payload: UpdateInvitationPayload): Promise<InvitationEntry> {
   return request('/admin/invitations/update', {
     method: 'POST',
     body: JSON.stringify({ token_hash: tokenHash, ...payload }),
-  })
+  }, InvitationEntrySchema)
 }
 
 export function revokeInvitation(tokenHash: string): Promise<void> {
-  return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
+  return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' }, noContent)
 }
 
 export function purgeExpiredInvitations(): Promise<void> {
-  return request('/admin/invitations/expired', { method: 'DELETE' })
+  return request('/admin/invitations/expired', { method: 'DELETE' }, noContent)
 }
 
 export function listInvitationThemes(): Promise<InvitationTheme[]> {
-  return request('/admin/invitation-themes')
+  return request('/admin/invitation-themes', {}, Type.Array(InvitationThemeSchema))
 }
 
 // --- Space-scoped invitations (delegated to space-admins) ---
@@ -1674,11 +1687,11 @@ export function createSpaceInvitation(
   return request(`/spaces/${e(space)}/invitations`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  })
+  }, CreateInvitationResponseSchema)
 }
 
 export function revokeSpaceInvitation(space: string, tokenHash: string): Promise<void> {
-  return request(`/spaces/${e(space)}/invitations/${e(tokenHash)}`, { method: 'DELETE' })
+  return request(`/spaces/${e(space)}/invitations/${e(tokenHash)}`, { method: 'DELETE' }, noContent)
 }
 
 /** Animated background effect config (effect name + per-effect options). */
@@ -1714,7 +1727,7 @@ export function getInviteTheme(): Promise<AuthTheme> {
 
 /** Public — no auth required */
 export function getPublicInvitation(token: string): Promise<PublicInvitation> {
-  return request(`/invite/${encodeURIComponent(token)}`)
+  return request(`/invite/${encodeURIComponent(token)}`, {}, PublicInvitationSchema)
 }
 
 // --- OIDC ---

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
+use super::responses::DeletedId;
 use super::ApiError;
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -130,7 +131,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(id): Path<i64>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedId>, ApiError> {
     if id == auth_user.id {
         return Err(ApiError::bad_request("Cannot delete your own account"));
     }
@@ -157,7 +158,7 @@ pub async fn delete(
         Some("user"), Some(&id.to_string()), None, None,
     ).await;
 
-    Ok(Json(serde_json::json!({ "deleted": id })))
+    Ok(Json(DeletedId { deleted: id }))
 }
 
 #[cfg(test)]
@@ -254,7 +255,7 @@ mod tests {
             Path(user_id),
         ).await.unwrap();
 
-        assert_eq!(resp["deleted"], user_id);
+        assert_eq!(resp.deleted, user_id);
         assert!(sakka_db::users::find_by_id(&state.pool, user_id).await.unwrap().is_none());
     }
 
