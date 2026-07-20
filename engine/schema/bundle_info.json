@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BundleInfo",
+  "description": "Bundle response sent to the frontend.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "frozen": {
+      "type": "boolean"
+    },
+    "installed": {
+      "type": "boolean"
+    },
+    "installed_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "package": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "template": {
+      "type": "string"
+    },
+    "update_available": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "name",
+    "description",
+    "package",
+    "version",
+    "template",
+    "installed",
+    "update_available",
+    "frozen"
+  ]
+}

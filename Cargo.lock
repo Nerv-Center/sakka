@@ -5480,6 +5480,7 @@ name = "sakka-db"
 version = "1.0.0-rc.13"
 dependencies = [
  "anyhow",
+ "baitai-types",
  "chrono",
  "filetime",
  "mime_guess",

@@ -7,7 +7,7 @@ import type {
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent, FontFamily,
-  PreviewRequest, PreviewResult,
+  PreviewRequest, PreviewResult, ThemeExclusion,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
   GitRemoteInfo, GitRemoteStatus, CreateGitRemote, UpdateGitRemote, GitRemoteSyncResponse,
@@ -154,6 +154,22 @@ import {
   AuthTheme as AuthThemeSchema,
   OidcProviderInfo as OidcProviderSchema,
   UserInfo as UserInfoSchema,
+  PageSummary as PageSummarySchema,
+  Page as PageFullSchema,
+  PageTemplate as PageTemplateSchema,
+  CreatePageResponse as CreatePageResponseSchema,
+  Remix as RemixSchema,
+  RemixUsage as RemixUsageSchema,
+  LibModule as LibModuleSchema,
+  LibModuleContent as LibModuleContentSchema,
+  BundleInfo as BundleInfoSchema,
+  FrozenResponse as FrozenResponseSchema,
+  PackageListResponse as PackageListResponseSchema,
+  TriggerBuildResponse as TriggerBuildResponseSchema,
+  PreviewResult as PreviewResultSchema,
+  BaitaiJobsResponse as BaitaiJobsResponseSchema,
+  RetryResponse as RetryResponseSchema,
+  CancelResponse as CancelResponseSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1502,11 +1518,11 @@ export function getGitRemoteStatuses(): Promise<GitRemoteStatus[]> {
 // --- Library ---
 
 export function listLibModules(): Promise<LibModule[]> {
-  return request('/lib')
+  return request('/lib', {}, Type.Array(LibModuleSchema))
 }
 
 export function getLibModule(name: string): Promise<LibModuleContent> {
-  return request(`/lib/${e(name)}`)
+  return request(`/lib/${e(name)}`, {}, LibModuleContentSchema)
 }
 
 export function updateLibModule(
@@ -1516,7 +1532,7 @@ export function updateLibModule(
   return request(`/lib/${e(name)}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
-  })
+  }, LibModuleContentSchema)
 }
 
 export function deleteLibModule(
@@ -1524,13 +1540,13 @@ export function deleteLibModule(
 ): Promise<{ deleted: string }> {
   return request(`/lib/${e(name)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Bundles ---
 
 export function listBundles(): Promise<BundleInfo[]> {
-  return request('/bundles')
+  return request('/bundles', {}, Type.Array(BundleInfoSchema))
 }
 
 export function freezeBundle(
@@ -1540,7 +1556,7 @@ export function freezeBundle(
   return request(`/bundles/${e(slug)}/freeze`, {
     method: 'PUT',
     body: JSON.stringify({ frozen }),
-  })
+  }, FrozenResponseSchema)
 }
 
 // --- Packages ---
@@ -1552,20 +1568,20 @@ export function searchPackages(params?: PackageQuery): Promise<PackageListRespon
   if (params?.page) qs.set('page', String(params.page))
   if (params?.per_page) qs.set('per_page', String(params.per_page))
   const query = qs.toString()
-  return request(`/packages${query ? '?' + query : ''}`)
+  return request(`/packages${query ? '?' + query : ''}`, {}, PackageListResponseSchema)
 }
 
 // --- Build / Preview ---
 
-export function triggerBuild(): Promise<{ status: string }> {
-  return request('/build', { method: 'POST' })
+export function triggerBuild(): Promise<{ status: string; theme_exclusions: ThemeExclusion[] }> {
+  return request('/build', { method: 'POST' }, TriggerBuildResponseSchema)
 }
 
 export function preview(data: PreviewRequest): Promise<PreviewResult> {
   return request('/preview', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PreviewResultSchema)
 }
 
 // --- Auth ---
@@ -2200,69 +2216,69 @@ export async function updateUserPreferences(preferences: Record<string, string>)
 // ── Standalone Pages ──────────────────────────────────────────────────
 
 export function listPages(): Promise<PageSummary[]> {
-  return request('/admin/pages')
+  return request('/admin/pages', {}, Type.Array(PageSummarySchema))
 }
 
 export function getPage(slug: string): Promise<PageFull> {
-  return request(`/admin/pages/${e(slug)}`)
+  return request(`/admin/pages/${e(slug)}`, {}, PageFullSchema)
 }
 
 export function createPage(data: CreatePageRequest): Promise<{ id: number; slug: string }> {
   return request('/admin/pages', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CreatePageResponseSchema)
 }
 
 export function updatePage(slug: string, data: UpdatePageRequest): Promise<PageFull> {
   return request(`/admin/pages/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, PageFullSchema)
 }
 
 export function deletePage(slug: string): Promise<{ deleted: string }> {
   return request(`/admin/pages/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 export function listPageTemplates(): Promise<PageTemplate[]> {
-  return request('/admin/pages/templates')
+  return request('/admin/pages/templates', {}, Type.Array(PageTemplateSchema))
 }
 
 // ── Image Remixes ─────────────────────────────────────────────────────
 
 export function listRemixesForFile(filename: string): Promise<Remix[]> {
-  return request(`/admin/remixes/by-file/${e(filename)}`)
+  return request(`/admin/remixes/by-file/${e(filename)}`, {}, Type.Array(RemixSchema))
 }
 
 export function getRemix(id: number): Promise<Remix> {
-  return request(`/admin/remixes/${id}`)
+  return request(`/admin/remixes/${id}`, {}, RemixSchema)
 }
 
 export function createRemix(data: CreateRemixRequest): Promise<Remix> {
   return request('/admin/remixes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, RemixSchema)
 }
 
 export function updateRemix(id: number, data: UpdateRemixRequest): Promise<Remix> {
   return request(`/admin/remixes/${id}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, RemixSchema)
 }
 
 export function deleteRemix(id: number): Promise<{ deleted: number }> {
   return request(`/admin/remixes/${id}`, {
     method: 'DELETE',
-  })
+  }, DeletedIdSchema)
 }
 
 export function getRemixUsage(id: number): Promise<RemixUsage> {
-  return request(`/admin/remixes/${id}/usage`)
+  return request(`/admin/remixes/${id}/usage`, {}, RemixUsageSchema)
 }
 
 // ── CSS-extension addons ─────────────────────────────────────────────
@@ -2385,14 +2401,14 @@ export function previewAddons(
 /** `GET /api/admin/baitai/jobs[?limit=N]`
  *  Returns the most-recent jobs and the encoder-online flag. Instance admin only. */
 export function listBaitaiJobs(limit = 100): Promise<BaitaiJobsResponse> {
-  return request(`/admin/baitai/jobs?limit=${limit}`)
+  return request(`/admin/baitai/jobs?limit=${limit}`, {}, BaitaiJobsResponseSchema)
 }
 
 /** `POST /api/admin/baitai/jobs/{id}/retry`
  *  Resets a failed job to pending. Returns `{ retried: true }` on success;
  *  throws on 404 (job not found or not failed). Instance admin only. */
 export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
-  return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' })
+  return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' }, RetryResponseSchema)
 }
 
 /** `POST /api/admin/baitai/jobs/{id}/cancel`
@@ -2400,5 +2416,5 @@ export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
  *  success; throws on 404 (job not found, or already done/failed/canceled).
  *  Instance admin only. */
 export function cancelBaitaiJob(id: number): Promise<{ canceled: boolean }> {
-  return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' })
+  return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' }, CancelResponseSchema)
 }

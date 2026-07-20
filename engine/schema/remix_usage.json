@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RemixUsage",
+  "description": "GET /api/admin/remixes/{id}/usage — which spaces use this remix.",
+  "type": "object",
+  "properties": {
+    "spaces": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "spaces"
+  ]
+}

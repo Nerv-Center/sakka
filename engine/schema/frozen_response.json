@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FrozenResponse",
+  "type": "object",
+  "properties": {
+    "frozen": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "frozen"
+  ]
+}

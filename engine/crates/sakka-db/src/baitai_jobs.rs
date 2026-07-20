@@ -5,7 +5,6 @@
 //! job isn't stolen while genuinely in flight.
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 
 use super::Pool;
 
@@ -35,15 +34,10 @@ pub struct JobRow {
 }
 
 /// One per-attempt failure record stored in `error_log` as a JSON array.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AttemptFailure {
-    pub attempt: i64,
-    pub at: i64,
-    pub stage: String,       // "probe" | "download" | "transcode" | "encode" | "upload"
-    pub exit_code: Option<i64>,
-    pub summary: String,
-    pub log: String,         // captured tool stderr tail (may be empty)
-}
+/// Defined in `baitai_types` (the shared admin-wire-contract crate) and
+/// re-exported here so this storage code and `BaitaiJobView.error_log` share
+/// one definition instead of two structs kept in sync by hand.
+pub use baitai_types::AttemptFailure;
 
 const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;

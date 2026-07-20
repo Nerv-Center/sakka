@@ -9,16 +9,17 @@ use crate::api::auth::AuthUser;
 use sakka_content::compiler::typst_compiler::parse_exports;
 use crate::serve::AppState;
 
+use super::responses::DeletedName;
 use super::{validate_slug, ApiError};
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct LibModule {
     pub name: String,
     pub filename: String,
     pub exports: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct LibModuleContent {
     pub name: String,
     pub filename: String,
@@ -139,7 +140,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
 
     let path = state.project_dir.join("lib").join(format!("{}.typ", name));
@@ -166,5 +167,5 @@ pub async fn delete(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({ "deleted": name })))
+    Ok(Json(DeletedName { deleted: name }))
 }

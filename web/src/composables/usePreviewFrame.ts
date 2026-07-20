@@ -1,4 +1,7 @@
 import { ref, computed, onScopeDispose, type Ref, type ComputedRef } from 'vue'
+import { StorePreviewResponse as StorePreviewResponseSchema } from '@/api/generated'
+import { validateResponse } from '@/api/validate'
+import type { StorePreviewResponse } from '@/api/types'
 
 export interface PreviewDoc {
   theme: string
@@ -151,8 +154,13 @@ export function usePreviewFrame(refs: { a: Ref<HTMLIFrameElement | null>; b: Ref
       })
       if (seq !== renderSeq) return             // superseded while the POST was in flight
       if (res.ok) {
-        const { token } = await res.json()
+        const json = await res.json()
         if (seq !== renderSeq) return           // superseded while parsing the response
+        // A validation failure (dev: throws; prod: logs and continues with the
+        // payload) is caught below like any other network hiccup and falls
+        // through to the blob-URL fallback — the same graceful degradation a
+        // fetch failure already gets.
+        const { token } = validateResponse<StorePreviewResponse>(StorePreviewResponseSchema, json, '/preview/html')
         back.src = `/api/preview/html/${token}`
         await swapOnLoad(back, seq)
         return

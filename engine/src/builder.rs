@@ -34,7 +34,7 @@ pub struct PageData {
 /// `theme` is the name/slug that couldn't be used; `reason` is a one-line
 /// human-readable cause (the underlying Tera error, or which scope's
 /// assignment was dangling).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct ThemeExclusion {
     pub theme: String,
     pub reason: String,

@@ -525,12 +525,25 @@ export interface FontFamily {
 
 // --- Build / Preview ---
 
+/** A theme (or per-scope theme assignment) that fell back to the site default
+ *  during a build — surfaced so an admin doesn't need to tail server logs. */
+export interface ThemeExclusion {
+  theme: string
+  reason: string
+}
+
 export interface PreviewRequest {
   body: string
 }
 
 export interface PreviewResult {
   html: string
+}
+
+/** `POST /api/preview/html` response — a short-lived token for the theme
+ *  editor's iframe preview (`GET /api/preview/html/{token}`). */
+export interface StorePreviewResponse {
+  token: string
 }
 
 // --- Git / Versions ---
@@ -674,7 +687,9 @@ export interface BundleInfo {
   version: string
   template: string
   installed: boolean
-  installed_version?: string
+  // Rust: Option<String> — Option<T> is optional+nullable in the contract,
+  // regardless of the skip_serializing_if that omits the key on serialize.
+  installed_version?: string | null
   update_available: boolean
   frozen: boolean
 }
@@ -690,9 +705,11 @@ export interface PackageInfo {
   license: string
   categories?: string[]
   keywords?: string[]
-  repository?: string
-  updated_at?: number
-  compiler?: string
+  // Rust: Option<String>/Option<i64> — optional+nullable regardless of the
+  // skip_serializing_if that omits the key on serialize.
+  repository?: string | null
+  updated_at?: number | null
+  compiler?: string | null
   installed: boolean
 }
 
@@ -905,11 +922,16 @@ export interface PageSummary {
   id: number
   slug: string
   title: string
-  mode: 'block' | 'code'
-  layout: 'default' | 'blank'
+  // Rust models this as a plain String (validated by the create/update
+  // handlers, not a Rust enum), and the read path is a raw passthrough of
+  // the DB row with no normalization step — same shape as SpaceInfo.visibility,
+  // which stays a plain string in the generated contract for the same reason.
+  mode: string
+  layout: string
   in_nav: boolean
   nav_order: number
-  template: string | null
+  // Rust: Option<String> — optional+nullable in the contract.
+  template?: string | null
   created_at: number
   updated_at: number
 }
@@ -973,7 +995,8 @@ export interface BaitaiErrorLogEntry {
   attempt: number
   at: number // unix timestamp
   stage: string
-  exit_code: number | null
+  // Rust: Option<i64> — Option<T> is optional+nullable in the generated contract.
+  exit_code?: number | null
   summary: string
   log: string
 }
@@ -992,25 +1015,35 @@ export interface BaitaiVideoParams {
 export interface BaitaiJobView {
   id: number
   media_filename: string
-  space: string | null
+  // Rust: Option<String> — optional+nullable in the contract.
+  space?: string | null
   backend: string
-  kind: 'avif' | 'jxl' | 'video' | 'blender'
+  // Open string, not a closed union: unlike `status`, a corrupted or
+  // unrecognised kind is an anticipated case in the backend (the claim path
+  // defends against it explicitly), not something every write site closes out.
+  kind: string
   status: 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
   progress: number
   attempts: number
-  last_error: string | null
+  // Rust: Option<String>/Option<i64> — optional+nullable in the contract.
+  last_error?: string | null
   created_at: number
-  completed_at: number | null
-  claimed_at: number | null
+  completed_at?: number | null
+  claimed_at?: number | null
   /** Generic per-kind params parsed from params_json.  Shape is kind-specific:
    *  video → {normalize, optimize, crf, av1, max_height};
    *  blender → {frame, format, engine}.
-   *  Null for image kinds (avif/jxl) which carry no params. */
-  params: Record<string, unknown> | null
-  output_path: string | null
-  error_log: BaitaiErrorLogEntry[] | null
-  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe not stored. */
-  source_specs: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
+   *  Null for image kinds (avif/jxl) which carry no params. Rust models this
+   *  as free-form JSON (the shape depends on a sibling field), so the
+   *  contract can only guarantee `unknown`. */
+  params?: unknown
+  // Rust: Option<String> — optional+nullable in the contract.
+  output_path?: string | null
+  // Rust: Option<Vec<AttemptFailure>> — optional+nullable in the contract.
+  error_log?: BaitaiErrorLogEntry[] | null
+  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe
+   *  not stored. Rust: Option<VideoSourceSpecs> — optional+nullable. */
+  source_specs?: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
 }
 
 export interface BaitaiJobsResponse {

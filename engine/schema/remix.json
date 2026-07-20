@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Remix",
+  "type": "object",
+  "properties": {
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "filename": {
+      "type": "string"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "label": {
+      "type": "string"
+    },
+    "transforms": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "id",
+    "filename",
+    "label",
+    "transforms",
+    "created_at",
+    "updated_at"
+  ]
+}

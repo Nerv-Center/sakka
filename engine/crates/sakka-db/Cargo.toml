@@ -15,6 +15,7 @@ path = "src/lib.rs"
 sakka-auth    = { path = "../sakka-auth" }
 sakka-content = { path = "../sakka-content" }
 sakka-git     = { path = "../sakka-git" }
+baitai-types  = { path = "../baitai-types" }
 
 schemars = { workspace = true }
 sqlx    = { workspace = true }

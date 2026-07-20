@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Page",
+  "type": "object",
+  "properties": {
+    "body": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "in_nav": {
+      "type": "boolean"
+    },
+    "layout": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "nav_order": {
+      "type": "integer",
+      "format": "int32"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "template": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "id",
+    "slug",
+    "title",
+    "mode",
+    "body",
+    "layout",
+    "in_nav",
+    "nav_order",
+    "created_at",
+    "updated_at"
+  ]
+}

@@ -22,6 +22,14 @@ mod export {
     use crate::api::addons::{AddonPlacement, AddonSlot, AddonType, CssResponse};
     use crate::api::audit_handler::AuditEntry;
     use crate::api::auth::{AuthTheme, BootstrapStatus};
+    use crate::api::baitai_admin_handler::{CancelResponse, RetryResponse};
+    use crate::api::build_handler::{PreviewResult, TriggerBuildResponse};
+    use crate::api::bundles::{BundleInfo, FrozenResponse};
+    use crate::api::lib_handler::{LibModule, LibModuleContent};
+    use crate::api::packages::PackageListResponse;
+    use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
+    use crate::api::preview_handler::StorePreviewResponse;
+    use crate::api::remix_handler::RemixUsage;
     use crate::api::lsp::LspStatus;
     use crate::api::oidc::OidcProviderInfo;
     use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
@@ -69,9 +77,12 @@ mod export {
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
+    use baitai_types::BaitaiJobsResponse;
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
     use sakka_content::render::manifest::ThemeManifest;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
+    use sakka_db::media_remixes::Remix;
+    use sakka_db::pages::{Page, PageSummary};
     use sakka_git::VersionEntry;
     use sakka_media::MediaEntry;
     use schemars::transform::{ReplaceBoolSchemas, Transform};
@@ -246,6 +257,23 @@ mod export {
             ("git_remote_status", schema_for_root::<GitRemoteStatus>()),
             ("git_remote_sync_response", schema_for_root::<GitRemoteSyncResponse>()),
             ("remote_delete_response", schema_for_root::<RemoteDeleteResponse>()),
+            ("page_summary", schema_for_root::<PageSummary>()),
+            ("page_full", schema_for_root::<Page>()),
+            ("page_template", schema_for_root::<PageTemplate>()),
+            ("create_page_response", schema_for_root::<CreatePageResponse>()),
+            ("remix", schema_for_root::<Remix>()),
+            ("remix_usage", schema_for_root::<RemixUsage>()),
+            ("lib_module", schema_for_root::<LibModule>()),
+            ("lib_module_content", schema_for_root::<LibModuleContent>()),
+            ("bundle_info", schema_for_root::<BundleInfo>()),
+            ("frozen_response", schema_for_root::<FrozenResponse>()),
+            ("package_list_response", schema_for_root::<PackageListResponse>()),
+            ("trigger_build_response", schema_for_root::<TriggerBuildResponse>()),
+            ("preview_result", schema_for_root::<PreviewResult>()),
+            ("store_preview_response", schema_for_root::<StorePreviewResponse>()),
+            ("baitai_jobs_response", schema_for_root::<BaitaiJobsResponse>()),
+            ("retry_response", schema_for_root::<RetryResponse>()),
+            ("cancel_response", schema_for_root::<CancelResponse>()),
         ]
     }
 

@@ -10,7 +10,7 @@ use super::packages::compare_versions;
 use super::{ApiError, validate_slug};
 
 /// Bundle response sent to the frontend.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BundleInfo {
     pub slug: String,
     pub name: String,
@@ -211,12 +211,17 @@ pub struct FreezeRequest {
     pub frozen: bool,
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct FrozenResponse {
+    pub frozen: bool,
+}
+
 /// PUT /api/bundles/{slug}/freeze — toggle freeze on an installed bundle.
 pub async fn freeze_bundle(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
     Json(body): Json<FreezeRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<FrozenResponse>, ApiError> {
     validate_slug(&slug)?;
 
     let file_path = state.project_dir.join("lib").join(format!("{}.typ", slug));
@@ -240,13 +245,13 @@ pub async fn freeze_bundle(
             + "\n"
     } else {
         // Already in the desired state
-        return Ok(Json(serde_json::json!({ "frozen": body.frozen })));
+        return Ok(Json(FrozenResponse { frozen: body.frozen }));
     };
 
     std::fs::write(&file_path, new_content)
         .map_err(|e| ApiError::bad_request(format!("Failed to write file: {}", e)))?;
 
-    Ok(Json(serde_json::json!({ "frozen": body.frozen })))
+    Ok(Json(FrozenResponse { frozen: body.frozen }))
 }
 
 #[cfg(test)]
