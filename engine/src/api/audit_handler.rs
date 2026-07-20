@@ -14,7 +14,7 @@ pub struct AuditQuery {
     pub offset: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct AuditEntry {
     pub id:            i64,
     pub user_id:       Option<i64>,

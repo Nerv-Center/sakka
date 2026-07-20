@@ -179,7 +179,7 @@ const canaryOpen = ref(false)
 const canaryText = ref('')
 const canaryPagePath = ref('')
 const canaryChecking = ref(false)
-const canaryResult = ref<{ found: boolean; verified: boolean | null; fingerprint: string | null } | null>(null)
+const canaryResult = ref<{ found: boolean; verified?: boolean | null; fingerprint?: string | null } | null>(null)
 
 const error = ref('')
 const { isDirty, takeSnapshot } = useFormSnapshot(() => [

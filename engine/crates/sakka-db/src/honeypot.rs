@@ -221,7 +221,7 @@ mod tests {
     }
 }
 
-#[derive(Debug, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct HoneypotEntry {
     pub ip: String,
     pub user_agent: String,

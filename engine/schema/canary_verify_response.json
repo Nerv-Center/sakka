@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CanaryVerifyResponse",
+  "type": "object",
+  "properties": {
+    "fingerprint": {
+      "description": "The hex-encoded fingerprint of the extracted canary (if found).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "found": {
+      "description": "Whether a canary token was found in the text.",
+      "type": "boolean"
+    },
+    "verified": {
+      "description": "If page_path was provided, whether the canary matches that page.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "found"
+  ]
+}

@@ -20,9 +20,13 @@
 #[cfg(test)]
 mod export {
     use crate::api::addons::{AddonPlacement, AddonSlot, AddonType, CssResponse};
+    use crate::api::audit_handler::AuditEntry;
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
+    use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
+    use crate::api::firewall_handler::{ConnectionLogResponse, FirewallStatus};
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
+    use crate::api::honeypot_handler::HoneypotListResponse;
     use crate::api::invitations_handler::InvitationListResponse;
     use crate::api::layout::LayoutState;
     use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
@@ -50,6 +54,7 @@ mod export {
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use sakka_auth::UserInfo;
     use sakka_content::render::manifest::ThemeManifest;
+    use sakka_db::firewall::{AllowEntry, BlocklistEntry};
     use sakka_media::MediaEntry;
     use schemars::transform::{ReplaceBoolSchemas, Transform};
 
@@ -187,6 +192,14 @@ mod export {
             ("patch_settings_response", schema_for_root::<PatchResponse>()),
             ("settings_export", schema_for_root::<SettingsExport>()),
             ("import_result", schema_for_root::<ImportResult>()),
+            ("firewall_status", schema_for_root::<FirewallStatus>()),
+            ("allow_entry", schema_for_root::<AllowEntry>()),
+            ("blocklist_entry", schema_for_root::<BlocklistEntry>()),
+            ("connection_log_response", schema_for_root::<ConnectionLogResponse>()),
+            ("honeypot_list_response", schema_for_root::<HoneypotListResponse>()),
+            ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),
+            ("canary_verify_response", schema_for_root::<CanaryVerifyResponse>()),
+            ("audit_entry", schema_for_root::<AuditEntry>()),
         ]
     }
 

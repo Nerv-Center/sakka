@@ -114,6 +114,14 @@ import {
   PatchResponse as PatchSettingsResponseSchema,
   SettingsExport as SettingsExportSchema,
   ImportResult as ImportResultSchema,
+  FirewallStatus as FirewallStatusSchema,
+  AllowEntry as AllowEntrySchema,
+  BlocklistEntry as BlocklistEntrySchema,
+  ConnectionLogResponse as ConnectionLogResponseSchema,
+  HoneypotListResponse as HoneypotListResponseSchema,
+  RobotsPreviewResponse as RobotsPreviewResponseSchema,
+  CanaryVerifyResponse as CanaryVerifyResponseSchema,
+  AuditEntry as AuditEntrySchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1182,58 +1190,58 @@ export function importSettings(data: SettingsExport): Promise<ImportResult> {
 // --- Firewall ---
 
 export function getFirewallStatus(): Promise<FirewallStatus> {
-  return request('/admin/firewall')
+  return request('/admin/firewall', {}, FirewallStatusSchema)
 }
 
 export function listAllowlist(): Promise<AllowEntry[]> {
-  return request('/admin/firewall/allowlist')
+  return request('/admin/firewall/allowlist', {}, Type.Array(AllowEntrySchema))
 }
 
 export function addAllowlist(ip: string, note: string): Promise<AllowEntry> {
   return request('/admin/firewall/allowlist', {
     method: 'POST',
     body: JSON.stringify({ ip, note }),
-  })
+  }, AllowEntrySchema)
 }
 
 export function removeAllowlist(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 export function listBlocklist(): Promise<BlocklistEntry[]> {
-  return request('/admin/firewall/blocklist')
+  return request('/admin/firewall/blocklist', {}, Type.Array(BlocklistEntrySchema))
 }
 
 export function addBlocklist(ip: string, note: string): Promise<BlocklistEntry> {
   return request('/admin/firewall/blocklist', {
     method: 'POST',
     body: JSON.stringify({ ip, note }),
-  })
+  }, BlocklistEntrySchema)
 }
 
 export function removeBlocklist(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 export function getConnectionLog(page = 1, limit = 50): Promise<ConnectionLogResponse> {
-  return request(`/admin/firewall/log?page=${page}&limit=${limit}`)
+  return request(`/admin/firewall/log?page=${page}&limit=${limit}`, {}, ConnectionLogResponseSchema)
 }
 
 export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
   return request('/admin/firewall/move-to-allow', {
     method: 'POST',
     body: JSON.stringify({ ip }),
-  })
+  }, AllowEntrySchema)
 }
 
 // --- Honeypot ---
 
 export function listHoneypot(): Promise<HoneypotListResponse> {
-  return request('/admin/honeypot')
+  return request('/admin/honeypot', {}, HoneypotListResponseSchema)
 }
 
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 // --- Users ---
@@ -1271,7 +1279,7 @@ export function resetUserPassword(userId: number, newPassword: string): Promise<
 // --- Audit ---
 
 export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
-  return request(`/admin/audit?limit=${limit}&offset=${offset}`)
+  return request(`/admin/audit?limit=${limit}&offset=${offset}`, {}, Type.Array(AuditEntrySchema))
 }
 
 // --- Permissions ---
@@ -1340,14 +1348,14 @@ export function inviteSpaceMember(space: string, username: string, role: string)
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {
-  return request('/admin/crawlers/robots-preview')
+  return request('/admin/crawlers/robots-preview', {}, RobotsPreviewResponseSchema)
 }
 
 export function verifyCanary(data: CanaryVerifyRequest): Promise<CanaryVerifyResponse> {
   return request('/admin/crawlers/canary/verify', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CanaryVerifyResponseSchema)
 }
 
 // --- Media Config ---

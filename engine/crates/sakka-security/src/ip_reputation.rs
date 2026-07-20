@@ -359,7 +359,7 @@ pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
 // ── Block log (recent blocks for the admin dashboard) ───────────────────────
 
 /// A recorded block event for the admin dashboard.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct BlockEvent {
     pub ip: String,
     /// Flat reason string: "reputation", "tor", "vpn", "geo"
@@ -380,7 +380,7 @@ pub struct BlockLog {
     max_events: usize,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
 pub struct BlockCounters {
     pub reputation: u64,
     pub tor: u64,

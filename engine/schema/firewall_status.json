@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FirewallStatus",
+  "type": "object",
+  "properties": {
+    "cache_hit_rate": {
+      "description": "Cache hit rate as percentage (0–100)",
+      "type": "number",
+      "format": "double"
+    },
+    "counters": {
+      "description": "Block counters since last restart",
+      "$ref": "#/$defs/BlockCounters"
+    },
+    "enabled": {
+      "description": "Whether any firewall protection is active",
+      "type": "boolean"
+    },
+    "geoip_enabled": {
+      "type": "boolean"
+    },
+    "recent_blocks": {
+      "description": "Recent block events, sorted by severity",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BlockEvent"
+      }
+    },
+    "reputation_enabled": {
+      "description": "Which layers are active",
+      "type": "boolean"
+    },
+    "threshold": {
+      "description": "Current threshold (reputation only)",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "tor_enabled": {
+      "type": "boolean"
+    },
+    "vpn_enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled",
+    "reputation_enabled",
+    "tor_enabled",
+    "vpn_enabled",
+    "geoip_enabled",
+    "threshold",
+    "counters",
+    "cache_hit_rate",
+    "recent_blocks"
+  ],
+  "$defs": {
+    "BlockCounters": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "cache_hits": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "cache_misses": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "geo": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "reputation": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tor": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "vpn": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "reputation",
+        "tor",
+        "geo",
+        "vpn",
+        "allowed",
+        "cache_hits",
+        "cache_misses"
+      ]
+    },
+    "BlockEvent": {
+      "description": "A recorded block event for the admin dashboard.",
+      "type": "object",
+      "properties": {
+        "country": {
+          "description": "ISO 3166-1 alpha-2 country code (from GeoIP lookup, if available)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hits": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ip": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Flat reason string: \"reputation\", \"tor\", \"vpn\", \"geo\"",
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "ip",
+        "reason",
+        "provider",
+        "timestamp",
+        "hits"
+      ]
+    }
+  }
+}

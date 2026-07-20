@@ -386,21 +386,24 @@ export interface CustomSnippet {
 
 export interface BlockEvent {
   ip: string
-  reason: 'reputation' | 'tor' | 'vpn' | 'geo'
-  score: number | null
+  // Flat reason string on the Rust side (`&'static str`, not an enum) - not
+  // constrained to a fixed set at the type level, even though today's
+  // callers only ever produce these four.
+  reason: string
+  score?: number | null
   provider: string
   timestamp: number
   hits: number
-  country: string | null
+  country?: string | null
 }
 
 export interface ConnectionLogEntry {
   id: number
   ip: string
   reason: string
-  score: number | null
+  score?: number | null
   provider: string
-  country: string | null
+  country?: string | null
   hits: number
   first_seen: string
   last_seen: string
@@ -478,8 +481,8 @@ export interface CanaryVerifyRequest {
 
 export interface CanaryVerifyResponse {
   found: boolean
-  verified: boolean | null
-  fingerprint: string | null
+  verified?: boolean | null
+  fingerprint?: string | null
 }
 
 // --- Themes ---
@@ -877,12 +880,12 @@ export interface MySpacePermission {
 
 export interface AuditEntry {
   id: number
-  user_id: number | null
+  user_id?: number | null
   action: string
-  resource_type: string | null
-  resource_id: string | null
-  detail: string | null
-  ip_addr: string | null
+  resource_type?: string | null
+  resource_id?: string | null
+  detail?: string | null
+  ip_addr?: string | null
   created_at: number
 }
 
