@@ -199,14 +199,10 @@ async function request(
   options: RequestInit | undefined,
   schema: Unvalidated,
 ): Promise<unknown>
-// Schema-less legacy form — every remaining caller is being migrated to one
-// of the three contracts above, after which this overload is deleted and the
-// compiler enforces coverage.
-async function request<T>(path: string, options?: RequestInit): Promise<T>
 async function request(
   path: string,
   options: RequestInit = {},
-  schema?: TSchema | NoContent | Unvalidated,
+  schema: TSchema | NoContent | Unvalidated,
 ): Promise<unknown> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -236,7 +232,7 @@ async function request(
   if (res.status === 204) return undefined
 
   const json = await res.json()
-  if (schema === undefined || isUnvalidated(schema)) return json
+  if (isUnvalidated(schema)) return json
   return validateResponse(schema, json, path)
 }
 
