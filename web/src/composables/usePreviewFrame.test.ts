@@ -117,6 +117,27 @@ describe('usePreviewFrame', () => {
     await p
   })
 
+  // render() validates the /api/preview/html response against StorePreviewResponse
+  // (vitest runs with contractMode.throwOnMismatch === true, matching dev). A
+  // naive `const { token } = await res.json()` would happily set
+  // back.src = '/api/preview/html/undefined' for this payload — falling back to
+  // the blob URL instead proves validateResponse is actually wired into render(),
+  // not just that a well-shaped response happens to work.
+  it('a response that fails StorePreviewResponse validation falls through to the blob fallback, same as a network failure', async () => {
+    const a = ref(document.createElement('iframe'))
+    const b = ref(document.createElement('iframe'))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ bogus: true }) })))
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:drift') })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { render } = usePreviewFrame({ a, b })
+    const p = render({ theme: 't', body: 'b' })
+    await new Promise<void>((r) => setTimeout(r, 0))
+    expect(b.value!.src).toContain('blob:drift')
+    b.value!.dispatchEvent(new Event('load'))
+    await p
+    spy.mockRestore()
+  })
+
   it('renderToken points the back iframe at the token URL and swaps on load', async () => {
     const a = ref(document.createElement('iframe'))
     const b = ref(document.createElement('iframe'))

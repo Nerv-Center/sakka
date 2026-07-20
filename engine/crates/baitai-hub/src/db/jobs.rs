@@ -4,7 +4,6 @@
 //! relays them, it never mints. Claiming is atomic and lease-based.
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 
 use super::{q, Pool};
 
@@ -33,15 +32,11 @@ pub struct JobRow {
 }
 
 /// One per-attempt failure record, stored in `error_log` as a JSON array.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AttemptFailure {
-    pub attempt: i64,
-    pub at: i64,
-    pub stage: String,
-    pub exit_code: Option<i64>,
-    pub summary: String,
-    pub log: String,
-}
+/// Defined in `baitai_types` (the shared admin-wire-contract crate) and
+/// re-exported here so this storage code and `BaitaiJobView.error_log`
+/// (deserialized from this same JSON on the Sakka-side proxy path) can never
+/// drift apart into two structs kept in sync by hand.
+pub use baitai_types::AttemptFailure;
 
 const ERROR_LOG_MAX_ENTRIES: usize = 5;
 const ERROR_LOG_MAX_LOG_BYTES: usize = 8 * 1024;
