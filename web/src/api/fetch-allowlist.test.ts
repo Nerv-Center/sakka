@@ -11,7 +11,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 // path relative to src/ (forward slashes) -> why raw fetch is legitimate
 const ALLOWED: Record<string, string> = {
-  'api/client.ts': 'hosts request() itself; its remaining raw sites are FormData/blob/text endpoints whose JSON responses validate via validateResponse',
+  'api/client.ts': 'hosts request() itself; its remaining raw sites (FormData uploads, blob/text downloads, and endpoints that read the error body directly) all validate any JSON response via validateResponse',
   'composables/useAuth.ts': 'avoids the request()<->router circular dependency; request() redirects to /login on 401, which the login flow itself must not do',
   'editor/lspClient.ts': 'provisions a short-lived WS auth ticket for the LSP socket; the empty catch swallows any failure so LSP support silently stays off instead of request()\'s 401 handler redirecting the open editor away to /login',
   'composables/usePreviewFrame.ts': 'the double-buffer renderer must fall back to a client-only Blob URL when the preview backend fails or is unreachable; request() always throws on a non-ok response and redirects on 401, leaving no path back to build that fallback',
