@@ -47,7 +47,16 @@ function stubFetch(): RecordedCall[] {
 
     let payload: unknown = {}
     if (url === '/api/settings') {
-      payload = { config: {}, themes: [], runtime_settings: {} }
+      payload = {
+        config: {
+          title: 'Tech', base_url: 'http://localhost',
+          description: null, default_theme: null, posts_per_page: null,
+          locale: null, date_format: null, default_license: null, default_visibility: null,
+          editor: { tinymist_lsp: true },
+          allow_custom_js: false, show_license_footer: true, show_license_badge: true,
+        },
+        themes: [], runtime_settings: {},
+      }
     } else if (url.startsWith('/api/settings/instance/secrets/')) {
       payload = { values: {}, secrets_set: {} }
     } else if (url === '/api/settings/instance') {

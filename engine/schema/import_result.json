@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ImportResult",
+  "type": "object",
+  "properties": {
+    "imported": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "skipped_secrets": {
+      "description": "How many `Secret`/`Internal`-flagged (or `SECRET_KEY_PREFIXES`\n-matched) keys were stripped rather than written. v1: keys from\n`settings`. v2: keys from `extra` — `settings`/`infra` themselves\nnever contribute here, since v2 rejects the whole request instead of\nsilently dropping an offending key from either of those two maps.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "imported",
+    "skipped_secrets"
+  ]
+}

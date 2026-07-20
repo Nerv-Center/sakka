@@ -271,7 +271,9 @@ export interface MediaUsage {
 // --- Settings ---
 
 export interface EditorConfig {
-  tinymist_lsp: boolean
+  // #[serde(default = "default_true")] gives schemars a deserialize
+  // fallback, so the generated contract marks the key optional too.
+  tinymist_lsp?: boolean
 }
 
 export interface LspStatus {
@@ -286,13 +288,16 @@ export interface LspStatus {
 export interface SiteConfig {
   title: string
   base_url: string
-  description: string | null
-  default_theme: string | null
-  posts_per_page: number | null
-  locale: string | null
-  date_format: string | null
-  default_license: string | null
-  default_visibility: string | null
+  // These mirror SiteConfigPublic's Option<T> fields — schemars models an
+  // Option<T> as schema-optional as well as nullable, so the generated
+  // contract allows the key to be absent, not just null.
+  description?: string | null
+  default_theme?: string | null
+  posts_per_page?: number | null
+  locale?: string | null
+  date_format?: string | null
+  default_license?: string | null
+  default_visibility?: string | null
   editor?: EditorConfig
   allow_custom_js: boolean
   show_license_footer: boolean
@@ -302,8 +307,9 @@ export interface SiteConfig {
 export interface SettingsResponse {
   config: SiteConfig
   themes: string[]
-  /** Present only when the request is authenticated. */
-  project_root_uri?: string
+  /** Present only when the request is authenticated. Option<String> in Rust
+   *  - schemars models it as optional and nullable. */
+  project_root_uri?: string | null
   runtime_settings: Record<string, string>
 }
 

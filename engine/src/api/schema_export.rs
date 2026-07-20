@@ -31,7 +31,9 @@ mod export {
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
+    use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
+    use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
     use crate::api::snippets::SnippetDef;
     use crate::api::spaces::SpaceInfo;
     use crate::api::stats::StatsResponse;
@@ -180,6 +182,11 @@ mod export {
             ("addon_placement", schema_for_root::<AddonPlacement>()),
             ("css_response", schema_for_root::<CssResponse>()),
             ("snippet_def", schema_for_root::<SnippetDef>()),
+            ("settings_response", schema_for_root::<SettingsResponse>()),
+            ("scope_settings", schema_for_root::<ScopeSettings>()),
+            ("patch_settings_response", schema_for_root::<PatchResponse>()),
+            ("settings_export", schema_for_root::<SettingsExport>()),
+            ("import_result", schema_for_root::<ImportResult>()),
         ]
     }
 

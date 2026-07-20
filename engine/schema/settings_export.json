@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SettingsExport",
+  "type": "object",
+  "properties": {
+    "exported_at": {
+      "description": "ISO-8601 timestamp of when the export was created.",
+      "type": "string"
+    },
+    "extra": {
+      "description": "Every `sakka_db::settings::get_all` key that isn't a declared\nInstance manifest key (and doesn't match `SECRET_KEY_PREFIXES`) —\nlayout/component/contacts config, `home.sections`, migration-seeded\ncruft, and anything else the manifest hasn't caught up to yet. Opaque\nto this endpoint: carried through export untouched, and imported\nwith v1-style tolerance rather than validated against the manifest\n(see the module-level comment above). Absent from a v1 export; a v2\nexport produced before this field existed also omits it, which\ndeserializes here as empty — never a raw secret value, by the same\nexclusion `settings` relies on.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "infra": {
+      "description": "The `Store::Toml` instance keys (`base_url`, `editor.tinymist_lsp`),\nas canonical strings. Absent from a v1 export.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "settings": {
+      "description": "Every non-`Secret`/`Internal` `Store::Kv` Instance-scope manifest key\nthat currently holds a value — never a raw secret value, and never a\nkey the manifest doesn't declare (see the module-level comment above\nfor why `settings` doesn't just dump the whole KV table — that's\n`extra`'s job).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "version": {
+      "description": "Schema version so future changes can migrate gracefully.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "version",
+    "exported_at",
+    "settings",
+    "infra",
+    "extra"
+  ]
+}

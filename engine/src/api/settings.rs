@@ -49,7 +49,7 @@ fn filter_secret_keys(mut map: HashMap<String, String>, include_private: bool) -
     map
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SettingsResponse {
     pub config: SiteConfigPublic,
     pub themes: Vec<String>,
@@ -233,7 +233,7 @@ fn is_legacy_secret_prefixed(key: &str) -> bool {
     SECRET_KEY_PREFIXES.iter().any(|prefix| key == *prefix)
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SettingsExport {
     /// Schema version so future changes can migrate gracefully.
     pub version: u32,
@@ -341,7 +341,7 @@ pub struct SettingsImport {
     pub extra: HashMap<String, String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ImportResult {
     pub imported: usize,
     /// How many `Secret`/`Internal`-flagged (or `SECRET_KEY_PREFIXES`

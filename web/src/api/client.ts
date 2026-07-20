@@ -109,6 +109,11 @@ import {
   AddonPlacement as AddonPlacementSchema,
   CssResponse as CssResponseSchema,
   SnippetDef as SnippetDefSchema,
+  SettingsResponse as SettingsResponseSchema,
+  ScopeSettings as ScopeSettingsSchema,
+  PatchResponse as PatchSettingsResponseSchema,
+  SettingsExport as SettingsExportSchema,
+  ImportResult as ImportResultSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1004,14 +1009,18 @@ export function deleteThemeFont(theme: string, filename: string): Promise<{ dele
 //     primitives above.
 
 export function getSettings(): Promise<SettingsResponse> {
-  return request('/settings')
+  return request('/settings', {}, SettingsResponseSchema)
 }
 
 /** One scope's settings — mirrors the engine's `ScopeSettings`. `secrets_set`
- *  is present only for instance scope (one entry per Secret-flagged key). */
+ *  is present only for instance scope (one entry per Secret-flagged key).
+ *  `values` is `serde_json::Map<String, serde_json::Value>` in Rust — always
+ *  a JSON object on the wire, but per-key JSON-typed per the settings
+ *  manifest rather than any fixed shape, so the generated contract is
+ *  `unknown` (same treatment as AddonPlacement.params below). */
 export interface ScopeSettings {
-  values: Record<string, unknown>
-  secrets_set?: Record<string, boolean>
+  values: unknown
+  secrets_set?: Record<string, boolean> | null
 }
 
 /** A scoped PATCH response: the freshly re-read scope plus which of the
@@ -1023,49 +1032,49 @@ export interface PatchSettingsResponse extends ScopeSettings {
 }
 
 export function getInstanceSettings(): Promise<ScopeSettings> {
-  return request('/settings/instance')
+  return request('/settings/instance', {}, ScopeSettingsSchema)
 }
 
 export function patchInstanceSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request('/settings/instance', {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function getScopedUserSettings(): Promise<ScopeSettings> {
-  return request('/settings/user')
+  return request('/settings/user', {}, ScopeSettingsSchema)
 }
 
 export function patchUserSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request('/settings/user', {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function getSpaceScopedSettings(space: string): Promise<ScopeSettings> {
-  return request(`/settings/space/${e(space)}`)
+  return request(`/settings/space/${e(space)}`, {}, ScopeSettingsSchema)
 }
 
 export function patchSpaceSettings(space: string, patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request(`/settings/space/${e(space)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function putInstanceSecret(key: string, value: string): Promise<ScopeSettings> {
   return request(`/settings/instance/secrets/${e(key)}`, {
     method: 'PUT',
     body: JSON.stringify({ value }),
-  })
+  }, ScopeSettingsSchema)
 }
 
 export function deleteInstanceSecret(key: string): Promise<ScopeSettings> {
   return request(`/settings/instance/secrets/${e(key)}`, {
     method: 'DELETE',
-  })
+  }, ScopeSettingsSchema)
 }
 
 // Instance-scope legacy_field -> dotted manifest key (e.g. "title" ->
@@ -1156,7 +1165,7 @@ export interface ImportResult {
 }
 
 export function exportSettings(): Promise<SettingsExport> {
-  return request('/admin/settings/export')
+  return request('/admin/settings/export', {}, SettingsExportSchema)
 }
 
 /** Sends the full parsed export through, including `infra`/`extra` when
@@ -1167,7 +1176,7 @@ export function importSettings(data: SettingsExport): Promise<ImportResult> {
   return request('/admin/settings/import', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, ImportResultSchema)
 }
 
 // --- Firewall ---
@@ -2114,9 +2123,12 @@ export function setThemeConfig(scope: string, key: string, data: unknown, theme?
 
 export async function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
   const { values } = await getScopedUserSettings()
+  // values is `unknown` per the generated contract (a free-form per-key JSON
+  // map, not a fixed shape) but is always a JSON object on the wire.
+  const objValues = values as Record<string, unknown>
   const preferences: Record<string, string> = {}
-  for (const key of Object.keys(values)) {
-    preferences[key] = String(values[key])
+  for (const key of Object.keys(objValues)) {
+    preferences[key] = String(objValues[key])
   }
   return { preferences }
 }
