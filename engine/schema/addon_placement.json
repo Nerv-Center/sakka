@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AddonPlacement",
+  "type": "object",
+  "properties": {
+    "addon_id": {
+      "type": "string"
+    },
+    "params": {},
+    "scan": {
+      "$ref": "#/$defs/ScanDto"
+    },
+    "slot_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slot_id",
+    "addon_id",
+    "params",
+    "scan"
+  ],
+  "$defs": {
+    "FindingDto": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "severity",
+        "rule",
+        "message"
+      ]
+    },
+    "ScanDto": {
+      "type": "object",
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingDto"
+          }
+        },
+        "rejected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rejected",
+        "findings"
+      ]
+    }
+  }
+}

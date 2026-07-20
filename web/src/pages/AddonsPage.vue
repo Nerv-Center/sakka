@@ -58,17 +58,19 @@ const placedKeys = computed(() => new Set(placements.value.map(p => key(p.slot_i
 /** Which slot a tile would place onto: the picked region if the addon supports
  *  it, otherwise the addon's primary slot. */
 function tileSlot(tile: AddonType): string {
-  return pickerRegion.value && tile.manifest.slots.includes(pickerRegion.value)
+  const slots = tile.manifest.slots ?? []
+  return pickerRegion.value && slots.includes(pickerRegion.value)
     ? pickerRegion.value
-    : (tile.preview_slot || tile.manifest.slots[0] || '')
+    : (tile.preview_slot || slots[0] || '')
 }
 
 /** Addons offered in the picker: compatible with the chosen region (or all),
  *  and not already placed on the slot they'd land on. */
 const pickerTiles = computed(() =>
   types.value.filter((tile) => {
-    if (!tile.manifest.slots.length) return false
-    if (pickerRegion.value && !tile.manifest.slots.includes(pickerRegion.value)) return false
+    const slots = tile.manifest.slots ?? []
+    if (!slots.length) return false
+    if (pickerRegion.value && !slots.includes(pickerRegion.value)) return false
     return !placedKeys.value.has(key(tileSlot(tile), tile.id))
   }),
 )

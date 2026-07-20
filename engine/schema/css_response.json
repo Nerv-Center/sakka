@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CssResponse",
+  "description": "The combined scoped CSS for a set of addon placements — shared by the\ndraft preview endpoint below.",
+  "type": "object",
+  "properties": {
+    "css": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "css"
+  ]
+}

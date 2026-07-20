@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SectionPayload",
+  "type": "object",
+  "properties": {
+    "css": {
+      "description": "The section's CSS block (`.section--<key>` rules), or \"\" if none.",
+      "type": "string"
+    },
+    "spec": {
+      "description": "The section's structure (the `[sections.<key>]` SectionSpec).",
+      "$ref": "#/$defs/SectionSpec"
+    }
+  },
+  "required": [
+    "spec",
+    "css"
+  ],
+  "$defs": {
+    "CardEffect": {
+      "description": "A visual effect a slot may apply to its rendered value — the **effect\nallowlist**. Like [`CardSource`], an enum (not a free string) so a theme can\nonly ever request an effect Sakka ships; an unknown effect fails at\nmanifest-parse time.",
+      "oneOf": [
+        {
+          "description": "The gooey-merge filter (`filter: url(#sakka-goo)`, the filter defined in\n`base.html`). Fuses per-line text boxes into one blobby shape.",
+          "type": "string",
+          "const": "goo"
+        }
+      ]
+    },
+    "CardRegion": {
+      "description": "The CSS layout role of a card slot — emitted as the `card-<region>` class.\n\nA small fixed vocabulary covering the three shipped identity cards and the\nobvious near-future ones; adding a genuinely new *kind* of region is a\none-line extension here plus the matching arm in the generic partial.",
+      "oneOf": [
+        {
+          "description": "A chrome line above the body (terminal's window path bar).",
+          "type": "string",
+          "const": "chrome"
+        },
+        {
+          "description": "A small label above the title (terminal command line, editorial kicker).",
+          "type": "string",
+          "const": "eyebrow"
+        },
+        {
+          "description": "The card's primary heading.",
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "description": "The card's description / blurb.",
+          "type": "string",
+          "const": "desc"
+        },
+        {
+          "description": "A footer line (counts, paths, latest-post title).",
+          "type": "string",
+          "const": "footer"
+        },
+        {
+          "description": "A standalone meta line (codex's count line).",
+          "type": "string",
+          "const": "meta"
+        },
+        {
+          "description": "The card's visual body — the space's face (cover/video/effect/og:card),\nrendered as media rather than text.",
+          "type": "string",
+          "const": "body"
+        }
+      ]
+    },
+    "PostSource": {
+      "description": "The public POST field a section's per-item slot surfaces — the safety\nallowlist, the post-side analogue of [`CardSource`]. A section can only ever\nread one of these off a post; `deny_unknown_fields` plus this enum reject any\nother source at manifest-parse time. Variants map to the fields the bespoke\n`section_post_*` partials surfaced.",
+      "oneOf": [
+        {
+          "description": "The post's title.",
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "description": "The post's summary / blurb.",
+          "type": "string",
+          "const": "summary"
+        },
+        {
+          "description": "The post's cover image (rendered as media in a `body` region).",
+          "type": "string",
+          "const": "cover"
+        },
+        {
+          "description": "The post's tags (the first reads as a kicker).",
+          "type": "string",
+          "const": "tags"
+        },
+        {
+          "description": "The post's published date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "The estimated read time, in minutes.",
+          "type": "string",
+          "const": "read_time"
+        },
+        {
+          "description": "The owning space's display name.",
+          "type": "string",
+          "const": "space_name"
+        }
+      ]
+    },
+    "SectionSlot": {
+      "description": "One slot of a section's per-post item: a [`region`](SectionSlot::region)\nlayout role paired with the post field that fills it. Reuses [`CardRegion`]\nand [`CardEffect`]; only the source is post-scoped rather than space-scoped.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "Optional visual effect (the same fixed allowlist as cards).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "The CSS layout role — emitted as `item-<region>` on the per-post item.",
+          "$ref": "#/$defs/CardRegion"
+        },
+        "source": {
+          "description": "Which public post field supplies this slot.",
+          "$ref": "#/$defs/PostSource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "source"
+      ]
+    },
+    "SectionSpec": {
+      "description": "A CMS-authored post-section style: a `style` hook + the per-post item slots.\nThe arrangement (grid / masonry / columns / …) is CSS on `.section--<style>`,\nnot data — inherited when an author duplicates a built-in, then editable. One\ngeneric partial renders the container + a per-post item from these slots.",
+      "type": "object",
+      "properties": {
+        "slots": {
+          "description": "Ordered per-post item slots (region + post source [+ effect]).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SectionSlot"
+          }
+        },
+        "style": {
+          "description": "CSS hook — emitted as `section--<style>` on the section container.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    }
+  }
+}

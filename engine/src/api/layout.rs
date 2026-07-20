@@ -11,7 +11,7 @@ use super::ApiError;
 /// `GET /api/layout` response: the effective values (for the default theme),
 /// where each came from, and what each field becomes on reset (the
 /// no-instance resolution).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct LayoutState {
     pub values: EffectiveLayout,
     pub sources: LayoutSources,

@@ -59,6 +59,12 @@ const cardCss: StyleCssModel = {
   syncToSaved() { /* userCss stays the hand-written subset; dimensions unchanged */ },
 }
 
+// getCard's response contract allows an absent `slots` array (the Rust field
+// carries #[serde(default)] without Option, so schemars marks it optional
+// even though a real card always serializes it). The editor's in-memory
+// model keeps the stronger "always an array" invariant, normalized on load.
+type EditorCardSpec = CardSpec & { slots: CardSlot[] }
+
 const {
   slug, keyParam, isNew, effectiveKey, isBuiltin,
   activeGroup, styleActive,
@@ -67,11 +73,18 @@ const {
   previewHtml, previewError, previewHeight, onPreviewLoad,
   loading, loadError, saveError, saving, saveStatus, isDirty,
   save, reset, refreshPreview,
-} = useStyleEditor<CardSpec, CardSlot>({
+} = useStyleEditor<EditorCardSpec, CardSlot>({
   noun: 'card',
   routeBase: 'cards',
   blankSpec: () => ({ style: '', slots: [{ region: 'title', source: 'name' } as CardSlot] }),
-  api: { get: getCard, put: putCard, preview: cardPreview },
+  api: {
+    get: async (theme, key) => {
+      const { spec, css } = await getCard(theme, key)
+      return { spec: { ...spec, slots: spec.slots ?? [] }, css }
+    },
+    put: putCard,
+    preview: cardPreview,
+  },
   css: cardCss,
 })
 </script>

@@ -14,7 +14,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::api::responses::DeletedName;
+use crate::api::responses::{DeletedName, OkResponse};
 use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
@@ -32,7 +32,7 @@ pub use appearance::{get_background, put_background, get_decoration, put_decorat
 // Theme export / import (download a theme as a zip, install one from a zip).
 pub use transfer::{export, import};
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CardStyleInfo {
     /// The catalog key — what a section's `card_style` stores and the
     /// `space-card--<key>` CSS hook. The picker lists exactly these keys.
@@ -96,7 +96,7 @@ pub async fn home_spaces_preview(
     Ok(Json(HomeSpacesPreview { html }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CardPayload {
     /// The card's structure (the `[cards.<key>]` CardSpec).
     spec: sakka_content::render::manifest::CardSpec,
@@ -125,13 +125,21 @@ pub struct CardWrite {
     css: String,
 }
 
+/// A style-catalog write's result: confirmation plus the key written — shared
+/// by the card and section style PUTs below.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct OkKeyResponse {
+    pub ok: bool,
+    pub key: String,
+}
+
 /// `PUT /api/themes/{name}/cards/{key}` — upsert a CMS-managed card style's
 /// structure (`[cards.<key>]`) + CSS (`.space-card--<key>`) as marker blocks.
 pub async fn put_card(
     State(state): State<Arc<AppState>>,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<CardWrite>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkKeyResponse>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -180,7 +188,7 @@ pub async fn put_card(
 
     state.commit_queue.commit(format!("Update theme {name}: card style {key}")).await;
 
-    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+    Ok(Json(OkKeyResponse { ok: true, key }))
 }
 
 /// Write `content` to `path` atomically: stage it in a uniquely-named sibling
@@ -214,7 +222,7 @@ fn atomic_write(path: &std::path::Path, content: &str) -> std::io::Result<()> {
 pub async fn delete_card(
     State(state): State<Arc<AppState>>,
     Path((name, key)): Path<(String, String)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -243,7 +251,7 @@ pub async fn delete_card(
     }
     state.commit_queue.commit(format!("Update theme {name}: remove card style {key}")).await;
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 #[derive(Deserialize)]
@@ -366,6 +374,13 @@ pub async fn hero_decorator_preview(
 #[derive(serde::Deserialize)]
 pub struct HeroPreviewBody { #[serde(flatten)] pub props: serde_json::Value }
 
+/// A rendered HTML fragment — the live-preview response shape shared by
+/// endpoints that splice server-rendered markup into the editor.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct HtmlFragment {
+    pub html: String,
+}
+
 /// `POST /api/themes/{name}/hero-preview` — the real hero partial rendered with
 /// the section's props + sample items, as a fragment the editor splices into its
 /// live preview. Auth-gated (an editor feature); sample items only (no real content).
@@ -373,12 +388,12 @@ pub async fn hero_preview(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
     Json(body): Json<HeroPreviewBody>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<HtmlFragment>, ApiError> {
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     let html = sakka_content::render::pages::render_hero_fragment(&themes_dir, &name, &body.props)
         .map_err(|e| ApiError::not_found(format!("hero preview unavailable: {e}")))?;
-    Ok(Json(serde_json::json!({ "html": html })))
+    Ok(Json(HtmlFragment { html }))
 }
 
 /// Shared response builder for the self-contained preview pages the admin app
@@ -409,7 +424,7 @@ fn inert_preview_response(html: String, cacheable: bool) -> Response {
     resp
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SectionPayload {
     /// The section's structure (the `[sections.<key>]` SectionSpec).
     spec: sakka_content::render::manifest::SectionSpec,
@@ -444,7 +459,7 @@ pub async fn put_section(
     State(state): State<Arc<AppState>>,
     Path((name, key)): Path<(String, String)>,
     Json(body): Json<SectionWrite>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkKeyResponse>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -487,7 +502,7 @@ pub async fn put_section(
 
     state.commit_queue.commit(format!("Update theme {name}: section style {key}")).await;
 
-    Ok(Json(serde_json::json!({ "ok": true, "key": key })))
+    Ok(Json(OkKeyResponse { ok: true, key }))
 }
 
 /// `DELETE /api/themes/{name}/sections/{key}` — remove a CMS-managed section
@@ -495,7 +510,7 @@ pub async fn put_section(
 pub async fn delete_section(
     State(state): State<Arc<AppState>>,
     Path((name, key)): Path<(String, String)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     validate_slug(&name)?;
     validate_style_key(&key)?;
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -524,7 +539,7 @@ pub async fn delete_section(
     }
     state.commit_queue.commit(format!("Update theme {name}: remove section style {key}")).await;
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 #[derive(Deserialize)]

@@ -1,4 +1,4 @@
-<script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName }">
+<script setup lang="ts" generic="S extends { region: CardRegion; source: EditorSource; effect?: CardEffectName | null }">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CARD_EFFECTS, CARD_SOURCES, type CardRegion, type CardEffectName } from '@/api/client'

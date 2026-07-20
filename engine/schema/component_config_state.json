@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ComponentConfigState",
+  "description": "GET/PUT response: effective values, each value's provenance, and what each\nkey becomes on reset (the no-override resolution).",
+  "type": "object",
+  "properties": {
+    "inherited": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "values",
+    "sources",
+    "inherited"
+  ]
+}

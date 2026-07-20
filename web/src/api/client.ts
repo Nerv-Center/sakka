@@ -63,6 +63,7 @@ import {
   PortalConfig as PortalConfigSchema,
   RenderTokenResponse as RenderTokenResponseSchema,
   OkResponse as OkResponseSchema,
+  RemovedResponse as RemovedResponseSchema,
   DeletedName as DeletedNameSchema,
   PostEntry as PostEntrySchema,
   PostInfo as PostInfoSchema,
@@ -95,6 +96,19 @@ import {
   SavedFlagScope as SavedFlagScopeSchema,
   ScopedValueResponse as ScopedValueResponseSchema,
   SavedPath as SavedPathSchema,
+  CardStyleInfo as CardStyleInfoSchema,
+  CardPayload as CardPayloadSchema,
+  SectionPayload as SectionPayloadSchema,
+  OkKeyResponse as OkKeyResponseSchema,
+  HtmlFragment as HtmlFragmentSchema,
+  ComponentInfo as ComponentInfoSchema,
+  ComponentConfigState as ComponentConfigStateSchema,
+  LayoutState as LayoutStateSchema,
+  AddonSlot as AddonSlotSchema,
+  AddonType as AddonTypeSchema,
+  AddonPlacement as AddonPlacementSchema,
+  CssResponse as CssResponseSchema,
+  SnippetDef as SnippetDefSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -766,8 +780,13 @@ export interface ThemeCardSlot {
   source: CardSource
 }
 
-export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName }
-export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots: CardSlot[] }
+// `effect` is `Option<CardEffect>` in Rust (with `skip_serializing_if`), so the
+// generated contract is optional AND nullable, not just optional.
+export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName | null }
+// `slots` carries `#[serde(default)]` in Rust without `Option`, so schemars
+// (which models the full deserialize-side laxity) marks it schema-optional —
+// the wire response always sends it, but the generated contract allows absence.
+export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots?: CardSlot[] }
 export interface CardPayload { spec: CardSpec; css: string }
 
 /** Allowlists mirrored from manifest.rs for the editor's selectors. */
@@ -782,8 +801,8 @@ export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read
 
 /** One per-post item slot of a section style: a region (reused from cards) + the
  *  post field it shows (+ optional effect). The section analogue of CardSlot. */
-export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName }
-export interface SectionSpec { style: string; slots: SectionSlot[] }
+export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName | null }
+export interface SectionSpec { style: string; slots?: SectionSlot[] }
 export interface SectionPayload { spec: SectionSpec; css: string }
 
 export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
@@ -1724,29 +1743,32 @@ export function deleteTotp(): Promise<void> {
 
 // --- Snippets ---
 
+// `cursor` is `Option<usize>` in Rust, so the generated contract is optional
+// AND nullable, not just optional.
 export interface SnippetDef {
   label: string
   icon: string
   template: string
-  cursor?: number
+  cursor?: number | null
   builtin: boolean
 }
 
 export function getSnippets(): Promise<SnippetDef[]> {
-  return request('/snippets')
+  return request('/snippets', {}, Type.Array(SnippetDefSchema))
 }
 
 // --- Components ---
 
 export function listComponents(): Promise<ComponentInfo[]> {
-  return request('/components')
+  return request('/components', {}, Type.Array(ComponentInfoSchema))
 }
 
-/** Where a component-chrome value comes from in the cascade. */
-export type ComponentSource = 'instance' | 'theme' | 'builtin'
+// `sources` values are always 'instance' | 'theme' | 'builtin' at runtime
+// (see resolve_source in components.rs), but the Rust field is a bare
+// `&'static str`, not an enum — the generated contract is a plain string.
 export interface ComponentConfigState {
   values: Record<string, string>
-  sources: Record<string, ComponentSource>
+  sources: Record<string, string>
   /** What each key becomes on reset (theme manifest else builtin). */
   inherited: Record<string, string>
 }
@@ -1759,7 +1781,7 @@ export interface ComponentConfigPatch {
 
 export function getComponentConfig(name: string, theme?: string): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/components/${e(name)}/config${q}`)
+  return request(`/components/${e(name)}/config${q}`, {}, ComponentConfigStateSchema)
 }
 
 /** One named card style a theme's `[cards.*]` catalog offers. */
@@ -1774,7 +1796,7 @@ export interface CardStyleInfo {
  *  card-style picker. A theme that ships a new `[cards.*]` style appears here
  *  automatically. */
 export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
-  return request(`/themes/${e(theme)}/card-styles`)
+  return request(`/themes/${e(theme)}/card-styles`, {}, Type.Array(CardStyleInfoSchema))
 }
 
 /** The theme's section-style catalog (every `[sections.*]` key). The single
@@ -1783,49 +1805,71 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
  *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
  *  catalog is a flat key list). */
 export function getSectionStyles(theme: string): Promise<string[]> {
-  return request(`/themes/${e(theme)}/section-styles`)
+  return request(`/themes/${e(theme)}/section-styles`, {}, Type.Array(Type.String()))
 }
 
 /** The theme's hero-style catalog: `[key, mode][]` pairs (mode is used by the
  *  engine for rendering variant selection; the gallery only needs the keys). */
 export function getHeroStyles(theme: string): Promise<[string, string][]> {
-  return request(`/themes/${e(theme)}/hero-styles`)
+  return request(
+    `/themes/${e(theme)}/hero-styles`, {},
+    Type.Array(Type.Tuple([Type.String(), Type.String()])),
+  )
 }
 
 /** The theme's hero-decorator catalog: `[key, accepts_image][]` pairs. */
 export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
-  return request(`/themes/${e(theme)}/hero-decorators`)
+  return request(
+    `/themes/${e(theme)}/hero-decorators`, {},
+    Type.Array(Type.Tuple([Type.String(), Type.Boolean()])),
+  )
 }
 
 /** Fetch a server-rendered hero-partial fragment for the given props.
  *  Returns the fragment HTML string, or '' on any error (the caller
- *  falls back to a placeholder until the fetch resolves). */
+ *  falls back to a placeholder until the fetch resolves). Network/parse
+ *  failures propagate like any other fetch; only an HTTP error status or a
+ *  response-shape mismatch degrades to ''. */
 export async function heroPreview(theme: string, props: Record<string, unknown>): Promise<string> {
-  const res = await fetch(`/api/themes/${encodeURIComponent(theme)}/hero-preview`, {
+  const path = `/themes/${e(theme)}/hero-preview`
+  const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(props),
   })
   if (!res.ok) return ''
   const data = await res.json()
-  return typeof data?.html === 'string' ? data.html : ''
+  try {
+    return validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path).html
+  } catch {
+    return ''
+  }
 }
 
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
-export const getCard = (theme: string, key: string) =>
-  request<CardPayload>(`/themes/${e(theme)}/cards/${e(key)}`)
+/** A style-catalog write's result: confirmation plus the key written —
+ *  shared by the card and section style PUTs below. */
+export interface OkKeyResponse {
+  ok: boolean
+  key: string
+}
 
-export const putCard = (theme: string, key: string, body: CardPayload) =>
-  request<{ ok: boolean; key: string }>(
+export const getCard = (theme: string, key: string): Promise<CardPayload> =>
+  request(`/themes/${e(theme)}/cards/${e(key)}`, {}, CardPayloadSchema)
+
+export const putCard = (theme: string, key: string, body: CardPayload): Promise<OkKeyResponse> =>
+  request(
     `/themes/${e(theme)}/cards/${e(key)}`,
     { method: 'PUT', body: JSON.stringify(body) },
+    OkKeyResponseSchema,
   )
 
-export const deleteCard = (theme: string, key: string) =>
-  request<{ ok: boolean }>(
+export const deleteCard = (theme: string, key: string): Promise<{ ok: boolean }> =>
+  request(
     `/themes/${e(theme)}/cards/${e(key)}`,
     { method: 'DELETE' },
+    OkResponseSchema,
   )
 
 /** Render the editor's live preview from an in-progress card. Unlike the GET
@@ -1861,19 +1905,21 @@ export async function cardPreview(
 
 // --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
 
-export const getSection = (theme: string, key: string) =>
-  request<SectionPayload>(`/themes/${e(theme)}/sections/${e(key)}`)
+export const getSection = (theme: string, key: string): Promise<SectionPayload> =>
+  request(`/themes/${e(theme)}/sections/${e(key)}`, {}, SectionPayloadSchema)
 
-export const putSection = (theme: string, key: string, body: SectionPayload) =>
-  request<{ ok: boolean; key: string }>(
+export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
+  request(
     `/themes/${e(theme)}/sections/${e(key)}`,
     { method: 'PUT', body: JSON.stringify(body) },
+    OkKeyResponseSchema,
   )
 
-export const deleteSection = (theme: string, key: string) =>
-  request<{ ok: boolean }>(
+export const deleteSection = (theme: string, key: string): Promise<{ ok: boolean }> =>
+  request(
     `/themes/${e(theme)}/sections/${e(key)}`,
     { method: 'DELETE' },
+    OkResponseSchema,
   )
 
 /** Live preview from an in-progress section ({ spec, css }) — the section
@@ -1911,7 +1957,7 @@ export function updateComponentConfig(
   return request(`/components/${e(name)}/config${q}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, ComponentConfigStateSchema)
 }
 
 // --- Layout ---
@@ -1941,14 +1987,14 @@ export interface LayoutPatch extends Partial<LayoutValues> {
 }
 
 export function getLayout(): Promise<LayoutState> {
-  return request('/layout')
+  return request('/layout', {}, LayoutStateSchema)
 }
 
 export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
   return request('/layout', {
     method: 'PUT',
     body: JSON.stringify(patch),
-  })
+  }, LayoutStateSchema)
 }
 
 // `options` is always present on the wire (possibly `[]`) but genuinely
@@ -2027,18 +2073,18 @@ export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: b
 // ── Theme assignments ─────────────────────────────────────────────────
 
 export function getThemeAssignments(): Promise<[string, string][]> {
-  return request('/theme-assignments')
+  return request('/theme-assignments', {}, Type.Array(Type.Tuple([Type.String(), Type.String()])))
 }
 
 export function setThemeAssignment(scope: string, themeslug: string): Promise<{ ok: boolean }> {
   return request('/theme-assignments', {
     method: 'PUT',
     body: JSON.stringify({ scope, theme_slug: themeslug }),
-  })
+  }, OkResponseSchema)
 }
 
 export function deleteThemeAssignment(scope: string): Promise<{ ok: boolean }> {
-  return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' })
+  return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' }, OkResponseSchema)
 }
 
 // ── Theme configs (generic scope/key) ─────────────────────────────────
@@ -2054,7 +2100,7 @@ export function setThemeConfig(scope: string, key: string, data: unknown, theme?
   return request(`/theme-configs/${e(scope)}/${e(key)}${q}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, OkResponseSchema)
 }
 
 // ── User preferences ───────────────────────────────────────────────────
@@ -2153,8 +2199,10 @@ export interface AddonSlot {
   description: string
 }
 
+// `label` is `Option<String>` in Rust (with `#[serde(default)]`), so the
+// generated contract is optional AND nullable, not just optional.
 export interface AddonParam {
-  label?: string
+  label?: string | null
   default: string
   /** Editor control to render; defaults to a plain text field. */
   control?: ThemeControlKind
@@ -2166,11 +2214,15 @@ export interface AddonParam {
   step?: string | null
 }
 
+// `name`/`slots`/`params`/`meta` all carry `#[serde(default)]` in Rust
+// (name/meta additionally `Option<T>`), so the generated contract marks
+// every field schema-optional (name/meta also nullable) even though a real
+// addon.toml load always populates them.
 export interface AddonManifest {
-  name?: string
-  slots: string[]
-  params: Record<string, AddonParam>
-  meta?: { author?: string; version?: string; description?: string }
+  name?: string | null
+  slots?: string[]
+  params?: Record<string, AddonParam>
+  meta?: { author?: string | null; version?: string | null; description?: string | null } | null
 }
 
 export interface AddonType {
@@ -2185,32 +2237,36 @@ export interface AddonType {
   preview_slot?: string | null
 }
 
+// `severity` is a bare `&'static str` in Rust (FindingDto), not an enum, so
+// the generated contract is a plain string, not this closed union.
 export interface AddonFinding {
-  severity: 'reject' | 'warn'
+  severity: string
   rule: string
   message: string
 }
 
+// `params` is `serde_json::Value` in Rust — genuinely free-form JSON, not
+// necessarily an object — so the generated contract is `unknown`.
 export interface AddonPlacement {
   slot_id: string
   addon_id: string
-  params: Record<string, unknown>
+  params: unknown
   scan: { rejected: boolean; findings: AddonFinding[] }
 }
 
 /** The standard slot catalog. */
 export function getAddonSlots(): Promise<AddonSlot[]> {
-  return request('/addon-slots')
+  return request('/addon-slots', {}, Type.Array(AddonSlotSchema))
 }
 
 /** Installed addon packages (id + manifest). */
 export function getAddonTypes(): Promise<AddonType[]> {
-  return request('/addons')
+  return request('/addons', {}, Type.Array(AddonTypeSchema))
 }
 
 /** Placements for a scope, each with its live scan result. */
 export function getAddonPlacements(scope: string): Promise<AddonPlacement[]> {
-  return request(`/addon-placements?scope=${e(scope)}`)
+  return request(`/addon-placements?scope=${e(scope)}`, {}, Type.Array(AddonPlacementSchema))
 }
 
 /** Place or update an addon on a slot. */
@@ -2220,7 +2276,7 @@ export function putAddonPlacement(p: {
   addon_id: string
   params: Record<string, unknown>
 }): Promise<{ ok: boolean }> {
-  return request('/addon-placements', { method: 'PUT', body: JSON.stringify(p) })
+  return request('/addon-placements', { method: 'PUT', body: JSON.stringify(p) }, OkResponseSchema)
 }
 
 /** Remove a placement. */
@@ -2232,6 +2288,7 @@ export function deleteAddonPlacement(
   return request(
     `/addon-placements?scope=${e(scope)}&slot_id=${e(slotId)}&addon_id=${e(addonId)}`,
     { method: 'DELETE' },
+    RemovedResponseSchema,
   )
 }
 
@@ -2244,7 +2301,7 @@ export function previewAddons(
   return request('/addon-preview', {
     method: 'POST',
     body: JSON.stringify({ scope, placements }),
-  })
+  }, CssResponseSchema)
 }
 
 // --- Baitai (media encoder queue) ---

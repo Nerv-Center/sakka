@@ -59,6 +59,13 @@ const sectionCss: StyleCssModel = {
   },
 }
 
+// getSection's response contract allows an absent `slots` array (the Rust
+// field carries #[serde(default)] without Option, so schemars marks it
+// optional even though a real section always serializes it). The editor's
+// in-memory model keeps the stronger "always an array" invariant, normalized
+// on load.
+type EditorSectionSpec = SectionSpec & { slots: SectionSlot[] }
+
 const {
   slug, keyParam, isNew, effectiveKey, isBuiltin,
   activeGroup, styleActive,
@@ -67,11 +74,18 @@ const {
   previewHtml, previewError, previewHeight, onPreviewLoad,
   loading, loadError, saveError, saving, saveStatus, isDirty,
   save, reset, refreshPreview,
-} = useStyleEditor<SectionSpec, SectionSlot>({
+} = useStyleEditor<EditorSectionSpec, SectionSlot>({
   noun: 'section',
   routeBase: 'sections',
   blankSpec: () => ({ style: '', slots: [{ region: 'title', source: 'title' } as SectionSlot] }),
-  api: { get: getSection, put: putSection, preview: sectionPreview },
+  api: {
+    get: async (theme, key) => {
+      const { spec, css } = await getSection(theme, key)
+      return { spec: { ...spec, slots: spec.slots ?? [] }, css }
+    },
+    put: putSection,
+    preview: sectionPreview,
+  },
   css: sectionCss,
 })
 </script>

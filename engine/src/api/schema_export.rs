@@ -19,9 +19,12 @@
 
 #[cfg(test)]
 mod export {
+    use crate::api::addons::{AddonPlacement, AddonSlot, AddonType, CssResponse};
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
+    use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::invitations_handler::InvitationListResponse;
+    use crate::api::layout::LayoutState;
     use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
     use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
     use crate::api::media_config::MediaConfigResponse;
@@ -29,6 +32,7 @@ mod export {
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings_manifest;
+    use crate::api::snippets::SnippetDef;
     use crate::api::spaces::SpaceInfo;
     use crate::api::stats::StatsResponse;
     use crate::api::tags::TagInfo;
@@ -36,8 +40,8 @@ mod export {
     use crate::api::themes::structure::ThemeStructure;
     use crate::api::themes::tokens::{ThemeOverrides, ThemeTokens};
     use crate::api::themes::{
-        SavedCountScope, SavedFlagScope, SavedPath, ScopedValueResponse, ThemeFile,
-        ThemeFileContent, ThemeInfo,
+        CardPayload, CardStyleInfo, HtmlFragment, OkKeyResponse, SavedCountScope, SavedFlagScope,
+        SavedPath, ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
     };
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
@@ -163,6 +167,19 @@ mod export {
             ("saved_flag_scope", schema_for_root::<SavedFlagScope>()),
             ("scoped_value_response", schema_for_root::<ScopedValueResponse>()),
             ("saved_path", schema_for_root::<SavedPath>()),
+            ("card_style_info", schema_for_root::<CardStyleInfo>()),
+            ("card_payload", schema_for_root::<CardPayload>()),
+            ("section_payload", schema_for_root::<SectionPayload>()),
+            ("ok_key_response", schema_for_root::<OkKeyResponse>()),
+            ("html_fragment", schema_for_root::<HtmlFragment>()),
+            ("component_info", schema_for_root::<ComponentInfo>()),
+            ("component_config_state", schema_for_root::<ComponentConfigState>()),
+            ("layout_state", schema_for_root::<LayoutState>()),
+            ("addon_slot", schema_for_root::<AddonSlot>()),
+            ("addon_type", schema_for_root::<AddonType>()),
+            ("addon_placement", schema_for_root::<AddonPlacement>()),
+            ("css_response", schema_for_root::<CssResponse>()),
+            ("snippet_def", schema_for_root::<SnippetDef>()),
         ]
     }
 

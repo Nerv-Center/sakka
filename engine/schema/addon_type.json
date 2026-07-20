@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AddonType",
+  "description": "An installed addon package, enriched with an isolated preview render — the\n`GET /api/addons` catalog entry that feeds the add-addon picker gallery.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "manifest": {
+      "$ref": "#/$defs/AddonManifest"
+    },
+    "preview_class": {
+      "description": "The unique class the preview CSS is scoped to (`sakka-fx-<id>`).",
+      "type": "string"
+    },
+    "preview_css": {
+      "description": "The effect's CSS scoped to a per-addon unique class, for an isolated\npicker-gallery preview tile. `None` when the addon declares no slot.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "preview_slot": {
+      "description": "The slot the preview tile should represent (the addon's primary slot).",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "manifest",
+    "preview_class"
+  ],
+  "$defs": {
+    "AddonManifest": {
+      "description": "An addon's `addon.toml`.",
+      "type": "object",
+      "properties": {
+        "meta": {
+          "description": "Authoring metadata (author, version, description).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AddonMeta"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Human-readable name. Falls back to the package directory id when absent.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "params": {
+          "description": "Exposed parameters: name → spec. The editor renders a control per entry\nand the authored CSS reads them (as custom properties). An empty map\nmeans the addon takes no parameters.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/AddonParam"
+          },
+          "default": {}
+        },
+        "slots": {
+          "description": "Catalog slot ids this addon can be placed on (used by the editor to\noffer the addon only for compatible slots). An empty list means the\naddon declares no slot affinity.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AddonMeta": {
+      "description": "Addon authoring metadata.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "AddonParam": {
+      "description": "One exposed addon parameter.\n\nMirrors the theme manifest's editable-token shape so the editor renders the\nsame rich controls it uses for theme tokens: [`control`](AddonParam::control)\nselects the widget, and `options` / `min` / `max` / `step` constrain it\n(`options` for a `select`; the range bounds for a `range`). `default` (the\none addon-specific field) seeds the value until a placement overrides it.",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "Which editor control to render. Defaults to a plain text field, so an\naddon that declares only a default still works.",
+          "$ref": "#/$defs/ControlKind",
+          "default": "text"
+        },
+        "default": {
+          "description": "Default value — a CSS value string (e.g. `\"0.2\"`, `\"#00ff66\"`).",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human label for the editor; falls back to the parameter name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "max": {
+          "description": "For `range`: inclusive maximum.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "min": {
+          "description": "For `range`: inclusive minimum (a CSS value sharing `default`'s unit).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "options": {
+          "description": "For `select`: the allowed values.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "step": {
+          "description": "For `range`: step increment.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "default"
+      ]
+    },
+    "ControlKind": {
+      "description": "The kind of control the editor renders for an editable token.",
+      "oneOf": [
+        {
+          "description": "A color picker (DTCG `color` tokens).",
+          "type": "string",
+          "const": "color"
+        },
+        {
+          "description": "A dropdown constrained to `options` (curated palettes / font pairings).",
+          "type": "string",
+          "const": "select"
+        },
+        {
+          "description": "A numeric slider bounded by `min`/`max`/`step` (dimensions).",
+          "type": "string",
+          "const": "range"
+        },
+        {
+          "description": "A free-text field (e.g. the `ornament` glyph). The default control when\nnone is declared — a plain CSS value entry.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "An on/off switch (boolean-ish enum tokens).",
+          "type": "string",
+          "const": "toggle"
+        }
+      ]
+    }
+  }
+}

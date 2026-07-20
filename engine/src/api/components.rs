@@ -288,7 +288,7 @@ fn resolve_source(
 
 /// GET/PUT response: effective values, each value's provenance, and what each
 /// key becomes on reset (the no-override resolution).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ComponentConfigState {
     pub values: HashMap<String, String>,
     pub sources: HashMap<String, &'static str>,
@@ -314,7 +314,7 @@ fn config_state(
 
 // ── API response type ─────────────────────────────────────────────────────────
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, schemars::JsonSchema)]
 pub struct ComponentInfo {
     pub name:        String,
     pub label:       String,

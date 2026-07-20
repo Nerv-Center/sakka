@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LayoutState",
+  "description": "`GET /api/layout` response: the effective values (for the default theme),\nwhere each came from, and what each field becomes on reset (the\nno-instance resolution).",
+  "type": "object",
+  "properties": {
+    "inherited": {
+      "$ref": "#/$defs/EffectiveLayout"
+    },
+    "sources": {
+      "$ref": "#/$defs/LayoutSources"
+    },
+    "values": {
+      "$ref": "#/$defs/EffectiveLayout"
+    }
+  },
+  "required": [
+    "values",
+    "sources",
+    "inherited"
+  ],
+  "$defs": {
+    "EffectiveLayout": {
+      "description": "The effective layout for one theme, after the cascade.",
+      "type": "object",
+      "properties": {
+        "grid_min_width": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "max_width": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "post_width": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "show_author": {
+          "type": "boolean"
+        },
+        "show_date": {
+          "type": "boolean"
+        },
+        "show_tags": {
+          "type": "boolean"
+        },
+        "sticky_nav": {
+          "type": "boolean"
+        },
+        "toc": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_width",
+        "sticky_nav",
+        "grid_min_width",
+        "post_width",
+        "toc",
+        "show_tags",
+        "show_date",
+        "show_author"
+      ]
+    },
+    "LayoutSources": {
+      "description": "Per-field provenance, parallel to [`EffectiveLayout`].",
+      "type": "object",
+      "properties": {
+        "grid_min_width": {
+          "$ref": "#/$defs/Source"
+        },
+        "max_width": {
+          "$ref": "#/$defs/Source"
+        },
+        "post_width": {
+          "$ref": "#/$defs/Source"
+        },
+        "show_author": {
+          "$ref": "#/$defs/Source"
+        },
+        "show_date": {
+          "$ref": "#/$defs/Source"
+        },
+        "show_tags": {
+          "$ref": "#/$defs/Source"
+        },
+        "sticky_nav": {
+          "$ref": "#/$defs/Source"
+        },
+        "toc": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "max_width",
+        "sticky_nav",
+        "grid_min_width",
+        "post_width",
+        "toc",
+        "show_tags",
+        "show_date",
+        "show_author"
+      ]
+    },
+    "Source": {
+      "description": "Where a resolved value came from — the visible-source leg of the cascade.",
+      "type": "string",
+      "enum": [
+        "instance",
+        "theme",
+        "builtin"
+      ]
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SnippetDef",
+  "type": "object",
+  "properties": {
+    "builtin": {
+      "type": "boolean"
+    },
+    "cursor": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0
+    },
+    "icon": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "template": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "label",
+    "icon",
+    "template",
+    "builtin"
+  ]
+}
