@@ -58,6 +58,7 @@ mod export {
     use crate::api::post_contributors_handler::ContributorsResponse;
     use crate::api::post_shares_handler::SharedUser;
     use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
+    use crate::api::profile_handler::UpdateProfileResponse;
     use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
     use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
@@ -180,6 +181,7 @@ mod export {
             ("user_entry", schema_for_root::<UserEntry>()),
             ("user_list_response", schema_for_root::<UserListResponse>()),
             ("user_profile_response", schema_for_root::<UserProfileResponse>()),
+            ("update_profile_response", schema_for_root::<UpdateProfileResponse>()),
             ("my_space_permission", schema_for_root::<MySpacePermission>()),
             ("permission_entry", schema_for_root::<PermissionEntry>()),
             ("space_member", schema_for_root::<SpaceMemberEntry>()),

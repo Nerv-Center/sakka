@@ -61,6 +61,7 @@ import {
   SpaceInfo as SpaceInfoSchema,
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
+  UpdateProfileResponse as UpdateProfileResponseSchema,
   UserListResponse as UserListResponseSchema,
   UserEntry as UserEntrySchema,
   SectionTypeDef as SectionTypeDefSchema,
@@ -471,7 +472,13 @@ export async function patchProfileDisplayName(value: string): Promise<{ display_
     }))
     throw new Error(body.error)
   }
-  return res.json()
+  const json = await res.json()
+  // display_name is Option<String> on the wire, so the generated schema
+  // marks it optional-and-nullable — but the handler serializes it
+  // unconditionally (no skip_serializing_if), so it is always present in a
+  // successful response. The declared return type keeps that stricter,
+  // accurate shape instead of widening to the schema's conservative one.
+  return validateResponse<{ display_name: string | null }>(UpdateProfileResponseSchema, json, '/profile')
 }
 
 export function updatePost(

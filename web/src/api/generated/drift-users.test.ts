@@ -11,6 +11,7 @@ import { Value } from '@sinclair/typebox/value'
 import {
   MySpacePermission, PermissionEntry, SpaceMemberEntry, SharedUser,
   CreateInvitationResponse, InvitationEntry, ThemeResponse, PublicInvitationResponse,
+  UpdateProfileResponse,
 } from './index'
 
 describe('MySpacePermission (/api/spaces/:space/permissions/me)', () => {
@@ -142,5 +143,15 @@ describe('InvitationEntry (/api/admin/invitations/update)', () => {
   })
   it('rejects a retyped field', () => {
     expect(Value.Check(InvitationEntry, { ...valid, max_uses: '1' })).toBe(false)
+  })
+})
+
+describe('UpdateProfileResponse (PATCH /api/profile)', () => {
+  const valid = { public_contributions: true, display_name: 'Alice W.' }
+  it('accepts a complete payload', () => {
+    expect(Value.Check(UpdateProfileResponse, valid)).toBe(true)
+  })
+  it('rejects a retyped field', () => {
+    expect(Value.Check(UpdateProfileResponse, { ...valid, public_contributions: 'true' })).toBe(false)
   })
 })
