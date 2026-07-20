@@ -1,0 +1,711 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThemeManifest",
+  "description": "A theme's `theme.toml` — its identity, inheritance, and editable surface.",
+  "type": "object",
+  "properties": {
+    "background": {},
+    "card": {
+      "description": "The hub-card representation this theme ships.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CardSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cards": {
+      "description": "Named CardSpec catalog for the home grid's uniform card styles (`standard`,\n`gallery`, `chapter`, `minimal`). Read from `[cards.<name>]` TOML tables;\nthe generic home partial picks a spec by the section's `card_style` key.\nDistinct from the identity `[card]` block — those are per-theme identity\ncards that override per-space; these are the home-section-level styles\navailable to every space that has no per-theme card.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/CardSpec"
+      },
+      "default": {}
+    },
+    "components": {
+      "description": "Theme-shipped component-chrome defaults: component name → key → value\n(e.g. `[components.cards] depth = \"flat\"`). The middle leg of the\nchrome cascade: DB per-theme override → these → engine builtins. Open\nmaps by design — the engine validates values against its component\nregistry and ignores what it doesn't model.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "default": {}
+    },
+    "decoration": {},
+    "editable": {
+      "description": "Which tokens the editor exposes and how to render each control. Keys are\ndotted token paths (e.g. `color.accent`) matching the token file's\nflattened paths. An empty map means \"nothing editable\".",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/EditableToken"
+      },
+      "default": {}
+    },
+    "hero_decorators": {
+      "description": "Named hero decorators (`rune`, …). Read from `[hero_decorators.<name>]`; the\nouter chrome layer that frames any hero, picked by a section's `decorator`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/HeroDecoratorSpec"
+      },
+      "default": {}
+    },
+    "heroes": {
+      "description": "Named hero styles (`focus`, `carousel`, …). Read from `[heroes.<name>]`; a\n`hero` section picks one by `hero_style`, the generic `partials/hero.html`\nrenders it. The inner layer of the hero (see `hero_decorators`).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/HeroSpec"
+      },
+      "default": {}
+    },
+    "inherits": {
+      "description": "Parent theme this one inherits from (the base in the base + delta\nmodel). Absent for a root theme like `vanilla-base`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "layout": {
+      "description": "The theme's layout posture defaults (widths, sticky nav, post meta).\nInstance overrides win; absent fields fall to engine builtins.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LayoutDefaults"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "meta": {
+      "description": "Authoring metadata (author, license, preview image, ...).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ThemeMeta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "name": {
+      "description": "Human-readable theme name. Falls back to the directory name when absent.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "presets": {
+      "description": "Curated token bundles the editor offers as one-click presets (e.g. a\ntheme's three sanctioned palettes).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Preset"
+      }
+    },
+    "sections": {
+      "description": "Named SectionSpec catalog for post-section styles (`editorial`, `grid`,\n`masonry`, …). Read from `[sections.<name>]` TOML tables; a `posts`\nsection picks a style by its `section_style` key, and the generic section\npartial renders the container + per-post items from the spec's slots. The\narrangement itself lives in the matching `.section--<name>` CSS.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SectionSpec"
+      },
+      "default": {}
+    },
+    "slots": {
+      "description": "CSS-extension slot exposure: maps a standard catalog slot id (e.g.\n`\"card\"`) to the CSS selector of this theme's matching container. A theme\nexposes a catalog slot for addons by mapping it here; scoped addon CSS is\nthen bound under that selector (the catalog default is used for slots a\ntheme doesn't remap). An empty map means the theme exposes no slots.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "structure": {
+      "description": "Structural variants the theme exposes as editor toggles — named switches\nthe theme's own CSS keys off `body[data-<key>=\"<value>\"]`. The editor\nflips them (it never authors structure); the theme owns the CSS. Keys are\nshort variant names (e.g. `chrome`, `prompts`). Empty means the theme has\nno toggleable structure.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/StructureVariant"
+      },
+      "default": {}
+    },
+    "tokens": {
+      "description": "Path to the DTCG token file, relative to the theme directory. Defaults\nto `tokens.json` (see [`ThemeManifest::tokens_file`]).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "CardEffect": {
+      "description": "A visual effect a slot may apply to its rendered value — the **effect\nallowlist**. Like [`CardSource`], an enum (not a free string) so a theme can\nonly ever request an effect Sakka ships; an unknown effect fails at\nmanifest-parse time.",
+      "oneOf": [
+        {
+          "description": "The gooey-merge filter (`filter: url(#sakka-goo)`, the filter defined in\n`base.html`). Fuses per-line text boxes into one blobby shape.",
+          "type": "string",
+          "const": "goo"
+        }
+      ]
+    },
+    "CardRegion": {
+      "description": "The CSS layout role of a card slot — emitted as the `card-<region>` class.\n\nA small fixed vocabulary covering the three shipped identity cards and the\nobvious near-future ones; adding a genuinely new *kind* of region is a\none-line extension here plus the matching arm in the generic partial.",
+      "oneOf": [
+        {
+          "description": "A chrome line above the body (terminal's window path bar).",
+          "type": "string",
+          "const": "chrome"
+        },
+        {
+          "description": "A small label above the title (terminal command line, editorial kicker).",
+          "type": "string",
+          "const": "eyebrow"
+        },
+        {
+          "description": "The card's primary heading.",
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "description": "The card's description / blurb.",
+          "type": "string",
+          "const": "desc"
+        },
+        {
+          "description": "A footer line (counts, paths, latest-post title).",
+          "type": "string",
+          "const": "footer"
+        },
+        {
+          "description": "A standalone meta line (codex's count line).",
+          "type": "string",
+          "const": "meta"
+        },
+        {
+          "description": "The card's visual body — the space's face (cover/video/effect/og:card),\nrendered as media rather than text.",
+          "type": "string",
+          "const": "body"
+        }
+      ]
+    },
+    "CardSlot": {
+      "description": "One content slot on a hub card: a region (layout role) paired with the\npublic space field that fills it.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "Optional visual effect applied to this slot's rendered value (e.g. the\ngoo title filter). A fixed allowlist — a theme can only ask for an effect\nSakka ships.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "The CSS layout role for this slot — emitted as `card-<region>`.",
+          "$ref": "#/$defs/CardRegion"
+        },
+        "source": {
+          "description": "Which public space field supplies this slot's text.",
+          "$ref": "#/$defs/CardSource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "source"
+      ]
+    },
+    "CardSource": {
+      "description": "The public space field a card slot surfaces — the **safety allowlist**.\n\nThis enum (not a free string) is the boundary: a card can only ever read one\nof these fields off the serialized `SpaceView`. `deny_unknown_fields` plus\nthis enum reject any other source at manifest-parse time, so no card —\nincluding an untrusted imported one — can reach a private or unintended\nfield. Variants map 1:1 to public `SpaceView` fields; the generic partial\nresolves each over the fixed set.",
+      "oneOf": [
+        {
+          "description": "The space's display name.",
+          "type": "string",
+          "const": "name"
+        },
+        {
+          "description": "The space's description.",
+          "type": "string",
+          "const": "description"
+        },
+        {
+          "description": "The space's slug.",
+          "type": "string",
+          "const": "slug"
+        },
+        {
+          "description": "The space's URL base path (e.g. `/b/kernel`).",
+          "type": "string",
+          "const": "base_path"
+        },
+        {
+          "description": "The space type (`blog` / `wiki` / `notes`).",
+          "type": "string",
+          "const": "space_type"
+        },
+        {
+          "description": "The published post/page count.",
+          "type": "string",
+          "const": "post_count"
+        },
+        {
+          "description": "The latest post's title (empty when none).",
+          "type": "string",
+          "const": "latest_title"
+        },
+        {
+          "description": "The latest post's date (empty when none).",
+          "type": "string",
+          "const": "latest_date"
+        },
+        {
+          "description": "The space's resolved face visual (cover/video/animation/og), rendered as\nmedia in a `body` region rather than as text.",
+          "type": "string",
+          "const": "visual"
+        },
+        {
+          "description": "The space's optional card label / kicker (`card_label`); empty when unset,\nin which case the generic partial suppresses the slot.",
+          "type": "string",
+          "const": "card_label"
+        }
+      ]
+    },
+    "CardSpec": {
+      "description": "How a theme represents itself as a hub card — pure data, no markup.\n\nThe card is rendered by ONE Sakka-owned generic partial\n(`partials/cards/card.html`): the theme declares a `style` hook, two\ndecoration toggles, and an ordered list of content [`slots`](CardSpec::slots),\nand the generic partial emits a flat span per slot. No theme-authored HTML\nexecutes — the [`CardSource`] enum is the allowlist of fields a card may\nsurface, so an (eventually untrusted) imported theme can only ever expose\nthe public space fields the enum names.",
+      "type": "object",
+      "properties": {
+        "corners": {
+          "description": "Emit four corner-decoration spans (`.card-corner--{tl,tr,bl,br}`) the CSS\ncan paint — the codex gilt corner-crests. Off by default.",
+          "type": "boolean",
+          "default": false
+        },
+        "divider": {
+          "description": "Emit an ornament-divider span (`.card-divider`) the CSS can decorate —\nthe codex floweret rule. Off by default.",
+          "type": "boolean",
+          "default": false
+        },
+        "slots": {
+          "description": "Ordered content slots. Each names a [`region`](CardSlot::region) (the CSS\nlayout role) and a [`source`](CardSlot::source) (which public space field\nfills it). The generic partial renders them in order; multiple slots may\nshare a region (e.g. two `footer` slots) and CSS distinguishes them by\n`[data-source]`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CardSlot"
+          }
+        },
+        "style": {
+          "description": "CSS hook for this card's look — emitted as `space-card--<style>` on the\ncard root. A slug validated like a CSS class token (the same charset as a\nstructure variant value).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    },
+    "ControlKind": {
+      "description": "The kind of control the editor renders for an editable token.",
+      "oneOf": [
+        {
+          "description": "A color picker (DTCG `color` tokens).",
+          "type": "string",
+          "const": "color"
+        },
+        {
+          "description": "A dropdown constrained to `options` (curated palettes / font pairings).",
+          "type": "string",
+          "const": "select"
+        },
+        {
+          "description": "A numeric slider bounded by `min`/`max`/`step` (dimensions).",
+          "type": "string",
+          "const": "range"
+        },
+        {
+          "description": "A free-text field (e.g. the `ornament` glyph). The default control when\nnone is declared — a plain CSS value entry.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "An on/off switch (boolean-ish enum tokens).",
+          "type": "string",
+          "const": "toggle"
+        }
+      ]
+    },
+    "EditableToken": {
+      "description": "One editable token: which control the editor renders and its constraints.\n\nThe [`control`](EditableToken::control) kind drives which of the optional\nfields are meaningful — `options` for [`ControlKind::Select`];\n`min`/`max`/`step` for [`ControlKind::Range`].",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "The control the editor renders for this token.",
+          "$ref": "#/$defs/ControlKind"
+        },
+        "label": {
+          "description": "Optional human label; falls back to the token path when absent.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "max": {
+          "description": "For `range`: inclusive maximum (a CSS dimension string, e.g. `\"24px\"`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "min": {
+          "description": "For `range`: inclusive minimum (a CSS dimension string, e.g. `\"0\"`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "options": {
+          "description": "For `select`: the allowed values (a curated palette / font-pairing set).\nIgnored by other controls.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "step": {
+          "description": "For `range`: step increment (a CSS dimension string, e.g. `\"1px\"`).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "control"
+      ]
+    },
+    "HeroDecoratorSpec": {
+      "description": "The outer decorator layer of a hero — pure decoration (shapes, mascot slot,\nscroll cue) framing the inner hero. No slots, no feed; composes with any hero.",
+      "type": "object",
+      "properties": {
+        "accepts_image": {
+          "description": "Whether this decorator has a mascot slot (fed by the section's `hero_image`).",
+          "type": "boolean",
+          "default": false
+        },
+        "style": {
+          "description": "CSS hook — emitted as `hero-deco--<style>`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    },
+    "HeroMode": {
+      "description": "A hero's layout intent — a style property, not an author knob.",
+      "type": "string",
+      "enum": [
+        "carousel",
+        "focus"
+      ]
+    },
+    "HeroSpec": {
+      "description": "A hero style — the inner content layer of a hero section. `mode` drives the DOM\nshape the generic `partials/hero.html` emits (carousel slides vs lead+sidebar)\nand the default item demand; `slots` are the per-item slots, reusing the section\npost-field vocab. The arrangement itself is CSS on `.hero--<style>`.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "Layout intent: carousel (rotating slides) or focus (lead + sidebar).",
+          "$ref": "#/$defs/HeroMode",
+          "default": "carousel"
+        },
+        "slots": {
+          "description": "Ordered per-item slots (region + post source [+ effect]); reuses [`SectionSlot`].",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SectionSlot"
+          }
+        },
+        "style": {
+          "description": "CSS hook — emitted as `hero--<style>`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    },
+    "LayoutDefaults": {
+      "description": "Theme-shipped layout posture — the theme-default leg of the layout cascade.\nEvery field optional: absent = the engine builtin. (`show_author` is\ndeliberately not part of the vocabulary: no theme renders an author.)",
+      "type": "object",
+      "properties": {
+        "grid_min_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "max_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "post_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "show_date": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "show_tags": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "sticky_nav": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "toc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "PostSource": {
+      "description": "The public POST field a section's per-item slot surfaces — the safety\nallowlist, the post-side analogue of [`CardSource`]. A section can only ever\nread one of these off a post; `deny_unknown_fields` plus this enum reject any\nother source at manifest-parse time. Variants map to the fields the bespoke\n`section_post_*` partials surfaced.",
+      "oneOf": [
+        {
+          "description": "The post's title.",
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "description": "The post's summary / blurb.",
+          "type": "string",
+          "const": "summary"
+        },
+        {
+          "description": "The post's cover image (rendered as media in a `body` region).",
+          "type": "string",
+          "const": "cover"
+        },
+        {
+          "description": "The post's tags (the first reads as a kicker).",
+          "type": "string",
+          "const": "tags"
+        },
+        {
+          "description": "The post's published date.",
+          "type": "string",
+          "const": "date"
+        },
+        {
+          "description": "The estimated read time, in minutes.",
+          "type": "string",
+          "const": "read_time"
+        },
+        {
+          "description": "The owning space's display name.",
+          "type": "string",
+          "const": "space_name"
+        }
+      ]
+    },
+    "Preset": {
+      "description": "A curated bundle of token overrides applied as a single one-click preset.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Display name (e.g. `\"Amber\"`).",
+          "type": "string"
+        },
+        "tokens": {
+          "description": "Token-path → value overrides this preset applies over the base tokens.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "tokens"
+      ]
+    },
+    "SectionSlot": {
+      "description": "One slot of a section's per-post item: a [`region`](SectionSlot::region)\nlayout role paired with the post field that fills it. Reuses [`CardRegion`]\nand [`CardEffect`]; only the source is post-scoped rather than space-scoped.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "Optional visual effect (the same fixed allowlist as cards).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "The CSS layout role — emitted as `item-<region>` on the per-post item.",
+          "$ref": "#/$defs/CardRegion"
+        },
+        "source": {
+          "description": "Which public post field supplies this slot.",
+          "$ref": "#/$defs/PostSource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "source"
+      ]
+    },
+    "SectionSpec": {
+      "description": "A CMS-authored post-section style: a `style` hook + the per-post item slots.\nThe arrangement (grid / masonry / columns / …) is CSS on `.section--<style>`,\nnot data — inherited when an author duplicates a built-in, then editable. One\ngeneric partial renders the container + a per-post item from these slots.",
+      "type": "object",
+      "properties": {
+        "slots": {
+          "description": "Ordered per-post item slots (region + post source [+ effect]).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SectionSlot"
+          }
+        },
+        "style": {
+          "description": "CSS hook — emitted as `section--<style>` on the section container.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    },
+    "StructureVariant": {
+      "description": "One structural variant: a named switch the editor exposes whose value the\ntheme's CSS keys off `body[data-<key>=\"<value>\"]`. Unlike an\n[`EditableToken`] (which edits a token *value*), a variant flips *structure*\nthe theme owns — window chrome, prompt glyphs, a texture — either on/off\n(`toggle`) or between a few enumerated treatments (`select`).",
+      "type": "object",
+      "properties": {
+        "control": {
+          "description": "`toggle` (on/off) or `select` (one of `options`).",
+          "$ref": "#/$defs/ControlKind"
+        },
+        "default": {
+          "description": "The value when the user hasn't overridden it. Absent resolves to `\"on\"`,\nmatching the default-visible `body:not([data-<key>=\"off\"])` CSS\nconvention, so a forgotten default never silently hides structure.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "label": {
+          "description": "Optional human label; falls back to the variant key when absent.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "options": {
+          "description": "For `select`: the allowed variant values (e.g. `[\"window\", \"none\"]`).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "control"
+      ]
+    },
+    "ThemeMeta": {
+      "description": "Authoring metadata about a theme — informational, not load-bearing.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "description": "Theme author / attribution.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "description": "One-line description shown in pickers.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "license": {
+          "description": "SPDX-style license identifier for the theme's own assets.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "preview": {
+          "description": "Preview image path, relative to the theme directory.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "Theme version string.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

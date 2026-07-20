@@ -20,9 +20,10 @@ use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::{Extension, Json};
-use serde_json::json;
+use serde::Serialize;
 
 use crate::api::auth::AuthUser;
+use crate::api::themes::SavedCountScope;
 use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::manifest::{ControlKind, ThemeManifest};
@@ -36,6 +37,14 @@ const STRUCTURE_KEY: &str = "structure";
 /// UX limit (a theme declares a handful of variants; 64 leaves headroom).
 const MAX_OVERRIDES: usize = 64;
 
+/// `GET /themes/{name}/structure` response: resolved current values (manifest
+/// defaults + default-scope + this scope) plus this scope's own override set.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ThemeStructure {
+    pub values: BTreeMap<String, String>,
+    pub overrides: BTreeMap<String, String>,
+}
+
 // ── Handlers ────────────────────────────────────────────────────────────────
 
 /// `GET /api/themes/{name}/structure?scope=…` — the resolved current values
@@ -46,7 +55,7 @@ pub async fn get_structure(
     State(state): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<ThemeStructure>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
     let theme_dir = state.project_dir.join("themes").join(&name);
@@ -75,7 +84,7 @@ pub async fn get_structure(
         }
     }
 
-    Ok(Json(json!({ "values": values, "overrides": scope_delta })))
+    Ok(Json(ThemeStructure { values, overrides: scope_delta }))
 }
 
 /// `PUT /api/themes/{name}/structure?scope=…` — replace this scope's structural
@@ -87,7 +96,7 @@ pub async fn put_structure(
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(overrides): Json<BTreeMap<String, String>>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<SavedCountScope>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
@@ -129,7 +138,7 @@ pub async fn put_structure(
     // overrides, which apply live via the dynamic stylesheet.
     state.build_queue.build_background();
 
-    Ok(Json(json!({ "saved": overrides.len(), "scope": q.scope })))
+    Ok(Json(SavedCountScope { saved: overrides.len() as i64, scope: q.scope }))
 }
 
 // ── Testable cores ──────────────────────────────────────────────────────────

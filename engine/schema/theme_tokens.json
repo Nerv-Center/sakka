@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThemeTokens",
+  "description": "`GET /themes/{name}/tokens` response: resolved current values (light +\ndark), this scope's own override set, and the token -> CSS custom property\n/ string-literal maps the editor needs for live preview injection.",
+  "type": "object",
+  "properties": {
+    "cssStrings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cssVars": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "darkOverrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "darkValues": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "values",
+    "darkValues",
+    "overrides",
+    "darkOverrides",
+    "cssVars",
+    "cssStrings"
+  ]
+}

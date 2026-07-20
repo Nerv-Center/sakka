@@ -32,12 +32,51 @@ mod export {
     use crate::api::spaces::SpaceInfo;
     use crate::api::stats::StatsResponse;
     use crate::api::tags::TagInfo;
+    use crate::api::themes::fonts::FontFamily;
+    use crate::api::themes::structure::ThemeStructure;
+    use crate::api::themes::tokens::{ThemeOverrides, ThemeTokens};
+    use crate::api::themes::{
+        SavedCountScope, SavedFlagScope, SavedPath, ScopedValueResponse, ThemeFile,
+        ThemeFileContent, ThemeInfo,
+    };
     use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use sakka_auth::UserInfo;
+    use sakka_content::render::manifest::ThemeManifest;
     use sakka_media::MediaEntry;
-    use schemars::transform::ReplaceBoolSchemas;
+    use schemars::transform::{ReplaceBoolSchemas, Transform};
+
+    /// Companion to `ReplaceBoolSchemas`, for a shape it doesn't reach: an
+    /// `Option<serde_json::Value>` field (e.g. `ThemeManifest.background`)
+    /// with a doc comment and/or `#[serde(default)]` present. schemars'
+    /// `Option<T>` handling folds the inner "matches anything" schema away as
+    /// redundant against its own null-or-anything union *before*
+    /// `ReplaceBoolSchemas` ever runs, leaving only the annotations
+    /// (`description`, `default`) that were merged onto the field - an object
+    /// schema with none of the keywords (`type`, `$ref`, `anyOf`, ...)
+    /// schema2typebox's parser dispatch switches on, so generation fails with
+    /// "Unsupported schema" instead of lowering to `Type.Unknown()` the way a
+    /// bare `Value` field does. This finds any object schema with no
+    /// type-establishing keyword and clears it to the empty schema, matching
+    /// what `ReplaceBoolSchemas` produces for a bare `Value` field.
+    #[derive(Debug, Clone, Default)]
+    struct ClearUntypedAnnotationOnlySchemas;
+
+    impl Transform for ClearUntypedAnnotationOnlySchemas {
+        fn transform(&mut self, schema: &mut schemars::Schema) {
+            const TYPE_KEYWORDS: &[&str] = &[
+                "type", "$ref", "anyOf", "oneOf", "allOf", "not", "enum", "const",
+                "items", "properties", "additionalProperties", "patternProperties",
+            ];
+            if let Some(obj) = schema.as_object() {
+                if !obj.is_empty() && !TYPE_KEYWORDS.iter().any(|k| obj.contains_key(*k)) {
+                    *schema = schemars::json_schema!({});
+                }
+            }
+            schemars::transform::transform_subschemas(self, schema);
+        }
+    }
 
     /// `schema_for!(T)` (used below) expands to a brand-new
     /// `SchemaGenerator::default().into_root_schema_for::<T>()` per call, so
@@ -65,6 +104,7 @@ mod export {
         replace_bool_schemas.skip_additional_properties = true;
         schemars::generate::SchemaSettings::default()
             .with_transform(replace_bool_schemas)
+            .with_transform(ClearUntypedAnnotationOnlySchemas)
             .into_generator()
             .into_root_schema_for::<T>()
     }
@@ -111,6 +151,18 @@ mod export {
             ("migrate_response", schema_for_root::<MigrateResponse>()),
             ("media_config_response", schema_for_root::<MediaConfigResponse>()),
             ("stats_response", schema_for_root::<StatsResponse>()),
+            ("theme_info", schema_for_root::<ThemeInfo>()),
+            ("theme_file", schema_for_root::<ThemeFile>()),
+            ("theme_file_content", schema_for_root::<ThemeFileContent>()),
+            ("theme_manifest", schema_for_root::<ThemeManifest>()),
+            ("theme_tokens", schema_for_root::<ThemeTokens>()),
+            ("theme_structure", schema_for_root::<ThemeStructure>()),
+            ("theme_overrides", schema_for_root::<ThemeOverrides>()),
+            ("font_family", schema_for_root::<FontFamily>()),
+            ("saved_count_scope", schema_for_root::<SavedCountScope>()),
+            ("saved_flag_scope", schema_for_root::<SavedFlagScope>()),
+            ("scoped_value_response", schema_for_root::<ScopedValueResponse>()),
+            ("saved_path", schema_for_root::<SavedPath>()),
         ]
     }
 

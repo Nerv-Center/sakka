@@ -83,6 +83,18 @@ import {
   MigrateResponse as MigrateResponseSchema,
   MediaConfigResponse as MediaConfigResponseSchema,
   StatsResponse as StatsResponseSchema,
+  ThemeInfo as ThemeInfoSchema,
+  ThemeFile as ThemeFileSchema,
+  ThemeFileContent as ThemeFileContentSchema,
+  ThemeManifest as ThemeManifestSchema,
+  ThemeTokens as ThemeTokensSchema,
+  ThemeStructure as ThemeStructureSchema,
+  ThemeOverrides as ThemeOverridesSchema,
+  FontFamily as FontFamilySchema,
+  SavedCountScope as SavedCountScopeSchema,
+  SavedFlagScope as SavedFlagScopeSchema,
+  ScopedValueResponse as ScopedValueResponseSchema,
+  SavedPath as SavedPathSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -612,20 +624,20 @@ export function migrateMedia(source: string, destination: string, options?: { fi
 // --- Themes ---
 
 export function listThemes(): Promise<ThemeInfo[]> {
-  return request('/themes')
+  return request('/themes', {}, Type.Array(ThemeInfoSchema))
 }
 
 export function createTheme(data: CreateTheme): Promise<ThemeInfo> {
   return request('/themes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, ThemeInfoSchema)
 }
 
 export function deleteTheme(name: string): Promise<{ deleted: string }> {
   return request(`/themes/${e(name)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 /**
@@ -647,7 +659,8 @@ export async function importTheme(file: File): Promise<ThemeInfo> {
     throw new Error(body.error)
   }
 
-  return res.json() as Promise<ThemeInfo>
+  const json = await res.json()
+  return validateResponse<ThemeInfo>(ThemeInfoSchema, json, '/themes/import')
 }
 
 /**
@@ -680,11 +693,11 @@ export async function exportTheme(name: string): Promise<void> {
 }
 
 export function listThemeFiles(theme: string): Promise<ThemeFile[]> {
-  return request(`/themes/${e(theme)}/files`)
+  return request(`/themes/${e(theme)}/files`, {}, Type.Array(ThemeFileSchema))
 }
 
 export function getThemeFile(theme: string, path: string): Promise<ThemeFileContent> {
-  return request(`/themes/${e(theme)}/files/${path}`)
+  return request(`/themes/${e(theme)}/files/${path}`, {}, ThemeFileContentSchema)
 }
 
 export function updateThemeFile(
@@ -695,7 +708,7 @@ export function updateThemeFile(
   return request(`/themes/${e(theme)}/files/${path}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
-  })
+  }, SavedPathSchema)
 }
 
 // --- Theme tokens (manifest-driven editor) ---
@@ -796,16 +809,21 @@ export interface ThemeMeta {
   version?: string | null
 }
 
-/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. */
+/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. Every field is
+ *  `#[serde(default)]` on the Rust side (TOML sections may be omitted
+ *  entirely), which the generated contract models as optional even though
+ *  serialization always emits the key — `editable`/`presets`/`structure` are
+ *  declared optional here (not just the genuinely-nullable fields) to stay
+ *  truthful to that contract; read sites already guard with `?? {}`. */
 export interface ThemeManifest {
   name?: string | null
   inherits?: string | null
   tokens?: string | null
   /** token-path -> the control + constraints the editor renders. */
-  editable: Record<string, EditableToken>
-  presets: ThemePreset[]
+  editable?: Record<string, EditableToken>
+  presets?: ThemePreset[]
   /** variant-key -> the structural switch the editor toggles. */
-  structure: Record<string, StructureVariant>
+  structure?: Record<string, StructureVariant>
   card?: ThemeCardSpec | null
   meta?: ThemeMeta | null
 }
@@ -831,11 +849,11 @@ export interface ThemeTokens {
 export type ThemeScope = 'default' | 'homepage' | `space.${string}`
 
 export function getThemeManifest(theme: string): Promise<ThemeManifest> {
-  return request(`/themes/${e(theme)}/manifest`)
+  return request(`/themes/${e(theme)}/manifest`, {}, ThemeManifestSchema)
 }
 
 export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
-  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {}, ThemeTokensSchema)
 }
 
 export function putThemeTokens(
@@ -846,7 +864,7 @@ export function putThemeTokens(
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {
     method: 'PUT',
     body: JSON.stringify(overrides),
-  })
+  }, SavedCountScopeSchema)
 }
 
 /** Resolved structure values + this scope's overrides (same shape as ThemeTokens). */
@@ -858,7 +876,7 @@ export interface ThemeStructure {
 }
 
 export function getThemeStructure(theme: string, scope: ThemeScope = 'default'): Promise<ThemeStructure> {
-  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {}, ThemeStructureSchema)
 }
 
 export function putThemeStructure(
@@ -869,13 +887,18 @@ export function putThemeStructure(
   return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {
     method: 'PUT',
     body: JSON.stringify(overrides),
-  })
+  }, SavedCountScopeSchema)
 }
 
 /** One scope's stored token deltas, for the customization map. */
 export interface ThemeScopeOverrides {
-  /** `default` (site-wide), `homepage`, or `space.<slug>`. */
-  scope: ThemeScope
+  /** `default` (site-wide), `homepage`, or `space.<slug>` — always one of
+   *  those shapes in practice (the engine only ever emits scope ids
+   *  `select_theme_scopes` produced), but declared as plain `string` because
+   *  the dynamic `space.<slug>` suffix isn't a closed set the generated
+   *  contract can express as `ThemeScope`. Cast at the point of use if you
+   *  need to pass one back into a `scope: ThemeScope` parameter. */
+  scope: string
   /** Which kind of scope, for grouping/iconography. */
   kind: 'site' | 'homepage' | 'space'
   /** Display label (space name, or "Site-wide" / "Homepage"). */
@@ -895,29 +918,29 @@ export interface ThemeOverrides {
 
 /** Admin: all per-scope token customization for a theme, in one read. */
 export function getThemeOverrides(theme: string): Promise<ThemeOverrides> {
-  return request(`/themes/${e(theme)}/overrides`)
+  return request(`/themes/${e(theme)}/overrides`, {}, ThemeOverridesSchema)
 }
 
 export function getThemeBackground(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
-  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, {}, ScopedValueResponseSchema)
 }
 
 export function putThemeBackground(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
-  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) }, SavedFlagScopeSchema)
 }
 
 export function getThemeDecoration(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
-  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, {}, ScopedValueResponseSchema)
 }
 
 export function putThemeDecoration(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
-  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) }, SavedFlagScopeSchema)
 }
 
 // --- Theme Fonts ---
 
 export function listThemeFonts(theme: string): Promise<FontFamily[]> {
-  return request(`/themes/${e(theme)}/fonts`)
+  return request(`/themes/${e(theme)}/fonts`, {}, Type.Array(FontFamilySchema))
 }
 
 export async function uploadThemeFont(theme: string, file: File): Promise<FontFamily[]> {
@@ -935,13 +958,14 @@ export async function uploadThemeFont(theme: string, file: File): Promise<FontFa
     throw new Error(body.error)
   }
 
-  return res.json() as Promise<FontFamily[]>
+  const json = await res.json()
+  return validateResponse<FontFamily[]>(Type.Array(FontFamilySchema), json, `/themes/${e(theme)}/fonts`)
 }
 
 export function deleteThemeFont(theme: string, filename: string): Promise<{ deleted: string }> {
   return request(`/themes/${e(theme)}/fonts/${e(filename)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Settings ---

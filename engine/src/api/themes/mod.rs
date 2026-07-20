@@ -1,6 +1,6 @@
 pub(crate) mod appearance;
 pub mod fonts;
-mod structure;
+pub(crate) mod structure;
 pub mod tokens;
 mod transfer;
 
@@ -14,6 +14,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::responses::DeletedName;
 use crate::commands::copy_dir_recursive;
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
@@ -557,19 +558,57 @@ pub async fn section_preview(
     Ok(inert_preview_response(html, false))
 }
 
-#[derive(Serialize)]
+/// A per-scope write's count-of-saved-items result. Shared by the token and
+/// structure override PUTs — both persist a `path -> value` map and report
+/// how many entries landed, plus the scope written to.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SavedCountScope {
+    pub saved: i64,
+    pub scope: String,
+}
+
+/// A per-scope write's boolean-saved result. Used by the background/decoration
+/// PUTs, which store or clear a single whole-object value rather than a map —
+/// `saved` is whether the write stored a value (`true`) or cleared it (`false`).
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SavedFlagScope {
+    pub saved: bool,
+    pub scope: String,
+}
+
+/// The resolved appearance value for a scope, plus this scope's own override
+/// (if any). `override` is a Rust keyword, so the field is renamed back to its
+/// literal name on the wire.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ScopedValueResponse {
+    pub value: serde_json::Value,
+    #[serde(rename = "override")]
+    pub value_override: serde_json::Value,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ThemeInfo {
     slug: String,
     templates: Vec<String>,
 }
 
-#[derive(Serialize)]
-pub struct ThemeFile {
-    path: String,
-    kind: String, // "template" or "static"
+/// A theme file's kind, by location within the theme directory: files under
+/// `static/` are served as-is; everything else is a Tera template. Mirrors
+/// the split `collect_files_recursive` makes by path prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeFileKind {
+    Template,
+    Static,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ThemeFile {
+    path: String,
+    kind: ThemeFileKind,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ThemeFileContent {
     path: String,
     content: String,
@@ -578,6 +617,15 @@ pub struct ThemeFileContent {
 #[derive(Deserialize)]
 pub struct UpdateFilePayload {
     content: String,
+}
+
+/// `updateThemeFile`'s response — the saved file's path. A near-match of
+/// [`SavedCountScope`] (also a `{ saved, ... }` shape) but with a `String`
+/// payload instead of a count, so it stays a distinct local type rather than
+/// overloading the shared shape with a different `saved` type.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct SavedPath {
+    pub saved: String,
 }
 
 #[derive(Deserialize)]
@@ -647,7 +695,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(name): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -706,7 +754,7 @@ pub async fn delete(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({ "deleted": name })))
+    Ok(Json(DeletedName { deleted: name }))
 }
 
 // --- Theme file management ---
@@ -748,7 +796,7 @@ pub async fn update_file(
     Extension(auth_user): Extension<AuthUser>,
     Path((name, file_path)): Path<(String, String)>,
     Json(payload): Json<UpdateFilePayload>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<SavedPath>, ApiError> {
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -777,7 +825,7 @@ pub async fn update_file(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({ "saved": file_path })))
+    Ok(Json(SavedPath { saved: file_path }))
 }
 
 /// Resolve a theme file path safely, preventing directory traversal.
@@ -853,13 +901,13 @@ fn collect_files_recursive(
             && let Ok(rel) = path.strip_prefix(base) {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 let kind = if rel_str.starts_with("static/") {
-                    "static"
+                    ThemeFileKind::Static
                 } else {
-                    "template"
+                    ThemeFileKind::Template
                 };
                 files.push(ThemeFile {
                     path: rel_str,
-                    kind: kind.to_string(),
+                    kind,
                 });
             }
     }

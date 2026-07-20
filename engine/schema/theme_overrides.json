@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThemeOverrides",
+  "description": "`GET /themes/{name}/overrides` response: every scope's token-override\ndelta for a theme, plus the theme's resolved base values to diff against.",
+  "type": "object",
+  "properties": {
+    "base": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "baseDark": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ScopeOverrideEntry"
+      }
+    }
+  },
+  "required": [
+    "base",
+    "baseDark",
+    "scopes"
+  ],
+  "$defs": {
+    "ScopeKind": {
+      "description": "The kind of scope a token customization belongs to, for the customization\nmap's grouping/iconography. Produced by [`select_theme_scopes`], which\nalways orders site-wide first, then homepage, then spaces.",
+      "type": "string",
+      "enum": [
+        "site",
+        "homepage",
+        "space"
+      ]
+    },
+    "ScopeOverrideEntry": {
+      "description": "One scope's stored token deltas, within a [`ThemeOverrides`] listing.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ScopeKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "overrides": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "overridesDark": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "kind",
+        "name",
+        "overrides",
+        "overridesDark"
+      ]
+    }
+  }
+}

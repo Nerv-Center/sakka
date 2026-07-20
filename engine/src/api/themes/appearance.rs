@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::{Extension, Json};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::api::auth::AuthUser;
+use crate::api::themes::{SavedFlagScope, ScopedValueResponse};
 use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::manifest::ThemeManifest;
@@ -259,7 +260,7 @@ async fn get_appearance(
     name: &str,
     scope: &str,
     key: &str,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<ScopedValueResponse>, ApiError> {
     validate_slug(name)?;
     validate_scope(scope)?;
     let themes_dir = state.project_dir.join("themes");
@@ -273,7 +274,7 @@ async fn get_appearance(
         .await
         .ok()
         .flatten();
-    Ok(Json(json!({ "value": resolved, "override": own })))
+    Ok(Json(ScopedValueResponse { value: resolved, value_override: own.unwrap_or(Value::Null) }))
 }
 
 async fn put_appearance(
@@ -283,7 +284,7 @@ async fn put_appearance(
     scope: &str,
     key: &str,
     body: Value,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<SavedFlagScope>, ApiError> {
     validate_slug(name)?;
     validate_scope(scope)?;
     let themes_dir = state.project_dir.join("themes");
@@ -340,7 +341,7 @@ async fn put_appearance(
     });
 
     state.build_queue.build_background();
-    Ok(Json(json!({ "saved": !cleared, "scope": scope })))
+    Ok(Json(SavedFlagScope { saved: !cleared, scope: scope.to_string() }))
 }
 
 // ── Axum handlers ──────────────────────────────────────────────────────────
@@ -351,7 +352,7 @@ pub async fn get_background(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<ScopedValueResponse>, ApiError> {
     get_appearance(&s, &name, &q.scope, BACKGROUND_KEY).await
 }
 
@@ -363,7 +364,7 @@ pub async fn put_background(
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(b): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<SavedFlagScope>, ApiError> {
     put_appearance(&s, &a, &name, &q.scope, BACKGROUND_KEY, b).await
 }
 
@@ -373,7 +374,7 @@ pub async fn get_decoration(
     State(s): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<ScopedValueResponse>, ApiError> {
     get_appearance(&s, &name, &q.scope, DECORATION_KEY).await
 }
 
@@ -385,7 +386,7 @@ pub async fn put_decoration(
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(b): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<SavedFlagScope>, ApiError> {
     put_appearance(&s, &a, &name, &q.scope, DECORATION_KEY, b).await
 }
 
@@ -490,6 +491,7 @@ pub(crate) async fn resolve_scope_map(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tempfile::TempDir;
 
     fn write_theme(themes: &std::path::Path) {

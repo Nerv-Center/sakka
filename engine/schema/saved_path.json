@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SavedPath",
+  "description": "`updateThemeFile`'s response — the saved file's path. A near-match of\n[`SavedCountScope`] (also a `{ saved, ... }` shape) but with a `String`\npayload instead of a count, so it stays a distinct local type rather than\noverloading the shared shape with a different `saved` type.",
+  "type": "object",
+  "properties": {
+    "saved": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "saved"
+  ]
+}

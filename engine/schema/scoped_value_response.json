@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScopedValueResponse",
+  "description": "The resolved appearance value for a scope, plus this scope's own override\n(if any). `override` is a Rust keyword, so the field is renamed back to its\nliteral name on the wire.",
+  "type": "object",
+  "properties": {
+    "override": {},
+    "value": {}
+  },
+  "required": [
+    "value",
+    "override"
+  ]
+}

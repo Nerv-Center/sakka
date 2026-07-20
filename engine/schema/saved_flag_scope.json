@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SavedFlagScope",
+  "description": "A per-scope write's boolean-saved result. Used by the background/decoration\nPUTs, which store or clear a single whole-object value rather than a map —\n`saved` is whether the write stored a value (`true`) or cleared it (`false`).",
+  "type": "object",
+  "properties": {
+    "saved": {
+      "type": "boolean"
+    },
+    "scope": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "saved",
+    "scope"
+  ]
+}
