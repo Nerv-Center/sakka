@@ -191,18 +191,7 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
     None
 }
 
-/// Resolve which tinymist binary to spawn.
-///
-/// Source of truth, in order:
-///   1. `SAKKA_TINYMIST_PATH` environment variable — operator-controlled,
-///      set at process launch. NOT read from `sakka.toml` because the
-///      project directory is writable by the runtime user, which would let
-///      anyone with write access to `sakka.toml` (or the LSP write
-///      primitive) point spawning at `/bin/sh` and get code execution.
-///   2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative
-///      `PATH` entries to avoid current-directory hijacks.
-/// Where the tinymist binary was resolved from — the two literal strings
-/// `resolve_tinymist` can produce (`SAKKA_TINYMIST_PATH` or a `PATH` lookup).
+/// Where the resolved tinymist binary came from.
 #[derive(Debug, Clone, Copy, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LspBinarySource {
@@ -217,6 +206,16 @@ pub struct LspStatus {
     pub source:  Option<LspBinarySource>,
 }
 
+/// Resolve which tinymist binary to spawn.
+///
+/// Source of truth, in order:
+///   1. `SAKKA_TINYMIST_PATH` environment variable — operator-controlled,
+///      set at process launch. NOT read from `sakka.toml` because the
+///      project directory is writable by the runtime user, which would let
+///      anyone with write access to `sakka.toml` (or the LSP write
+///      primitive) point spawning at `/bin/sh` and get code execution.
+///   2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative
+///      `PATH` entries to avoid current-directory hijacks.
 fn resolve_tinymist() -> Option<(PathBuf, LspBinarySource)> {
     if let Some(raw) = std::env::var_os("SAKKA_TINYMIST_PATH") {
         let p = PathBuf::from(raw);

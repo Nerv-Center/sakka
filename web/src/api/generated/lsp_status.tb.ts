@@ -25,8 +25,7 @@ export const LspStatus = Type.Object(
     source: Type.Optional(
       Type.Union([
         Type.Union([Type.Literal("env"), Type.Literal("path")], {
-          description:
-            "Resolve which tinymist binary to spawn.\n\nSource of truth, in order:\n  1. `SAKKA_TINYMIST_PATH` environment variable — operator-controlled,\n     set at process launch. NOT read from `sakka.toml` because the\n     project directory is writable by the runtime user, which would let\n     anyone with write access to `sakka.toml` (or the LSP write\n     primitive) point spawning at `/bin/sh` and get code execution.\n  2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative\n     `PATH` entries to avoid current-directory hijacks.\nWhere the tinymist binary was resolved from — the two literal strings\n`resolve_tinymist` can produce (`SAKKA_TINYMIST_PATH` or a `PATH` lookup).",
+          description: "Where the resolved tinymist binary came from.",
         }),
         Type.Null(),
       ])
@@ -36,8 +35,7 @@ export const LspStatus = Type.Object(
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
       LspBinarySource: {
-        description:
-          "Resolve which tinymist binary to spawn.\n\nSource of truth, in order:\n  1. `SAKKA_TINYMIST_PATH` environment variable — operator-controlled,\n     set at process launch. NOT read from `sakka.toml` because the\n     project directory is writable by the runtime user, which would let\n     anyone with write access to `sakka.toml` (or the LSP write\n     primitive) point spawning at `/bin/sh` and get code execution.\n  2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative\n     `PATH` entries to avoid current-directory hijacks.\nWhere the tinymist binary was resolved from — the two literal strings\n`resolve_tinymist` can produce (`SAKKA_TINYMIST_PATH` or a `PATH` lookup).",
+        description: "Where the resolved tinymist binary came from.",
         type: "string",
         enum: ["env", "path"],
       },

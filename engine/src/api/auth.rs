@@ -943,11 +943,16 @@ mod tests {
             env.tokens.contains(":root"),
             "tokens must carry the resolved :root block",
         );
-        // No background config + no theme.toml → effect resolves to None, which
-        // serializes as the JSON key present with value null (Option<T>'s
-        // standard Serialize behavior) — the wire envelope still carries all
-        // four keys.
+        // No background config + no theme.toml → effect resolves to None.
         assert!(env.effect.is_none(), "effect must be None when no background is configured");
+
+        // Pin the wire guarantee itself, not just the Rust-side Option: a plain
+        // Option<T> field (no skip_serializing_if) always serializes its key,
+        // emitting `null` rather than omitting "effect" — the frontend
+        // `AuthShell` relies on the key always being present.
+        let wire = serde_json::to_value(&env).unwrap();
+        assert!(wire.get("effect").is_some(), "effect key must always be present on the wire");
+        assert!(wire["effect"].is_null());
     }
 
     async fn register_user(
