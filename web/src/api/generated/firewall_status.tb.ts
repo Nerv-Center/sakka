@@ -58,10 +58,18 @@ export const FirewallStatus = Type.Object(
           hits: Type.Number({ format: "uint32", minimum: 0 }),
           ip: Type.String(),
           provider: Type.String(),
-          reason: Type.String({
-            description:
-              'Flat reason string: "reputation", "tor", "vpn", "geo"',
-          }),
+          reason: Type.Union(
+            [
+              Type.Literal("reputation"),
+              Type.Literal("tor"),
+              Type.Literal("vpn"),
+              Type.Literal("geo"),
+            ],
+            {
+              description:
+                'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
+            }
+          ),
           score: Type.Optional(
             Type.Union([
               Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
@@ -124,8 +132,9 @@ export const FirewallStatus = Type.Object(
           provider: { type: "string" },
           reason: {
             description:
-              'Flat reason string: "reputation", "tor", "vpn", "geo"',
+              'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
             type: "string",
+            enum: ["reputation", "tor", "vpn", "geo"],
           },
           score: {
             type: ["integer", "null"],
@@ -136,6 +145,12 @@ export const FirewallStatus = Type.Object(
           timestamp: { type: "integer", format: "int64" },
         },
         required: ["ip", "reason", "provider", "timestamp", "hits"],
+      },
+      BlockEventReason: {
+        description:
+          'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
+        type: "string",
+        enum: ["reputation", "tor", "vpn", "geo"],
       },
     },
     $id: "FirewallStatus",

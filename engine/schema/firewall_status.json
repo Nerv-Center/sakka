@@ -128,8 +128,7 @@
           "type": "string"
         },
         "reason": {
-          "description": "Flat reason string: \"reputation\", \"tor\", \"vpn\", \"geo\"",
-          "type": "string"
+          "$ref": "#/$defs/BlockEventReason"
         },
         "score": {
           "type": [
@@ -151,6 +150,16 @@
         "provider",
         "timestamp",
         "hits"
+      ]
+    },
+    "BlockEventReason": {
+      "description": "Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n\"reputation\"/\"tor\"/\"vpn\"/\"geo\".",
+      "type": "string",
+      "enum": [
+        "reputation",
+        "tor",
+        "vpn",
+        "geo"
       ]
     }
   }

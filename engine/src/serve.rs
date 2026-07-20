@@ -1264,7 +1264,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                             let _ = sakka_db::firewall::log_block(
                                 &flush_pool,
                                 &event.ip,
-                                event.reason,
+                                event.reason.as_str(),
                                 event.score.map(|s| s as i64),
                                 event.provider,
                                 event.country.as_deref(),

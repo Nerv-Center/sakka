@@ -37,6 +37,9 @@ describe('FirewallStatus (getFirewallStatus)', () => {
   it('rejects a malformed nested block event (the TypeBox fidelity win)', () => {
     expect(Value.Check(FirewallStatus, { ...valid, recent_blocks: [{ ...blockEvent, hits: '3' }] })).toBe(false)
   })
+  it('rejects an out-of-enum reason value', () => {
+    expect(Value.Check(FirewallStatus, { ...valid, recent_blocks: [{ ...blockEvent, reason: 'bogus' }] })).toBe(false)
+  })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(FirewallStatus, { ...valid, new_backend_field: 42 })).toBe(true)
   })

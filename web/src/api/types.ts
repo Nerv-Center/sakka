@@ -386,10 +386,7 @@ export interface CustomSnippet {
 
 export interface BlockEvent {
   ip: string
-  // Flat reason string on the Rust side (`&'static str`, not an enum) - not
-  // constrained to a fixed set at the type level, even though today's
-  // callers only ever produce these four.
-  reason: string
+  reason: 'reputation' | 'tor' | 'vpn' | 'geo'
   score?: number | null
   provider: string
   timestamp: number
