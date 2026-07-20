@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
+use crate::api::responses::DeletedName;
 use sakka_content::config::SiteConfig;
 use sakka_media as media;
 use sakka_media::MediaEntry;
@@ -298,7 +299,7 @@ pub async fn list(
     Ok(Json(visible))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct AdminMediaEntry {
     pub filename:         String,
     pub content_type:     String,
@@ -492,7 +493,7 @@ pub async fn list_admin(
 /// sha256, timestamps, and backend internals. Those are admin-console details;
 /// a space contributor only needs to reference the file (filename + URL) and
 /// see its size, type, and privacy flag.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SpaceMediaEntry {
     pub filename:     String,
     pub url:          String,
@@ -898,7 +899,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(filename): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     // RBAC: system admins can delete anything; everyone else only their own
     // uploads. Files not in the DB (legacy) have uploaded_by = None, which
     // require_owner_or_admin treats as admin-only.
@@ -930,7 +931,7 @@ pub async fn delete(
         Some("media"), Some(&filename), None, None,
     ).await;
 
-    Ok(Json(serde_json::json!({ "deleted": filename })))
+    Ok(Json(DeletedName { deleted: filename }))
 }
 
 /// `POST /api/admin/media/bulk-delete`
@@ -1073,20 +1074,20 @@ pub struct BulkDeleteRequest {
     pub filenames: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BulkDeleteResponse {
     pub deleted: Vec<String>,
     pub failed: Vec<BulkDeleteFailure>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BulkDeleteFailure {
     pub filename: String,
     pub error: String,
 }
 
-#[derive(Serialize)]
-pub struct MediaUsageEntry {
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct MediaUsage {
     pub space:    String,
     pub category: String,
     pub slug:     String,
@@ -1101,7 +1102,7 @@ pub struct MediaUsageEntry {
 pub async fn usage(
     State(state): State<Arc<AppState>>,
     Path(filename): Path<String>,
-) -> Result<Json<Vec<MediaUsageEntry>>, ApiError> {
+) -> Result<Json<Vec<MediaUsage>>, ApiError> {
 
     let content_dir = state.project_dir.join("content");
     if !content_dir.exists() {
@@ -1152,7 +1153,7 @@ pub async fn usage(
                 .map(|l| l.trim_start_matches("// title:").trim().to_string())
                 .unwrap_or_else(|| slug.clone());
 
-            results.push(MediaUsageEntry { space, category, slug, title });
+            results.push(MediaUsage { space, category, slug, title });
         }
         results
     })
@@ -1167,7 +1168,7 @@ pub struct SetVisibilityRequest {
     pub is_private: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SetVisibilityResponse {
     pub is_private: bool,
 }
@@ -1257,7 +1258,7 @@ mod tests {
     }
 
     /// Scan a temp content dir for references to `needle`.
-    fn scan_usage(content_dir: &std::path::Path, filename: &str) -> Vec<MediaUsageEntry> {
+    fn scan_usage(content_dir: &std::path::Path, filename: &str) -> Vec<MediaUsage> {
         let needle = format!("\"{}\"", filename);
         let mut results = Vec::new();
 
@@ -1285,7 +1286,7 @@ mod tests {
                 .map(|l| l.trim_start_matches("// title:").trim().to_string())
                 .unwrap_or_else(|| slug.clone());
 
-            results.push(MediaUsageEntry { space, category, slug, title });
+            results.push(MediaUsage { space, category, slug, title });
         }
         results
     }

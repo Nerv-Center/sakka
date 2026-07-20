@@ -240,6 +240,7 @@ describe('useNotesEditor', () => {
       tags: [],
       summary: null,
       draft: false,
+      content_type: 'post',
       publish_at: null,
       visibility: 'public',
       sticky: false,

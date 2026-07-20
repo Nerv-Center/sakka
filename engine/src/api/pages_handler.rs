@@ -5,11 +5,12 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
+use super::responses::DeletedName;
 use super::ApiError;
 
 // ── Page templates ───────────────────────────────────────────────────
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PageTemplate {
     pub id: &'static str,
     pub name: &'static str,
@@ -107,7 +108,7 @@ pub struct UpdatePageRequest {
     pub nav_order: i32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CreatePageResponse {
     pub id: i64,
     pub slug: String,
@@ -199,7 +200,7 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     let deleted = sakka_db::pages::delete(&state.pool, &slug)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -208,7 +209,7 @@ pub async fn delete(
         return Err(ApiError::not_found(format!("Page '{slug}' not found")));
     }
 
-    Ok(Json(serde_json::json!({ "deleted": slug })))
+    Ok(Json(DeletedName { deleted: slug }))
 }
 
 #[cfg(test)]

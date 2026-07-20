@@ -58,6 +58,11 @@ pub(crate) async fn store_preview_html(state: &Arc<AppState>, html: String) -> S
     raw
 }
 
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct StorePreviewResponse {
+    pub token: String,
+}
+
 /// `POST /api/preview/html` — store preview HTML, return a short-lived token.
 ///
 /// Requires authentication (protected router). Accepts JSON `{ "html": "..." }`.
@@ -66,7 +71,7 @@ pub async fn store_preview(
     Json(payload): Json<StorePayload>,
 ) -> impl IntoResponse {
     let raw = store_preview_html(&state, payload.html).await;
-    Json(serde_json::json!({ "token": raw }))
+    Json(StorePreviewResponse { token: raw })
 }
 
 /// `GET /api/preview/html/{token}` — serve stored HTML while the token lives.

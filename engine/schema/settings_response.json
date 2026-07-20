@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SettingsResponse",
+  "type": "object",
+  "properties": {
+    "config": {
+      "$ref": "#/$defs/SiteConfigPublic"
+    },
+    "project_root_uri": {
+      "description": "Absolute `file://` URI for the project root, formatted correctly for\nthe host OS (drive letter on Windows). Used by the LSP client to\nconstruct valid `documentUri` values for tinymist.\n\nOmitted from responses to unauthenticated callers — disclosing the\nserver's filesystem layout to anonymous probes is gratuitous, and\nthe only legitimate consumer (the editor) is always authenticated.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runtime_settings": {
+      "description": "Runtime settings stored in the DB (e.g. `registration_open`, `default_role`).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "themes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "config",
+    "themes",
+    "runtime_settings"
+  ],
+  "$defs": {
+    "EditorConfig": {
+      "description": "Editor feature flags — stored in `[editor]` in sakka.toml.\n\nThe path to the tinymist binary is intentionally NOT configurable from\nthis file: `sakka.toml` is writable by the runtime user, so any setting\nhere would let a low-privilege caller with write access (or the LSP\nwrite primitive) point spawning at an arbitrary binary. The operator\ncontrols the path via the `SAKKA_TINYMIST_PATH` env var instead, or\nrelies on `PATH` resolution.",
+      "type": "object",
+      "properties": {
+        "tinymist_lsp": {
+          "description": "Enable Tinymist LSP for real-time diagnostics and smart\nautocomplete. Requires tinymist in PATH.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "SiteConfigPublic": {
+      "description": "API-safe projection of SiteConfig. Has no token field at all —\nthe compiler prevents accidental token leakage.",
+      "type": "object",
+      "properties": {
+        "allow_custom_js": {
+          "type": "boolean"
+        },
+        "base_url": {
+          "type": "string"
+        },
+        "date_format": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_theme": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_visibility": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "editor": {
+          "$ref": "#/$defs/EditorConfig"
+        },
+        "locale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posts_per_page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "show_license_badge": {
+          "type": "boolean"
+        },
+        "show_license_footer": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "base_url",
+        "editor",
+        "allow_custom_js",
+        "show_license_footer",
+        "show_license_badge"
+      ]
+    }
+  }
+}

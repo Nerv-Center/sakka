@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BulkMoveResponse",
+  "type": "object",
+  "properties": {
+    "db_sync_error": {
+      "description": "Set only when the on-disk renames succeeded but the follow-up database\nupdate did not. The media table is then out of sync with storage and\nneeds a resync; the string is an operator-facing description of what\nfailed. Omitted from the JSON entirely on full success.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BulkDeleteFailure"
+      }
+    },
+    "moved": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BulkMoveEntry"
+      }
+    }
+  },
+  "required": [
+    "moved",
+    "failed"
+  ],
+  "$defs": {
+    "BulkDeleteFailure": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "error"
+      ]
+    },
+    "BulkMoveEntry": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    }
+  }
+}

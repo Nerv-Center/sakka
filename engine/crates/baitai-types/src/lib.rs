@@ -146,8 +146,11 @@ pub struct FailRequest {
 // ── Admin / UI contract (admin plane) ──────────────────────────────────────
 // Read + push DTOs for `/api/admin/baitai/*`, shared so any client — Sakka's Vue
 // admin today, a standalone baitai-ui (e.g. Leptos) tomorrow — consumes one
-// source of truth. serde-only for now; JsonSchema / TS-codegen integration is a
-// deliberate follow-up (these aren't in the schemars→TypeBox pipeline yet).
+// source of truth. `BaitaiJobsResponse`/`BaitaiJobView` (and the types nested
+// inside them) carry `JsonSchema` and validate against the generated TypeBox
+// contract. `BaitaiEvent` stays serde-only: it has no `client.ts` `request()`
+// caller to validate against (the queue page consumes it off a raw
+// `EventSource`, not a fetch response run through the schema pipeline).
 
 /// A live job-state change pushed to admins over SSE (`GET /api/admin/baitai/events`).
 /// Just enough for the queue UI to patch a row's `progress` in place, or to
@@ -159,16 +162,91 @@ pub struct BaitaiEvent {
     pub progress: i64,
 }
 
+/// Lifecycle status of a job as the admin queue sees it. `sakka_db::baitai_jobs`
+/// is the sole writer of the `status` column, and every write site sets one of
+/// these five literals (`enqueue` → `pending`; `claim_next` → `processing`;
+/// `mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;
+/// `cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an
+/// arbitrary string, so the wire vocabulary is genuinely closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum JobStatus {
+    Pending,
+    Processing,
+    Done,
+    Failed,
+    Canceled,
+}
+
+impl JobStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JobStatus::Pending => "pending",
+            JobStatus::Processing => "processing",
+            JobStatus::Done => "done",
+            JobStatus::Failed => "failed",
+            JobStatus::Canceled => "canceled",
+        }
+    }
+
+    /// Parse a status string from `baitai_jobs.status`. Returns `None` for a
+    /// value outside the five known lifecycle states.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "pending" => Some(Self::Pending),
+            "processing" => Some(Self::Processing),
+            "done" => Some(Self::Done),
+            "failed" => Some(Self::Failed),
+            "canceled" => Some(Self::Canceled),
+            _ => None,
+        }
+    }
+}
+
+/// One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON
+/// array. `sakka_db::baitai_jobs::mark_failed_detailed` is the sole writer;
+/// `sakka_db::baitai_jobs::AttemptFailure` re-exports this type so storage code
+/// and the admin wire contract share one definition.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AttemptFailure {
+    pub attempt: i64,
+    pub at: i64,
+    /// "probe" | "download" | "transcode" | "encode" | "upload"
+    pub stage: String,
+    pub exit_code: Option<i64>,
+    pub summary: String,
+    /// Captured tool stderr tail (may be empty).
+    pub log: String,
+}
+
+/// Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors
+/// the shape `sakka_media::convert::video::VideoProbe` writes into
+/// `media.probe_json` at upload time (both sides agree on the JSON shape, not a
+/// shared Rust type) — this crate stays free of `sakka-media`'s media-codec
+/// dependencies so the standalone worker and hub binaries stay lightweight.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct VideoSourceSpecs {
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub duration_secs: f64,
+}
+
 /// One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched
 /// row; deliberately omits internal columns (claimed_by, quality, raw params_json).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BaitaiJobView {
     pub id: i64,
     pub media_filename: String,
     pub space: Option<String>,
     pub backend: String,
+    /// "avif" | "jxl" | "video" | "blender" in practice, but modeled as an open
+    /// string: unlike `status`, a corrupted/unrecognised row is an anticipated
+    /// case (see `next_job`'s own defense against it), not one construction
+    /// site closes out.
     pub kind: String,
-    pub status: String,
+    pub status: JobStatus,
     pub progress: i64,
     pub attempts: i64,
     pub last_error: Option<String>,
@@ -177,18 +255,20 @@ pub struct BaitaiJobView {
     /// Unix ts when last claimed (`None` = never claimed / cleared on retry).
     pub claimed_at: Option<i64>,
     /// Parsed params for any kind (video: crf/av1…; blender: frame/format/engine);
-    /// the UI renders generically. `None` when absent/unparseable.
+    /// the UI renders generically. `None` when absent/unparseable. Genuinely
+    /// free-form: the shape is kind-dependent, so this stays JSON rather than a
+    /// discriminated union the UI would just re-flatten for generic display.
     pub params: Option<serde_json::Value>,
     /// Server-derived variant path for this job's kind + params; `None` if unknown.
     pub output_path: Option<String>,
     /// Per-attempt failure array (parsed from the stored JSON); `None` if none.
-    pub error_log: Option<serde_json::Value>,
+    pub error_log: Option<Vec<AttemptFailure>>,
     /// Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.
-    pub source_specs: Option<serde_json::Value>,
+    pub source_specs: Option<VideoSourceSpecs>,
 }
 
 /// `GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BaitaiJobsResponse {
     pub jobs: Vec<BaitaiJobView>,
     pub encoder_online: bool,

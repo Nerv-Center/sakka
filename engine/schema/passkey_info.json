@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PasskeyInfo",
+  "description": "Passkey metadata returned to the client (no credential bytes).",
+  "type": "object",
+  "properties": {
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "last_used_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "name": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "id",
+    "user_id",
+    "name",
+    "created_at"
+  ]
+}

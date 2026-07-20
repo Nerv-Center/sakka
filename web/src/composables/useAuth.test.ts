@@ -83,3 +83,55 @@ describe('useAuth.ensureLoaded — resilience to a transient auth fetch failure'
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+// loadUser routes /api/auth/me through the shared validateResponse policy
+// (dev throws on drift, prod logs once and accepts). These tests drive
+// contractMode directly instead of relying on vitest's default
+// import.meta.env.DEV value, so the dev/prod split stays covered even if
+// that default ever changes. A pure valid-payload load is already covered
+// above (the retry-then-succeed case), so it isn't repeated here.
+describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
+  // Fresh module graph per case: useAuth and validate must come from the
+  // same import so mutating contractMode here is visible inside loadUser.
+  async function freshUseAuth() {
+    vi.resetModules()
+    const mod = await import('./useAuth')
+    const validate = await import('@/api/validate')
+    validate.resetContractLogDedupe()
+    return { useAuth: mod.useAuth, contractMode: validate.contractMode }
+  }
+
+  // role is required and missing — fails Value.Check against UserInfo.
+  const drifted = { id: 1, username: 'alice', display_name: null, public_contributions: false }
+
+  function mockMe(payload: unknown) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => payload,
+    } as unknown as Response))
+  }
+
+  it('dev: a drifted /auth/me 200 yields a definitive null user', async () => {
+    const { useAuth, contractMode } = await freshUseAuth()
+    contractMode.throwOnMismatch = true
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockMe(drifted)
+    const { user, loadUser } = useAuth()
+    await loadUser()
+    expect(user.value).toBeNull()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('prod: a drifted /auth/me 200 is accepted — no lockout loop', async () => {
+    const { useAuth, contractMode } = await freshUseAuth()
+    contractMode.throwOnMismatch = false
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockMe({ ...drifted })
+    const { user, loadUser } = useAuth()
+    await loadUser()
+    expect(user.value).not.toBeNull()
+    expect(user.value?.username).toBe('alice')
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+})

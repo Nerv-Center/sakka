@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HoneypotListResponse",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HoneypotEntry"
+      }
+    },
+    "total": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "entries",
+    "total"
+  ],
+  "$defs": {
+    "HoneypotEntry": {
+      "type": "object",
+      "properties": {
+        "first_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "hits": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_agent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ip",
+        "user_agent",
+        "hits",
+        "first_seen",
+        "last_seen"
+      ]
+    }
+  }
+}

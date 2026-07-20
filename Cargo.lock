@@ -5480,6 +5480,7 @@ name = "sakka-db"
 version = "1.0.0-rc.13"
 dependencies = [
  "anyhow",
+ "baitai-types",
  "chrono",
  "filetime",
  "mime_guess",
@@ -5507,6 +5508,7 @@ dependencies = [
  "chrono",
  "git2",
  "sakka-content",
+ "schemars",
  "serde",
  "tempfile",
  "tokio",
@@ -5525,6 +5527,7 @@ dependencies = [
  "rand 0.10.2",
  "rust-s3",
  "sakka-content",
+ "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -5555,6 +5558,7 @@ dependencies = [
  "http",
  "maxminddb",
  "proptest",
+ "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",

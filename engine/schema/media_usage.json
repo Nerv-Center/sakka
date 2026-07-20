@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MediaUsage",
+  "type": "object",
+  "properties": {
+    "category": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "space": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space",
+    "category",
+    "slug",
+    "title"
+  ]
+}

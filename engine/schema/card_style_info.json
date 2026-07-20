@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CardStyleInfo",
+  "type": "object",
+  "properties": {
+    "has_body": {
+      "description": "Whether this style renders the space's visual body (a `visual` slot) or\nis text-only (e.g. `minimal`). Drives the preview tile's content.",
+      "type": "boolean"
+    },
+    "key": {
+      "description": "The catalog key — what a section's `card_style` stores and the\n`space-card--<key>` CSS hook. The picker lists exactly these keys.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "has_body"
+  ]
+}

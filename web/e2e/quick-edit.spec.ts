@@ -7,12 +7,17 @@ import { test, expect, type Page } from './fixtures'
 
 const SLUG = 'quick-edit-test'
 
+// Contract-complete PostEntry — the shape the engine actually serves from
+// /api/posts/readable (see engine PostEntry/PostInfo). content_type is a
+// required field on that contract; the mock must carry it, since the release
+// build validates this response at the api boundary. parent_category and
+// parent_slug are optional and omitted here (a top-level post).
 function makePostEntry() {
   return {
     space: 'example', category: 'general', slug: SLUG,
     title: 'Quick Edit Test', summary: null, tags: ['test-tag'],
-    date: '2026-01-01', draft: false, publish_at: null,
-    visibility: 'public', sticky: false, parent: null, license: null,
+    date: '2026-01-01', draft: false, content_type: 'post', publish_at: null,
+    visibility: 'public', sticky: false, license: null,
     cover: null, modified: null,
   }
 }

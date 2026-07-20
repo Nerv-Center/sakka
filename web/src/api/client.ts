@@ -7,7 +7,7 @@ import type {
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent, FontFamily,
-  PreviewRequest, PreviewResult,
+  PreviewRequest, PreviewResult, ThemeExclusion,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
   GitRemoteInfo, GitRemoteStatus, CreateGitRemote, UpdateGitRemote, GitRemoteSyncResponse,
@@ -50,14 +50,127 @@ import type {
 import { ref } from 'vue'
 import { removeToken } from '@/utils/auth'
 import { Type, type TSchema, type Static } from '@sinclair/typebox'
-import { Value } from '@sinclair/typebox/value'
+import { validateResponse, noContent, isUnvalidated, unvalidated, type NoContent, type Unvalidated } from './validate'
 import {
   PostLight as PostLightSchema,
   InvitationListResponse as InvitationListResponseSchema,
+  InvitationEntry as InvitationEntrySchema,
+  CreateInvitationResponse as CreateInvitationResponseSchema,
+  ThemeResponse as InvitationThemeSchema,
+  PublicInvitationResponse as PublicInvitationSchema,
   SpaceInfo as SpaceInfoSchema,
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
+  UpdateProfileResponse as UpdateProfileResponseSchema,
   UserListResponse as UserListResponseSchema,
+  UserEntry as UserEntrySchema,
+  SectionTypeDef as SectionTypeDefSchema,
+  HomeSectionsResponse as HomeSectionsResponseSchema,
+  PortalConfig as PortalConfigSchema,
+  RenderTokenResponse as RenderTokenResponseSchema,
+  OkResponse as OkResponseSchema,
+  RemovedResponse as RemovedResponseSchema,
+  DeletedName as DeletedNameSchema,
+  DeletedFlag as DeletedFlagSchema,
+  DeletedId as DeletedIdSchema,
+  PostEntry as PostEntrySchema,
+  PostInfo as PostInfoSchema,
+  BacklinkRef as BacklinkRefSchema,
+  ContributorsResponse as ContributorsResponseSchema,
+  CategoryInfo as CategoryInfoSchema,
+  CategoryDeleteResponse as CategoryDeleteResponseSchema,
+  TrashedPost as TrashedPostSchema,
+  TagInfo as TagInfoSchema,
+  MediaEntry as MediaEntrySchema,
+  SpaceMediaEntry as SpaceMediaEntrySchema,
+  AdminMediaEntry as AdminMediaEntrySchema,
+  MediaUsage as MediaUsageSchema,
+  BulkDeleteResponse as BulkDeleteResponseSchema,
+  MoveMediaResponse as MoveMediaResponseSchema,
+  BulkMoveResponse as BulkMoveResponseSchema,
+  SetVisibilityResponse as SetVisibilityResponseSchema,
+  MigrateResponse as MigrateResponseSchema,
+  MediaConfigResponse as MediaConfigResponseSchema,
+  StatsResponse as StatsResponseSchema,
+  ThemeInfo as ThemeInfoSchema,
+  ThemeFile as ThemeFileSchema,
+  ThemeFileContent as ThemeFileContentSchema,
+  ThemeManifest as ThemeManifestSchema,
+  ThemeTokens as ThemeTokensSchema,
+  ThemeStructure as ThemeStructureSchema,
+  ThemeOverrides as ThemeOverridesSchema,
+  FontFamily as FontFamilySchema,
+  SavedCountScope as SavedCountScopeSchema,
+  SavedFlagScope as SavedFlagScopeSchema,
+  ScopedValueResponse as ScopedValueResponseSchema,
+  SavedPath as SavedPathSchema,
+  CardStyleInfo as CardStyleInfoSchema,
+  CardPayload as CardPayloadSchema,
+  SectionPayload as SectionPayloadSchema,
+  OkKeyResponse as OkKeyResponseSchema,
+  HtmlFragment as HtmlFragmentSchema,
+  ComponentInfo as ComponentInfoSchema,
+  ComponentConfigState as ComponentConfigStateSchema,
+  LayoutState as LayoutStateSchema,
+  AddonSlot as AddonSlotSchema,
+  AddonType as AddonTypeSchema,
+  AddonPlacement as AddonPlacementSchema,
+  CssResponse as CssResponseSchema,
+  SnippetDef as SnippetDefSchema,
+  SettingsResponse as SettingsResponseSchema,
+  ScopeSettings as ScopeSettingsSchema,
+  PatchResponse as PatchSettingsResponseSchema,
+  SettingsExport as SettingsExportSchema,
+  ImportResult as ImportResultSchema,
+  FirewallStatus as FirewallStatusSchema,
+  AllowEntry as AllowEntrySchema,
+  BlocklistEntry as BlocklistEntrySchema,
+  ConnectionLogResponse as ConnectionLogResponseSchema,
+  HoneypotListResponse as HoneypotListResponseSchema,
+  RobotsPreviewResponse as RobotsPreviewResponseSchema,
+  CanaryVerifyResponse as CanaryVerifyResponseSchema,
+  AuditEntry as AuditEntrySchema,
+  MySpacePermission as MySpacePermissionSchema,
+  PermissionEntry as PermissionEntrySchema,
+  SpaceMemberEntry as SpaceMemberSchema,
+  SharedUser as SharedUserSchema,
+  GitStatusResponse as GitStatusSchema,
+  GitConfigResponse as GitConfigResponseSchema,
+  VersionEntry as VersionEntrySchema,
+  VersionContent as VersionContentSchema,
+  RestoreResponse as RestoreResponseSchema,
+  SyncResponse as SyncResponseSchema,
+  GitRemoteInfo as GitRemoteInfoSchema,
+  GitRemoteStatus as GitRemoteStatusSchema,
+  GitRemoteSyncResponse as GitRemoteSyncResponseSchema,
+  RemoteDeleteResponse as RemoteDeleteResponseSchema,
+  LoginResult as LoginResultSchema,
+  AuthResponse as AuthResponseSchema,
+  StateOptions as StateOptionsSchema,
+  PasskeyInfo as PasskeyInfoSchema,
+  LspStatus as LspStatusSchema,
+  BootstrapStatus as BootstrapStatusSchema,
+  TotpStatusResponse as TotpStatusResponseSchema,
+  TotpSetupResponse as TotpSetupResponseSchema,
+  AuthTheme as AuthThemeSchema,
+  OidcProviderInfo as OidcProviderSchema,
+  UserInfo as UserInfoSchema,
+  PageSummary as PageSummarySchema,
+  Page as PageFullSchema,
+  PageTemplate as PageTemplateSchema,
+  CreatePageResponse as CreatePageResponseSchema,
+  Remix as RemixSchema,
+  RemixUsage as RemixUsageSchema,
+  LibModule as LibModuleSchema,
+  LibModuleContent as LibModuleContentSchema,
+  BundleInfo as BundleInfoSchema,
+  FrozenResponse as FrozenResponseSchema,
+  PackageListResponse as PackageListResponseSchema,
+  TriggerBuildResponse as TriggerBuildResponseSchema,
+  PreviewResult as PreviewResultSchema,
+  BaitaiJobsResponse as BaitaiJobsResponseSchema,
+  RetryResponse as RetryResponseSchema,
+  CancelResponse as CancelResponseSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -67,20 +180,30 @@ const e = encodeURIComponent
 
 // Overloads: with a schema the return type flows from the schema itself
 // (Static<S>), so a contract change in Rust propagates to call sites as a
-// compile error after regeneration - the schema cannot drift from the type.
-async function request<T>(path: string, options?: RequestInit): Promise<T>
+// compile error after regeneration — the schema cannot drift from the type.
+// `noContent` marks endpoints whose body the client never reads (the body is
+// not parsed at all). `unvalidated(reason)` is the explicit, reason-carrying
+// escape hatch — it returns `unknown`, so trusting the payload requires a
+// visible cast at the call site.
 async function request<S extends TSchema>(
   path: string,
   options: RequestInit | undefined,
-  // Runtime validator for the response body (a generated TypeBox schema -
-  // see ./generated). On shape mismatch (backend drift) it throws loudly
-  // instead of returning malformed data that the UI renders blank.
   schema: S,
 ): Promise<Static<S>>
 async function request(
   path: string,
+  options: RequestInit | undefined,
+  schema: NoContent,
+): Promise<void>
+async function request(
+  path: string,
+  options: RequestInit | undefined,
+  schema: Unvalidated,
+): Promise<unknown>
+async function request(
+  path: string,
   options: RequestInit = {},
-  schema?: TSchema,
+  schema: TSchema | NoContent | Unvalidated,
 ): Promise<unknown> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -104,20 +227,14 @@ async function request(
     throw new Error(body.error)
   }
 
+  // Declared no-body contract: never parse (robust to empty 200 bodies,
+  // which res.json() rejects).
+  if (schema === noContent) return undefined
   if (res.status === 204) return undefined
 
   const json = await res.json()
-  if (schema && !Value.Check(schema, json)) {
-    console.error(
-      `[api] ${path} response failed validation — backend shape drift?`,
-      [...Value.Errors(schema, json)],
-    )
-    throw new Error(`Unexpected response shape from ${path}`)
-  }
-  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
-  // from a buggy/hostile backend never reach reactive state. Clean mutates
-  // the freshly-parsed json in place (it is unaliased here).
-  return schema ? Value.Clean(schema, json) : json
+  if (isUnvalidated(schema)) return json
+  return validateResponse(schema, json, path)
 }
 
 // --- Spaces ---
@@ -134,14 +251,14 @@ export function createSpace(data: CreateSpace): Promise<SpaceInfo> {
   return request('/spaces', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, SpaceInfoSchema)
 }
 
 export function updateSpace(slug: string, data: UpdateSpace): Promise<SpaceInfo> {
   return request(`/spaces/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, SpaceInfoSchema)
 }
 
 /** Legacy adapter over PATCH /settings/space/{slug} — preserves the original
@@ -176,13 +293,13 @@ export async function updateSpaceSettings(slug: string, data: SpaceSettingsUpdat
 /** GET /api/spaces/section-types — the static landing-page section vocabulary
  *  for the space Portal editor (one entry per engine SECTION_TYPE). */
 export function getSpaceSectionTypes(): Promise<SpaceSectionTypeDef[]> {
-  return request('/spaces/section-types')
+  return request('/spaces/section-types', {}, Type.Array(SectionTypeDefSchema))
 }
 
 // --- Categories ---
 
 export function listCategories(space: string): Promise<CategoryInfo[]> {
-  return request(`/spaces/${e(space)}/categories`)
+  return request(`/spaces/${e(space)}/categories`, {}, Type.Array(CategoryInfoSchema))
 }
 
 export function createCategory(
@@ -192,7 +309,7 @@ export function createCategory(
   return request(`/spaces/${e(space)}/categories`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CategoryInfoSchema)
 }
 
 export function updateCategory(
@@ -203,7 +320,7 @@ export function updateCategory(
   return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, CategoryInfoSchema)
 }
 
 export function deleteCategory(
@@ -218,7 +335,7 @@ export function deleteCategory(
   return request(`/spaces/${e(space)}/categories/${e(slug)}`, {
     method: 'DELETE',
     body: JSON.stringify(payload ?? {}),
-  })
+  }, CategoryDeleteResponseSchema)
 }
 
 // --- Posts ---
@@ -232,7 +349,7 @@ export function deleteCategory(
  *  500 published posts would still need a proper search endpoint to reach
  *  the rest — a bigger change than raising this cap. */
 export function listAllPosts(): Promise<PostEntry[]> {
-  return request('/posts?limit=500')
+  return request('/posts?limit=500', {}, Type.Array(PostEntrySchema))
 }
 
 /** Authenticated per-space management list: every post in `space` the caller
@@ -241,21 +358,21 @@ export function listAllPosts(): Promise<PostEntry[]> {
  *  the source for the space management panels, which must show drafts and
  *  private content. RBAC-scoped server-side. */
 export function listSpacePosts(space: string): Promise<PostEntry[]> {
-  return request(`/spaces/${e(space)}/posts`)
+  return request(`/spaces/${e(space)}/posts`, {}, Type.Array(PostEntrySchema))
 }
 
 /** Authenticated cross-space list: every post the caller may read across all
  *  spaces they can read — own drafts + readable spaces' content included.
  *  The house-level counterpart to listSpacePosts. RBAC-scoped server-side. */
 export function listReadablePosts(): Promise<PostEntry[]> {
-  return request('/posts/readable')
+  return request('/posts/readable', {}, Type.Array(PostEntrySchema))
 }
 
 export function listPosts(
   space: string,
   category: string,
 ): Promise<PostInfo[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts`, {}, Type.Array(PostInfoSchema))
 }
 
 export function getPost(
@@ -271,7 +388,7 @@ export function getBacklinks(
   space: string,
   slug: string,
 ): Promise<BacklinkRef[]> {
-  return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`)
+  return request(`/spaces/${e(space)}/posts/${e(slug)}/backlinks`, {}, Type.Array(BacklinkRefSchema))
 }
 
 /** Lightweight list of all posts in a space, sorted by updated_at DESC.
@@ -292,7 +409,7 @@ export function createPost(
   return request(`/spaces/${e(space)}/${e(category)}/posts`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PostInfoSchema)
 }
 
 /** Visible contributors for a single post, sorted by edit_count DESC. */
@@ -306,10 +423,13 @@ export async function fetchContributors(
     { credentials: 'include' },
   )
   if (!res.ok) throw new Error(`fetchContributors failed: ${res.status}`)
-  return res.json()
+  const json = await res.json()
+  return validateResponse<ContributorsResponse>(ContributorsResponseSchema, json,
+    `/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/contributors`)
 }
 
-/** Public profile for a federation identity. Throws `'not-found'` on 404. */
+// fetchUserProfile — raw fetch keeps its 404 sentinel; validation moves to
+// the shared policy helper (dev-throw / prod-log-and-continue).
 export async function fetchUserProfile(identity: string): Promise<UserProfileResponse> {
   const res = await fetch(
     `${API_BASE}/users/${e(identity)}`,
@@ -318,15 +438,7 @@ export async function fetchUserProfile(identity: string): Promise<UserProfileRes
   if (res.status === 404) throw new Error('not-found')
   if (!res.ok) throw new Error(`fetchUserProfile failed: ${res.status}`)
   const json = await res.json()
-  if (!Value.Check(UserProfileResponseSchema, json)) {
-    console.error(`[api] /users/${identity} response failed validation — backend shape drift?`, [...Value.Errors(UserProfileResponseSchema, json)])
-    throw new Error(`Unexpected response shape from /users/${e(identity)}`)
-  }
-  // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
-  // from a buggy/hostile backend never reach reactive state. Clean mutates
-  // the freshly-parsed json in place (it is unaliased here).
-  Value.Clean(UserProfileResponseSchema, json)
-  return json
+  return validateResponse<UserProfileResponse>(UserProfileResponseSchema, json, `/users/${e(identity)}`)
 }
 
 /** Toggle the caller's public_contributions flag on their own profile. */
@@ -360,7 +472,13 @@ export async function patchProfileDisplayName(value: string): Promise<{ display_
     }))
     throw new Error(body.error)
   }
-  return res.json()
+  const json = await res.json()
+  // display_name is Option<String> on the wire, so the generated schema
+  // marks it optional-and-nullable — but the handler serializes it
+  // unconditionally (no skip_serializing_if), so it is always present in a
+  // successful response. The declared return type keeps that stricter,
+  // accurate shape instead of widening to the schema's conservative one.
+  return validateResponse<{ display_name: string | null }>(UpdateProfileResponseSchema, json, '/profile')
 }
 
 export function updatePost(
@@ -372,7 +490,7 @@ export function updatePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, PostInfoSchema)
 }
 
 export function deletePost(
@@ -382,7 +500,7 @@ export function deletePost(
 ): Promise<{ deleted: string }> {
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 export function movePost(
@@ -394,13 +512,13 @@ export function movePost(
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/move`, {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PostEntrySchema)
 }
 
 // --- Trash ---
 
 export function listTrash(): Promise<TrashedPost[]> {
-  return request('/trash')
+  return request('/trash', {}, Type.Array(TrashedPostSchema))
 }
 
 export function restorePost(
@@ -410,7 +528,7 @@ export function restorePost(
 ): Promise<TrashedPost> {
   return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
     method: 'POST',
-  })
+  }, TrashedPostSchema)
 }
 
 export function permanentlyDelete(
@@ -420,28 +538,28 @@ export function permanentlyDelete(
 ): Promise<{ deleted: string }> {
   return request(`/trash/${e(space)}/${e(category)}/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Tags ---
 
 export function listTags(): Promise<TagInfo[]> {
-  return request('/tags')
+  return request('/tags', {}, Type.Array(TagInfoSchema))
 }
 
 // --- Media ---
 
 export function listMedia(): Promise<MediaEntry[]> {
-  return request('/media')
+  return request('/media', {}, Type.Array(MediaEntrySchema))
 }
 
 /** Per-space media, readable-scoped (contributor-facing counterpart to admin media). */
 export function listSpaceMedia(space: string): Promise<SpaceMediaEntry[]> {
-  return request(`/spaces/${e(space)}/media`)
+  return request(`/spaces/${e(space)}/media`, {}, Type.Array(SpaceMediaEntrySchema))
 }
 
 export function listMediaBackends(): Promise<string[]> {
-  return request('/media/backends')
+  return request('/media/backends', {}, Type.Array(Type.String()))
 }
 
 export async function uploadMedia(
@@ -478,7 +596,8 @@ export async function uploadMedia(
     throw new Error(body.error)
   }
 
-  return res.json() as Promise<MediaEntry[]>
+  const json = await res.json()
+  return validateResponse<MediaEntry[]>(Type.Array(MediaEntrySchema), json, '/media')
 }
 
 export function deleteMedia(
@@ -486,22 +605,22 @@ export function deleteMedia(
 ): Promise<{ deleted: string }> {
   return request(`/media/${e(filename)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 export function getStats(): Promise<StatsResponse> {
-  return request('/admin/stats')
+  return request('/admin/stats', {}, StatsResponseSchema)
 }
 
 export function listAdminMedia(space?: string, backend?: string): Promise<AdminMediaEntry[]> {
   const params = new URLSearchParams({ limit: '500' })
   if (space) params.set('space', space)
   if (backend) params.set('backend', backend)
-  return request(`/admin/media?${params}`)
+  return request(`/admin/media?${params}`, {}, Type.Array(AdminMediaEntrySchema))
 }
 
 export function getMediaUsage(filename: string): Promise<MediaUsage[]> {
-  return request(`/admin/media/usage/${e(filename)}`)
+  return request(`/admin/media/usage/${e(filename)}`, {}, Type.Array(MediaUsageSchema))
 }
 
 export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[]; failed: { filename: string; error: string }[] }> {
@@ -509,7 +628,7 @@ export function bulkDeleteMedia(filenames: string[]): Promise<{ deleted: string[
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filenames }),
-  })
+  }, BulkDeleteResponseSchema)
 }
 
 export async function downloadMediaZip(filenames: string[]): Promise<void> {
@@ -539,15 +658,18 @@ export function moveMedia(from: string, to: string): Promise<{ entry: MediaEntry
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ from, to }),
-  })
+  }, MoveMediaResponseSchema)
 }
 
-export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string }> {
+// db_sync_error is `Option<String>`, which schemars models as optional AND
+// nullable (the field's absence and an explicit `null` are indistinguishable
+// in the generated contract) - widened here to match.
+export function bulkMoveMedia(filenames: string[], targetSpace: string): Promise<{ moved: { from: string; to: string }[]; failed: { filename: string; error: string }[]; db_sync_error?: string | null }> {
   return request('/admin/media/bulk-move', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filenames, target_space: targetSpace }),
-  })
+  }, BulkMoveResponseSchema)
 }
 
 export function setMediaVisibility(
@@ -559,10 +681,11 @@ export function setMediaVisibility(
   return request(`/media/visibility/${encodedPath}`, {
     method: 'PUT',
     body: JSON.stringify({ is_private: isPrivate }),
-  })
+  }, SetVisibilityResponseSchema)
 }
 
-export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number }> {
+// total_bytes is `Option<i64>` - same optional+nullable widening as db_sync_error above.
+export function migrateMedia(source: string, destination: string, options?: { filenames?: string[]; deleteSource?: boolean; dryRun?: boolean }): Promise<{ migrated: number; skipped: number; failed: { filename: string; error: string }[]; total_bytes?: number | null }> {
   return request('/admin/media/migrate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -573,26 +696,26 @@ export function migrateMedia(source: string, destination: string, options?: { fi
       delete_source: options?.deleteSource ?? false,
       dry_run: options?.dryRun ?? false,
     }),
-  })
+  }, MigrateResponseSchema)
 }
 
 // --- Themes ---
 
 export function listThemes(): Promise<ThemeInfo[]> {
-  return request('/themes')
+  return request('/themes', {}, Type.Array(ThemeInfoSchema))
 }
 
 export function createTheme(data: CreateTheme): Promise<ThemeInfo> {
   return request('/themes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, ThemeInfoSchema)
 }
 
 export function deleteTheme(name: string): Promise<{ deleted: string }> {
   return request(`/themes/${e(name)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 /**
@@ -614,7 +737,8 @@ export async function importTheme(file: File): Promise<ThemeInfo> {
     throw new Error(body.error)
   }
 
-  return res.json() as Promise<ThemeInfo>
+  const json = await res.json()
+  return validateResponse<ThemeInfo>(ThemeInfoSchema, json, '/themes/import')
 }
 
 /**
@@ -647,11 +771,11 @@ export async function exportTheme(name: string): Promise<void> {
 }
 
 export function listThemeFiles(theme: string): Promise<ThemeFile[]> {
-  return request(`/themes/${e(theme)}/files`)
+  return request(`/themes/${e(theme)}/files`, {}, Type.Array(ThemeFileSchema))
 }
 
 export function getThemeFile(theme: string, path: string): Promise<ThemeFileContent> {
-  return request(`/themes/${e(theme)}/files/${path}`)
+  return request(`/themes/${e(theme)}/files/${path}`, {}, ThemeFileContentSchema)
 }
 
 export function updateThemeFile(
@@ -662,7 +786,7 @@ export function updateThemeFile(
   return request(`/themes/${e(theme)}/files/${path}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
-  })
+  }, SavedPathSchema)
 }
 
 // --- Theme tokens (manifest-driven editor) ---
@@ -720,8 +844,13 @@ export interface ThemeCardSlot {
   source: CardSource
 }
 
-export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName }
-export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots: CardSlot[] }
+// `effect` is `Option<CardEffect>` in Rust (with `skip_serializing_if`), so the
+// generated contract is optional AND nullable, not just optional.
+export interface CardSlot { region: CardRegion; source: CardSource; effect?: CardEffectName | null }
+// `slots` carries `#[serde(default)]` in Rust without `Option`, so schemars
+// (which models the full deserialize-side laxity) marks it schema-optional —
+// the wire response always sends it, but the generated contract allows absence.
+export interface CardSpec { style: string; corners?: boolean; divider?: boolean; slots?: CardSlot[] }
 export interface CardPayload { spec: CardSpec; css: string }
 
 /** Allowlists mirrored from manifest.rs for the editor's selectors. */
@@ -736,8 +865,8 @@ export type PostSource = 'title' | 'summary' | 'cover' | 'tags' | 'date' | 'read
 
 /** One per-post item slot of a section style: a region (reused from cards) + the
  *  post field it shows (+ optional effect). The section analogue of CardSlot. */
-export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName }
-export interface SectionSpec { style: string; slots: SectionSlot[] }
+export interface SectionSlot { region: CardRegion; source: PostSource; effect?: CardEffectName | null }
+export interface SectionSpec { style: string; slots?: SectionSlot[] }
 export interface SectionPayload { spec: SectionSpec; css: string }
 
 export const POST_SOURCES: PostSource[] = ['title', 'summary', 'cover', 'tags', 'date', 'read_time', 'space_name']
@@ -763,16 +892,21 @@ export interface ThemeMeta {
   version?: string | null
 }
 
-/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. */
+/** A theme's `theme.toml` — mirrors the engine `ThemeManifest`. Every field is
+ *  `#[serde(default)]` on the Rust side (TOML sections may be omitted
+ *  entirely), which the generated contract models as optional even though
+ *  serialization always emits the key — `editable`/`presets`/`structure` are
+ *  declared optional here (not just the genuinely-nullable fields) to stay
+ *  truthful to that contract; read sites already guard with `?? {}`. */
 export interface ThemeManifest {
   name?: string | null
   inherits?: string | null
   tokens?: string | null
   /** token-path -> the control + constraints the editor renders. */
-  editable: Record<string, EditableToken>
-  presets: ThemePreset[]
+  editable?: Record<string, EditableToken>
+  presets?: ThemePreset[]
   /** variant-key -> the structural switch the editor toggles. */
-  structure: Record<string, StructureVariant>
+  structure?: Record<string, StructureVariant>
   card?: ThemeCardSpec | null
   meta?: ThemeMeta | null
 }
@@ -798,11 +932,11 @@ export interface ThemeTokens {
 export type ThemeScope = 'default' | 'homepage' | `space.${string}`
 
 export function getThemeManifest(theme: string): Promise<ThemeManifest> {
-  return request(`/themes/${e(theme)}/manifest`)
+  return request(`/themes/${e(theme)}/manifest`, {}, ThemeManifestSchema)
 }
 
 export function getThemeTokens(theme: string, scope: ThemeScope = 'default'): Promise<ThemeTokens> {
-  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {}, ThemeTokensSchema)
 }
 
 export function putThemeTokens(
@@ -813,7 +947,7 @@ export function putThemeTokens(
   return request(`/themes/${e(theme)}/tokens?scope=${e(scope)}`, {
     method: 'PUT',
     body: JSON.stringify(overrides),
-  })
+  }, SavedCountScopeSchema)
 }
 
 /** Resolved structure values + this scope's overrides (same shape as ThemeTokens). */
@@ -825,7 +959,7 @@ export interface ThemeStructure {
 }
 
 export function getThemeStructure(theme: string, scope: ThemeScope = 'default'): Promise<ThemeStructure> {
-  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {}, ThemeStructureSchema)
 }
 
 export function putThemeStructure(
@@ -836,13 +970,18 @@ export function putThemeStructure(
   return request(`/themes/${e(theme)}/structure?scope=${e(scope)}`, {
     method: 'PUT',
     body: JSON.stringify(overrides),
-  })
+  }, SavedCountScopeSchema)
 }
 
 /** One scope's stored token deltas, for the customization map. */
 export interface ThemeScopeOverrides {
-  /** `default` (site-wide), `homepage`, or `space.<slug>`. */
-  scope: ThemeScope
+  /** `default` (site-wide), `homepage`, or `space.<slug>` — always one of
+   *  those shapes in practice (the engine only ever emits scope ids
+   *  `select_theme_scopes` produced), but declared as plain `string` because
+   *  the dynamic `space.<slug>` suffix isn't a closed set the generated
+   *  contract can express as `ThemeScope`. Cast at the point of use if you
+   *  need to pass one back into a `scope: ThemeScope` parameter. */
+  scope: string
   /** Which kind of scope, for grouping/iconography. */
   kind: 'site' | 'homepage' | 'space'
   /** Display label (space name, or "Site-wide" / "Homepage"). */
@@ -862,29 +1001,29 @@ export interface ThemeOverrides {
 
 /** Admin: all per-scope token customization for a theme, in one read. */
 export function getThemeOverrides(theme: string): Promise<ThemeOverrides> {
-  return request(`/themes/${e(theme)}/overrides`)
+  return request(`/themes/${e(theme)}/overrides`, {}, ThemeOverridesSchema)
 }
 
 export function getThemeBackground(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
-  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, {}, ScopedValueResponseSchema)
 }
 
 export function putThemeBackground(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
-  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+  return request(`/themes/${e(theme)}/background?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) }, SavedFlagScopeSchema)
 }
 
 export function getThemeDecoration(theme: string, scope: ThemeScope = 'default'): Promise<{ value: unknown; override: unknown }> {
-  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`)
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, {}, ScopedValueResponseSchema)
 }
 
 export function putThemeDecoration(theme: string, value: unknown, scope: ThemeScope = 'default'): Promise<{ saved: boolean; scope: string }> {
-  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) })
+  return request(`/themes/${e(theme)}/decoration?scope=${e(scope)}`, { method: 'PUT', body: JSON.stringify(value) }, SavedFlagScopeSchema)
 }
 
 // --- Theme Fonts ---
 
 export function listThemeFonts(theme: string): Promise<FontFamily[]> {
-  return request(`/themes/${e(theme)}/fonts`)
+  return request(`/themes/${e(theme)}/fonts`, {}, Type.Array(FontFamilySchema))
 }
 
 export async function uploadThemeFont(theme: string, file: File): Promise<FontFamily[]> {
@@ -902,13 +1041,14 @@ export async function uploadThemeFont(theme: string, file: File): Promise<FontFa
     throw new Error(body.error)
   }
 
-  return res.json() as Promise<FontFamily[]>
+  const json = await res.json()
+  return validateResponse<FontFamily[]>(Type.Array(FontFamilySchema), json, `/themes/${e(theme)}/fonts`)
 }
 
 export function deleteThemeFont(theme: string, filename: string): Promise<{ deleted: string }> {
   return request(`/themes/${e(theme)}/fonts/${e(filename)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Settings ---
@@ -928,14 +1068,18 @@ export function deleteThemeFont(theme: string, filename: string): Promise<{ dele
 //     primitives above.
 
 export function getSettings(): Promise<SettingsResponse> {
-  return request('/settings')
+  return request('/settings', {}, SettingsResponseSchema)
 }
 
 /** One scope's settings — mirrors the engine's `ScopeSettings`. `secrets_set`
- *  is present only for instance scope (one entry per Secret-flagged key). */
+ *  is present only for instance scope (one entry per Secret-flagged key).
+ *  `values` is `serde_json::Map<String, serde_json::Value>` in Rust — always
+ *  a JSON object on the wire, but per-key JSON-typed per the settings
+ *  manifest rather than any fixed shape, so the generated contract is
+ *  `unknown` (same treatment as AddonPlacement.params below). */
 export interface ScopeSettings {
-  values: Record<string, unknown>
-  secrets_set?: Record<string, boolean>
+  values: unknown
+  secrets_set?: Record<string, boolean> | null
 }
 
 /** A scoped PATCH response: the freshly re-read scope plus which of the
@@ -947,49 +1091,49 @@ export interface PatchSettingsResponse extends ScopeSettings {
 }
 
 export function getInstanceSettings(): Promise<ScopeSettings> {
-  return request('/settings/instance')
+  return request('/settings/instance', {}, ScopeSettingsSchema)
 }
 
 export function patchInstanceSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request('/settings/instance', {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function getScopedUserSettings(): Promise<ScopeSettings> {
-  return request('/settings/user')
+  return request('/settings/user', {}, ScopeSettingsSchema)
 }
 
 export function patchUserSettings(patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request('/settings/user', {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function getSpaceScopedSettings(space: string): Promise<ScopeSettings> {
-  return request(`/settings/space/${e(space)}`)
+  return request(`/settings/space/${e(space)}`, {}, ScopeSettingsSchema)
 }
 
 export function patchSpaceSettings(space: string, patch: Record<string, unknown>): Promise<PatchSettingsResponse> {
   return request(`/settings/space/${e(space)}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
-  })
+  }, PatchSettingsResponseSchema)
 }
 
 export function putInstanceSecret(key: string, value: string): Promise<ScopeSettings> {
   return request(`/settings/instance/secrets/${e(key)}`, {
     method: 'PUT',
     body: JSON.stringify({ value }),
-  })
+  }, ScopeSettingsSchema)
 }
 
 export function deleteInstanceSecret(key: string): Promise<ScopeSettings> {
   return request(`/settings/instance/secrets/${e(key)}`, {
     method: 'DELETE',
-  })
+  }, ScopeSettingsSchema)
 }
 
 // Instance-scope legacy_field -> dotted manifest key (e.g. "title" ->
@@ -1080,7 +1224,7 @@ export interface ImportResult {
 }
 
 export function exportSettings(): Promise<SettingsExport> {
-  return request('/admin/settings/export')
+  return request('/admin/settings/export', {}, SettingsExportSchema)
 }
 
 /** Sends the full parsed export through, including `infra`/`extra` when
@@ -1091,64 +1235,64 @@ export function importSettings(data: SettingsExport): Promise<ImportResult> {
   return request('/admin/settings/import', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, ImportResultSchema)
 }
 
 // --- Firewall ---
 
 export function getFirewallStatus(): Promise<FirewallStatus> {
-  return request('/admin/firewall')
+  return request('/admin/firewall', {}, FirewallStatusSchema)
 }
 
 export function listAllowlist(): Promise<AllowEntry[]> {
-  return request('/admin/firewall/allowlist')
+  return request('/admin/firewall/allowlist', {}, Type.Array(AllowEntrySchema))
 }
 
 export function addAllowlist(ip: string, note: string): Promise<AllowEntry> {
   return request('/admin/firewall/allowlist', {
     method: 'POST',
     body: JSON.stringify({ ip, note }),
-  })
+  }, AllowEntrySchema)
 }
 
 export function removeAllowlist(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 export function listBlocklist(): Promise<BlocklistEntry[]> {
-  return request('/admin/firewall/blocklist')
+  return request('/admin/firewall/blocklist', {}, Type.Array(BlocklistEntrySchema))
 }
 
 export function addBlocklist(ip: string, note: string): Promise<BlocklistEntry> {
   return request('/admin/firewall/blocklist', {
     method: 'POST',
     body: JSON.stringify({ ip, note }),
-  })
+  }, BlocklistEntrySchema)
 }
 
 export function removeBlocklist(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/firewall/blocklist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 export function getConnectionLog(page = 1, limit = 50): Promise<ConnectionLogResponse> {
-  return request(`/admin/firewall/log?page=${page}&limit=${limit}`)
+  return request(`/admin/firewall/log?page=${page}&limit=${limit}`, {}, ConnectionLogResponseSchema)
 }
 
 export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
   return request('/admin/firewall/move-to-allow', {
     method: 'POST',
     body: JSON.stringify({ ip }),
-  })
+  }, AllowEntrySchema)
 }
 
 // --- Honeypot ---
 
 export function listHoneypot(): Promise<HoneypotListResponse> {
-  return request('/admin/honeypot')
+  return request('/admin/honeypot', {}, HoneypotListResponseSchema)
 }
 
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {
-  return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' })
+  return request(`/admin/honeypot/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
 // --- Users ---
@@ -1162,31 +1306,33 @@ export function updateUserRole(id: number, role: string): Promise<UserEntry> {
   return request(`/admin/users/${id}/role`, {
     method: 'PATCH',
     body: JSON.stringify({ role }),
-  })
+  }, UserEntrySchema)
 }
 
-export function deleteUser(id: number): Promise<{ deleted: boolean }> {
-  return request(`/admin/users/${id}`, { method: 'DELETE' })
+/** The engine returns `{ deleted: <user id> }`, not a flag — the deleted
+ *  user's own id echoed back, same shape as `DeletedId` elsewhere. */
+export function deleteUser(id: number): Promise<{ deleted: number }> {
+  return request(`/admin/users/${id}`, { method: 'DELETE' }, DeletedIdSchema)
 }
 
 export function changePassword(current: string, newPassword: string): Promise<void> {
   return request('/auth/password', {
     method: 'PUT',
     body: JSON.stringify({ current, new: newPassword }),
-  })
+  }, noContent)
 }
 
 export function resetUserPassword(userId: number, newPassword: string): Promise<void> {
   return request(`/admin/users/${userId}/reset_password`, {
     method: 'PUT',
     body: JSON.stringify({ new: newPassword }),
-  })
+  }, noContent)
 }
 
 // --- Audit ---
 
 export function listAudit(limit = 50, offset = 0): Promise<AuditEntry[]> {
-  return request(`/admin/audit?limit=${limit}&offset=${offset}`)
+  return request(`/admin/audit?limit=${limit}&offset=${offset}`, {}, Type.Array(AuditEntrySchema))
 }
 
 // --- Permissions ---
@@ -1198,22 +1344,22 @@ export type { MySpacePermission }
  *  Requires authentication (401 for anonymous). Returns 404 when the space does
  *  not exist or is private and the caller has no explicit role. */
 export function getMySpacePermission(space: string): Promise<MySpacePermission> {
-  return request(`/spaces/${e(space)}/permissions/me`)
+  return request(`/spaces/${e(space)}/permissions/me`, {}, MySpacePermissionSchema)
 }
 
 export function listSpacePermissions(space: string): Promise<PermissionEntry[]> {
-  return request(`/admin/spaces/${e(space)}/permissions`)
+  return request(`/admin/spaces/${e(space)}/permissions`, {}, Type.Array(PermissionEntrySchema))
 }
 
 export function setSpacePermission(space: string, userId: number, role: string): Promise<PermissionEntry> {
   return request(`/admin/spaces/${e(space)}/permissions/${userId}`, {
     method: 'PUT',
     body: JSON.stringify({ role }),
-  })
+  }, PermissionEntrySchema)
 }
 
 export function deleteSpacePermission(space: string, userId: number): Promise<{ deleted: boolean }> {
-  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' })
+  return request(`/admin/spaces/${e(space)}/permissions/${userId}`, { method: 'DELETE' }, DeletedFlagSchema)
 }
 
 // ── Draft sharing ────────────────────────────────────────────────────────
@@ -1222,7 +1368,7 @@ export interface SpaceMember { user_id: number; username: string; role: string }
 
 /** List the users a draft is shared with (author-only; 404 for non-authors). */
 export function listShares(space: string, category: string, slug: string): Promise<SharedUser[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`)
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`, {}, Type.Array(SharedUserSchema))
 }
 
 /** Share a draft with a user by username; returns the updated list. */
@@ -1230,19 +1376,19 @@ export function addShare(space: string, category: string, slug: string, username
   return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares`, {
     method: 'POST',
     body: JSON.stringify({ username }),
-  })
+  }, Type.Array(SharedUserSchema))
 }
 
 /** Revoke a user's share; returns the updated list. */
 export function removeShare(space: string, category: string, slug: string, username: string): Promise<SharedUser[]> {
-  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares/${e(username)}`, { method: 'DELETE' })
+  return request(`/spaces/${e(space)}/${e(category)}/posts/${e(slug)}/shares/${e(username)}`, { method: 'DELETE' }, Type.Array(SharedUserSchema))
 }
 
 /** Members of a space (username + role). Gated to space writers (author+);
  *  the caller is excluded server-side. Used for both draft-share suggestions
  *  and the space-admin management view. */
 export function listSpaceMembers(space: string): Promise<SpaceMember[]> {
-  return request(`/spaces/${e(space)}/members`)
+  return request(`/spaces/${e(space)}/members`, {}, Type.Array(SpaceMemberSchema))
 }
 
 /** Invite a user to a space by username at a role (space-admin only). Resolves
@@ -1251,55 +1397,55 @@ export function inviteSpaceMember(space: string, username: string, role: string)
   return request(`/spaces/${e(space)}/members`, {
     method: 'POST',
     body: JSON.stringify({ username, role }),
-  })
+  }, Type.Array(SpaceMemberSchema))
 }
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {
-  return request('/admin/crawlers/robots-preview')
+  return request('/admin/crawlers/robots-preview', {}, RobotsPreviewResponseSchema)
 }
 
 export function verifyCanary(data: CanaryVerifyRequest): Promise<CanaryVerifyResponse> {
   return request('/admin/crawlers/canary/verify', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CanaryVerifyResponseSchema)
 }
 
 // --- Media Config ---
 
 export function getMediaConfig(): Promise<MediaConfigResponse> {
-  return request('/media/config')
+  return request('/media/config', {}, MediaConfigResponseSchema)
 }
 
 export function upsertBackendConfig(data: UpsertBackendConfig): Promise<MediaConfigResponse> {
   return request('/media/config', {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, MediaConfigResponseSchema)
 }
 
 export function deleteBackendConfig(data: DeleteBackendRequest): Promise<MediaConfigResponse> {
   return request('/media/config', {
     method: 'DELETE',
     body: JSON.stringify(data),
-  })
+  }, MediaConfigResponseSchema)
 }
 
 // --- Git / Versions ---
 
 export function getGitStatus(): Promise<GitStatus> {
-  return request('/git/status')
+  return request('/git/status', {}, GitStatusSchema)
 }
 
 export function getGitConfig(): Promise<GitConfigResponse> {
-  return request('/git/config')
+  return request('/git/config', {}, GitConfigResponseSchema)
 }
 
 export function updateGitConfig(data: UpdateGitConfig): Promise<GitConfigResponse> {
   return request('/git/config', {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, GitConfigResponseSchema)
 }
 
 export function getPostHistory(
@@ -1308,7 +1454,7 @@ export function getPostHistory(
   slug: string,
   limit = 50,
 ): Promise<VersionEntry[]> {
-  return request(`/git/history/${e(space)}/${e(category)}/${e(slug)}?limit=${limit}`)
+  return request(`/git/history/${e(space)}/${e(category)}/${e(slug)}?limit=${limit}`, {}, Type.Array(VersionEntrySchema))
 }
 
 export function getPostVersion(
@@ -1317,7 +1463,7 @@ export function getPostVersion(
   category: string,
   slug: string,
 ): Promise<VersionContent> {
-  return request(`/git/version/${e(commitId)}/${e(space)}/${e(category)}/${e(slug)}`)
+  return request(`/git/version/${e(commitId)}/${e(space)}/${e(category)}/${e(slug)}`, {}, VersionContentSchema)
 }
 
 export function restoreVersion(data: {
@@ -1329,57 +1475,57 @@ export function restoreVersion(data: {
   return request('/git/restore', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, RestoreResponseSchema)
 }
 
 export function syncToRemote(): Promise<{ success: boolean; message: string }> {
-  return request('/git/sync', { method: 'POST' })
+  return request('/git/sync', { method: 'POST' }, SyncResponseSchema)
 }
 
 // --- Git Remotes (codenames) ---
 
 export function listGitRemotes(): Promise<GitRemoteInfo[]> {
-  return request('/admin/git-remotes')
+  return request('/admin/git-remotes', {}, Type.Array(GitRemoteInfoSchema))
 }
 
 export function createGitRemote(data: CreateGitRemote): Promise<GitRemoteInfo> {
   return request('/admin/git-remotes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, GitRemoteInfoSchema)
 }
 
 export function updateGitRemote(codename: string, data: UpdateGitRemote): Promise<GitRemoteInfo> {
   return request(`/admin/git-remotes/${e(codename)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, GitRemoteInfoSchema)
 }
 
 export function deleteGitRemote(codename: string): Promise<{ deleted: string; spaces_unassigned: number }> {
   return request(`/admin/git-remotes/${e(codename)}`, {
     method: 'DELETE',
-  })
+  }, RemoteDeleteResponseSchema)
 }
 
 export function syncGitRemote(codename: string): Promise<GitRemoteSyncResponse> {
   return request(`/admin/git-remotes/${e(codename)}/sync`, {
     method: 'POST',
-  })
+  }, GitRemoteSyncResponseSchema)
 }
 
 export function getGitRemoteStatuses(): Promise<GitRemoteStatus[]> {
-  return request('/admin/git-remotes/status')
+  return request('/admin/git-remotes/status', {}, Type.Array(GitRemoteStatusSchema))
 }
 
 // --- Library ---
 
 export function listLibModules(): Promise<LibModule[]> {
-  return request('/lib')
+  return request('/lib', {}, Type.Array(LibModuleSchema))
 }
 
 export function getLibModule(name: string): Promise<LibModuleContent> {
-  return request(`/lib/${e(name)}`)
+  return request(`/lib/${e(name)}`, {}, LibModuleContentSchema)
 }
 
 export function updateLibModule(
@@ -1389,7 +1535,7 @@ export function updateLibModule(
   return request(`/lib/${e(name)}`, {
     method: 'PUT',
     body: JSON.stringify({ content }),
-  })
+  }, LibModuleContentSchema)
 }
 
 export function deleteLibModule(
@@ -1397,13 +1543,13 @@ export function deleteLibModule(
 ): Promise<{ deleted: string }> {
   return request(`/lib/${e(name)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 // --- Bundles ---
 
 export function listBundles(): Promise<BundleInfo[]> {
-  return request('/bundles')
+  return request('/bundles', {}, Type.Array(BundleInfoSchema))
 }
 
 export function freezeBundle(
@@ -1413,7 +1559,7 @@ export function freezeBundle(
   return request(`/bundles/${e(slug)}/freeze`, {
     method: 'PUT',
     body: JSON.stringify({ frozen }),
-  })
+  }, FrozenResponseSchema)
 }
 
 // --- Packages ---
@@ -1425,29 +1571,36 @@ export function searchPackages(params?: PackageQuery): Promise<PackageListRespon
   if (params?.page) qs.set('page', String(params.page))
   if (params?.per_page) qs.set('per_page', String(params.per_page))
   const query = qs.toString()
-  return request(`/packages${query ? '?' + query : ''}`)
+  return request(`/packages${query ? '?' + query : ''}`, {}, PackageListResponseSchema)
 }
 
 // --- Build / Preview ---
 
-export function triggerBuild(): Promise<{ status: string }> {
-  return request('/build', { method: 'POST' })
+export function triggerBuild(): Promise<{ status: string; theme_exclusions: ThemeExclusion[] }> {
+  return request('/build', { method: 'POST' }, TriggerBuildResponseSchema)
 }
 
 export function preview(data: PreviewRequest): Promise<PreviewResult> {
   return request('/preview', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, PreviewResultSchema)
 }
 
 // --- Auth ---
 
+// `login`'s wire response is a union: a full session (`AuthResponse`) or an
+// MFA challenge (`MfaRequiredResponse`) when TOTP is enrolled and required —
+// there is no discriminant field, only the two disjoint field sets. Rust
+// models this as an untagged enum (`sakka_auth::LoginResult`); schemars
+// renders it as a faithful `anyOf` of the two object shapes, and
+// schema2typebox lowers that to `Type.Union([...])`, so validation
+// discriminates correctly between the two branches.
 export async function login(username: string, password: string): Promise<LoginResult> {
   return request('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
-  })
+  }, LoginResultSchema)
 }
 
 export async function logout(): Promise<void> {
@@ -1458,13 +1611,13 @@ export async function logout(): Promise<void> {
 }
 
 export function getMe(): Promise<import('./types').UserInfo> {
-  return request('/auth/me')
+  return request('/auth/me', {}, UserInfoSchema)
 }
 
 // --- Passkeys ---
 
 export function startPasskeyRegistration(): Promise<{ state_id: string; options: unknown }> {
-  return request('/auth/passkey/register/start', { method: 'POST' })
+  return request('/auth/passkey/register/start', { method: 'POST' }, StateOptionsSchema)
 }
 
 export function finishPasskeyRegistration(
@@ -1475,33 +1628,36 @@ export function finishPasskeyRegistration(
   return request('/auth/passkey/register/finish', {
     method: 'POST',
     body: JSON.stringify({ state_id, name, credential }),
-  })
+  }, PasskeyInfoSchema)
 }
 
 export function startPasskeyAuthentication(): Promise<{ state_id: string; options: unknown }> {
-  return request('/auth/passkey/authenticate/start', { method: 'POST' })
+  return request('/auth/passkey/authenticate/start', { method: 'POST' }, StateOptionsSchema)
 }
 
+// Same union as `login` (see comment there): the passkey-finish handler can
+// ALSO issue an MFA challenge instead of a session when TOTP is enrolled and
+// required, so its wire shape is `LoginResult`, not a bare `AuthResponse`.
 export function finishPasskeyAuthentication(
   state_id: string,
   credential: unknown,
-): Promise<import('./types').AuthResponse> {
+): Promise<LoginResult> {
   return request('/auth/passkey/authenticate/finish', {
     method: 'POST',
     body: JSON.stringify({ state_id, credential }),
-  })
+  }, LoginResultSchema)
 }
 
 export function listPasskeys(): Promise<import('./types').PasskeyInfo[]> {
-  return request('/auth/passkeys')
+  return request('/auth/passkeys', {}, Type.Array(PasskeyInfoSchema))
 }
 
 export function deletePasskey(id: number): Promise<{ deleted: number }> {
-  return request(`/auth/passkeys/${id}`, { method: 'DELETE' })
+  return request(`/auth/passkeys/${id}`, { method: 'DELETE' }, DeletedIdSchema)
 }
 
 export function getLspStatus(): Promise<import('./types').LspStatus> {
-  return request('/lsp/status')
+  return request('/lsp/status', {}, LspStatusSchema)
 }
 
 export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup: boolean }> {
@@ -1509,7 +1665,7 @@ export function checkBootstrapStatus(setupToken?: string): Promise<{ needs_setup
     ? {
         headers: { 'X-Sakka-Setup-Token': setupToken },
       }
-    : undefined)
+    : undefined, BootstrapStatusSchema)
 }
 
 export function registerAdmin(
@@ -1520,7 +1676,7 @@ export function registerAdmin(
   return request('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username, password, setup_token: setupToken }),
-  })
+  }, AuthResponseSchema)
 }
 
 export function register(
@@ -1531,7 +1687,7 @@ export function register(
   return request('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username, password, invitation_token: invitationToken }),
-  })
+  }, AuthResponseSchema)
 }
 
 // --- Invitations ---
@@ -1546,26 +1702,26 @@ export function createInvitation(
   return request('/admin/invitations', {
     method: 'POST',
     body: JSON.stringify(payload),
-  })
+  }, CreateInvitationResponseSchema)
 }
 
 export function updateInvitation(tokenHash: string, payload: UpdateInvitationPayload): Promise<InvitationEntry> {
   return request('/admin/invitations/update', {
     method: 'POST',
     body: JSON.stringify({ token_hash: tokenHash, ...payload }),
-  })
+  }, InvitationEntrySchema)
 }
 
 export function revokeInvitation(tokenHash: string): Promise<void> {
-  return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' })
+  return request(`/admin/invitations/${encodeURIComponent(tokenHash)}`, { method: 'DELETE' }, noContent)
 }
 
 export function purgeExpiredInvitations(): Promise<void> {
-  return request('/admin/invitations/expired', { method: 'DELETE' })
+  return request('/admin/invitations/expired', { method: 'DELETE' }, noContent)
 }
 
 export function listInvitationThemes(): Promise<InvitationTheme[]> {
-  return request('/admin/invitation-themes')
+  return request('/admin/invitation-themes', {}, Type.Array(InvitationThemeSchema))
 }
 
 // --- Space-scoped invitations (delegated to space-admins) ---
@@ -1581,11 +1737,11 @@ export function createSpaceInvitation(
   return request(`/spaces/${e(space)}/invitations`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  })
+  }, CreateInvitationResponseSchema)
 }
 
 export function revokeSpaceInvitation(space: string, tokenHash: string): Promise<void> {
-  return request(`/spaces/${e(space)}/invitations/${e(tokenHash)}`, { method: 'DELETE' })
+  return request(`/spaces/${e(space)}/invitations/${e(tokenHash)}`, { method: 'DELETE' }, noContent)
 }
 
 /** Animated background effect config (effect name + per-effect options). */
@@ -1602,39 +1758,46 @@ export interface AuthBgEffect {
  * design `tokens` (`:root{…}` + `[data-theme=dark]{…}`) the card colours
  * resolve against. Consumed by `AuthShell`.
  */
+// `effect` is `Option<serde_json::Value>` in Rust (free-form background-effect
+// config — each effect kind has different fields), so the validated contract
+// types it `unknown` and marks it optional (schemars models Option<T> as
+// schema-optional regardless of skip_serializing_if). `AuthTheme` keeps the
+// narrower `AuthBgEffect` facade every consumer (`AuthShell`) already trusted
+// under the pre-validation legacy overload; `getLoginTheme`/`getInviteTheme`
+// cast back to it after the real `unknown`-typed runtime check has run.
 export interface AuthTheme {
   theme: string
-  effect: AuthBgEffect | null
+  effect?: AuthBgEffect | null
   cardStyle: string
   tokens: string
 }
 
 /** Public — no auth required. Returns the login/register themed-card payload. */
 export function getLoginTheme(): Promise<AuthTheme> {
-  return request('/auth/login-theme')
+  return request('/auth/login-theme', {}, AuthThemeSchema) as Promise<AuthTheme>
 }
 
 /** Public — no auth required. Returns the invitation themed-card payload. */
 export function getInviteTheme(): Promise<AuthTheme> {
-  return request('/auth/invite-theme')
+  return request('/auth/invite-theme', {}, AuthThemeSchema) as Promise<AuthTheme>
 }
 
 /** Public — no auth required */
 export function getPublicInvitation(token: string): Promise<PublicInvitation> {
-  return request(`/invite/${encodeURIComponent(token)}`)
+  return request(`/invite/${encodeURIComponent(token)}`, {}, PublicInvitationSchema)
 }
 
 // --- OIDC ---
 
 export function getOidcProviders(): Promise<OidcProvider[]> {
-  return request('/auth/oidc/providers')
+  return request('/auth/oidc/providers', {}, Type.Array(OidcProviderSchema))
 }
 
 export function exchangeOidcCode(code: string): Promise<AuthResponse> {
   return request('/auth/oidc/exchange', {
     method: 'POST',
     body: JSON.stringify({ code }),
-  })
+  }, AuthResponseSchema)
 }
 
 // --- TOTP ---
@@ -1643,49 +1806,52 @@ export function verifyTotp(mfaToken: string, code: string): Promise<AuthResponse
   return request('/auth/totp/verify', {
     method: 'POST',
     body: JSON.stringify({ mfa_token: mfaToken, code }),
-  })
+  }, AuthResponseSchema)
 }
 
 export function getTotpStatus(): Promise<TotpStatusResponse> {
-  return request('/auth/totp/status')
+  return request('/auth/totp/status', {}, TotpStatusResponseSchema)
 }
 
 export function startTotpSetup(): Promise<TotpSetupResponse> {
-  return request('/auth/totp/setup/start', { method: 'POST' })
+  return request('/auth/totp/setup/start', { method: 'POST' }, TotpSetupResponseSchema)
 }
 
 export function confirmTotpSetup(code: string): Promise<void> {
   return request('/auth/totp/setup/confirm', {
     method: 'POST',
     body: JSON.stringify({ code }),
-  })
+  }, noContent)
 }
 
 export function deleteTotp(): Promise<void> {
-  return request('/auth/totp', { method: 'DELETE' })
+  return request('/auth/totp', { method: 'DELETE' }, noContent)
 }
 
 // --- Snippets ---
 
+// `cursor` is `Option<usize>` in Rust, so the generated contract is optional
+// AND nullable, not just optional.
 export interface SnippetDef {
   label: string
   icon: string
   template: string
-  cursor?: number
+  cursor?: number | null
   builtin: boolean
 }
 
 export function getSnippets(): Promise<SnippetDef[]> {
-  return request('/snippets')
+  return request('/snippets', {}, Type.Array(SnippetDefSchema))
 }
 
 // --- Components ---
 
 export function listComponents(): Promise<ComponentInfo[]> {
-  return request('/components')
+  return request('/components', {}, Type.Array(ComponentInfoSchema))
 }
 
-/** Where a component-chrome value comes from in the cascade. */
+/** Where a component-chrome value comes from in the cascade — `resolve_source`
+ *  in components.rs returns this as a closed enum (`ComponentSource`). */
 export type ComponentSource = 'instance' | 'theme' | 'builtin'
 export interface ComponentConfigState {
   values: Record<string, string>
@@ -1702,7 +1868,7 @@ export interface ComponentConfigPatch {
 
 export function getComponentConfig(name: string, theme?: string): Promise<ComponentConfigState> {
   const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/components/${e(name)}/config${q}`)
+  return request(`/components/${e(name)}/config${q}`, {}, ComponentConfigStateSchema)
 }
 
 /** One named card style a theme's `[cards.*]` catalog offers. */
@@ -1717,7 +1883,7 @@ export interface CardStyleInfo {
  *  card-style picker. A theme that ships a new `[cards.*]` style appears here
  *  automatically. */
 export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
-  return request(`/themes/${e(theme)}/card-styles`)
+  return request(`/themes/${e(theme)}/card-styles`, {}, Type.Array(CardStyleInfoSchema))
 }
 
 /** The theme's section-style catalog (every `[sections.*]` key). The single
@@ -1726,49 +1892,75 @@ export function getCardStyles(theme: string): Promise<CardStyleInfo[]> {
  *  The section analogue of `getCardStyles` (sections have no `has_body`, so the
  *  catalog is a flat key list). */
 export function getSectionStyles(theme: string): Promise<string[]> {
-  return request(`/themes/${e(theme)}/section-styles`)
+  return request(`/themes/${e(theme)}/section-styles`, {}, Type.Array(Type.String()))
 }
 
 /** The theme's hero-style catalog: `[key, mode][]` pairs (mode is used by the
  *  engine for rendering variant selection; the gallery only needs the keys). */
 export function getHeroStyles(theme: string): Promise<[string, string][]> {
-  return request(`/themes/${e(theme)}/hero-styles`)
+  return request(
+    `/themes/${e(theme)}/hero-styles`, {},
+    Type.Array(Type.Tuple([Type.String(), Type.String()])),
+  )
 }
 
 /** The theme's hero-decorator catalog: `[key, accepts_image][]` pairs. */
 export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
-  return request(`/themes/${e(theme)}/hero-decorators`)
+  return request(
+    `/themes/${e(theme)}/hero-decorators`, {},
+    Type.Array(Type.Tuple([Type.String(), Type.Boolean()])),
+  )
 }
 
 /** Fetch a server-rendered hero-partial fragment for the given props.
  *  Returns the fragment HTML string, or '' on any error (the caller
- *  falls back to a placeholder until the fetch resolves). */
+ *  falls back to a placeholder until the fetch resolves). Network/parse
+ *  failures propagate like any other fetch; only an HTTP error status or a
+ *  response-shape mismatch degrades to ''. */
 export async function heroPreview(theme: string, props: Record<string, unknown>): Promise<string> {
-  const res = await fetch(`/api/themes/${encodeURIComponent(theme)}/hero-preview`, {
+  const path = `/themes/${e(theme)}/hero-preview`
+  const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(props),
   })
   if (!res.ok) return ''
   const data = await res.json()
-  return typeof data?.html === 'string' ? data.html : ''
+  try {
+    // validateResponse only THROWS in dev (contractMode.throwOnMismatch);
+    // a prod build logs and returns the payload as-is, so a drifted shape
+    // (missing/mistyped html) must still be guarded here, not just caught.
+    const r = validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path)
+    return typeof r.html === 'string' ? r.html : ''
+  } catch {
+    return ''
+  }
 }
 
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
-export const getCard = (theme: string, key: string) =>
-  request<CardPayload>(`/themes/${e(theme)}/cards/${e(key)}`)
+/** A style-catalog write's result: confirmation plus the key written —
+ *  shared by the card and section style PUTs below. */
+export interface OkKeyResponse {
+  ok: boolean
+  key: string
+}
 
-export const putCard = (theme: string, key: string, body: CardPayload) =>
-  request<{ ok: boolean; key: string }>(
+export const getCard = (theme: string, key: string): Promise<CardPayload> =>
+  request(`/themes/${e(theme)}/cards/${e(key)}`, {}, CardPayloadSchema)
+
+export const putCard = (theme: string, key: string, body: CardPayload): Promise<OkKeyResponse> =>
+  request(
     `/themes/${e(theme)}/cards/${e(key)}`,
     { method: 'PUT', body: JSON.stringify(body) },
+    OkKeyResponseSchema,
   )
 
-export const deleteCard = (theme: string, key: string) =>
-  request<{ ok: boolean }>(
+export const deleteCard = (theme: string, key: string): Promise<{ ok: boolean }> =>
+  request(
     `/themes/${e(theme)}/cards/${e(key)}`,
     { method: 'DELETE' },
+    OkResponseSchema,
   )
 
 /** Render the editor's live preview from an in-progress card. Unlike the GET
@@ -1804,19 +1996,21 @@ export async function cardPreview(
 
 // --- Section authoring (GET/PUT/DELETE /api/themes/{name}/sections/{key}) ---
 
-export const getSection = (theme: string, key: string) =>
-  request<SectionPayload>(`/themes/${e(theme)}/sections/${e(key)}`)
+export const getSection = (theme: string, key: string): Promise<SectionPayload> =>
+  request(`/themes/${e(theme)}/sections/${e(key)}`, {}, SectionPayloadSchema)
 
-export const putSection = (theme: string, key: string, body: SectionPayload) =>
-  request<{ ok: boolean; key: string }>(
+export const putSection = (theme: string, key: string, body: SectionPayload): Promise<OkKeyResponse> =>
+  request(
     `/themes/${e(theme)}/sections/${e(key)}`,
     { method: 'PUT', body: JSON.stringify(body) },
+    OkKeyResponseSchema,
   )
 
-export const deleteSection = (theme: string, key: string) =>
-  request<{ ok: boolean }>(
+export const deleteSection = (theme: string, key: string): Promise<{ ok: boolean }> =>
+  request(
     `/themes/${e(theme)}/sections/${e(key)}`,
     { method: 'DELETE' },
+    OkResponseSchema,
   )
 
 /** Live preview from an in-progress section ({ spec, css }) — the section
@@ -1854,7 +2048,7 @@ export function updateComponentConfig(
   return request(`/components/${e(name)}/config${q}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, ComponentConfigStateSchema)
 }
 
 // --- Layout ---
@@ -1884,20 +2078,26 @@ export interface LayoutPatch extends Partial<LayoutValues> {
 }
 
 export function getLayout(): Promise<LayoutState> {
-  return request('/layout')
+  return request('/layout', {}, LayoutStateSchema)
 }
 
 export function updateLayout(patch: LayoutPatch): Promise<LayoutState> {
   return request('/layout', {
     method: 'PUT',
     body: JSON.stringify(patch),
-  })
+  }, LayoutStateSchema)
 }
 
-type FieldDef = { name: string; label: string; field_type: string; default?: unknown }
+// `options` is always present on the wire (possibly `[]`) but genuinely
+// optional in the validated contract: the engine only omits the key when
+// empty (`#[serde(skip_serializing_if = "Vec::is_empty")]`), and schemars
+// mirrors that via `#[schemars(default)]`.
+type FieldDef = { name: string; label: string; field_type: string; default?: unknown; options?: string[] }
 
 export interface HomeSectionsResponse {
-  sections: Record<string, unknown>[]
+  // Each section's own shape varies by `type` — genuinely free-form, same as
+  // `SpaceSection` elsewhere; callers narrow with `as SpaceSection[]`.
+  sections: unknown[]
   types: { name: string; label: string; fields: FieldDef[] }[]
   layout_fields: FieldDef[]
 }
@@ -1905,14 +2105,14 @@ export interface HomeSectionsResponse {
 // Portal data (sections, nav links, header branding, footer) is
 // instance-scoped — the site has one homepage; themes only render it.
 export function getHomeSections(): Promise<HomeSectionsResponse> {
-  return request('/home-sections')
+  return request('/home-sections', {}, HomeSectionsResponseSchema)
 }
 
 export function updateHomeSections(sections: Record<string, unknown>[]): Promise<{ ok: boolean }> {
   return request('/home-sections', {
     method: 'PUT',
     body: JSON.stringify({ sections }),
-  })
+  }, OkResponseSchema)
 }
 
 export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<void> {
@@ -1920,7 +2120,7 @@ export function previewHomeSections(sections: Record<string, unknown>[], theme?:
   return request(`/home-sections/preview${q}`, {
     method: 'POST',
     body: JSON.stringify({ sections }),
-  })
+  }, noContent)
 }
 
 export function renderHomePreview(body: {
@@ -1934,51 +2134,56 @@ export function renderHomePreview(body: {
   return request('/home-sections/render', {
     method: 'POST',
     body: JSON.stringify(body),
-  })
+  }, RenderTokenResponseSchema)
 }
 
 // ── Portal config ─────────────────────────────────────────────────────
 
 export interface PortalConfig {
-  sections: Record<string, unknown>[]
-  nav_links: { label: string; url: string; icon?: string }[]
+  // Free-form, same as HomeSectionsResponse.sections above.
+  sections: unknown[]
+  // Stored verbatim from whatever was last PUT (the engine only checks
+  // `Array.isArray`, not each entry's shape) — genuinely unvalidated past
+  // "is an array"; callers narrow with `as` at the point of use.
+  nav_links: unknown[]
   header: { logo_url: string; logo_position: string; logo_size: string; show_title: string }
   footer: { text: string }
 }
 
 export function getPortalConfig(): Promise<PortalConfig> {
-  return request('/portal/config')
+  return request('/portal/config', {}, PortalConfigSchema)
 }
 
 export function updatePortalConfig(data: Partial<PortalConfig>): Promise<{ ok: boolean }> {
   return request('/portal/config', {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, OkResponseSchema)
 }
 
 // ── Theme assignments ─────────────────────────────────────────────────
 
 export function getThemeAssignments(): Promise<[string, string][]> {
-  return request('/theme-assignments')
+  return request('/theme-assignments', {}, Type.Array(Type.Tuple([Type.String(), Type.String()])))
 }
 
 export function setThemeAssignment(scope: string, themeslug: string): Promise<{ ok: boolean }> {
   return request('/theme-assignments', {
     method: 'PUT',
     body: JSON.stringify({ scope, theme_slug: themeslug }),
-  })
+  }, OkResponseSchema)
 }
 
 export function deleteThemeAssignment(scope: string): Promise<{ ok: boolean }> {
-  return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' })
+  return request(`/theme-assignments/${e(scope)}`, { method: 'DELETE' }, OkResponseSchema)
 }
 
 // ── Theme configs (generic scope/key) ─────────────────────────────────
 
 export function getThemeConfig(scope: string, key: string, theme?: string): Promise<unknown> {
   const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`)
+  return request(`/theme-configs/${e(scope)}/${e(key)}${q}`, {},
+    unvalidated('free-form per-key theme config — shape is defined by each consumer'))
 }
 
 export function setThemeConfig(scope: string, key: string, data: unknown, theme?: string): Promise<{ ok: boolean }> {
@@ -1986,7 +2191,7 @@ export function setThemeConfig(scope: string, key: string, data: unknown, theme?
   return request(`/theme-configs/${e(scope)}/${e(key)}${q}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, OkResponseSchema)
 }
 
 // ── User preferences ───────────────────────────────────────────────────
@@ -1996,9 +2201,12 @@ export function setThemeConfig(scope: string, key: string, data: unknown, theme?
 
 export async function getUserPreferences(): Promise<{ preferences: Record<string, string> }> {
   const { values } = await getScopedUserSettings()
+  // values is `unknown` per the generated contract (a free-form per-key JSON
+  // map, not a fixed shape) but is always a JSON object on the wire.
+  const objValues = values as Record<string, unknown>
   const preferences: Record<string, string> = {}
-  for (const key of Object.keys(values)) {
-    preferences[key] = String(values[key])
+  for (const key of Object.keys(objValues)) {
+    preferences[key] = String(objValues[key])
   }
   return { preferences }
 }
@@ -2011,69 +2219,69 @@ export async function updateUserPreferences(preferences: Record<string, string>)
 // ── Standalone Pages ──────────────────────────────────────────────────
 
 export function listPages(): Promise<PageSummary[]> {
-  return request('/admin/pages')
+  return request('/admin/pages', {}, Type.Array(PageSummarySchema))
 }
 
 export function getPage(slug: string): Promise<PageFull> {
-  return request(`/admin/pages/${e(slug)}`)
+  return request(`/admin/pages/${e(slug)}`, {}, PageFullSchema)
 }
 
 export function createPage(data: CreatePageRequest): Promise<{ id: number; slug: string }> {
   return request('/admin/pages', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, CreatePageResponseSchema)
 }
 
 export function updatePage(slug: string, data: UpdatePageRequest): Promise<PageFull> {
   return request(`/admin/pages/${e(slug)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, PageFullSchema)
 }
 
 export function deletePage(slug: string): Promise<{ deleted: string }> {
   return request(`/admin/pages/${e(slug)}`, {
     method: 'DELETE',
-  })
+  }, DeletedNameSchema)
 }
 
 export function listPageTemplates(): Promise<PageTemplate[]> {
-  return request('/admin/pages/templates')
+  return request('/admin/pages/templates', {}, Type.Array(PageTemplateSchema))
 }
 
 // ── Image Remixes ─────────────────────────────────────────────────────
 
 export function listRemixesForFile(filename: string): Promise<Remix[]> {
-  return request(`/admin/remixes/by-file/${e(filename)}`)
+  return request(`/admin/remixes/by-file/${e(filename)}`, {}, Type.Array(RemixSchema))
 }
 
 export function getRemix(id: number): Promise<Remix> {
-  return request(`/admin/remixes/${id}`)
+  return request(`/admin/remixes/${id}`, {}, RemixSchema)
 }
 
 export function createRemix(data: CreateRemixRequest): Promise<Remix> {
   return request('/admin/remixes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, RemixSchema)
 }
 
 export function updateRemix(id: number, data: UpdateRemixRequest): Promise<Remix> {
   return request(`/admin/remixes/${id}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, RemixSchema)
 }
 
 export function deleteRemix(id: number): Promise<{ deleted: number }> {
   return request(`/admin/remixes/${id}`, {
     method: 'DELETE',
-  })
+  }, DeletedIdSchema)
 }
 
 export function getRemixUsage(id: number): Promise<RemixUsage> {
-  return request(`/admin/remixes/${id}/usage`)
+  return request(`/admin/remixes/${id}/usage`, {}, RemixUsageSchema)
 }
 
 // ── CSS-extension addons ─────────────────────────────────────────────
@@ -2085,8 +2293,10 @@ export interface AddonSlot {
   description: string
 }
 
+// `label` is `Option<String>` in Rust (with `#[serde(default)]`), so the
+// generated contract is optional AND nullable, not just optional.
 export interface AddonParam {
-  label?: string
+  label?: string | null
   default: string
   /** Editor control to render; defaults to a plain text field. */
   control?: ThemeControlKind
@@ -2098,11 +2308,15 @@ export interface AddonParam {
   step?: string | null
 }
 
+// `name`/`slots`/`params`/`meta` all carry `#[serde(default)]` in Rust
+// (name/meta additionally `Option<T>`), so the generated contract marks
+// every field schema-optional (name/meta also nullable) even though a real
+// addon.toml load always populates them.
 export interface AddonManifest {
-  name?: string
-  slots: string[]
-  params: Record<string, AddonParam>
-  meta?: { author?: string; version?: string; description?: string }
+  name?: string | null
+  slots?: string[]
+  params?: Record<string, AddonParam>
+  meta?: { author?: string | null; version?: string | null; description?: string | null } | null
 }
 
 export interface AddonType {
@@ -2117,32 +2331,37 @@ export interface AddonType {
   preview_slot?: string | null
 }
 
+// `severity` is `FindingSeverity` in Rust (a local enum mirroring
+// sakka_css::Severity — see addons.rs), so the generated contract is this
+// closed union.
 export interface AddonFinding {
   severity: 'reject' | 'warn'
   rule: string
   message: string
 }
 
+// `params` is `serde_json::Value` in Rust — genuinely free-form JSON, not
+// necessarily an object — so the generated contract is `unknown`.
 export interface AddonPlacement {
   slot_id: string
   addon_id: string
-  params: Record<string, unknown>
+  params: unknown
   scan: { rejected: boolean; findings: AddonFinding[] }
 }
 
 /** The standard slot catalog. */
 export function getAddonSlots(): Promise<AddonSlot[]> {
-  return request('/addon-slots')
+  return request('/addon-slots', {}, Type.Array(AddonSlotSchema))
 }
 
 /** Installed addon packages (id + manifest). */
 export function getAddonTypes(): Promise<AddonType[]> {
-  return request('/addons')
+  return request('/addons', {}, Type.Array(AddonTypeSchema))
 }
 
 /** Placements for a scope, each with its live scan result. */
 export function getAddonPlacements(scope: string): Promise<AddonPlacement[]> {
-  return request(`/addon-placements?scope=${e(scope)}`)
+  return request(`/addon-placements?scope=${e(scope)}`, {}, Type.Array(AddonPlacementSchema))
 }
 
 /** Place or update an addon on a slot. */
@@ -2152,7 +2371,7 @@ export function putAddonPlacement(p: {
   addon_id: string
   params: Record<string, unknown>
 }): Promise<{ ok: boolean }> {
-  return request('/addon-placements', { method: 'PUT', body: JSON.stringify(p) })
+  return request('/addon-placements', { method: 'PUT', body: JSON.stringify(p) }, OkResponseSchema)
 }
 
 /** Remove a placement. */
@@ -2164,6 +2383,7 @@ export function deleteAddonPlacement(
   return request(
     `/addon-placements?scope=${e(scope)}&slot_id=${e(slotId)}&addon_id=${e(addonId)}`,
     { method: 'DELETE' },
+    RemovedResponseSchema,
   )
 }
 
@@ -2176,7 +2396,7 @@ export function previewAddons(
   return request('/addon-preview', {
     method: 'POST',
     body: JSON.stringify({ scope, placements }),
-  })
+  }, CssResponseSchema)
 }
 
 // --- Baitai (media encoder queue) ---
@@ -2184,14 +2404,14 @@ export function previewAddons(
 /** `GET /api/admin/baitai/jobs[?limit=N]`
  *  Returns the most-recent jobs and the encoder-online flag. Instance admin only. */
 export function listBaitaiJobs(limit = 100): Promise<BaitaiJobsResponse> {
-  return request(`/admin/baitai/jobs?limit=${limit}`)
+  return request(`/admin/baitai/jobs?limit=${limit}`, {}, BaitaiJobsResponseSchema)
 }
 
 /** `POST /api/admin/baitai/jobs/{id}/retry`
  *  Resets a failed job to pending. Returns `{ retried: true }` on success;
  *  throws on 404 (job not found or not failed). Instance admin only. */
 export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
-  return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' })
+  return request(`/admin/baitai/jobs/${id}/retry`, { method: 'POST' }, RetryResponseSchema)
 }
 
 /** `POST /api/admin/baitai/jobs/{id}/cancel`
@@ -2199,5 +2419,5 @@ export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
  *  success; throws on 404 (job not found, or already done/failed/canceled).
  *  Instance admin only. */
 export function cancelBaitaiJob(id: number): Promise<{ canceled: boolean }> {
-  return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' })
+  return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' }, CancelResponseSchema)
 }

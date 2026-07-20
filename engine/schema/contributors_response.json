@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ContributorsResponse",
+  "type": "object",
+  "properties": {
+    "contributors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Contributor"
+      }
+    },
+    "last_editor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Contributor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "contributors"
+  ],
+  "$defs": {
+    "Contributor": {
+      "description": "Public-facing contributor projection used by `PostInfo.last_editor`\nand the contributors endpoint.",
+      "type": "object",
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "edit_count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "is_local": {
+          "type": "boolean"
+        },
+        "last_seen": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "user_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "identity",
+        "display_name",
+        "edit_count",
+        "last_seen",
+        "is_local"
+      ]
+    }
+  }
+}

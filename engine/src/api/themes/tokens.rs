@@ -20,10 +20,10 @@ use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::themes::SavedCountScope;
 use crate::api::{validate_slug, ApiError};
 use crate::serve::AppState;
 use sakka_content::render::{manifest, tokens as token_emit};
@@ -61,6 +61,55 @@ pub struct TokenOverridesBody {
     light: BTreeMap<String, String>,
     #[serde(default)]
     dark: BTreeMap<String, String>,
+}
+
+/// `GET /themes/{name}/tokens` response: resolved current values (light +
+/// dark), this scope's own override set, and the token -> CSS custom property
+/// / string-literal maps the editor needs for live preview injection.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ThemeTokens {
+    pub values: BTreeMap<String, String>,
+    #[serde(rename = "darkValues")]
+    pub dark_values: BTreeMap<String, String>,
+    pub overrides: BTreeMap<String, String>,
+    #[serde(rename = "darkOverrides")]
+    pub dark_overrides: BTreeMap<String, String>,
+    #[serde(rename = "cssVars")]
+    pub css_vars: BTreeMap<String, String>,
+    #[serde(rename = "cssStrings")]
+    pub css_strings: Vec<String>,
+}
+
+/// The kind of scope a token customization belongs to, for the customization
+/// map's grouping/iconography. Produced by [`select_theme_scopes`], which
+/// always orders site-wide first, then homepage, then spaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ScopeKind {
+    Site,
+    Homepage,
+    Space,
+}
+
+/// One scope's stored token deltas, within a [`ThemeOverrides`] listing.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ScopeOverrideEntry {
+    pub scope: String,
+    pub kind: ScopeKind,
+    pub name: String,
+    pub overrides: BTreeMap<String, String>,
+    #[serde(rename = "overridesDark")]
+    pub overrides_dark: BTreeMap<String, String>,
+}
+
+/// `GET /themes/{name}/overrides` response: every scope's token-override
+/// delta for a theme, plus the theme's resolved base values to diff against.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ThemeOverrides {
+    pub base: BTreeMap<String, String>,
+    #[serde(rename = "baseDark")]
+    pub base_dark: BTreeMap<String, String>,
+    pub scopes: Vec<ScopeOverrideEntry>,
 }
 
 pub(crate) fn default_scope() -> String {
@@ -107,7 +156,7 @@ pub async fn get_tokens(
     State(state): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<ThemeTokens>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
     let themes_dir = state.project_dir.join("themes");
@@ -152,14 +201,14 @@ pub async fn get_tokens(
     // instead of round-tripping a save).
     let css_vars = token_emit::token_css_vars(&base, delta.as_deref())?;
     let css_strings = token_emit::token_css_strings(&base, delta.as_deref())?;
-    Ok(Json(json!({
-        "values": values,
-        "darkValues": dark_values,
-        "overrides": scope_delta,
-        "darkOverrides": scope_dark,
-        "cssVars": css_vars,
-        "cssStrings": css_strings,
-    })))
+    Ok(Json(ThemeTokens {
+        values,
+        dark_values,
+        overrides: scope_delta,
+        dark_overrides: scope_dark,
+        css_vars,
+        css_strings,
+    }))
 }
 
 /// `PUT /api/themes/{name}/tokens?scope=…` — replace this scope's override set.
@@ -170,7 +219,7 @@ pub async fn put_tokens(
     AxumPath(name): AxumPath<String>,
     Query(q): Query<ScopeQuery>,
     Json(body): Json<TokenOverridesBody>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<SavedCountScope>, ApiError> {
     validate_slug(&name)?;
     validate_scope(&q.scope)?;
 
@@ -202,7 +251,10 @@ pub async fn put_tokens(
         .await;
     });
 
-    Ok(Json(json!({ "saved": body.light.len() + body.dark.len(), "scope": q.scope })))
+    Ok(Json(SavedCountScope {
+        saved: (body.light.len() + body.dark.len()) as i64,
+        scope: q.scope,
+    }))
 }
 
 /// `GET /api/theme-tokens.css?theme=…&scope=…` — the per-scope override sheet,
@@ -238,7 +290,7 @@ pub async fn scope_tokens_css(
 pub async fn get_overrides(
     State(state): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<ThemeOverrides>, ApiError> {
     validate_slug(&name)?;
     let themes_dir = state.project_dir.join("themes");
     if !themes_dir.join(&name).exists() {
@@ -259,12 +311,12 @@ pub(crate) fn select_theme_scopes(
     default_theme: &str,
     assigned: &std::collections::HashMap<String, String>,
     spaces: &[(String, String)],
-) -> Vec<(String, &'static str, String)> {
-    let mut out = vec![("default".to_string(), "site", "Site-wide".to_string())];
+) -> Vec<(String, ScopeKind, String)> {
+    let mut out = vec![("default".to_string(), ScopeKind::Site, "Site-wide".to_string())];
 
     let home = assigned.get("homepage").map(String::as_str).unwrap_or(default_theme);
     if home == theme {
-        out.push(("homepage".to_string(), "homepage", "Homepage".to_string()));
+        out.push(("homepage".to_string(), ScopeKind::Homepage, "Homepage".to_string()));
     }
 
     for (slug, name) in spaces {
@@ -273,7 +325,7 @@ pub(crate) fn select_theme_scopes(
             .map(String::as_str)
             .unwrap_or(default_theme);
         if eff == theme {
-            out.push((format!("space.{slug}"), "space", name.clone()));
+            out.push((format!("space.{slug}"), ScopeKind::Space, name.clone()));
         }
     }
     out
@@ -287,7 +339,7 @@ pub(crate) async fn collect_theme_overrides(
     pool: &sakka_db::Pool,
     themes_dir: &Path,
     theme: &str,
-) -> anyhow::Result<serde_json::Value> {
+) -> anyhow::Result<ThemeOverrides> {
     let (base, delta) = manifest::resolve_token_layers(themes_dir, theme)?;
     let base_values = token_emit::token_values(&base, delta.as_deref())?;
     let base_dark = token_emit::token_dark_values(&base, delta.as_deref())?;
@@ -309,20 +361,16 @@ pub(crate) async fn collect_theme_overrides(
     for (scope, kind, label) in specs {
         let light = load_scope_delta(pool, theme, &scope, TOKENS_KEY).await?;
         let dark = load_scope_delta(pool, theme, &scope, TOKENS_DARK_KEY).await?;
-        scopes.push(json!({
-            "scope": scope,
-            "kind": kind,
-            "name": label,
-            "overrides": light,
-            "overridesDark": dark,
-        }));
+        scopes.push(ScopeOverrideEntry {
+            scope,
+            kind,
+            name: label,
+            overrides: light,
+            overrides_dark: dark,
+        });
     }
 
-    Ok(json!({
-        "base": base_values,
-        "baseDark": base_dark,
-        "scopes": scopes,
-    }))
+    Ok(ThemeOverrides { base: base_values, base_dark, scopes })
 }
 
 // ── Testable cores ──────────────────────────────────────────────────────────
@@ -556,7 +604,7 @@ mod tests {
     fn select_scopes_always_leads_with_site_wide() {
         let scopes = select_theme_scopes("editorial", "editorial", &assigned(&[]), &[]);
         assert_eq!(scopes[0].0, "default");
-        assert_eq!(scopes[0].1, "site");
+        assert_eq!(scopes[0].1, ScopeKind::Site);
     }
 
     #[test]
@@ -642,11 +690,10 @@ mod tests {
         set_delta(&pool, "terminal", "space.kernel", &[("color.accent", "#00ff88")]).await;
 
         let out = collect_theme_overrides(&pool, &themes, "terminal").await.unwrap();
-        let by_scope: std::collections::HashMap<&str, &serde_json::Value> = out["scopes"]
-            .as_array()
-            .unwrap()
+        let by_scope: std::collections::HashMap<&str, &ScopeOverrideEntry> = out
+            .scopes
             .iter()
-            .map(|s| (s["scope"].as_str().unwrap(), s))
+            .map(|s| (s.scope.as_str(), s))
             .collect();
 
         // Site-wide + kernel are present; paper (a different theme) is excluded.
@@ -654,9 +701,9 @@ mod tests {
         assert!(by_scope.contains_key("space.kernel"));
         assert!(!by_scope.contains_key("space.paper"), "paper renders with vanilla-base, not terminal");
 
-        assert_eq!(by_scope["default"]["overrides"]["color.accent"], "#ffb000");
-        assert_eq!(by_scope["space.kernel"]["overrides"]["color.accent"], "#00ff88");
+        assert_eq!(by_scope["default"].overrides["color.accent"], "#ffb000");
+        assert_eq!(by_scope["space.kernel"].overrides["color.accent"], "#00ff88");
         // Base resolved values are present for diffing against.
-        assert!(out["base"].get("color.accent").is_some(), "base values present");
+        assert!(out.base.get("color.accent").is_some(), "base values present");
     }
 }

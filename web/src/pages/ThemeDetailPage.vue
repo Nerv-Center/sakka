@@ -10,7 +10,7 @@ import {
   getThemeOverrides, putThemeTokens, getThemeManifest, getThemeAssignments,
   setThemeAssignment, deleteTheme, exportTheme, createTheme,
   listComponents, getComponentConfig, updateComponentConfig,
-  type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest,
+  type ThemeOverrides, type ThemeScopeOverrides, type ThemeManifest, type ThemeScope,
 } from '@/api/client'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -142,7 +142,10 @@ async function resetScope(s: ThemeScopeOverrides) {
   busy.value = s.scope
   error.value = ''
   try {
-    await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope)
+    // s.scope always has one of ThemeScope's shapes at runtime (it came from
+    // the engine's own scope-selection set); the generated contract types it
+    // as plain `string` because the `space.<slug>` suffix isn't a closed set.
+    await putThemeTokens(slug.value, { light: {}, dark: {} }, s.scope as ThemeScope)
     data.value = await getThemeOverrides(slug.value)
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Failed to reset scope')

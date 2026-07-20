@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpaceMemberEntry",
+  "type": "object",
+  "properties": {
+    "role": {
+      "description": "Same raw-passthrough caveat as `PermissionEntry.role` — see its\ndoc comment.",
+      "type": "string"
+    },
+    "user_id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "username": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "username",
+    "role"
+  ]
+}

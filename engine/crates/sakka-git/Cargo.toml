@@ -14,11 +14,12 @@ path = "src/lib.rs"
 [dependencies]
 sakka-content = { path = "../sakka-content" }
 
-git2   = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
-chrono = { workspace = true }
-anyhow = { workspace = true }
-serde  = { workspace = true }
-tokio  = { workspace = true, features = ["rt", "sync", "time"] }
+git2      = { version = "0.21", default-features = false, features = ["vendored-libgit2", "https"] }
+chrono    = { workspace = true }
+anyhow    = { workspace = true }
+serde     = { workspace = true }
+schemars  = { workspace = true }
+tokio     = { workspace = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 tokio    = { workspace = true, features = ["rt", "macros", "sync", "time"] }

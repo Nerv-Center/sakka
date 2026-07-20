@@ -41,7 +41,7 @@ pub enum ScopeRef<'a> {
 }
 
 /// One scope's settings, ready to serialize as a GET response.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct ScopeSettings {
     /// Non-secret keys only, JSON-typed per the manifest. A key with no
     /// stored value (KV row missing, space column NULL, no user pref set)
@@ -465,7 +465,7 @@ async fn apply_user(
 /// caller must see what's actually now stored) plus which of the just-applied
 /// keys are `SettingFlag::RestartRequired`, so a settings UI can badge those
 /// fields and toast "restart required" after save.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub struct PatchResponse {
     #[serde(flatten)]
     pub settings: ScopeSettings,

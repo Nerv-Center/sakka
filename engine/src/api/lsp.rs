@@ -9,6 +9,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use serde::Serialize;
+
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
@@ -189,6 +191,21 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
     None
 }
 
+/// Where the resolved tinymist binary came from.
+#[derive(Debug, Clone, Copy, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LspBinarySource {
+    Env,
+    Path,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct LspStatus {
+    pub enabled: bool,
+    pub path:    Option<String>,
+    pub source:  Option<LspBinarySource>,
+}
+
 /// Resolve which tinymist binary to spawn.
 ///
 /// Source of truth, in order:
@@ -199,12 +216,12 @@ pub(crate) async fn authenticate_lsp_token(state: &AppState, token: &str) -> Opt
 ///      primitive) point spawning at `/bin/sh` and get code execution.
 ///   2. `tinymist` (or `tinymist.exe`) on `PATH`, skipping any relative
 ///      `PATH` entries to avoid current-directory hijacks.
-fn resolve_tinymist() -> Option<(PathBuf, &'static str)> {
+fn resolve_tinymist() -> Option<(PathBuf, LspBinarySource)> {
     if let Some(raw) = std::env::var_os("SAKKA_TINYMIST_PATH") {
         let p = PathBuf::from(raw);
-        return if p.is_file() { Some((p, "env")) } else { None };
+        return if p.is_file() { Some((p, LspBinarySource::Env)) } else { None };
     }
-    which_tinymist().map(|p| (p, "path"))
+    which_tinymist().map(|p| (p, LspBinarySource::Path))
 }
 
 /// `GET /api/lsp/status` — auth-required diagnostic endpoint.
@@ -216,7 +233,7 @@ fn resolve_tinymist() -> Option<(PathBuf, &'static str)> {
 /// `null` if not detected.
 pub async fn lsp_status(
     State(state): State<Arc<AppState>>,
-) -> axum::Json<serde_json::Value> {
+) -> axum::Json<LspStatus> {
     let enabled = SiteConfig::load(&state.project_dir)
         .map(|c| c.editor.tinymist_lsp)
         .unwrap_or(true);
@@ -224,11 +241,7 @@ pub async fn lsp_status(
         Some((p, src)) => (Some(p.to_string_lossy().into_owned()), Some(src)),
         None => (None, None),
     };
-    axum::Json(serde_json::json!({
-        "enabled": enabled,
-        "path":    path,
-        "source":  source,
-    }))
+    axum::Json(LspStatus { enabled, path, source })
 }
 
 fn which_tinymist() -> Option<PathBuf> {

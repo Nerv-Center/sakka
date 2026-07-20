@@ -21,6 +21,7 @@ zune-jpegxl   = "0.5"
 zune-core     = "0.5"
 serde       = { workspace = true }
 serde_json  = { workspace = true }
+schemars    = { workspace = true }
 anyhow      = { workspace = true }
 rand        = { workspace = true }
 wait-timeout = "0.2"

@@ -16,6 +16,7 @@ use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
 use sakka_content::content::graph::{ContentGraph, ContentId};
 use crate::serve::AppState;
 
+use super::responses::DeletedName;
 use super::{require_content_creator, require_owner_or_admin, require_space_write, validate_slug, ApiError};
 
 /// Public-facing contributor projection used by `PostInfo.last_editor`
@@ -86,7 +87,7 @@ pub struct PostFull {
     body: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PostEntry {
     #[serde(flatten)]
     pub info: PostInfo,
@@ -1245,7 +1246,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space, category, slug)): Path<(String, String, String)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
@@ -1299,12 +1300,12 @@ pub async fn delete(
 
     state.build_queue.build_background();
 
-    Ok(Json(serde_json::json!({ "deleted": slug })))
+    Ok(Json(DeletedName { deleted: slug }))
 }
 
 /// Response item for the backlinks endpoint.
-#[derive(Debug, Serialize)]
-pub struct BacklinkOut {
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct BacklinkRef {
     pub slug: String,
     pub title: String,
     pub category_slug: String,
@@ -1329,7 +1330,7 @@ pub async fn list_backlinks(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path((space_slug, post_slug)): Path<(String, String)>,
-) -> Result<Json<Vec<BacklinkOut>>, ApiError> {
+) -> Result<Json<Vec<BacklinkRef>>, ApiError> {
     validate_slug(&space_slug)?;
     validate_slug(&post_slug)?;
 
@@ -1412,14 +1413,14 @@ pub async fn list_backlinks(
     let readable =
         readable_post_keys_in_space(&state, Some(&auth_user), &space_slug, &candidates).await?;
 
-    let mut backlinks: Vec<BacklinkOut> = Vec::new();
+    let mut backlinks: Vec<BacklinkRef> = Vec::new();
     for (category_slug, src_data) in raw_backlinks {
         if !readable.contains(&(category_slug.clone(), src_data.slug.clone())) {
             continue;
         }
 
         let snippet = extract_context_snippet(&src_data.typst_body, &post_slug, SNIPPET_RADIUS);
-        backlinks.push(BacklinkOut {
+        backlinks.push(BacklinkRef {
             slug:           src_data.slug.clone(),
             title:          src_data.frontmatter.title.clone(),
             category_slug,

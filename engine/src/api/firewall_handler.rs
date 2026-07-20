@@ -9,10 +9,11 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent};
+use crate::api::responses::RemovedResponse;
 use crate::api::ApiError;
 use crate::serve::AppState;
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct FirewallStatus {
     /// Whether any firewall protection is active
     pub enabled: bool,
@@ -84,7 +85,7 @@ pub struct LogQuery {
 fn default_page() -> i64 { 1 }
 fn default_limit() -> i64 { 50 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct ConnectionLogResponse {
     pub entries: Vec<sakka_db::firewall::ConnectionLogEntry>,
     pub total: i64,
@@ -154,15 +155,15 @@ pub async fn add_allowlist(
 pub async fn remove_allowlist(
     State(state): State<Arc<AppState>>,
     Path(ip): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::firewall::allow_remove(&state.firewall_pool, &ip).await?;
-    Ok(Json(serde_json::json!({ "removed": removed })))
+    Ok(Json(RemovedResponse { removed }))
 }
 
 /// `GET /api/admin/firewall/blocklist`
 pub async fn list_blocklist(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<sakka_db::firewall::BlockEntry>>, ApiError> {
+) -> Result<Json<Vec<sakka_db::firewall::BlocklistEntry>>, ApiError> {
     Ok(Json(sakka_db::firewall::block_list(&state.firewall_pool).await?))
 }
 
@@ -180,9 +181,9 @@ pub async fn add_blocklist(
 pub async fn remove_blocklist(
     State(state): State<Arc<AppState>>,
     Path(ip): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::firewall::block_remove(&state.firewall_pool, &ip).await?;
-    Ok(Json(serde_json::json!({ "removed": removed })))
+    Ok(Json(RemovedResponse { removed }))
 }
 
 #[cfg(test)]
@@ -296,7 +297,7 @@ mod tests {
         let Json(result) = remove_allowlist(State(state.clone()), Path("10.0.0.2".to_string()))
             .await
             .unwrap();
-        assert_eq!(result["removed"], serde_json::json!(true));
+        assert!(result.removed);
 
         let Json(list) = list_allowlist(State(state)).await.unwrap();
         assert!(list.is_empty());
@@ -355,7 +356,7 @@ mod tests {
         let Json(result) = remove_blocklist(State(state.clone()), Path("203.0.113.51".to_string()))
             .await
             .unwrap();
-        assert_eq!(result["removed"], serde_json::json!(true));
+        assert!(result.removed);
 
         let Json(list) = list_blocklist(State(state)).await.unwrap();
         assert!(list.is_empty());

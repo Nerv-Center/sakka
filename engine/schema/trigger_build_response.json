@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TriggerBuildResponse",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string"
+    },
+    "theme_exclusions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ThemeExclusion"
+      }
+    }
+  },
+  "required": [
+    "status",
+    "theme_exclusions"
+  ],
+  "$defs": {
+    "ThemeExclusion": {
+      "description": "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "theme",
+        "reason"
+      ]
+    }
+  }
+}

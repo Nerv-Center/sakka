@@ -1,6 +1,6 @@
 use super::Pool;
 
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct Remix {
     pub id: i64,
     pub filename: String,

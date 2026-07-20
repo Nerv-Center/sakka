@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CategoryDeleteResponse",
+  "description": "Response for `DELETE /spaces/:space/categories/:slug` — how many of the\ncategory's posts were relocated to the caller's chosen target category\nversus the \"general\" fallback.",
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "type": "string"
+    },
+    "moved_to_general": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "moved_to_target": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "deleted",
+    "moved_to_target",
+    "moved_to_general"
+  ]
+}

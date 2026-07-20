@@ -15,6 +15,8 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
+
 use crate::api::auth::AuthUser;
 use crate::api::ApiError;
 use crate::serve::AppState;
@@ -25,7 +27,13 @@ use crate::serve::AppState;
 
 /// Per-space roles as defined by the locked RBAC model.
 /// Hierarchical: `SpaceAdmin` > `Editor` > `Author` > `Reader`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+///
+/// `Serialize`/`JsonSchema` model the wire vocabulary as a closed set —
+/// `from_str` below is the single normalization point that keeps a
+/// pre-4-tier `"admin"` row from ever reaching a response typed with this
+/// enum, so the closed contract holds even against un-migrated data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum SpaceRole {
     Reader    = 0,
     Author    = 1,

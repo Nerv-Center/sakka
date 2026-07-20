@@ -6,6 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::responses::RemovedResponse;
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -16,7 +17,7 @@ pub struct PaginationQuery {
     pub offset: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct HoneypotListResponse {
     pub entries: Vec<sakka_db::honeypot::HoneypotEntry>,
     pub total: i64,
@@ -38,7 +39,7 @@ pub async fn unblock(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(ip): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::honeypot::unblock(&state.pool, &ip).await?;
 
     if removed {
@@ -50,5 +51,5 @@ pub async fn unblock(
         ).await;
     }
 
-    Ok(Json(serde_json::json!({ "removed": removed })))
+    Ok(Json(RemovedResponse { removed }))
 }

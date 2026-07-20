@@ -4,9 +4,10 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::Extension;
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::builder::ThemeExclusion;
 use sakka_content::compiler::typst_compiler::{
     compile_typst, load_lib_files, default_spoiler_labels_json,
 };
@@ -21,18 +22,24 @@ const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum size of compiled HTML output (10 MB).
 const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024;
 
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct TriggerBuildResponse {
+    pub status: String,
+    pub theme_exclusions: Vec<ThemeExclusion>,
+}
+
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<TriggerBuildResponse>, ApiError> {
     let report = state.build_queue.build().await?;
     // Surface theme exclusions in the response itself: a build that silently
     // reassigned a space or the homepage to the default theme (a broken
     // theme, or a dangling theme_assignments row) must not read as a plain
     // "ok" to a caller that isn't tailing server logs.
-    Ok(Json(serde_json::json!({
-        "status": "ok",
-        "theme_exclusions": report.theme_exclusions,
-    })))
+    Ok(Json(TriggerBuildResponse {
+        status: "ok".to_string(),
+        theme_exclusions: report.theme_exclusions,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -40,11 +47,16 @@ pub struct PreviewRequest {
     body: String,
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct PreviewResult {
+    pub html: String,
+}
+
 pub async fn preview(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<PreviewRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<PreviewResult>, ApiError> {
     // `compile_typst` runs in a sandbox (static source resolver — no filesystem
     // or package access), so a preview discloses no cross-space content. Anyone
     // who can author somewhere may preview their own Typst; the controls below
@@ -101,7 +113,7 @@ pub async fn preview(
                     "Compiled output exceeds 10 MB limit",
                 ));
             }
-            Ok(Json(serde_json::json!({ "html": html })))
+            Ok(Json(PreviewResult { html }))
         }
     }
 }
@@ -162,15 +174,12 @@ mod tests {
             .await
             .expect("a dangling assignment must not fail the build");
 
-        assert_eq!(body["status"], "ok");
-        let exclusions = body["theme_exclusions"]
-            .as_array()
-            .expect("theme_exclusions must be present in the response");
-        assert_eq!(exclusions.len(), 1, "the dangling assignment must surface: {body}");
-        assert_eq!(exclusions[0]["theme"], "ghost");
+        assert_eq!(body.status, "ok");
+        assert_eq!(body.theme_exclusions.len(), 1, "the dangling assignment must surface: {body:?}");
+        assert_eq!(body.theme_exclusions[0].theme, "ghost");
         assert!(
-            exclusions[0]["reason"].as_str().unwrap().contains("space.kernel"),
-            "the reason must name the affected scope: {body}"
+            body.theme_exclusions[0].reason.contains("space.kernel"),
+            "the reason must name the affected scope: {body:?}"
         );
     }
 
@@ -184,7 +193,7 @@ mod tests {
 
         let Json(body) = trigger_build(State(state)).await.expect("a healthy project must build");
 
-        assert_eq!(body["status"], "ok");
-        assert_eq!(body["theme_exclusions"].as_array().unwrap().len(), 0);
+        assert_eq!(body.status, "ok");
+        assert_eq!(body.theme_exclusions.len(), 0);
     }
 }

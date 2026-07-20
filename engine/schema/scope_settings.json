@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScopeSettings",
+  "description": "One scope's settings, ready to serialize as a GET response.",
+  "type": "object",
+  "properties": {
+    "secrets_set": {
+      "description": "Instance scope only: for every `Secret`-flagged key, whether a\nnon-empty value is currently stored. The value itself never appears\nin `values` — this lets a settings UI render \"configured\" / \"not\nconfigured\" without ever seeing the secret.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "values": {
+      "description": "Non-secret keys only, JSON-typed per the manifest. A key with no\nstored value (KV row missing, space column NULL, no user pref set)\nis simply absent from the map — never fabricated as a default or a\nJSON `null`.",
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "values"
+  ]
+}

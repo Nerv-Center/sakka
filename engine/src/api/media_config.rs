@@ -10,7 +10,7 @@ use crate::serve::AppState;
 use super::ApiError;
 
 /// Response for a single named backend's configuration.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct BackendConfigResponse {
     pub name: String,
     #[serde(rename = "type")]
@@ -24,7 +24,7 @@ pub struct BackendConfigResponse {
     pub has_secret_key: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct MediaConfigResponse {
     /// The name of the default backend.
     pub default_backend: String,

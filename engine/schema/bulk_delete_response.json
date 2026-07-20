@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BulkDeleteResponse",
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BulkDeleteFailure"
+      }
+    }
+  },
+  "required": [
+    "deleted",
+    "failed"
+  ],
+  "$defs": {
+    "BulkDeleteFailure": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "error"
+      ]
+    }
+  }
+}

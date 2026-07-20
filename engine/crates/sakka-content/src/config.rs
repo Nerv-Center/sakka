@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -473,7 +474,7 @@ impl Default for MediaConfig {
 /// write primitive) point spawning at an arbitrary binary. The operator
 /// controls the path via the `SAKKA_TINYMIST_PATH` env var instead, or
 /// relies on `PATH` resolution.
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone, JsonSchema)]
 pub struct EditorConfig {
     /// Enable Tinymist LSP for real-time diagnostics and smart
     /// autocomplete. Requires tinymist in PATH.
@@ -522,7 +523,7 @@ pub struct SiteOverrides {
 
 /// API-safe projection of SiteConfig. Has no token field at all —
 /// the compiler prevents accidental token leakage.
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, JsonSchema)]
 pub struct SiteConfigPublic {
     pub title: String,
     pub base_url: String,

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BaitaiJobsResponse",
+  "description": "`GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.",
+  "type": "object",
+  "properties": {
+    "encoder_online": {
+      "type": "boolean"
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BaitaiJobView"
+      }
+    }
+  },
+  "required": [
+    "jobs",
+    "encoder_online"
+  ],
+  "$defs": {
+    "AttemptFailure": {
+      "description": "One per-attempt failure record stored in `baitai_jobs.error_log` as a JSON\narray. `sakka_db::baitai_jobs::mark_failed_detailed` is the sole writer;\n`sakka_db::baitai_jobs::AttemptFailure` re-exports this type so storage code\nand the admin wire contract share one definition.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "attempt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "exit_code": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "log": {
+          "description": "Captured tool stderr tail (may be empty).",
+          "type": "string"
+        },
+        "stage": {
+          "description": "\"probe\" | \"download\" | \"transcode\" | \"encode\" | \"upload\"",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt",
+        "at",
+        "stage",
+        "summary",
+        "log"
+      ]
+    },
+    "BaitaiJobView": {
+      "description": "One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched\nrow; deliberately omits internal columns (claimed_by, quality, raw params_json).",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "backend": {
+          "type": "string"
+        },
+        "claimed_at": {
+          "description": "Unix ts when last claimed (`None` = never claimed / cleared on retry).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "completed_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "error_log": {
+          "description": "Per-attempt failure array (parsed from the stored JSON); `None` if none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/AttemptFailure"
+          }
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "description": "\"avif\" | \"jxl\" | \"video\" | \"blender\" in practice, but modeled as an open\nstring: unlike `status`, a corrupted/unrecognised row is an anticipated\ncase (see `next_job`'s own defense against it), not one construction\nsite closes out.",
+          "type": "string"
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_filename": {
+          "type": "string"
+        },
+        "output_path": {
+          "description": "Server-derived variant path for this job's kind + params; `None` if unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "params": {},
+        "progress": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "source_specs": {
+          "description": "Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoSourceSpecs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        }
+      },
+      "required": [
+        "id",
+        "media_filename",
+        "backend",
+        "kind",
+        "status",
+        "progress",
+        "attempts",
+        "created_at"
+      ]
+    },
+    "JobStatus": {
+      "description": "Lifecycle status of a job as the admin queue sees it. `sakka_db::baitai_jobs`\nis the sole writer of the `status` column, and every write site sets one of\nthese five literals (`enqueue` → `pending`; `claim_next` → `processing`;\n`mark_done` → `done`; `mark_failed_detailed` → `pending` or `failed`;\n`cancel` → `canceled`; `retry` → `pending`) — no code path ever writes an\narbitrary string, so the wire vocabulary is genuinely closed.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "processing",
+        "done",
+        "failed",
+        "canceled"
+      ]
+    },
+    "VideoSourceSpecs": {
+      "description": "Parsed video source metadata surfaced on `BaitaiJobView.source_specs`. Mirrors\nthe shape `sakka_media::convert::video::VideoProbe` writes into\n`media.probe_json` at upload time (both sides agree on the JSON shape, not a\nshared Rust type) — this crate stays free of `sakka-media`'s media-codec\ndependencies so the standalone worker and hub binaries stay lightweight.",
+      "type": "object",
+      "properties": {
+        "codec": {
+          "type": "string"
+        },
+        "duration_secs": {
+          "type": "number",
+          "format": "double"
+        },
+        "fps": {
+          "type": "number",
+          "format": "double"
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "codec",
+        "width",
+        "height",
+        "fps",
+        "duration_secs"
+      ]
+    }
+  }
+}

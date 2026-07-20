@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PackageListResponse",
+  "description": "Paginated response for package search.",
+  "type": "object",
+  "properties": {
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PackageInfo"
+      }
+    },
+    "page": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "per_page": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "total": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "packages",
+    "total",
+    "page",
+    "per_page",
+    "categories"
+  ],
+  "$defs": {
+    "PackageInfo": {
+      "description": "A single package from the Typst Universe index.",
+      "type": "object",
+      "properties": {
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compiler": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "entrypoint": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "license": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "entrypoint",
+        "description",
+        "authors",
+        "license",
+        "installed"
+      ]
+    }
+  }
+}

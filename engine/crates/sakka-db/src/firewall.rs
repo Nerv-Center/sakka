@@ -171,7 +171,7 @@ pub fn parse_ip_list(rows: &[String]) -> (std::collections::HashSet<IpAddr>, Vec
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, schemars::JsonSchema)]
 pub struct AllowEntry {
     pub id: i64,
     pub ip: String,
@@ -179,8 +179,8 @@ pub struct AllowEntry {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, FromRow)]
-pub struct BlockEntry {
+#[derive(Debug, Clone, Serialize, FromRow, schemars::JsonSchema)]
+pub struct BlocklistEntry {
     pub id: i64,
     pub ip: String,
     pub reason: String,
@@ -252,9 +252,9 @@ pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
 
 // ── Blocklist CRUD ──────────────────────────────────────────────────────────
 
-pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlockEntry> {
+pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistEntry> {
     validate_ip_or_cidr(ip)?;
-    let row = sqlx::query_as::<_, BlockEntry>(
+    let row = sqlx::query_as::<_, BlocklistEntry>(
         crate::sq("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, created_at"),
     )
     .bind(ip)
@@ -272,8 +272,8 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn block_list(pool: &Pool) -> Result<Vec<BlockEntry>> {
-    let rows = sqlx::query_as::<_, BlockEntry>(
+pub async fn block_list(pool: &Pool) -> Result<Vec<BlocklistEntry>> {
+    let rows = sqlx::query_as::<_, BlocklistEntry>(
         crate::sq("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
     )
     .fetch_all(pool)
@@ -312,7 +312,7 @@ pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
 
 // ── Connection log ─────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, FromRow, schemars::JsonSchema)]
 pub struct ConnectionLogEntry {
     pub id: i64,
     pub ip: String,

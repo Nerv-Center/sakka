@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConnectionLogResponse",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ConnectionLogEntry"
+      }
+    },
+    "limit": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "page": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "total": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "entries",
+    "total",
+    "page",
+    "limit"
+  ],
+  "$defs": {
+    "ConnectionLogEntry": {
+      "type": "object",
+      "properties": {
+        "country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_seen": {
+          "type": "string"
+        },
+        "hits": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "last_seen": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "ip",
+        "reason",
+        "provider",
+        "hits",
+        "first_seen",
+        "last_seen"
+      ]
+    }
+  }
+}

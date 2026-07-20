@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OkKeyResponse",
+  "description": "A style-catalog write's result: confirmation plus the key written — shared\nby the card and section style PUTs below.",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "key"
+  ]
+}

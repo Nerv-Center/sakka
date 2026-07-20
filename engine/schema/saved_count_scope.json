@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SavedCountScope",
+  "description": "A per-scope write's count-of-saved-items result. Shared by the token and\nstructure override PUTs — both persist a `path -> value` map and report\nhow many entries landed, plus the scope written to.",
+  "type": "object",
+  "properties": {
+    "saved": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "scope": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "saved",
+    "scope"
+  ]
+}

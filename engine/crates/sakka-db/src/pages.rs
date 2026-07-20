@@ -1,6 +1,6 @@
 use super::Pool;
 
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct Page {
     pub id: i64,
     pub slug: String,
@@ -16,7 +16,7 @@ pub struct Page {
 }
 
 /// Summary row for list endpoint (excludes body).
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, schemars::JsonSchema)]
 pub struct PageSummary {
     pub id: i64,
     pub slug: String,

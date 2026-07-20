@@ -16,7 +16,7 @@ use super::{ApiError, ClientIp};
 // Re-export portable auth types from auth_core so existing `use
 // crate::api::auth::AuthUser` etc. continue to work unchanged.
 pub use super::auth_core::{
-    AuthResponse, AuthUser, UserInfo,
+    AuthResponse, AuthUser, UserInfo, LoginResult, MfaRequiredResponse,
     DUMMY_HASH, SESSION_TTL_SECS,
     generate_token, sha256_hex, build_auth_response,
     hash_password, verify_password,
@@ -85,6 +85,11 @@ pub struct RegisterRequest {
 #[derive(Deserialize, Default)]
 pub struct BootstrapQuery {
     pub setup_token: Option<String>,
+}
+
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct BootstrapStatus {
+    pub needs_setup: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +277,10 @@ pub async fn login(
             }
             return Ok((
                 StatusCode::ACCEPTED,
-                Json(serde_json::json!({ "needs_totp": true, "mfa_token": mfa_token })),
+                Json(LoginResult::MfaRequired(MfaRequiredResponse {
+                    needs_totp: true,
+                    mfa_token,
+                })),
             )
                 .into_response());
         }
@@ -298,7 +306,7 @@ pub async fn login(
     let cookie = session_cookie(&token, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
-        Json(build_auth_response(token, &user)),
+        Json(LoginResult::Success(build_auth_response(token, &user))),
     ).into_response())
 }
 
@@ -566,15 +574,15 @@ pub async fn bootstrap_status(
     Extension(ip): Extension<ClientIp>,
     headers: HeaderMap,
     Query(query): Query<BootstrapQuery>,
-) -> Json<serde_json::Value> {
+) -> Json<BootstrapStatus> {
     let count = sakka_db::users::count(&state.pool).await.unwrap_or(0);
     if count != 0 {
-        return Json(serde_json::json!({ "needs_setup": false }));
+        return Json(BootstrapStatus { needs_setup: false });
     }
 
     let config = match SiteConfig::load(&state.project_dir) {
         Ok(config) => config,
-        Err(_) => return Json(serde_json::json!({ "needs_setup": false })),
+        Err(_) => return Json(BootstrapStatus { needs_setup: false }),
     };
 
     let dev_local = config.server.dev_mode && is_loopback_ip(ip.0.as_deref());
@@ -587,7 +595,21 @@ pub async fn bootstrap_status(
         presented_token,
     ).await;
 
-    Json(serde_json::json!({ "needs_setup": dev_local || token_ok }))
+    Json(BootstrapStatus { needs_setup: dev_local || token_ok })
+}
+
+/// The themed-card payload for an auth page (login / register / invitation):
+/// the animated background `effect`, the card surface `cardStyle`, and the
+/// CSS design `tokens` the card colours resolve against. `effect` is free-form
+/// JSON (the animated-background config shape varies per effect) or absent
+/// when the theme has none.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct AuthTheme {
+    pub theme: String,
+    pub effect: Option<serde_json::Value>,
+    #[serde(rename = "cardStyle")]
+    pub card_style: String,
+    pub tokens: String,
 }
 
 /// `GET /auth/login-theme`
@@ -596,7 +618,7 @@ pub async fn bootstrap_status(
 /// card style, and design tokens) for the login / register pages.
 pub async fn login_theme(
     State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+) -> Json<AuthTheme> {
     let themes_dir = state.project_dir.join("themes");
     Json(auth_theme(&state.pool, &themes_dir, "login").await)
 }
@@ -608,7 +630,7 @@ pub async fn login_theme(
 /// assignment is set.
 pub async fn invite_theme(
     State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+) -> Json<AuthTheme> {
     let themes_dir = state.project_dir.join("themes");
     Json(auth_theme(&state.pool, &themes_dir, "invitation").await)
 }
@@ -624,17 +646,17 @@ async fn auth_theme(
     pool: &sakka_db::Pool,
     themes_dir: &std::path::Path,
     scope: &str,
-) -> serde_json::Value {
+) -> AuthTheme {
     let theme = sakka_db::theme_assignments::resolve(pool, scope)
         .await
         .unwrap_or_else(|_| "vanilla-base".to_string());
 
-    serde_json::json!({
-        "theme": theme,
-        "effect": resolve_bg_effect(pool, themes_dir, &theme).await.unwrap_or(serde_json::Value::Null),
-        "cardStyle": auth_card_style(pool, &theme).await,
-        "tokens": theme_token_css(themes_dir, &theme),
-    })
+    AuthTheme {
+        effect: resolve_bg_effect(pool, themes_dir, &theme).await,
+        card_style: auth_card_style(pool, &theme).await,
+        tokens: theme_token_css(themes_dir, &theme),
+        theme,
+    }
 }
 
 /// Resolve the effective background effect for an already-resolved theme.
@@ -915,15 +937,22 @@ mod tests {
 
         let env = auth_theme(&pool, &themes, "login").await;
 
-        assert_eq!(env["theme"], "vanilla-base");
-        assert_eq!(env["cardStyle"], "glass-default");
+        assert_eq!(env.theme, "vanilla-base");
+        assert_eq!(env.card_style, "glass-default");
         assert!(
-            env["tokens"].as_str().unwrap().contains(":root"),
+            env.tokens.contains(":root"),
             "tokens must carry the resolved :root block",
         );
-        // No background config + no theme.toml → effect key present but null.
-        assert!(env.get("effect").is_some(), "effect key must always be present");
-        assert!(env["effect"].is_null());
+        // No background config + no theme.toml → effect resolves to None.
+        assert!(env.effect.is_none(), "effect must be None when no background is configured");
+
+        // Pin the wire guarantee itself, not just the Rust-side Option: a plain
+        // Option<T> field (no skip_serializing_if) always serializes its key,
+        // emitting `null` rather than omitting "effect" — the frontend
+        // `AuthShell` relies on the key always being present.
+        let wire = serde_json::to_value(&env).unwrap();
+        assert!(wire.get("effect").is_some(), "effect key must always be present on the wire");
+        assert!(wire["effect"].is_null());
     }
 
     async fn register_user(
@@ -1221,7 +1250,7 @@ mod tests {
             Query(BootstrapQuery::default()),
         )
         .await;
-        assert_eq!(body["needs_setup"], serde_json::json!(true));
+        assert!(body.needs_setup);
 
         // After creating a user — localhost should see needs_setup: false
         register_user(state.clone(), "admin", "adminpass12345").await;
@@ -1232,7 +1261,7 @@ mod tests {
             Query(BootstrapQuery::default()),
         )
         .await;
-        assert_eq!(body2["needs_setup"], serde_json::json!(false));
+        assert!(!body2.needs_setup);
     }
 
     #[tokio::test]
@@ -1247,7 +1276,7 @@ mod tests {
             Query(BootstrapQuery::default()),
         )
         .await;
-        assert_eq!(body["needs_setup"], serde_json::json!(false));
+        assert!(!body.needs_setup);
     }
 
 
@@ -1264,7 +1293,7 @@ mod tests {
             Query(BootstrapQuery::default()),
         )
         .await;
-        assert_eq!(no_token["needs_setup"], serde_json::json!(false));
+        assert!(!no_token.needs_setup);
         let mut headers = HeaderMap::new();
         headers.insert(SETUP_TOKEN_HEADER, HeaderValue::from_static("setup-secret-token"));
 
@@ -1276,7 +1305,7 @@ mod tests {
             Query(BootstrapQuery::default()),
         )
         .await;
-        assert_eq!(valid_token["needs_setup"], serde_json::json!(true));
+        assert!(valid_token.needs_setup);
     }
 
     #[tokio::test]
@@ -2287,9 +2316,9 @@ mod tests {
         sakka_db::theme_assignments::set(&pool, "login", "cosmos").await.unwrap();
 
         let env = auth_theme(&pool, &themes, "login").await;
-        assert_eq!(env["theme"], "cosmos");
+        assert_eq!(env.theme, "cosmos");
         assert_eq!(
-            env["effect"].get("effect").and_then(|v| v.as_str()),
+            env.effect.as_ref().and_then(|v| v.get("effect")).and_then(|v| v.as_str()),
             Some("starfield"),
             "cosmos ships effect = starfield",
         );
@@ -2309,9 +2338,9 @@ mod tests {
         sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
 
         let env = auth_theme(&pool, &themes, "login").await;
-        assert_eq!(env["theme"], "cosmos");
+        assert_eq!(env.theme, "cosmos");
         assert_eq!(
-            env["effect"].get("effect").and_then(|v| v.as_str()),
+            env.effect.as_ref().and_then(|v| v.get("effect")).and_then(|v| v.as_str()),
             Some("starfield"),
         );
     }

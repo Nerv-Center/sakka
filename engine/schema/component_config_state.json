@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ComponentConfigState",
+  "description": "GET/PUT response: effective values, each value's provenance, and what each\nkey becomes on reset (the no-override resolution).",
+  "type": "object",
+  "properties": {
+    "inherited": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ComponentSource"
+      }
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "values",
+    "sources",
+    "inherited"
+  ],
+  "$defs": {
+    "ComponentSource": {
+      "description": "Where a component-chrome value comes from in the cascade — the visible\nleg [`resolve_source`] reports.",
+      "type": "string",
+      "enum": [
+        "instance",
+        "theme",
+        "builtin"
+      ]
+    }
+  }
+}

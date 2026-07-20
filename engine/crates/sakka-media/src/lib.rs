@@ -15,7 +15,7 @@ use sakka_content::config::{BackendConfig, MediaConfig};
 
 /// Discriminator for the underlying backend type. The wire format
 /// (Serialize) maps to lowercase strings `"local"` / `"s3"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BackendKind {
     Local,
@@ -47,7 +47,7 @@ pub fn backend_kind_for_name(config: &MediaConfig, name: &str) -> BackendKind {
         .unwrap_or(BackendKind::Local)
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct MediaEntry {
     pub name: String,
     pub size: u64,

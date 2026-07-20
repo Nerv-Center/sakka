@@ -91,9 +91,9 @@ export interface SpaceSettingsUpdate {
 export interface CategoryInfo {
   slug: string
   name: string
-  description: string | null
-  icon: string | null
-  color: string | null
+  description?: string | null
+  icon?: string | null
+  color?: string | null
   post_count: number
 }
 
@@ -123,9 +123,10 @@ export interface PostInfo {
   title: string
   date: string
   tags: string[]
-  summary: string | null
+  summary?: string | null
   draft: boolean
-  publish_at: string | null
+  content_type: string
+  publish_at?: string | null
   visibility: string
   sticky: boolean
   parent_category?: string | null
@@ -141,7 +142,7 @@ export interface PostInfo {
 
 export interface Contributor {
   identity:     string
-  user_id:      number | null
+  user_id?:     number | null
   display_name: string
   edit_count:   number
   last_seen:    number   // unix seconds
@@ -167,12 +168,12 @@ export interface BacklinkRef {
   slug: string
   title: string
   category_slug: string
-  context_snippet: string | null
+  context_snippet?: string | null
 }
 
-// NOTE: PostLight is re-exported from ./generated. List endpoints that return
-// PostLight are validated; PostInfo (used by unvalidated list endpoints) stays
-// hand-written until those endpoints are covered.
+// NOTE: PostLight is re-exported from ./generated. PostInfo stays hand-written
+// (rather than re-exported) because PostEntry extends it with space/category;
+// both are now validated against the generated post_info/post_entry schemas.
 
 export interface CreatePost {
   title: string
@@ -215,7 +216,7 @@ export interface TrashedPost {
   title: string
   date: string
   tags: string[]
-  summary: string | null
+  summary?: string | null
   draft: boolean
   space: string
   category: string
@@ -252,8 +253,8 @@ export interface AdminMediaEntry {
   size: number
   sha256: string
   uploaded_at: number
-  uploaded_by: number | null
-  uploaded_by_name: string | null
+  uploaded_by?: number | null
+  uploaded_by_name?: string | null
   url: string
   backend: string
   backend_kind: 'local' | 's3'
@@ -270,28 +271,36 @@ export interface MediaUsage {
 // --- Settings ---
 
 export interface EditorConfig {
-  tinymist_lsp: boolean
+  // #[serde(default = "default_true")] gives schemars a deserialize
+  // fallback, so the generated contract marks the key optional too.
+  tinymist_lsp?: boolean
 }
 
+// `path`/`source` are `Option<T>` in Rust (with no `skip_serializing_if`), so
+// schemars marks them schema-optional as well as nullable — the wire response
+// always sends both keys, but the generated contract allows absence too.
 export interface LspStatus {
   /** True when `editor.tinymist_lsp` is enabled in sakka.toml. */
   enabled: boolean
   /** Absolute path to the resolved binary; null when not detected. */
-  path: string | null
+  path?: string | null
   /** "env" if discovered via SAKKA_TINYMIST_PATH, "path" via PATH lookup. */
-  source: 'env' | 'path' | null
+  source?: 'env' | 'path' | null
 }
 
 export interface SiteConfig {
   title: string
   base_url: string
-  description: string | null
-  default_theme: string | null
-  posts_per_page: number | null
-  locale: string | null
-  date_format: string | null
-  default_license: string | null
-  default_visibility: string | null
+  // These mirror SiteConfigPublic's Option<T> fields — schemars models an
+  // Option<T> as schema-optional as well as nullable, so the generated
+  // contract allows the key to be absent, not just null.
+  description?: string | null
+  default_theme?: string | null
+  posts_per_page?: number | null
+  locale?: string | null
+  date_format?: string | null
+  default_license?: string | null
+  default_visibility?: string | null
   editor?: EditorConfig
   allow_custom_js: boolean
   show_license_footer: boolean
@@ -301,8 +310,9 @@ export interface SiteConfig {
 export interface SettingsResponse {
   config: SiteConfig
   themes: string[]
-  /** Present only when the request is authenticated. */
-  project_root_uri?: string
+  /** Present only when the request is authenticated. Option<String> in Rust
+   *  - schemars models it as optional and nullable. */
+  project_root_uri?: string | null
   runtime_settings: Record<string, string>
 }
 
@@ -380,20 +390,20 @@ export interface CustomSnippet {
 export interface BlockEvent {
   ip: string
   reason: 'reputation' | 'tor' | 'vpn' | 'geo'
-  score: number | null
+  score?: number | null
   provider: string
   timestamp: number
   hits: number
-  country: string | null
+  country?: string | null
 }
 
 export interface ConnectionLogEntry {
   id: number
   ip: string
   reason: string
-  score: number | null
+  score?: number | null
   provider: string
-  country: string | null
+  country?: string | null
   hits: number
   first_seen: string
   last_seen: string
@@ -471,8 +481,8 @@ export interface CanaryVerifyRequest {
 
 export interface CanaryVerifyResponse {
   found: boolean
-  verified: boolean | null
-  fingerprint: string | null
+  verified?: boolean | null
+  fingerprint?: string | null
 }
 
 // --- Themes ---
@@ -515,6 +525,13 @@ export interface FontFamily {
 
 // --- Build / Preview ---
 
+/** A theme (or per-scope theme assignment) that fell back to the site default
+ *  during a build — surfaced so an admin doesn't need to tail server logs. */
+export interface ThemeExclusion {
+  theme: string
+  reason: string
+}
+
 export interface PreviewRequest {
   body: string
 }
@@ -523,13 +540,19 @@ export interface PreviewResult {
   html: string
 }
 
+/** `POST /api/preview/html` response — a short-lived token for the theme
+ *  editor's iframe preview (`GET /api/preview/html/{token}`). */
+export interface StorePreviewResponse {
+  token: string
+}
+
 // --- Git / Versions ---
 
 export interface GitStatus {
   enabled: boolean
   initialized: boolean
   remote_configured: boolean
-  remote_url: string | null
+  remote_url?: string | null
   unpushed_count: number
   total_versions: number
 }
@@ -538,7 +561,7 @@ export interface VersionEntry {
   id: string
   full_id: string
   message: string
-  note?: string
+  note?: string | null
   timestamp: string
 }
 
@@ -551,9 +574,9 @@ export interface VersionContent {
 
 export interface GitConfigResponse {
   enabled: boolean
-  remote_url: string | null
-  auth_method: string | null
-  username: string | null
+  remote_url?: string | null
+  auth_method?: string | null
+  username?: string | null
   has_token: boolean
 }
 
@@ -611,10 +634,10 @@ export interface GitRemoteSyncResponse {
 export interface BackendConfigResponse {
   name: string
   type: string
-  endpoint: string | null
-  bucket: string | null
-  region: string | null
-  public_url: string | null
+  endpoint?: string | null
+  bucket?: string | null
+  region?: string | null
+  public_url?: string | null
   path_style: boolean
   has_access_key: boolean
   has_secret_key: boolean
@@ -664,7 +687,9 @@ export interface BundleInfo {
   version: string
   template: string
   installed: boolean
-  installed_version?: string
+  // Rust: Option<String> — Option<T> is optional+nullable in the contract,
+  // regardless of the skip_serializing_if that omits the key on serialize.
+  installed_version?: string | null
   update_available: boolean
   frozen: boolean
 }
@@ -680,9 +705,11 @@ export interface PackageInfo {
   license: string
   categories?: string[]
   keywords?: string[]
-  repository?: string
-  updated_at?: number
-  compiler?: string
+  // Rust: Option<String>/Option<i64> — optional+nullable regardless of the
+  // skip_serializing_if that omits the key on serialize.
+  repository?: string | null
+  updated_at?: number | null
+  compiler?: string | null
   installed: boolean
 }
 
@@ -725,11 +752,14 @@ export interface AuthResponse {
   user: UserInfo
 }
 
+// `last_used_at` is `Option<i64>` in Rust, so schemars marks it schema-optional
+// as well as nullable — widened from the always-present wire reality.
 export interface PasskeyInfo {
   id: number
+  user_id: number
   name: string
   created_at: number
-  last_used_at: number | null
+  last_used_at?: number | null
 }
 
 // NOTE: InviteRedeemer, InvitationEntry, StatusCounts, InvitationListResponse
@@ -773,9 +803,9 @@ export interface CreateInvitationResponse {
 export interface PublicInvitation {
   role: string
   scope_type: string
-  scope_value: string | null
-  theme: string | null
-  message: string | null
+  scope_value?: string | null
+  theme?: string | null
+  message?: string | null
   expires_at: number
   site_title: string
   site_description: string
@@ -788,10 +818,12 @@ export interface OidcProvider {
 
 // --- TOTP / MFA ---
 
+// `enrolled_at` is `Option<i64>` in Rust, so schemars marks it schema-optional
+// as well as nullable — widened from the always-present wire reality.
 export interface TotpStatusResponse {
   enabled: boolean
   /** Unix-seconds timestamp TOTP was enrolled at. `null` iff `enabled` is `false`. */
-  enrolled_at: number | null
+  enrolled_at?: number | null
 }
 
 export interface TotpSetupResponse {
@@ -799,8 +831,12 @@ export interface TotpSetupResponse {
   otpauth_uri: string
 }
 
+// `needs_totp` is `bool` in Rust (always sent as `true` in practice, but the
+// generated contract has no literal-boolean construct — see LoginResult in
+// api/client.ts), not a TS literal-true type. Callers narrow the `LoginResult`
+// union with `'needs_totp' in result`, not by comparing against `true`.
 export interface MfaRequiredResponse {
-  needs_totp: true
+  needs_totp: boolean
   mfa_token:  string
 }
 
@@ -856,10 +892,11 @@ export interface PermissionEntry {
 /** Caller's per-space role + read/write capabilities for a single space.
  *  Returned by GET /spaces/:space/permissions/me. */
 export interface MySpacePermission {
-  /** "public" | "unlisted" | "private" */
-  space_visibility: 'public' | 'unlisted' | 'private'
-  /** The caller's per-space role, or null when they have no explicit row. */
-  role: 'reader' | 'author' | 'editor' | 'space-admin' | null
+  /** "public" | "unlisted" | "private" — a plain string, like `SpaceInfo.visibility`
+   *  (a direct passthrough of the space row, not a closed contract). */
+  space_visibility: string
+  /** The caller's per-space role, or null/absent when they have no explicit row. */
+  role?: 'reader' | 'author' | 'editor' | 'space-admin' | null
   /** True when the caller can read posts in this space. */
   can_read: boolean
   /** True when the caller has author+ per-space role (can create/edit posts). */
@@ -870,12 +907,12 @@ export interface MySpacePermission {
 
 export interface AuditEntry {
   id: number
-  user_id: number | null
+  user_id?: number | null
   action: string
-  resource_type: string | null
-  resource_id: string | null
-  detail: string | null
-  ip_addr: string | null
+  resource_type?: string | null
+  resource_id?: string | null
+  detail?: string | null
+  ip_addr?: string | null
   created_at: number
 }
 
@@ -885,11 +922,16 @@ export interface PageSummary {
   id: number
   slug: string
   title: string
-  mode: 'block' | 'code'
-  layout: 'default' | 'blank'
+  // Rust models this as a plain String (validated by the create/update
+  // handlers, not a Rust enum), and the read path is a raw passthrough of
+  // the DB row with no normalization step — same shape as SpaceInfo.visibility,
+  // which stays a plain string in the generated contract for the same reason.
+  mode: string
+  layout: string
   in_nav: boolean
   nav_order: number
-  template: string | null
+  // Rust: Option<String> — optional+nullable in the contract.
+  template?: string | null
   created_at: number
   updated_at: number
 }
@@ -953,7 +995,8 @@ export interface BaitaiErrorLogEntry {
   attempt: number
   at: number // unix timestamp
   stage: string
-  exit_code: number | null
+  // Rust: Option<i64> — Option<T> is optional+nullable in the generated contract.
+  exit_code?: number | null
   summary: string
   log: string
 }
@@ -972,25 +1015,35 @@ export interface BaitaiVideoParams {
 export interface BaitaiJobView {
   id: number
   media_filename: string
-  space: string | null
+  // Rust: Option<String> — optional+nullable in the contract.
+  space?: string | null
   backend: string
-  kind: 'avif' | 'jxl' | 'video' | 'blender'
+  // Open string, not a closed union: unlike `status`, a corrupted or
+  // unrecognised kind is an anticipated case in the backend (the claim path
+  // defends against it explicitly), not something every write site closes out.
+  kind: string
   status: 'pending' | 'processing' | 'done' | 'failed' | 'canceled'
   progress: number
   attempts: number
-  last_error: string | null
+  // Rust: Option<String>/Option<i64> — optional+nullable in the contract.
+  last_error?: string | null
   created_at: number
-  completed_at: number | null
-  claimed_at: number | null
+  completed_at?: number | null
+  claimed_at?: number | null
   /** Generic per-kind params parsed from params_json.  Shape is kind-specific:
    *  video → {normalize, optimize, crf, av1, max_height};
    *  blender → {frame, format, engine}.
-   *  Null for image kinds (avif/jxl) which carry no params. */
-  params: Record<string, unknown> | null
-  output_path: string | null
-  error_log: BaitaiErrorLogEntry[] | null
-  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe not stored. */
-  source_specs: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
+   *  Null for image kinds (avif/jxl) which carry no params. Rust models this
+   *  as free-form JSON (the shape depends on a sibling field), so the
+   *  contract can only guarantee `unknown`. */
+  params?: unknown
+  // Rust: Option<String> — optional+nullable in the contract.
+  output_path?: string | null
+  // Rust: Option<Vec<AttemptFailure>> — optional+nullable in the contract.
+  error_log?: BaitaiErrorLogEntry[] | null
+  /** Parsed ffprobe metadata for video jobs; null for non-video or when probe
+   *  not stored. Rust: Option<VideoSourceSpecs> — optional+nullable. */
+  source_specs?: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
 }
 
 export interface BaitaiJobsResponse {

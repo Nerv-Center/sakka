@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchResponse",
+  "description": "A PATCH response: the freshly re-read scope (never an echo of the request\nbody — a patch can be partial, coerced, or cross-field-adjusted, so the\ncaller must see what's actually now stored) plus which of the just-applied\nkeys are `SettingFlag::RestartRequired`, so a settings UI can badge those\nfields and toast \"restart required\" after save.",
+  "type": "object",
+  "properties": {
+    "restart_required": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "secrets_set": {
+      "description": "Instance scope only: for every `Secret`-flagged key, whether a\nnon-empty value is currently stored. The value itself never appears\nin `values` — this lets a settings UI render \"configured\" / \"not\nconfigured\" without ever seeing the secret.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "values": {
+      "description": "Non-secret keys only, JSON-typed per the manifest. A key with no\nstored value (KV row missing, space column NULL, no user pref set)\nis simply absent from the map — never fabricated as a default or a\nJSON `null`.",
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "values",
+    "restart_required"
+  ]
+}

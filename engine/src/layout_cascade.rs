@@ -18,7 +18,7 @@ pub const BUILTIN_SHOW_DATE: bool = true;
 pub const BUILTIN_SHOW_AUTHOR: bool = true;
 
 /// Where a resolved value came from — the visible-source leg of the cascade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Instance,
@@ -27,7 +27,7 @@ pub enum Source {
 }
 
 /// The effective layout for one theme, after the cascade.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct EffectiveLayout {
     pub max_width: i64,
     pub sticky_nav: bool,
@@ -40,7 +40,7 @@ pub struct EffectiveLayout {
 }
 
 /// Per-field provenance, parallel to [`EffectiveLayout`].
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct LayoutSources {
     pub max_width: Source,
     pub sticky_nav: Source,

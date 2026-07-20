@@ -13,7 +13,7 @@ use super::ApiError;
 
 // ── robots.txt preview ──────────────────────────────────────────────
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct RobotsPreviewResponse {
     pub policy: String,
     pub robots_txt: String,
@@ -55,7 +55,7 @@ pub struct CanaryVerifyRequest {
     pub page_path: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CanaryVerifyResponse {
     /// Whether a canary token was found in the text.
     pub found: bool,

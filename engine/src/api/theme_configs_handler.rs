@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::Json;
 
+use crate::api::responses::OkResponse;
 use crate::serve::AppState;
 use super::ApiError;
 use super::components::ThemeQuery;
@@ -26,11 +27,11 @@ pub async fn set_config(
     Path((scope, key)): Path<(String, String)>,
     axum::extract::Query(query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<serde_json::Value>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     let theme = resolve_theme(&state.pool, query.theme.as_deref()).await;
     sakka_db::theme_configs::set(&state.pool, &theme, &scope, &key, &body).await?;
     state.build_queue.build_background();
-    Ok(Json(serde_json::json!({"ok": true})))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 async fn resolve_theme(pool: &sakka_db::Pool, query_theme: Option<&str>) -> String {

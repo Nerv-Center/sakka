@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StatsResponse",
+  "type": "object",
+  "properties": {
+    "backends": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BackendStats"
+      }
+    },
+    "disk": {
+      "$ref": "#/$defs/DiskUsage"
+    },
+    "media_file_count": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "media_types": {
+      "$ref": "#/$defs/MediaTypeBreakdown"
+    }
+  },
+  "required": [
+    "disk",
+    "media_types",
+    "media_file_count",
+    "backends"
+  ],
+  "$defs": {
+    "BackendStats": {
+      "type": "object",
+      "properties": {
+        "file_count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "total_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "file_count",
+        "total_bytes"
+      ]
+    },
+    "DiskUsage": {
+      "type": "object",
+      "properties": {
+        "content_bytes": {
+          "description": "Size of the content directory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "db_bytes": {
+          "description": "Size of the database file in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "disk_free": {
+          "description": "Free space on the disk volume (0 if unavailable).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "media_bytes": {
+          "description": "Size of the media directory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output_bytes": {
+          "description": "Size of the build output directory in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "quota": {
+          "description": "Storage quota in bytes. 0 = unlimited (self-hosted).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "total_bytes": {
+          "description": "Total of all tracked directories.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "media_bytes",
+        "content_bytes",
+        "output_bytes",
+        "db_bytes",
+        "total_bytes",
+        "disk_free",
+        "quota"
+      ]
+    },
+    "MediaTypeBreakdown": {
+      "type": "object",
+      "properties": {
+        "audio": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "images": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "other": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "video": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "images",
+        "video",
+        "audio",
+        "other"
+      ]
+    }
+  }
+}

@@ -17,6 +17,7 @@ import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStre
 import { tmpdir } from 'os'
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { isContractViolation } from '../src/api/contract-console'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '../..')
@@ -159,6 +160,22 @@ export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
       }],
       origins: [],
     })
+  },
+
+  // Fail any spec whose page logs an API contract-validation error. E2E
+  // runs the release binary (prod-log mode), where a wrong or too-strict
+  // schema degrades silently for users — this assertion is what makes it
+  // loud in CI, for every page obtained via this fixture. A page built by
+  // hand (e.g. browser.newContext().newPage(), bypassing this override
+  // entirely — Playwright only instantiates fixtures a test destructures)
+  // is not covered; see security.spec.ts for the one such site.
+  page: async ({ page }, use) => {
+    const violations: string[] = []
+    page.on('console', msg => {
+      if (isContractViolation(msg.type(), msg.text())) violations.push(msg.text())
+    })
+    await use(page)
+    expect(violations, 'API contract validation errors during this spec').toEqual([])
   },
 })
 

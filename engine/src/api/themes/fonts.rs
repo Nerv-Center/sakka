@@ -5,6 +5,7 @@ use axum::extract::{Multipart, Path, State};
 use axum::Json;
 use serde::Serialize;
 
+use crate::api::responses::DeletedName;
 use crate::serve::AppState;
 
 use super::super::{validate_slug, ApiError};
@@ -33,7 +34,7 @@ pub struct FontMeta {
     pub format: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct FontFile {
     pub filename: String,
     pub format: String,
@@ -42,7 +43,7 @@ pub struct FontFile {
     pub size: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct FontFamily {
     pub family: String,
     pub files: Vec<FontFile>,
@@ -374,7 +375,7 @@ pub async fn upload_font(
 pub async fn delete_font(
     State(state): State<Arc<AppState>>,
     Path((name, filename)): Path<(String, String)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&name)?;
 
     if name == sakka_db::theme_assignments::BUILTIN_THEME {
@@ -397,7 +398,7 @@ pub async fn delete_font(
     state.commit_queue.commit(format!("Remove font {} from theme {}", filename, name),
     ).await;
 
-    Ok(Json(serde_json::json!({ "deleted": filename })))
+    Ok(Json(DeletedName { deleted: filename }))
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────

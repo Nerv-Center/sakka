@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeletedName",
+  "type": "object",
+  "properties": {
+    "deleted": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "deleted"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreateInvitationResponse",
+  "type": "object",
+  "properties": {
+    "expires_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "token": {
+      "type": "string"
+    },
+    "token_hash": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "token",
+    "token_hash",
+    "expires_at"
+  ]
+}

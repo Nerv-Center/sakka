@@ -27,19 +27,19 @@ const ENCODER_ONLINE_WINDOW_SECS: i64 = 120;
 // The admin read + push contract now lives in the shared `baitai-types` crate so
 // any client (Sakka's Vue admin, a future standalone baitai-ui) uses one source
 // of truth. Construction stays here; the types are the wire shape.
-use baitai_types::{BaitaiEvent, BaitaiJobsResponse, BaitaiJobView};
+use baitai_types::{AttemptFailure, BaitaiEvent, BaitaiJobsResponse, BaitaiJobView, JobStatus, VideoSourceSpecs};
 
 #[derive(Deserialize)]
 pub struct ListQuery {
     pub limit: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct RetryResponse {
     pub retried: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CancelResponse {
     pub canceled: bool,
 }
@@ -120,15 +120,16 @@ pub async fn list_jobs(
             // Derive the variant output path from the job kind and params.
             let output_path = derive_output_path(&r.kind, params.as_ref(), &r.media_filename);
 
-            // Parse the per-attempt error log from its stored JSON string into a
-            // structured Value so the frontend gets typed data, not a raw string.
-            let error_log: Option<serde_json::Value> = r
+            // Parse the per-attempt error log from its stored JSON string into the
+            // same typed shape `mark_failed_detailed` wrote it in.
+            let error_log: Option<Vec<AttemptFailure>> = r
                 .error_log
                 .as_deref()
                 .and_then(|s| serde_json::from_str(s).ok());
 
-            // For video jobs, parse probe_json from the batched media map.
-            let source_specs: Option<serde_json::Value> = if r.kind == "video" {
+            // For video jobs, parse probe_json from the batched media map into the
+            // same typed shape `sakka_media::convert::video::VideoProbe` wrote it in.
+            let source_specs: Option<VideoSourceSpecs> = if r.kind == "video" {
                 media_map
                     .get(&r.media_filename)
                     .and_then(|m| m.probe_json.as_deref())
@@ -143,7 +144,11 @@ pub async fn list_jobs(
                 space: r.space,
                 backend: r.backend,
                 kind: r.kind,
-                status: r.status,
+                // Every write to this column (sakka_db::baitai_jobs) sets one of the
+                // five known lifecycle literals; the fallback below is unreachable
+                // outside direct DB tampering, so `Failed` (the loudest signal) is
+                // the safe default rather than failing the whole admin listing.
+                status: JobStatus::parse(&r.status).unwrap_or(JobStatus::Failed),
                 progress: r.progress,
                 attempts: r.attempts,
                 last_error: r.last_error,
@@ -212,7 +217,9 @@ async fn list_jobs_proxied(
         .into_iter()
         .map(|j| {
             let output_path = derive_output_path(&j.kind, j.params.as_ref(), &j.media_filename);
-            let source_specs: Option<serde_json::Value> = if j.kind == "video" {
+            // source_specs is a byte-plane derivation Sakka owns; the hub's row
+            // never carries it (see the `output_path` comment above the struct).
+            let source_specs: Option<VideoSourceSpecs> = if j.kind == "video" {
                 media_map
                     .get(&j.media_filename)
                     .and_then(|m| m.probe_json.as_deref())
@@ -226,7 +233,10 @@ async fn list_jobs_proxied(
                 space: j.space,
                 backend: j.backend,
                 kind: j.kind,
-                status: j.status,
+                // Same defensive fallback as the in-tree path above — the hub's
+                // own status column is written by the identical closed set of
+                // lifecycle transitions.
+                status: JobStatus::parse(&j.status).unwrap_or(JobStatus::Failed),
                 progress: j.progress,
                 attempts: j.attempts,
                 last_error: j.last_error,
@@ -235,7 +245,9 @@ async fn list_jobs_proxied(
                 claimed_at: j.claimed_at,
                 params: j.params,
                 output_path,
-                error_log: j.error_log,
+                // The hub relays error_log as generic JSON; re-parse into the
+                // typed shape so proxy and in-tree rows carry the same contract.
+                error_log: j.error_log.and_then(|v| serde_json::from_value(v).ok()),
                 source_specs,
             }
         })

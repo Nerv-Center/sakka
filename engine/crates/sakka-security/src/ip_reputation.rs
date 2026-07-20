@@ -358,12 +358,37 @@ pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
 
 // ── Block log (recent blocks for the admin dashboard) ───────────────────────
 
+/// Which protection layer produced a block — a closed set, not free text.
+/// Serializes to the flat wire strings this dashboard has always sent:
+/// "reputation"/"tor"/"vpn"/"geo".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockEventReason {
+    Reputation,
+    Tor,
+    Vpn,
+    Geo,
+}
+
+impl BlockEventReason {
+    /// The same flat string this variant serializes to — for the one place
+    /// that needs a borrowed `&str` instead of the enum (the persistent
+    /// connection-log write, which stores a plain TEXT column).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BlockEventReason::Reputation => "reputation",
+            BlockEventReason::Tor => "tor",
+            BlockEventReason::Vpn => "vpn",
+            BlockEventReason::Geo => "geo",
+        }
+    }
+}
+
 /// A recorded block event for the admin dashboard.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct BlockEvent {
     pub ip: String,
-    /// Flat reason string: "reputation", "tor", "vpn", "geo"
-    pub reason: &'static str,
+    pub reason: BlockEventReason,
     pub score: Option<u8>,
     pub provider: &'static str,
     pub timestamp: i64, // unix seconds
@@ -380,7 +405,7 @@ pub struct BlockLog {
     max_events: usize,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
 pub struct BlockCounters {
     pub reputation: u64,
     pub tor: u64,
@@ -435,16 +460,16 @@ impl BlockLog {
             return;
         }
 
-        let (reason_str, score, provider, block_country) = match &reason {
-            BlockReason::Reputation { score, provider } => ("reputation", Some(*score), *provider, country),
-            BlockReason::TorExit => ("tor", None, "tor-list", country),
-            BlockReason::Vpn => ("vpn", None, "vpn-list", country),
-            BlockReason::Geo { country: c } => ("geo", None, "geoip", Some(c.clone())),
+        let (event_reason, score, provider, block_country) = match &reason {
+            BlockReason::Reputation { score, provider } => (BlockEventReason::Reputation, Some(*score), *provider, country),
+            BlockReason::TorExit => (BlockEventReason::Tor, None, "tor-list", country),
+            BlockReason::Vpn => (BlockEventReason::Vpn, None, "vpn-list", country),
+            BlockReason::Geo { country: c } => (BlockEventReason::Geo, None, "geoip", Some(c.clone())),
         };
 
         events.push(BlockEvent {
             ip: ip_str,
-            reason: reason_str,
+            reason: event_reason,
             score,
             provider,
             timestamp: now,
@@ -1732,7 +1757,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         // Should be recorded as Tor, not reputation
         let events = checker.block_log.recent_blocks();
-        assert_eq!(events[0].reason, "tor");
+        assert_eq!(events[0].reason, BlockEventReason::Tor);
         assert_eq!(events[0].provider, "tor-list");
     }
 
@@ -1967,7 +1992,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()).await);
 
         let events = checker.block_log.recent_blocks();
-        assert_eq!(events[0].reason, "vpn");
+        assert_eq!(events[0].reason, BlockEventReason::Vpn);
 
         let c = checker.block_log.counters();
         assert_eq!(c.vpn, 1);

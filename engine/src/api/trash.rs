@@ -9,9 +9,10 @@ use crate::api::auth::AuthUser;
 use sakka_content::content::frontmatter::parse_frontmatter;
 use crate::serve::AppState;
 
+use super::responses::DeletedName;
 use super::{validate_slug, ApiError};
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct TrashedPost {
     pub slug: String,
     pub title: String,
@@ -213,7 +214,7 @@ pub async fn restore(
 pub async fn destroy(
     State(state): State<Arc<AppState>>,
     Path((space, category, slug)): Path<(String, String, String)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedName>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&category)?;
     validate_slug(&slug)?;
@@ -260,7 +261,7 @@ pub async fn destroy(
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(&state, &space, vec![rel], format!("Permanently delete {}/{}/{}", space, category, slug)).await;
 
-    Ok(Json(serde_json::json!({ "deleted": slug })))
+    Ok(Json(DeletedName { deleted: slug }))
 }
 
 /// Remove empty parent directories up to (but not including) the root.

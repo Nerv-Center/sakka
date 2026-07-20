@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PermissionEntry",
+  "type": "object",
+  "properties": {
+    "role": {
+      "description": "The raw `space_permissions.role` column value. Not modeled as a closed\nenum: unlike `MySpacePermission.role` (which is normalized through\n`SpaceRole::from_str`), this is a direct passthrough, and\n`SpaceRole::from_str`'s own \"legacy values\" handling documents that\npre-4-tier rows carrying `\"admin\"` may still exist in an un-migrated\ndatabase. A closed union here would reject those rows at the frontend\ncontract boundary instead of just displaying them.",
+      "type": "string"
+    },
+    "space_slug": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "user_id",
+    "space_slug",
+    "role"
+  ]
+}

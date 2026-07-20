@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import type { UserInfo } from '@/api/types'
-import { Value } from '@sinclair/typebox/value'
 import { UserInfo as UserInfoSchema } from '@/api/generated'
+import { validateResponse } from '@/api/validate'
 import { removeToken } from '@/utils/auth'
 
 // Module-level singleton — shared across all components.
@@ -19,28 +19,32 @@ export function useAuth() {
       })
       if (res.ok) {
         const json: unknown = await res.json()
-        const valid = Value.Check(UserInfoSchema, json)
-        if (!valid) {
-          // A 200 with the wrong shape (backend drift) — fail loudly rather
-          // than rendering a blank identity. Not transient, so still cache it
-          // below; a retry would hit the same drift.
-          console.error('[auth] /api/auth/me failed validation — backend shape drift?', [...Value.Errors(UserInfoSchema, json)])
+        try {
+          // Shared contract policy: dev throws on drift, prod logs (deduped)
+          // and returns the Cleaned payload. Accepting in prod matters here:
+          // nulling a drifted 200 would lock out a stale cached bundle —
+          // null user bounces to /login, login succeeds, /auth/me is still
+          // "drifted", null again. A partially blank identity beats an
+          // unusable session.
+          user.value = validateResponse<UserInfo>(UserInfoSchema, json, '/api/auth/me')
+        } catch {
+          // Dev only (validateResponse throws only there): a 200 with the
+          // wrong shape fails loudly to a definitive null rather than
+          // rendering a blank identity. Cached below — a retry would hit
+          // the same drift.
+          user.value = null
         }
-        // Preserve zod-era sanitize-on-read: strip unknown keys so extra fields
-        // from a buggy/hostile backend never reach reactive state. Clean mutates
-        // the freshly-parsed json in place (it is unaliased here).
-        if (valid) Value.Clean(UserInfoSchema, json)
-        user.value = valid ? json : null
       } else {
         user.value = null
       }
-      // Got a definitive answer (authenticated, 401 = logged out, or a drifted
-      // 200): cache it so we don't refetch on every navigation.
+      // Got a definitive answer (authenticated, 401 = logged out, or a
+      // drifted 200): cache it so we don't refetch on every navigation.
       loaded = true
     } catch {
       // Transient network error (or a malformed JSON body) — leave `loaded`
-      // false so the next ensureLoaded() retries instead of permanently caching
-      // a null user, which would bounce a valid session to /login until reload.
+      // false so the next ensureLoaded() retries instead of permanently
+      // caching a null user, which would bounce a valid session to /login
+      // until reload.
       user.value = null
     }
   }

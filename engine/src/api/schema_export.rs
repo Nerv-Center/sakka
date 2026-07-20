@@ -19,28 +19,263 @@
 
 #[cfg(test)]
 mod export {
-    use crate::api::invitations_handler::InvitationListResponse;
-    use crate::api::posts::{PostFull, PostLight};
+    use crate::api::addons::{AddonPlacement, AddonSlot, AddonType, CssResponse};
+    use crate::api::audit_handler::AuditEntry;
+    use crate::api::auth::{AuthTheme, BootstrapStatus};
+    use crate::api::baitai_admin_handler::{CancelResponse, RetryResponse};
+    use crate::api::build_handler::{PreviewResult, TriggerBuildResponse};
+    use crate::api::bundles::{BundleInfo, FrozenResponse};
+    use crate::api::lib_handler::{LibModule, LibModuleContent};
+    use crate::api::packages::PackageListResponse;
+    use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
+    use crate::api::preview_handler::StorePreviewResponse;
+    use crate::api::remix_handler::RemixUsage;
+    use crate::api::lsp::LspStatus;
+    use crate::api::oidc::OidcProviderInfo;
+    use crate::api::totp_handler::{TotpSetupResponse, TotpStatusResponse};
+    use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
+    use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
+    use crate::api::components::{ComponentConfigState, ComponentInfo};
+    use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
+    use crate::api::firewall_handler::{ConnectionLogResponse, FirewallStatus};
+    use crate::api::git_handler::{
+        GitConfigResponse, GitStatusResponse, RestoreResponse, SyncResponse, VersionContent,
+    };
+    use crate::api::git_remotes_handler::{
+        GitRemoteInfo, GitRemoteStatus, GitRemoteSyncResponse, RemoteDeleteResponse,
+    };
+    use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
+    use crate::api::honeypot_handler::HoneypotListResponse;
+    use crate::api::invitations_handler::{
+        CreateInvitationResponse, InvitationEntry, InvitationListResponse, PublicInvitationResponse,
+        ThemeResponse,
+    };
+    use crate::api::layout::LayoutState;
+    use crate::api::media::{AdminMediaEntry, BulkDeleteResponse, MediaUsage, SetVisibilityResponse, SpaceMediaEntry};
+    use crate::api::media::move_ops::{BulkMoveResponse, MigrateResponse, MoveMediaResponse};
+    use crate::api::media_config::MediaConfigResponse;
+    use crate::api::permissions_handler::{PermissionEntry, SpaceMemberEntry};
+    use crate::api::post_contributors_handler::ContributorsResponse;
+    use crate::api::post_shares_handler::SharedUser;
+    use crate::api::posts::{BacklinkRef, PostEntry, PostFull, PostInfo, PostLight};
+    use crate::api::profile_handler::UpdateProfileResponse;
+    use crate::api::responses::{DeletedFlag, DeletedId, DeletedName, OkResponse, RemovedResponse};
+    use crate::api::settings::{ImportResult, SettingsExport, SettingsResponse};
     use crate::api::settings_manifest;
+    use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
+    use crate::api::snippets::SnippetDef;
+    use crate::api::space_role_handler::MySpacePermission;
     use crate::api::spaces::SpaceInfo;
+    use crate::api::stats::StatsResponse;
+    use crate::api::tags::TagInfo;
+    use crate::api::themes::fonts::FontFamily;
+    use crate::api::themes::structure::ThemeStructure;
+    use crate::api::themes::tokens::{ThemeOverrides, ThemeTokens};
+    use crate::api::themes::{
+        CardPayload, CardStyleInfo, HtmlFragment, OkKeyResponse, SavedCountScope, SavedFlagScope,
+        SavedPath, ScopedValueResponse, SectionPayload, ThemeFile, ThemeFileContent, ThemeInfo,
+    };
+    use crate::api::trash::TrashedPost;
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
-    use sakka_auth::UserInfo;
+    use baitai_types::BaitaiJobsResponse;
+    use sakka_auth::{AuthResponse, LoginResult, UserInfo};
+    use sakka_content::render::manifest::ThemeManifest;
+    use sakka_db::firewall::{AllowEntry, BlocklistEntry};
+    use sakka_db::media_remixes::Remix;
+    use sakka_db::pages::{Page, PageSummary};
+    use sakka_git::VersionEntry;
+    use sakka_media::MediaEntry;
+    use schemars::transform::{ReplaceBoolSchemas, Transform};
+
+    /// Companion to `ReplaceBoolSchemas`, for a shape it doesn't reach: an
+    /// `Option<serde_json::Value>` field (e.g. `ThemeManifest.background`)
+    /// with a doc comment and/or `#[serde(default)]` present. schemars'
+    /// `Option<T>` handling folds the inner "matches anything" schema away as
+    /// redundant against its own null-or-anything union *before*
+    /// `ReplaceBoolSchemas` ever runs, leaving only the annotations
+    /// (`description`, `default`) that were merged onto the field - an object
+    /// schema with none of the keywords (`type`, `$ref`, `anyOf`, ...)
+    /// schema2typebox's parser dispatch switches on, so generation fails with
+    /// "Unsupported schema" instead of lowering to `Type.Unknown()` the way a
+    /// bare `Value` field does. This finds any object schema with no
+    /// type-establishing keyword and clears it to the empty schema, matching
+    /// what `ReplaceBoolSchemas` produces for a bare `Value` field.
+    #[derive(Debug, Clone, Default)]
+    struct ClearUntypedAnnotationOnlySchemas;
+
+    impl Transform for ClearUntypedAnnotationOnlySchemas {
+        fn transform(&mut self, schema: &mut schemars::Schema) {
+            const TYPE_KEYWORDS: &[&str] = &[
+                "type", "$ref", "anyOf", "oneOf", "allOf", "not", "enum", "const",
+                "items", "properties", "additionalProperties", "patternProperties",
+            ];
+            if let Some(obj) = schema.as_object() {
+                if !obj.is_empty() && !TYPE_KEYWORDS.iter().any(|k| obj.contains_key(*k)) {
+                    *schema = schemars::json_schema!({});
+                }
+            }
+            schemars::transform::transform_subschemas(self, schema);
+        }
+    }
+
+    /// `schema_for!(T)` (used below) expands to a brand-new
+    /// `SchemaGenerator::default().into_root_schema_for::<T>()` per call, so
+    /// every root gets its own generator - no shared-generator state to worry
+    /// about, and no risk of one root's `$ref`s pointing at another root's
+    /// `$defs`. This does the same, but through a generator with one added
+    /// transform: `serde_json::Value`'s own `JsonSchema` impl emits the
+    /// literal JSON-Schema boolean `true` ("matches anything"), which
+    /// schema2typebox cannot lower to a valid TypeBox schema (`true` is not a
+    /// `TSchema`) - any free-form field anywhere in a root's tree would break
+    /// `pnpm build` at the generated-contract boundary. `ReplaceBoolSchemas`
+    /// rewrites those boolean schemas to the semantically identical `{}` (an
+    /// empty, unconstrained schema), which schema2typebox lowers to
+    /// `Type.Unknown()`. `skip_additional_properties: true` leaves
+    /// `"additionalProperties": true` untouched - the existing
+    /// `HashMap<String, Value>` free-form idiom (`SpaceInfo.sections`) already
+    /// produces a schema2typebox-friendly shape on its own and must not be
+    /// rewritten differently.
+    fn schema_for_root<T: schemars::JsonSchema + ?Sized>() -> schemars::Schema {
+        // `ReplaceBoolSchemas` is `#[non_exhaustive]` - built via `default()`
+        // + a field write rather than struct-literal syntax, which is
+        // blocked for non_exhaustive types outside their defining crate even
+        // with a `..Default::default()` base.
+        let mut replace_bool_schemas = ReplaceBoolSchemas::default();
+        replace_bool_schemas.skip_additional_properties = true;
+        schemars::generate::SchemaSettings::default()
+            .with_transform(replace_bool_schemas)
+            .with_transform(ClearUntypedAnnotationOnlySchemas)
+            .into_generator()
+            .into_root_schema_for::<T>()
+    }
 
     /// Every schema root the frontend consumes. Nested types (Contributor,
-    /// PostInfo, PostContribRef, InvitationEntry, RedeemerRow, StatusCounts)
-    /// ride along inside these roots via `$defs` and are inlined by the TS
+    /// PostContribRef, RedeemerRow, StatusCounts, FieldDef, ShowWhen) ride
+    /// along inside these roots via `$defs` and are inlined by the TS
     /// generator - they do not need their own entry.
     fn roots() -> Vec<(&'static str, schemars::Schema)> {
         vec![
-            ("user_info", schemars::schema_for!(UserInfo)),
-            ("post_light", schemars::schema_for!(PostLight)),
-            ("space_info", schemars::schema_for!(SpaceInfo)),
-            ("post_full", schemars::schema_for!(PostFull)),
-            ("user_entry", schemars::schema_for!(UserEntry)),
-            ("user_list_response", schemars::schema_for!(UserListResponse)),
-            ("user_profile_response", schemars::schema_for!(UserProfileResponse)),
-            ("invitation_list_response", schemars::schema_for!(InvitationListResponse)),
+            ("user_info", schema_for_root::<UserInfo>()),
+            ("login_result", schema_for_root::<LoginResult>()),
+            ("auth_response", schema_for_root::<AuthResponse>()),
+            ("state_options", schema_for_root::<StateOptions>()),
+            ("passkey_info", schema_for_root::<PasskeyInfo>()),
+            ("lsp_status", schema_for_root::<LspStatus>()),
+            ("bootstrap_status", schema_for_root::<BootstrapStatus>()),
+            ("totp_status_response", schema_for_root::<TotpStatusResponse>()),
+            ("totp_setup_response", schema_for_root::<TotpSetupResponse>()),
+            ("auth_theme", schema_for_root::<AuthTheme>()),
+            ("oidc_provider", schema_for_root::<OidcProviderInfo>()),
+            ("post_light", schema_for_root::<PostLight>()),
+            ("space_info", schema_for_root::<SpaceInfo>()),
+            ("post_full", schema_for_root::<PostFull>()),
+            ("post_info", schema_for_root::<PostInfo>()),
+            ("post_entry", schema_for_root::<PostEntry>()),
+            ("backlink_ref", schema_for_root::<BacklinkRef>()),
+            ("contributors_response", schema_for_root::<ContributorsResponse>()),
+            ("category_info", schema_for_root::<CategoryInfo>()),
+            ("category_delete_response", schema_for_root::<CategoryDeleteResponse>()),
+            ("trashed_post", schema_for_root::<TrashedPost>()),
+            ("tag_info", schema_for_root::<TagInfo>()),
+            ("user_entry", schema_for_root::<UserEntry>()),
+            ("user_list_response", schema_for_root::<UserListResponse>()),
+            ("user_profile_response", schema_for_root::<UserProfileResponse>()),
+            ("update_profile_response", schema_for_root::<UpdateProfileResponse>()),
+            ("my_space_permission", schema_for_root::<MySpacePermission>()),
+            ("permission_entry", schema_for_root::<PermissionEntry>()),
+            ("space_member", schema_for_root::<SpaceMemberEntry>()),
+            ("shared_user", schema_for_root::<SharedUser>()),
+            ("invitation_list_response", schema_for_root::<InvitationListResponse>()),
+            ("invitation_entry", schema_for_root::<InvitationEntry>()),
+            ("create_invitation_response", schema_for_root::<CreateInvitationResponse>()),
+            ("invitation_theme", schema_for_root::<ThemeResponse>()),
+            ("public_invitation", schema_for_root::<PublicInvitationResponse>()),
+            ("deleted_name", schema_for_root::<DeletedName>()),
+            ("deleted_flag", schema_for_root::<DeletedFlag>()),
+            ("deleted_id", schema_for_root::<DeletedId>()),
+            ("ok_response", schema_for_root::<OkResponse>()),
+            ("removed_response", schema_for_root::<RemovedResponse>()),
+            ("section_type_def", schema_for_root::<SectionTypeDef>()),
+            ("home_sections_response", schema_for_root::<HomeSectionsResponse>()),
+            ("portal_config", schema_for_root::<PortalConfig>()),
+            ("render_token_response", schema_for_root::<RenderTokenResponse>()),
+            ("media_entry", schema_for_root::<MediaEntry>()),
+            ("space_media_entry", schema_for_root::<SpaceMediaEntry>()),
+            ("admin_media_entry", schema_for_root::<AdminMediaEntry>()),
+            ("media_usage", schema_for_root::<MediaUsage>()),
+            ("bulk_delete_response", schema_for_root::<BulkDeleteResponse>()),
+            ("move_media_response", schema_for_root::<MoveMediaResponse>()),
+            ("bulk_move_response", schema_for_root::<BulkMoveResponse>()),
+            ("set_visibility_response", schema_for_root::<SetVisibilityResponse>()),
+            ("migrate_response", schema_for_root::<MigrateResponse>()),
+            ("media_config_response", schema_for_root::<MediaConfigResponse>()),
+            ("stats_response", schema_for_root::<StatsResponse>()),
+            ("theme_info", schema_for_root::<ThemeInfo>()),
+            ("theme_file", schema_for_root::<ThemeFile>()),
+            ("theme_file_content", schema_for_root::<ThemeFileContent>()),
+            ("theme_manifest", schema_for_root::<ThemeManifest>()),
+            ("theme_tokens", schema_for_root::<ThemeTokens>()),
+            ("theme_structure", schema_for_root::<ThemeStructure>()),
+            ("theme_overrides", schema_for_root::<ThemeOverrides>()),
+            ("font_family", schema_for_root::<FontFamily>()),
+            ("saved_count_scope", schema_for_root::<SavedCountScope>()),
+            ("saved_flag_scope", schema_for_root::<SavedFlagScope>()),
+            ("scoped_value_response", schema_for_root::<ScopedValueResponse>()),
+            ("saved_path", schema_for_root::<SavedPath>()),
+            ("card_style_info", schema_for_root::<CardStyleInfo>()),
+            ("card_payload", schema_for_root::<CardPayload>()),
+            ("section_payload", schema_for_root::<SectionPayload>()),
+            ("ok_key_response", schema_for_root::<OkKeyResponse>()),
+            ("html_fragment", schema_for_root::<HtmlFragment>()),
+            ("component_info", schema_for_root::<ComponentInfo>()),
+            ("component_config_state", schema_for_root::<ComponentConfigState>()),
+            ("layout_state", schema_for_root::<LayoutState>()),
+            ("addon_slot", schema_for_root::<AddonSlot>()),
+            ("addon_type", schema_for_root::<AddonType>()),
+            ("addon_placement", schema_for_root::<AddonPlacement>()),
+            ("css_response", schema_for_root::<CssResponse>()),
+            ("snippet_def", schema_for_root::<SnippetDef>()),
+            ("settings_response", schema_for_root::<SettingsResponse>()),
+            ("scope_settings", schema_for_root::<ScopeSettings>()),
+            ("patch_settings_response", schema_for_root::<PatchResponse>()),
+            ("settings_export", schema_for_root::<SettingsExport>()),
+            ("import_result", schema_for_root::<ImportResult>()),
+            ("firewall_status", schema_for_root::<FirewallStatus>()),
+            ("allow_entry", schema_for_root::<AllowEntry>()),
+            ("blocklist_entry", schema_for_root::<BlocklistEntry>()),
+            ("connection_log_response", schema_for_root::<ConnectionLogResponse>()),
+            ("honeypot_list_response", schema_for_root::<HoneypotListResponse>()),
+            ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),
+            ("canary_verify_response", schema_for_root::<CanaryVerifyResponse>()),
+            ("audit_entry", schema_for_root::<AuditEntry>()),
+            ("git_status", schema_for_root::<GitStatusResponse>()),
+            ("git_config_response", schema_for_root::<GitConfigResponse>()),
+            ("version_entry", schema_for_root::<VersionEntry>()),
+            ("version_content", schema_for_root::<VersionContent>()),
+            ("restore_response", schema_for_root::<RestoreResponse>()),
+            ("sync_response", schema_for_root::<SyncResponse>()),
+            ("git_remote_info", schema_for_root::<GitRemoteInfo>()),
+            ("git_remote_status", schema_for_root::<GitRemoteStatus>()),
+            ("git_remote_sync_response", schema_for_root::<GitRemoteSyncResponse>()),
+            ("remote_delete_response", schema_for_root::<RemoteDeleteResponse>()),
+            ("page_summary", schema_for_root::<PageSummary>()),
+            ("page_full", schema_for_root::<Page>()),
+            ("page_template", schema_for_root::<PageTemplate>()),
+            ("create_page_response", schema_for_root::<CreatePageResponse>()),
+            ("remix", schema_for_root::<Remix>()),
+            ("remix_usage", schema_for_root::<RemixUsage>()),
+            ("lib_module", schema_for_root::<LibModule>()),
+            ("lib_module_content", schema_for_root::<LibModuleContent>()),
+            ("bundle_info", schema_for_root::<BundleInfo>()),
+            ("frozen_response", schema_for_root::<FrozenResponse>()),
+            ("package_list_response", schema_for_root::<PackageListResponse>()),
+            ("trigger_build_response", schema_for_root::<TriggerBuildResponse>()),
+            ("preview_result", schema_for_root::<PreviewResult>()),
+            ("store_preview_response", schema_for_root::<StorePreviewResponse>()),
+            ("baitai_jobs_response", schema_for_root::<BaitaiJobsResponse>()),
+            ("retry_response", schema_for_root::<RetryResponse>()),
+            ("cancel_response", schema_for_root::<CancelResponse>()),
         ]
     }
 

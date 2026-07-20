@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FontFamily",
+  "type": "object",
+  "properties": {
+    "family": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FontFile"
+      }
+    }
+  },
+  "required": [
+    "family",
+    "files"
+  ],
+  "$defs": {
+    "FontFile": {
+      "type": "object",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "style": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename",
+        "format",
+        "weight",
+        "style",
+        "size"
+      ]
+    }
+  }
+}

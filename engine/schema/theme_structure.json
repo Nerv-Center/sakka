@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThemeStructure",
+  "description": "`GET /themes/{name}/structure` response: resolved current values (manifest\ndefaults + default-scope + this scope) plus this scope's own override set.",
+  "type": "object",
+  "properties": {
+    "overrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "values": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "values",
+    "overrides"
+  ]
+}

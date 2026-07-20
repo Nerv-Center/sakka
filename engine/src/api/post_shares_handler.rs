@@ -26,7 +26,7 @@ pub struct ShareUserRequest {
     pub username: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SharedUser {
     pub user_id:  i64,
     pub username: String,

@@ -20,6 +20,7 @@ use sakka_content::css_slots::{self, scan_placement};
 use sakka_content::render::manifest::ThemeManifest;
 use sakka_content::sakka_css::{Finding, Severity};
 
+use crate::api::responses::{OkResponse, RemovedResponse};
 use crate::api::ApiError;
 use crate::serve::AppState;
 
@@ -114,8 +115,8 @@ fn scoped_css_for(
 
 // ── Management API (admin) — drives the /admin/addons editor ────────────────
 
-#[derive(Serialize)]
-pub struct SlotDto {
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AddonSlot {
     id: &'static str,
     label: &'static str,
     container: &'static str,
@@ -124,10 +125,10 @@ pub struct SlotDto {
 
 /// `GET /api/addon-slots` — the standard slot catalog. Admin (editor surface).
 pub async fn list_slots(
-) -> Result<Json<Vec<SlotDto>>, ApiError> {
+) -> Result<Json<Vec<AddonSlot>>, ApiError> {
     let slots = css_slots::CATALOG
         .iter()
-        .map(|s| SlotDto {
+        .map(|s| AddonSlot {
             id: s.id,
             label: s.label,
             container: s.default_container,
@@ -137,12 +138,27 @@ pub async fn list_slots(
     Ok(Json(slots))
 }
 
+/// An installed addon package, enriched with an isolated preview render — the
+/// `GET /api/addons` catalog entry that feeds the add-addon picker gallery.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AddonType {
+    id: String,
+    manifest: sakka_content::css_addon::AddonManifest,
+    /// The effect's CSS scoped to a per-addon unique class, for an isolated
+    /// picker-gallery preview tile. `None` when the addon declares no slot.
+    preview_css: Option<String>,
+    /// The unique class the preview CSS is scoped to (`sakka-fx-<id>`).
+    preview_class: String,
+    /// The slot the preview tile should represent (the addon's primary slot).
+    preview_slot: Option<String>,
+}
+
 /// `GET /api/addons` — installed addon packages (id + manifest: slots, params,
 /// meta). Admin. Drives the add-addon picker and the per-addon param controls.
 pub async fn list_addon_types(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let list: Vec<_> = css_addon::list_installed(&state.project_dir.join("addons"))
+) -> Result<Json<Vec<AddonType>>, ApiError> {
+    let list = css_addon::list_installed(&state.project_dir.join("addons"))
         .into_iter()
         .map(|a| {
             // A self-contained preview of the effect for the picker gallery: the
@@ -157,33 +173,44 @@ pub async fn list_addon_types(
                     .ok()
                     .and_then(|r| r.scoped_css)
             });
-            json!({
-                "id": a.id,
-                "manifest": a.manifest,
-                "preview_css": preview_css,
-                "preview_class": preview_class,
-                "preview_slot": a.manifest.slots.first(),
-            })
+            let preview_slot = a.manifest.slots.first().cloned();
+            AddonType {
+                id: a.id,
+                manifest: a.manifest,
+                preview_css,
+                preview_class,
+                preview_slot,
+            }
         })
         .collect();
-    Ok(Json(json!(list)))
+    Ok(Json(list))
 }
 
-#[derive(Serialize)]
+/// Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather
+/// than adding `serde`/`schemars` derives to `Severity` itself, since
+/// `sakka-css`'s dependency-free `Cargo.toml` is deliberate.
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FindingSeverity {
+    Reject,
+    Warn,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct FindingDto {
-    severity: &'static str,
+    severity: FindingSeverity,
     rule: &'static str,
     message: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct ScanDto {
     rejected: bool,
     findings: Vec<FindingDto>,
 }
 
-#[derive(Serialize)]
-pub struct PlacementDto {
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AddonPlacement {
     slot_id: String,
     addon_id: String,
     params: serde_json::Value,
@@ -193,8 +220,8 @@ pub struct PlacementDto {
 fn finding_dto(f: &Finding) -> FindingDto {
     FindingDto {
         severity: match f.severity {
-            Severity::Reject => "reject",
-            Severity::Warn => "warn",
+            Severity::Reject => FindingSeverity::Reject,
+            Severity::Warn => FindingSeverity::Warn,
         },
         rule: f.rule,
         message: f.message.clone(),
@@ -207,7 +234,7 @@ fn finding_dto(f: &Finding) -> FindingDto {
 pub async fn list_placements(
     State(state): State<Arc<AppState>>,
     Query(q): Query<AddonsCssQuery>,
-) -> Result<Json<Vec<PlacementDto>>, ApiError> {
+) -> Result<Json<Vec<AddonPlacement>>, ApiError> {
     let placements = sakka_db::addon_placements::list_for_scope(&state.pool, &q.scope)
         .await
         .map_err(|e| ApiError::internal(format!("list placements: {e}")))?;
@@ -232,20 +259,20 @@ pub async fn list_placements(
                     },
                     Err(e) => ScanDto {
                         rejected: true,
-                        findings: vec![FindingDto { severity: "reject", rule: "scope-error", message: e }],
+                        findings: vec![FindingDto { severity: FindingSeverity::Reject, rule: "scope-error", message: e }],
                     },
                 }
             }
             Err(_) => ScanDto {
                 rejected: true,
                 findings: vec![FindingDto {
-                    severity: "reject",
+                    severity: FindingSeverity::Reject,
                     rule: "addon-missing",
                     message: format!("addon `{}` is not installed", p.addon_id),
                 }],
             },
         };
-        out.push(PlacementDto { slot_id: p.slot_id, addon_id: p.addon_id, params: p.params, scan });
+        out.push(AddonPlacement { slot_id: p.slot_id, addon_id: p.addon_id, params: p.params, scan });
     }
     Ok(Json(out))
 }
@@ -265,6 +292,13 @@ pub struct PreviewPlacement {
     params: serde_json::Value,
 }
 
+/// The combined scoped CSS for a set of addon placements — shared by the
+/// draft preview endpoint below.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CssResponse {
+    pub css: String,
+}
+
 /// `POST /api/addon-preview` — resolve the combined scoped CSS for a set of
 /// **draft** placements (not necessarily saved yet), so the editor can preview
 /// unsaved edits live. Admin. Identical resolution to the served sheet, but the
@@ -272,7 +306,7 @@ pub struct PreviewPlacement {
 pub async fn preview_addons(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PreviewRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<CssResponse>, ApiError> {
     let theme = sakka_db::theme_assignments::resolve(&state.pool, &body.scope)
         .await
         .unwrap_or_default();
@@ -299,7 +333,7 @@ pub async fn preview_addons(
     );
 
     let css = scoped_css_for(&addons_root, manifest.as_ref(), items);
-    Ok(Json(json!({ "css": css })))
+    Ok(Json(CssResponse { css }))
 }
 
 #[derive(Deserialize)]
@@ -315,7 +349,7 @@ pub struct PutPlacement {
 pub async fn put_placement(
     State(state): State<Arc<AppState>>,
     Json(body): Json<PutPlacement>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
     if css_slots::slot(&body.slot_id).is_none() {
         return Err(ApiError::bad_request(format!("unknown slot `{}`", body.slot_id)));
     }
@@ -323,7 +357,7 @@ pub async fn put_placement(
     sakka_db::addon_placements::place(&state.pool, &body.scope, &body.slot_id, &body.addon_id, &params)
         .await
         .map_err(|e| ApiError::internal(format!("place addon: {e}")))?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 #[derive(Deserialize)]
@@ -338,11 +372,11 @@ pub struct RemovePlacement {
 pub async fn delete_placement(
     State(state): State<Arc<AppState>>,
     Query(q): Query<RemovePlacement>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::addon_placements::remove(&state.pool, &q.scope, &q.slot_id, &q.addon_id)
         .await
         .map_err(|e| ApiError::internal(format!("remove placement: {e}")))?;
-    Ok(Json(json!({ "removed": removed })))
+    Ok(Json(RemovedResponse { removed }))
 }
 
 #[cfg(test)]

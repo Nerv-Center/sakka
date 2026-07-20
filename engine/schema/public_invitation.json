@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PublicInvitationResponse",
+  "type": "object",
+  "properties": {
+    "expires_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": "string"
+    },
+    "scope_type": {
+      "type": "string"
+    },
+    "scope_value": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "site_description": {
+      "type": "string"
+    },
+    "site_title": {
+      "type": "string"
+    },
+    "theme": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "role",
+    "scope_type",
+    "expires_at",
+    "site_title",
+    "site_description"
+  ]
+}

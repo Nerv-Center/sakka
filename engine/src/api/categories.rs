@@ -13,7 +13,7 @@ use sakka_db::categories::CategoryRow;
 
 use super::{validate_media_filename, validate_slug, ApiError};
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct CategoryInfo {
     slug: String,
     name: String,
@@ -21,6 +21,16 @@ pub struct CategoryInfo {
     icon: Option<String>,
     color: Option<String>,
     post_count: usize,
+}
+
+/// Response for `DELETE /spaces/:space/categories/:slug` — how many of the
+/// category's posts were relocated to the caller's chosen target category
+/// versus the "general" fallback.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CategoryDeleteResponse {
+    pub deleted: String,
+    pub moved_to_target: usize,
+    pub moved_to_general: usize,
 }
 
 #[derive(Deserialize)]
@@ -358,7 +368,7 @@ pub async fn delete(
     Extension(auth_user): Extension<AuthUser>,
     Path((space, slug)): Path<(String, String)>,
     Json(payload): Json<DeleteCategoryPayload>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<CategoryDeleteResponse>, ApiError> {
     validate_slug(&space)?;
     validate_slug(&slug)?;
 
@@ -436,11 +446,11 @@ pub async fn delete(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({
-        "deleted": slug,
-        "moved_to_target": moved_to_target,
-        "moved_to_general": moved_to_general
-    })))
+    Ok(Json(CategoryDeleteResponse {
+        deleted: slug,
+        moved_to_target,
+        moved_to_general,
+    }))
 }
 
 #[cfg(test)]

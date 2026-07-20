@@ -29,7 +29,7 @@ pub struct UpdateProfileRequest {
     pub display_name: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct UpdateProfileResponse {
     pub public_contributions: bool,
     pub display_name: Option<String>,

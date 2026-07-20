@@ -219,7 +219,7 @@ function relativeTime(unixSecs: number): string {
   return t('pages.baitaiPage.daysAgo', { n: diffD })
 }
 
-function formatTs(unixSecs: number | null): string {
+function formatTs(unixSecs: number | null | undefined): string {
   if (!unixSecs) return '—'
   return new Date(unixSecs * 1000).toLocaleString()
 }
@@ -638,11 +638,11 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                      video → {normalize, optimize, crf, av1, max_height}
                      blender → {frame, format, engine}
                      Image kinds (avif/jxl) carry no params and show a note instead. -->
-                <div v-if="selectedJob.params && Object.keys(selectedJob.params).length > 0">
+                <div v-if="selectedJob.params && Object.keys(selectedJob.params as Record<string, unknown>).length > 0">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">{{ t('pages.baitaiPage.encodeSettings') }}</div>
                   <div class="flex flex-wrap gap-1.5">
                     <span
-                      v-for="[key, val] in Object.entries(selectedJob.params)"
+                      v-for="[key, val] in Object.entries(selectedJob.params as Record<string, unknown>)"
                       :key="key"
                       class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium"
                       :class="val === false || val === null ? 'line-through opacity-50' : ''"

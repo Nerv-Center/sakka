@@ -4,6 +4,7 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde::Deserialize;
 
+use crate::api::responses::OkResponse;
 use crate::serve::AppState;
 use super::ApiError;
 
@@ -25,7 +26,7 @@ pub async fn list_assignments(
 pub async fn set_assignment(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AssignBody>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
 
     // Validate scope format
     if body.scope != "default"
@@ -41,14 +42,14 @@ pub async fn set_assignment(
     sakka_db::theme_assignments::set(&state.pool, &body.scope, &body.theme_slug).await?;
     state.build_queue.build_background();
 
-    Ok(Json(serde_json::json!({"ok": true})))
+    Ok(Json(OkResponse { ok: true }))
 }
 
 /// `DELETE /api/theme-assignments/:scope` — remove a scope assignment (reverts to default).
 pub async fn delete_assignment(
     State(state): State<Arc<AppState>>,
     Path(scope): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<OkResponse>, ApiError> {
 
     if scope == "default" {
         return Err(ApiError::bad_request("Cannot delete the default assignment"));
@@ -57,5 +58,5 @@ pub async fn delete_assignment(
     sakka_db::theme_assignments::delete(&state.pool, &scope).await?;
     state.build_queue.build_background();
 
-    Ok(Json(serde_json::json!({"ok": true})))
+    Ok(Json(OkResponse { ok: true }))
 }

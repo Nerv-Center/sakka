@@ -177,7 +177,7 @@ export function useBaitaiQueue() {
   const elapsedByJobId = computed<Map<number, string>>(() => {
     const map = new Map<number, string>()
     for (const job of jobs.value) {
-      if (job.status === 'processing' && job.claimed_at !== null) {
+      if (job.status === 'processing' && job.claimed_at != null) {
         map.set(job.id, formatElapsed(now.value - job.claimed_at * 1000))
       }
     }

@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CardPayload",
+  "type": "object",
+  "properties": {
+    "css": {
+      "description": "The card's CSS block (`.space-card--<key>` rules), or \"\" if none.",
+      "type": "string"
+    },
+    "spec": {
+      "description": "The card's structure (the `[cards.<key>]` CardSpec).",
+      "$ref": "#/$defs/CardSpec"
+    }
+  },
+  "required": [
+    "spec",
+    "css"
+  ],
+  "$defs": {
+    "CardEffect": {
+      "description": "A visual effect a slot may apply to its rendered value — the **effect\nallowlist**. Like [`CardSource`], an enum (not a free string) so a theme can\nonly ever request an effect Sakka ships; an unknown effect fails at\nmanifest-parse time.",
+      "oneOf": [
+        {
+          "description": "The gooey-merge filter (`filter: url(#sakka-goo)`, the filter defined in\n`base.html`). Fuses per-line text boxes into one blobby shape.",
+          "type": "string",
+          "const": "goo"
+        }
+      ]
+    },
+    "CardRegion": {
+      "description": "The CSS layout role of a card slot — emitted as the `card-<region>` class.\n\nA small fixed vocabulary covering the three shipped identity cards and the\nobvious near-future ones; adding a genuinely new *kind* of region is a\none-line extension here plus the matching arm in the generic partial.",
+      "oneOf": [
+        {
+          "description": "A chrome line above the body (terminal's window path bar).",
+          "type": "string",
+          "const": "chrome"
+        },
+        {
+          "description": "A small label above the title (terminal command line, editorial kicker).",
+          "type": "string",
+          "const": "eyebrow"
+        },
+        {
+          "description": "The card's primary heading.",
+          "type": "string",
+          "const": "title"
+        },
+        {
+          "description": "The card's description / blurb.",
+          "type": "string",
+          "const": "desc"
+        },
+        {
+          "description": "A footer line (counts, paths, latest-post title).",
+          "type": "string",
+          "const": "footer"
+        },
+        {
+          "description": "A standalone meta line (codex's count line).",
+          "type": "string",
+          "const": "meta"
+        },
+        {
+          "description": "The card's visual body — the space's face (cover/video/effect/og:card),\nrendered as media rather than text.",
+          "type": "string",
+          "const": "body"
+        }
+      ]
+    },
+    "CardSlot": {
+      "description": "One content slot on a hub card: a region (layout role) paired with the\npublic space field that fills it.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "Optional visual effect applied to this slot's rendered value (e.g. the\ngoo title filter). A fixed allowlist — a theme can only ask for an effect\nSakka ships.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "The CSS layout role for this slot — emitted as `card-<region>`.",
+          "$ref": "#/$defs/CardRegion"
+        },
+        "source": {
+          "description": "Which public space field supplies this slot's text.",
+          "$ref": "#/$defs/CardSource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "region",
+        "source"
+      ]
+    },
+    "CardSource": {
+      "description": "The public space field a card slot surfaces — the **safety allowlist**.\n\nThis enum (not a free string) is the boundary: a card can only ever read one\nof these fields off the serialized `SpaceView`. `deny_unknown_fields` plus\nthis enum reject any other source at manifest-parse time, so no card —\nincluding an untrusted imported one — can reach a private or unintended\nfield. Variants map 1:1 to public `SpaceView` fields; the generic partial\nresolves each over the fixed set.",
+      "oneOf": [
+        {
+          "description": "The space's display name.",
+          "type": "string",
+          "const": "name"
+        },
+        {
+          "description": "The space's description.",
+          "type": "string",
+          "const": "description"
+        },
+        {
+          "description": "The space's slug.",
+          "type": "string",
+          "const": "slug"
+        },
+        {
+          "description": "The space's URL base path (e.g. `/b/kernel`).",
+          "type": "string",
+          "const": "base_path"
+        },
+        {
+          "description": "The space type (`blog` / `wiki` / `notes`).",
+          "type": "string",
+          "const": "space_type"
+        },
+        {
+          "description": "The published post/page count.",
+          "type": "string",
+          "const": "post_count"
+        },
+        {
+          "description": "The latest post's title (empty when none).",
+          "type": "string",
+          "const": "latest_title"
+        },
+        {
+          "description": "The latest post's date (empty when none).",
+          "type": "string",
+          "const": "latest_date"
+        },
+        {
+          "description": "The space's resolved face visual (cover/video/animation/og), rendered as\nmedia in a `body` region rather than as text.",
+          "type": "string",
+          "const": "visual"
+        },
+        {
+          "description": "The space's optional card label / kicker (`card_label`); empty when unset,\nin which case the generic partial suppresses the slot.",
+          "type": "string",
+          "const": "card_label"
+        }
+      ]
+    },
+    "CardSpec": {
+      "description": "How a theme represents itself as a hub card — pure data, no markup.\n\nThe card is rendered by ONE Sakka-owned generic partial\n(`partials/cards/card.html`): the theme declares a `style` hook, two\ndecoration toggles, and an ordered list of content [`slots`](CardSpec::slots),\nand the generic partial emits a flat span per slot. No theme-authored HTML\nexecutes — the [`CardSource`] enum is the allowlist of fields a card may\nsurface, so an (eventually untrusted) imported theme can only ever expose\nthe public space fields the enum names.",
+      "type": "object",
+      "properties": {
+        "corners": {
+          "description": "Emit four corner-decoration spans (`.card-corner--{tl,tr,bl,br}`) the CSS\ncan paint — the codex gilt corner-crests. Off by default.",
+          "type": "boolean",
+          "default": false
+        },
+        "divider": {
+          "description": "Emit an ornament-divider span (`.card-divider`) the CSS can decorate —\nthe codex floweret rule. Off by default.",
+          "type": "boolean",
+          "default": false
+        },
+        "slots": {
+          "description": "Ordered content slots. Each names a [`region`](CardSlot::region) (the CSS\nlayout role) and a [`source`](CardSlot::source) (which public space field\nfills it). The generic partial renders them in order; multiple slots may\nshare a region (e.g. two `footer` slots) and CSS distinguishes them by\n`[data-source]`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CardSlot"
+          }
+        },
+        "style": {
+          "description": "CSS hook for this card's look — emitted as `space-card--<style>` on the\ncard root. A slug validated like a CSS class token (the same charset as a\nstructure variant value).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    }
+  }
+}

@@ -269,29 +269,39 @@ fn resolve_key(
     kd.default.to_string()
 }
 
+/// Where a component-chrome value comes from in the cascade — the visible
+/// leg [`resolve_source`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ComponentSource {
+    Instance,
+    Theme,
+    Builtin,
+}
+
 /// Where [`resolve_key`]'s answer came from — the visible-source leg.
 fn resolve_source(
     kd: &KeyDef,
     db: &serde_json::Value,
     manifest: Option<&std::collections::BTreeMap<String, String>>,
-) -> &'static str {
+) -> ComponentSource {
     if db.get(kd.key).and_then(|v| v.as_str()).is_some() {
-        return "instance";
+        return ComponentSource::Instance;
     }
     if let Some(mv) = manifest.and_then(|m| m.get(kd.key)) {
         if kd.kind.validate(mv) {
-            return "theme";
+            return ComponentSource::Theme;
         }
     }
-    "builtin"
+    ComponentSource::Builtin
 }
 
 /// GET/PUT response: effective values, each value's provenance, and what each
 /// key becomes on reset (the no-override resolution).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ComponentConfigState {
     pub values: HashMap<String, String>,
-    pub sources: HashMap<String, &'static str>,
+    pub sources: HashMap<String, ComponentSource>,
     pub inherited: HashMap<String, String>,
 }
 
@@ -314,7 +324,7 @@ fn config_state(
 
 // ── API response type ─────────────────────────────────────────────────────────
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, schemars::JsonSchema)]
 pub struct ComponentInfo {
     pub name:        String,
     pub label:       String,
@@ -1143,8 +1153,8 @@ mod tests {
         let Json(st) = get_config(State(state.clone()), Path("cards".into()), theme_q("zine"))
             .await.unwrap();
         assert_eq!(st.values["depth"], "flat");
-        assert_eq!(st.sources["depth"], "theme");
-        assert_eq!(st.sources["borders"], "builtin");
+        assert_eq!(st.sources["depth"], ComponentSource::Theme);
+        assert_eq!(st.sources["borders"], ComponentSource::Builtin);
         assert_eq!(st.inherited["depth"], "flat");
 
         // Instance override wins; inherited still shows the reset target.
@@ -1156,7 +1166,7 @@ mod tests {
             }),
         ).await.unwrap();
         assert_eq!(st.values["depth"], "elevated");
-        assert_eq!(st.sources["depth"], "instance");
+        assert_eq!(st.sources["depth"], ComponentSource::Instance);
         assert_eq!(st.inherited["depth"], "flat");
 
         // Reset returns the key to the theme leg and deletes the empty row.
@@ -1165,7 +1175,7 @@ mod tests {
             Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["depth".into()] }),
         ).await.unwrap();
         assert_eq!(st.values["depth"], "flat");
-        assert_eq!(st.sources["depth"], "theme");
+        assert_eq!(st.sources["depth"], ComponentSource::Theme);
         let row = sakka_db::theme_configs::get(&state.pool, "zine", "component", "cards")
             .await.unwrap();
         assert!(row.is_none(), "an override row with no keys left is deleted");

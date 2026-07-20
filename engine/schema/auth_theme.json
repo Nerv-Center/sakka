@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuthTheme",
+  "description": "The themed-card payload for an auth page (login / register / invitation):\nthe animated background `effect`, the card surface `cardStyle`, and the\nCSS design `tokens` the card colours resolve against. `effect` is free-form\nJSON (the animated-background config shape varies per effect) or absent\nwhen the theme has none.",
+  "type": "object",
+  "properties": {
+    "cardStyle": {
+      "type": "string"
+    },
+    "effect": {},
+    "theme": {
+      "type": "string"
+    },
+    "tokens": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "theme",
+    "cardStyle",
+    "tokens"
+  ]
+}

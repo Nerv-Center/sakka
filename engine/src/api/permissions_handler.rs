@@ -8,12 +8,20 @@ use serde::{Deserialize, Serialize};
 use crate::api::auth::AuthUser;
 use crate::serve::AppState;
 
+use super::responses::DeletedFlag;
 use super::{require_space_write, ApiError};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PermissionEntry {
     pub user_id:    i64,
     pub space_slug: String,
+    /// The raw `space_permissions.role` column value. Not modeled as a closed
+    /// enum: unlike `MySpacePermission.role` (which is normalized through
+    /// `SpaceRole::from_str`), this is a direct passthrough, and
+    /// `SpaceRole::from_str`'s own "legacy values" handling documents that
+    /// pre-4-tier rows carrying `"admin"` may still exist in an un-migrated
+    /// database. A closed union here would reject those rows at the frontend
+    /// contract boundary instead of just displaying them.
     pub role:       String,
 }
 
@@ -102,9 +110,9 @@ pub async fn set(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path((space, user_id)): Path<(String, i64)>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedFlag>, ApiError> {
     sakka_db::permissions::delete(&state.pool, user_id, &space).await?;
-    Ok(Json(serde_json::json!({ "deleted": true })))
+    Ok(Json(DeletedFlag { deleted: true }))
 }
 
 /// `GET /api/admin/users/:id/permissions`
@@ -118,10 +126,12 @@ pub async fn list_for_user(
     Ok(Json(rows.into_iter().map(PermissionEntry::from).collect()))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SpaceMemberEntry {
     pub user_id:  i64,
     pub username: String,
+    /// Same raw-passthrough caveat as `PermissionEntry.role` — see its
+    /// doc comment.
     pub role:     String,
 }
 
@@ -387,7 +397,7 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(resp.0["deleted"], serde_json::json!(true));
+        assert!(resp.0.deleted);
 
         let list = list_for_space(
             State(state),
@@ -494,7 +504,7 @@ mod tests {
             State(state),
             Path(("tech".to_string(), target)),
         ).await.unwrap();
-        assert_eq!(del.0["deleted"], serde_json::json!(true));
+        assert!(del.0.deleted);
     }
 
     // space_admin_cannot_manage_other_space and per_space_editor_cannot_manage_roles

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MySpacePermission",
+  "description": "Response body for `GET /spaces/:space/permissions/me`.",
+  "type": "object",
+  "properties": {
+    "can_read": {
+      "description": "Convenience flag: caller can read posts in this space per the locked model.\nTrue when the space is public/unlisted OR when the caller has any per-space role.",
+      "type": "boolean"
+    },
+    "can_write": {
+      "description": "Convenience flag: caller has write capability (author | editor | space-admin).",
+      "type": "boolean"
+    },
+    "role": {
+      "description": "Caller's per-space role, or null when they have no explicit row.\nAnonymous on a public space → null (but this endpoint requires auth, so\nthe caller is always authenticated here). Closed to the 4-tier model:\nunlike the raw `space_permissions.role` column, this value has already\npassed through `SpaceRole::from_str`'s legacy normalization.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SpaceRole"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "space_visibility": {
+      "description": "Space visibility: \"public\" | \"unlisted\" | \"private\". Mirrors\n`SpaceInfo.visibility` — a direct passthrough of `spaces.visibility`,\nso it stays a plain string rather than a closed union for the same\nreason that field does.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_visibility",
+    "can_read",
+    "can_write"
+  ],
+  "$defs": {
+    "SpaceRole": {
+      "description": "Per-space roles as defined by the locked RBAC model.\nHierarchical: `SpaceAdmin` > `Editor` > `Author` > `Reader`.\n\n`Serialize`/`JsonSchema` model the wire vocabulary as a closed set —\n`from_str` below is the single normalization point that keeps a\npre-4-tier `\"admin\"` row from ever reaching a response typed with this\nenum, so the closed contract holds even against un-migrated data.",
+      "type": "string",
+      "enum": [
+        "reader",
+        "author",
+        "editor",
+        "space-admin"
+      ]
+    }
+  }
+}

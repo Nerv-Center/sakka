@@ -5,6 +5,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::serve::AppState;
+use super::responses::DeletedId;
 use super::ApiError;
 
 // ── Handlers ─────────────────────────────────────────────────────────
@@ -113,7 +114,7 @@ pub async fn update(
 pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(id): Path<i64>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<DeletedId>, ApiError> {
     let deleted = sakka_db::media_remixes::delete(&state.pool, id)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -122,11 +123,11 @@ pub async fn delete(
         return Err(ApiError::not_found(format!("Remix {id} not found")));
     }
 
-    Ok(Json(serde_json::json!({ "deleted": id })))
+    Ok(Json(DeletedId { deleted: id }))
 }
 
 /// GET /api/admin/remixes/{id}/usage — which spaces use this remix.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct RemixUsage {
     pub spaces: Vec<String>,
 }

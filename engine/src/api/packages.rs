@@ -15,7 +15,7 @@ const DEFAULT_PER_PAGE: usize = 24;
 const MAX_PER_PAGE: usize = 100;
 
 /// A single package from the Typst Universe index.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, schemars::JsonSchema)]
 pub struct PackageInfo {
     pub name: String,
     pub version: String,
@@ -24,8 +24,10 @@ pub struct PackageInfo {
     pub authors: Vec<String>,
     pub license: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     pub categories: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     pub keywords: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
@@ -37,7 +39,7 @@ pub struct PackageInfo {
 }
 
 /// Paginated response for package search.
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PackageListResponse {
     pub packages: Vec<PackageInfo>,
     pub total: usize,

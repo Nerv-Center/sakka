@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AddonPlacement",
+  "type": "object",
+  "properties": {
+    "addon_id": {
+      "type": "string"
+    },
+    "params": {},
+    "scan": {
+      "$ref": "#/$defs/ScanDto"
+    },
+    "slot_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slot_id",
+    "addon_id",
+    "params",
+    "scan"
+  ],
+  "$defs": {
+    "FindingDto": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/FindingSeverity"
+        }
+      },
+      "required": [
+        "severity",
+        "rule",
+        "message"
+      ]
+    },
+    "FindingSeverity": {
+      "description": "Wire-facing mirror of `sakka_css::Severity` — kept as a local enum rather\nthan adding `serde`/`schemars` derives to `Severity` itself, since\n`sakka-css`'s dependency-free `Cargo.toml` is deliberate.",
+      "type": "string",
+      "enum": [
+        "reject",
+        "warn"
+      ]
+    },
+    "ScanDto": {
+      "type": "object",
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingDto"
+          }
+        },
+        "rejected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rejected",
+        "findings"
+      ]
+    }
+  }
+}

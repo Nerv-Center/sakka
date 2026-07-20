@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LspStatus",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LspBinarySource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "$defs": {
+    "LspBinarySource": {
+      "description": "Where the resolved tinymist binary came from.",
+      "type": "string",
+      "enum": [
+        "env",
+        "path"
+      ]
+    }
+  }
+}

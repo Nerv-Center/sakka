@@ -14,11 +14,11 @@ function makePostInfo(slug: string, title: string) {
   return {
     slug, title,
     date: '2026-01-01', tags: [], summary: null, draft: false,
-    publish_at: null, visibility: 'private', sticky: false,
+    content_type: 'post' as const, publish_at: null, visibility: 'private', sticky: false,
   }
 }
 function makePostFull(slug: string, title: string, body: string) {
-  return { ...makePostInfo(slug, title), body, content_type: 'post' as const }
+  return { ...makePostInfo(slug, title), body }
 }
 
 describe('useTemplates', () => {
