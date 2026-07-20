@@ -5507,6 +5507,7 @@ dependencies = [
  "chrono",
  "git2",
  "sakka-content",
+ "schemars",
  "serde",
  "tempfile",
  "tokio",

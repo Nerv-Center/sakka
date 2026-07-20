@@ -13,7 +13,7 @@ use super::ApiError;
 
 // --- Types ---
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct GitRemoteInfo {
     pub codename: String,
     pub remote_url: String,
@@ -25,7 +25,7 @@ pub struct GitRemoteInfo {
     pub updated_at: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct GitRemoteStatus {
     pub codename: String,
     pub initialized: bool,
@@ -51,10 +51,19 @@ pub struct UpdateGitRemote {
     pub token: Option<String>,
 }
 
-#[derive(Serialize)]
-pub struct SyncResponse {
+// Named distinctly from `git_handler::SyncResponse` (same shape, different
+// endpoint) so both can be generated schema roots without a barrel export
+// collision.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct GitRemoteSyncResponse {
     pub success: bool,
     pub message: String,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct RemoteDeleteResponse {
+    pub deleted: String,
+    pub spaces_unassigned: u64,
 }
 
 // --- Validation ---
@@ -198,7 +207,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(codename): Path<String>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<RemoteDeleteResponse>, ApiError> {
     if sakka_db::git_remotes::get(&state.pool, &codename).await?.is_none() {
         return Err(ApiError::not_found(format!("Codename '{}' not found", codename)));
     }
@@ -216,17 +225,17 @@ pub async fn delete(
         ).await;
     });
 
-    Ok(Json(serde_json::json!({
-        "deleted": codename,
-        "spaces_unassigned": cleared,
-    })))
+    Ok(Json(RemoteDeleteResponse {
+        deleted: codename,
+        spaces_unassigned: cleared,
+    }))
 }
 
 pub async fn sync(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Path(codename): Path<String>,
-) -> Result<Json<SyncResponse>, ApiError> {
+) -> Result<Json<GitRemoteSyncResponse>, ApiError> {
     let row = sakka_db::git_remotes::get(&state.pool, &codename)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("Codename '{}' not found", codename)))?;
@@ -257,7 +266,7 @@ pub async fn sync(
         ).await;
     });
 
-    Ok(Json(SyncResponse {
+    Ok(Json(GitRemoteSyncResponse {
         success: true,
         message: format!("Synced '{}' to remote", codename),
     }))

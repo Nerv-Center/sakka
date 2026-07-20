@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GitRemoteStatus",
+  "type": "object",
+  "properties": {
+    "codename": {
+      "type": "string"
+    },
+    "has_remote": {
+      "type": "boolean"
+    },
+    "initialized": {
+      "type": "boolean"
+    },
+    "total_versions": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "unpushed_count": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "codename",
+    "initialized",
+    "has_remote",
+    "unpushed_count",
+    "total_versions"
+  ]
+}

@@ -25,6 +25,12 @@ mod export {
     use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
     use crate::api::firewall_handler::{ConnectionLogResponse, FirewallStatus};
+    use crate::api::git_handler::{
+        GitConfigResponse, GitStatusResponse, RestoreResponse, SyncResponse, VersionContent,
+    };
+    use crate::api::git_remotes_handler::{
+        GitRemoteInfo, GitRemoteStatus, GitRemoteSyncResponse, RemoteDeleteResponse,
+    };
     use crate::api::home_sections::{HomeSectionsResponse, PortalConfig, RenderTokenResponse, SectionTypeDef};
     use crate::api::honeypot_handler::HoneypotListResponse;
     use crate::api::invitations_handler::{
@@ -61,6 +67,7 @@ mod export {
     use sakka_auth::UserInfo;
     use sakka_content::render::manifest::ThemeManifest;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
+    use sakka_git::VersionEntry;
     use sakka_media::MediaEntry;
     use schemars::transform::{ReplaceBoolSchemas, Transform};
 
@@ -214,6 +221,16 @@ mod export {
             ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),
             ("canary_verify_response", schema_for_root::<CanaryVerifyResponse>()),
             ("audit_entry", schema_for_root::<AuditEntry>()),
+            ("git_status", schema_for_root::<GitStatusResponse>()),
+            ("git_config_response", schema_for_root::<GitConfigResponse>()),
+            ("version_entry", schema_for_root::<VersionEntry>()),
+            ("version_content", schema_for_root::<VersionContent>()),
+            ("restore_response", schema_for_root::<RestoreResponse>()),
+            ("sync_response", schema_for_root::<SyncResponse>()),
+            ("git_remote_info", schema_for_root::<GitRemoteInfo>()),
+            ("git_remote_status", schema_for_root::<GitRemoteStatus>()),
+            ("git_remote_sync_response", schema_for_root::<GitRemoteSyncResponse>()),
+            ("remote_delete_response", schema_for_root::<RemoteDeleteResponse>()),
         ]
     }
 

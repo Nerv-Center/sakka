@@ -22,7 +22,7 @@ fn repo_lock(repo_path: &Path) -> Arc<StdMutex<()>> {
 
 // --- Types ---
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct VersionEntry {
     pub id: String,
     pub full_id: String,

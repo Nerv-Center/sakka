@@ -17,7 +17,7 @@ use super::{require_owner_or_admin, require_space_write, validate_slug, ApiError
 
 // --- Response types ---
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct GitStatusResponse {
     pub enabled: bool,
     pub initialized: bool,
@@ -27,7 +27,7 @@ pub struct GitStatusResponse {
     pub total_versions: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct VersionContent {
     pub id: String,
     pub timestamp: String,
@@ -43,13 +43,13 @@ pub struct RestoreRequest {
     pub version_id: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct RestoreResponse {
     pub restored: bool,
     pub version_id: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct SyncResponse {
     pub success: bool,
     pub message: String,
@@ -65,7 +65,7 @@ pub struct UpdateGitConfig {
     pub ssh_key_path: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct GitConfigResponse {
     pub enabled: bool,
     pub remote_url: Option<String>,

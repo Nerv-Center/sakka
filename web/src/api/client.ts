@@ -133,6 +133,16 @@ import {
   PermissionEntry as PermissionEntrySchema,
   SpaceMemberEntry as SpaceMemberSchema,
   SharedUser as SharedUserSchema,
+  GitStatusResponse as GitStatusSchema,
+  GitConfigResponse as GitConfigResponseSchema,
+  VersionEntry as VersionEntrySchema,
+  VersionContent as VersionContentSchema,
+  RestoreResponse as RestoreResponseSchema,
+  SyncResponse as SyncResponseSchema,
+  GitRemoteInfo as GitRemoteInfoSchema,
+  GitRemoteStatus as GitRemoteStatusSchema,
+  GitRemoteSyncResponse as GitRemoteSyncResponseSchema,
+  RemoteDeleteResponse as RemoteDeleteResponseSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -1394,18 +1404,18 @@ export function deleteBackendConfig(data: DeleteBackendRequest): Promise<MediaCo
 // --- Git / Versions ---
 
 export function getGitStatus(): Promise<GitStatus> {
-  return request('/git/status')
+  return request('/git/status', {}, GitStatusSchema)
 }
 
 export function getGitConfig(): Promise<GitConfigResponse> {
-  return request('/git/config')
+  return request('/git/config', {}, GitConfigResponseSchema)
 }
 
 export function updateGitConfig(data: UpdateGitConfig): Promise<GitConfigResponse> {
   return request('/git/config', {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, GitConfigResponseSchema)
 }
 
 export function getPostHistory(
@@ -1414,7 +1424,7 @@ export function getPostHistory(
   slug: string,
   limit = 50,
 ): Promise<VersionEntry[]> {
-  return request(`/git/history/${e(space)}/${e(category)}/${e(slug)}?limit=${limit}`)
+  return request(`/git/history/${e(space)}/${e(category)}/${e(slug)}?limit=${limit}`, {}, Type.Array(VersionEntrySchema))
 }
 
 export function getPostVersion(
@@ -1423,7 +1433,7 @@ export function getPostVersion(
   category: string,
   slug: string,
 ): Promise<VersionContent> {
-  return request(`/git/version/${e(commitId)}/${e(space)}/${e(category)}/${e(slug)}`)
+  return request(`/git/version/${e(commitId)}/${e(space)}/${e(category)}/${e(slug)}`, {}, VersionContentSchema)
 }
 
 export function restoreVersion(data: {
@@ -1435,47 +1445,47 @@ export function restoreVersion(data: {
   return request('/git/restore', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, RestoreResponseSchema)
 }
 
 export function syncToRemote(): Promise<{ success: boolean; message: string }> {
-  return request('/git/sync', { method: 'POST' })
+  return request('/git/sync', { method: 'POST' }, SyncResponseSchema)
 }
 
 // --- Git Remotes (codenames) ---
 
 export function listGitRemotes(): Promise<GitRemoteInfo[]> {
-  return request('/admin/git-remotes')
+  return request('/admin/git-remotes', {}, Type.Array(GitRemoteInfoSchema))
 }
 
 export function createGitRemote(data: CreateGitRemote): Promise<GitRemoteInfo> {
   return request('/admin/git-remotes', {
     method: 'POST',
     body: JSON.stringify(data),
-  })
+  }, GitRemoteInfoSchema)
 }
 
 export function updateGitRemote(codename: string, data: UpdateGitRemote): Promise<GitRemoteInfo> {
   return request(`/admin/git-remotes/${e(codename)}`, {
     method: 'PUT',
     body: JSON.stringify(data),
-  })
+  }, GitRemoteInfoSchema)
 }
 
 export function deleteGitRemote(codename: string): Promise<{ deleted: string; spaces_unassigned: number }> {
   return request(`/admin/git-remotes/${e(codename)}`, {
     method: 'DELETE',
-  })
+  }, RemoteDeleteResponseSchema)
 }
 
 export function syncGitRemote(codename: string): Promise<GitRemoteSyncResponse> {
   return request(`/admin/git-remotes/${e(codename)}/sync`, {
     method: 'POST',
-  })
+  }, GitRemoteSyncResponseSchema)
 }
 
 export function getGitRemoteStatuses(): Promise<GitRemoteStatus[]> {
-  return request('/admin/git-remotes/status')
+  return request('/admin/git-remotes/status', {}, Type.Array(GitRemoteStatusSchema))
 }
 
 // --- Library ---

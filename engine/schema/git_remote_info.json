@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GitRemoteInfo",
+  "type": "object",
+  "properties": {
+    "assigned_spaces": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "auth_method": {
+      "type": "string"
+    },
+    "codename": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "has_token": {
+      "type": "boolean"
+    },
+    "remote_url": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "username": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "codename",
+    "remote_url",
+    "auth_method",
+    "username",
+    "has_token",
+    "assigned_spaces",
+    "created_at",
+    "updated_at"
+  ]
+}
