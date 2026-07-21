@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import type { BlockCounters } from '@/api/types'
 
 // ── Helpers replicated from FirewallPage for testing ──
-
-function cacheHitRate(counters: BlockCounters): number {
-  const total = counters.cache_hits + counters.cache_misses
-  return total > 0 ? (counters.cache_hits / total) * 100 : 0
-}
 
 /** UI sensitivity (0–100) maps to backend threshold (100–0). */
 function sensitivityToThreshold(sensitivity: number): number {
@@ -14,40 +8,6 @@ function sensitivityToThreshold(sensitivity: number): number {
 }
 
 // ── Tests ──
-
-describe('cacheHitRate', () => {
-  it('returns 0 when no cache activity', () => {
-    const counters: BlockCounters = {
-      reputation: 0, tor: 0, geo: 0, vpn: 0,
-      allowed: 0, cache_hits: 0, cache_misses: 0,
-    }
-    expect(cacheHitRate(counters)).toBe(0)
-  })
-
-  it('calculates correct percentage', () => {
-    const counters: BlockCounters = {
-      reputation: 10, tor: 5, geo: 0, vpn: 0,
-      allowed: 100, cache_hits: 90, cache_misses: 10,
-    }
-    expect(cacheHitRate(counters)).toBe(90)
-  })
-
-  it('handles 100% hit rate', () => {
-    const counters: BlockCounters = {
-      reputation: 0, tor: 0, geo: 0, vpn: 0,
-      allowed: 50, cache_hits: 50, cache_misses: 0,
-    }
-    expect(cacheHitRate(counters)).toBe(100)
-  })
-
-  it('handles 0% hit rate (all misses)', () => {
-    const counters: BlockCounters = {
-      reputation: 0, tor: 0, geo: 0, vpn: 0,
-      allowed: 10, cache_hits: 0, cache_misses: 10,
-    }
-    expect(cacheHitRate(counters)).toBe(0)
-  })
-})
 
 describe('sensitivity ↔ threshold inversion', () => {
   it('sensitivity 0 → threshold 100 (lenient)', () => {

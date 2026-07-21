@@ -11,14 +11,13 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import SaveFooter from '@/components/ui/SaveFooter.vue'
-import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist } from '@/api/client'
-import type { FirewallStatus, AllowEntry, BlocklistEntry } from '@/api/types'
+import { getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist } from '@/api/client'
+import type { AllowEntry, BlocklistEntry } from '@/api/types'
 
 const { t } = useI18n()
 
 // ── Dashboard state ──
 
-const status = ref<FirewallStatus | null>(null)
 const loading = ref(true)
 const error = ref('')
 
@@ -59,12 +58,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [fw, settings] = await Promise.all([
-      getFirewallStatus(),
+    const [settings] = await Promise.all([
       getSettings(),
       loadOverrides(),
     ])
-    status.value = fw
 
     const rs = settings.runtime_settings ?? {}
     config.value = {
@@ -79,7 +76,7 @@ async function load() {
     }
     takeSnapshot()
   } catch (e: unknown) {
-    error.value = toErrorMessage(e, 'Failed to load firewall status')
+    error.value = toErrorMessage(e, 'Failed to load firewall settings')
   } finally {
     loading.value = false
   }
@@ -103,7 +100,6 @@ async function saveConfig() {
     })
     takeSnapshot()
     saveStatus.value = 'saved'
-    status.value = await getFirewallStatus()
     saveTimer = setTimeout(() => { saveStatus.value = 'idle' }, 2000)
   } catch {
     saveStatus.value = 'error'
@@ -185,7 +181,7 @@ async function handleRemoveBlock(ip: string) {
       <LoadingPlaceholder v-if="loading" />
       <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
-      <template v-else-if="status">
+      <template v-else>
         <!-- ── Configuration ── -->
         <SectionCard :title="t('pages.firewallPage.configTitle')" :subtitle="t('pages.firewallPage.configSubtitle')">
           <div class="flex items-center justify-between py-2">
