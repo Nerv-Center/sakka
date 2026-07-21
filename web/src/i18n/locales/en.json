@@ -2380,6 +2380,28 @@
       "timeHrsAgo": "{n} hrs ago",
       "timeDaysAgo": "{n} days ago"
     },
+    "logsPage": {
+      "title": "Logs",
+      "subtitle": "Unified activity across audit, firewall, honeypot, and encode.",
+      "loading": "Loading logs...",
+      "count": "{n} log entry | {n} log entries",
+      "allCategories": "All",
+      "errorCount": "{n} error | {n} errors",
+      "filter": "Filter",
+      "severity": "Severity",
+      "allSeverities": "All severities",
+      "severityInfo": "Info",
+      "severityNotice": "Notice",
+      "severityWarning": "Warning",
+      "severityError": "Error",
+      "category": "Category",
+      "timeWindow": "Time window",
+      "window1d": "Last 24 hours",
+      "window7d": "Last 7 days",
+      "window30d": "Last 30 days",
+      "window90d": "Last 90 days",
+      "searchPlaceholder": "Search by actor or message..."
+    },
     "homeSectionsPage": {
       "title": "Portal",
       "subtitle": "Editing the portal page for the default theme.",

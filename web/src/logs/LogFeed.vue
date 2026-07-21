@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import Badge from '@/components/ui/Badge.vue'
 import { LOG_CATEGORIES } from './logEntry'
 import type { LogEntry, LogAction, LogCategory, LogSeverity } from './logEntry'
 
@@ -32,7 +33,7 @@ function isExpanded(id: string): boolean {
 
 const SEVERITY_DOT: Record<LogSeverity, string> = {
   info: 'bg-slate-400',
-  notice: 'bg-blue-500',
+  notice: 'bg-blue-500', // theme-token-allow: severity dot is a categorical/data colour (like Badge's variant palette), not chrome
   warning: 'bg-amber-500',
   error: 'bg-red-500',
 }
@@ -43,6 +44,17 @@ function severityDotClass(severity: LogSeverity): string {
 
 function categoryMeta(category: LogCategory) {
   return LOG_CATEGORIES.find(c => c.key === category)
+}
+
+// Category identity colors — distinct from the 3 semantic admin badge slots
+// (warning/danger/success on Badge.vue's TOKEN_DRIVEN path). A mixed feed
+// interleaves all four sources, so each category gets its own hue to scan
+// by color, not just by label text.
+const CATEGORY_BADGE_VARIANT: Record<LogCategory, string> = {
+  audit: 'indigo',
+  firewall: 'rose',
+  honeypot: 'amber',
+  encode: 'violet',
 }
 
 // Firewall/honeypot actors are IPv4 addresses; render those in monospace
@@ -97,30 +109,30 @@ function absoluteTime(at: number): string {
         <button
           type="button"
           data-testid="log-row"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent focus-visible:ring-inset"
+          class="w-full grid grid-cols-[20px_128px_96px_160px_1fr_30px] items-center gap-3 px-4 py-2.5 text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent focus-visible:ring-inset"
           :aria-expanded="isExpanded(entry.id)"
           @click="toggle(entry.id)"
         >
-          <span class="w-2 h-2 rounded-full shrink-0" :class="severityDotClass(entry.severity)" />
+          <span class="w-2 h-2 rounded-full" :class="severityDotClass(entry.severity)" />
 
-          <span class="shrink-0 whitespace-nowrap text-xs text-admin-muted" :title="absoluteTime(entry.at)">
+          <span class="min-w-0 truncate whitespace-nowrap text-xs text-admin-muted" :title="absoluteTime(entry.at)">
             {{ timeAgo(entry.at) }}
           </span>
 
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-admin-accent-soft text-admin-fg shrink-0">
+          <Badge :variant="CATEGORY_BADGE_VARIANT[entry.category]">
             <span :class="categoryMeta(entry.category)?.icon" class="text-xs" />
             {{ categoryMeta(entry.category)?.label }}
-          </span>
+          </Badge>
 
           <span
-            class="shrink-0 max-w-40 truncate text-xs"
+            class="min-w-0 truncate text-xs"
             :class="looksLikeIp(entry.actor) ? 'font-mono text-admin-muted' : 'text-admin-fg'"
           >{{ entry.actor }}</span>
 
-          <span class="flex-1 min-w-0 truncate text-sm text-admin-fg">{{ entry.summary }}</span>
+          <span class="min-w-0 truncate text-sm text-admin-fg">{{ entry.summary }}</span>
 
           <span
-            class="i-carbon-chevron-right text-admin-muted transition-transform duration-150 shrink-0"
+            class="i-carbon-chevron-right text-admin-muted transition-transform duration-150"
             :class="{ 'rotate-90': isExpanded(entry.id) }"
           />
         </button>
