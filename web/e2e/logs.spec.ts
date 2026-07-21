@@ -1,0 +1,213 @@
+// Unified Logs page e2e — merged feed render, severity/category MultiSelect
+// filters, row expansion, and the firewall row's move-to-allowlist round-trip.
+//
+// Seeds one row per source so every assertion is grounded in real data
+// instead of rows a sibling spec sharing this worker's server might leave
+// behind:
+//   - audit:    a real admin write (raiseRoleCeiling) — audit rows only come
+//               from handlers that call sakka_db::audit::log, and
+//               firewall_handler::add_allowlist (the obvious pick) does NOT
+//               call it, so this reuses the one endpoint already proven to
+//               log an entry (space_invite_policy_handler::set_invite_policy,
+//               action SPACE_CEILING_UPDATE) instead.
+//   - encode:   seedBaitaiJobs (existing precedent) with a terminal status —
+//               logs/adapters.ts only surfaces done/failed/canceled jobs.
+//   - firewall: seedConnectionLog (new helper in _helpers.ts) — a raw INSERT
+//               into the separate firewall.sqlite, columns verified against
+//               firewall-migrations-sqlite/0002_connection_log.sql.
+//   - honeypot: seedHoneypotHits (new helper in _helpers.ts) — a raw INSERT
+//               into the main DB, columns verified against
+//               migrations-sqlite/0030_honeypot_hits.sql.
+import { test, expect } from './fixtures'
+import { seedBaitaiJobs, seedConnectionLog, seedHoneypotHits, raiseRoleCeiling } from './_helpers'
+
+const LOGS = '/_kanri/admin/logs'
+
+// TEST-NET-2 (198.51.100.0/24, RFC 5737) — distinct from the TEST-NET-3
+// range firewall.spec.ts already uses for its own allowlist round-trip, so
+// the two specs can never collide on an IP even when they share a worker.
+const FIREWALL_IP = '198.51.100.77'
+const HONEYPOT_IP = '198.51.100.88'
+const ENCODE_FILE = 'example/logs-e2e-encode-failed.mp4'
+
+test.describe('Unified Logs page', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  test.beforeAll(async () => {
+    // Audit: idempotent re-raise of the ceiling the worker bootstrap already
+    // set to 'space-admin' for the 'example' space — a genuine admin write
+    // that logs a fresh SPACE_CEILING_UPDATE row, and safe to repeat because
+    // it writes the SAME value already in effect, so it can never
+    // destabilize a sibling spec file sharing this worker's server.
+    await raiseRoleCeiling('example', 'space-admin')
+
+    // Encode: only terminal-status jobs surface in the encode log category
+    // (see logs/adapters.ts's ENCODE_TERMINAL_STATUSES).
+    seedBaitaiJobs([{
+      media_filename: ENCODE_FILE,
+      space: 'example',
+      backend: 'local',
+      kind: 'video',
+      quality: 0,
+      params_json: null,
+      status: 'failed',
+      progress: 0,
+      attempts: 2,
+      last_error: 'e2e seeded failure',
+      error_log: null,
+      created_at: Math.floor(Date.now() / 1000) - 120,
+      claimed_at: null,
+      completed_at: Math.floor(Date.now() / 1000) - 60,
+    }])
+
+    // Firewall: reason 'reputation' maps to severity 'error' (logs/adapters.ts
+    // firewallSeverity) and carries the move-to-allowlist action.
+    seedConnectionLog([{
+      ip: FIREWALL_IP,
+      reason: 'reputation',
+      score: 92,
+      provider: 'e2e-test-provider',
+      country: 'DE',
+      hits: 3,
+    }])
+
+    // Honeypot: rounds out all four categories; honeypot rows carry no action.
+    seedHoneypotHits([{
+      ip: HONEYPOT_IP,
+      user_agent: 'e2e-test-bot/1.0',
+      hits: 5,
+    }])
+  })
+
+  // ── Test 1: page render — a row from every seeded source ────────────────────
+
+  test('renders the merged feed with a row from every seeded source', async ({ page }) => {
+    await page.goto(LOGS)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
+
+    await expect(page.getByTestId('log-row').filter({ hasText: FIREWALL_IP })).toBeVisible()
+    await expect(page.getByTestId('log-row').filter({ hasText: HONEYPOT_IP })).toBeVisible()
+    await expect(page.getByTestId('log-row').filter({ hasText: ENCODE_FILE })).toBeVisible()
+    // The worker bootstrap raises this same ceiling once already, plus our
+    // own beforeAll call above — at least one row is guaranteed, hence .first().
+    await expect(page.getByTestId('log-row').filter({ hasText: 'role_ceiling set to space-admin' }).first()).toBeVisible()
+
+    // Severity + category MultiSelect triggers, plus the time-window
+    // OptionSelect — all three share the `.select-trigger` class.
+    await expect(page.locator('.select-trigger')).toHaveCount(3)
+  })
+
+  // ── Test 2: severity + category MultiSelect filters, AND semantics ──────────
+
+  test('severity and category MultiSelect filters narrow the feed with AND semantics', async ({ page }) => {
+    await page.goto(LOGS)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
+
+    const rows = page.getByTestId('log-row')
+    // Search narrows to just the seeded firewall row so every count below is
+    // exact regardless of what a sibling spec sharing this worker's DB
+    // leaves behind (the audit/encode categories are not immune to that).
+    await page.getByTestId('filter-search').fill(FIREWALL_IP)
+    await expect(rows).toHaveCount(1)
+
+    // [severity, category] — the time-window OptionSelect is the 3rd trigger.
+    const severityTrigger = page.locator('.select-trigger').nth(0)
+    const categoryTrigger = page.locator('.select-trigger').nth(1)
+
+    // Severity=Warning excludes it — reason 'reputation' maps to 'error'.
+    await severityTrigger.click()
+    await page.getByTestId('ms-option').filter({ hasText: 'Warning' }).click()
+    await severityTrigger.click() // close
+    await expect(rows).toHaveCount(0)
+    await expect(page.getByTestId('log-empty')).toBeVisible()
+
+    // Switch to severity=Error -> the row reappears.
+    await severityTrigger.click()
+    await page.getByTestId('ms-option').filter({ hasText: 'Warning' }).click() // untoggle
+    await page.getByTestId('ms-option').filter({ hasText: 'Error' }).click()   // toggle on
+    await severityTrigger.click() // close
+    await expect(rows).toHaveCount(1)
+
+    // Category=Honeypot excludes it even though severity still matches —
+    // proves the two dimensions compose with AND, not just each in isolation.
+    await categoryTrigger.click()
+    await page.getByTestId('ms-option').filter({ hasText: 'Honeypot' }).click()
+    await categoryTrigger.click() // close
+    await expect(rows).toHaveCount(0)
+
+    // Category=Firewall -> the row reappears.
+    await categoryTrigger.click()
+    await page.getByTestId('ms-option').filter({ hasText: 'Honeypot' }).click() // untoggle
+    await page.getByTestId('ms-option').filter({ hasText: 'Firewall' }).click() // toggle on
+    await categoryTrigger.click() // close
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText(FIREWALL_IP)
+  })
+
+  // ── Test 3: row expansion reveals detail fields ──────────────────────────────
+
+  test('expanding the firewall row reveals its detail fields and action', async ({ page }) => {
+    await page.goto(LOGS)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
+
+    await page.getByTestId('filter-search').fill(FIREWALL_IP)
+    const row = page.getByTestId('log-row')
+    await expect(row).toHaveCount(1)
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+
+    // Collapsed: the detail region doesn't exist yet (v-if unmounts it, not
+    // just hides it) — the sibling detail <div> that follows an expanded row.
+    const detail = page.locator('[data-testid="log-row"][aria-expanded="true"] + div')
+    await expect(detail).toHaveCount(0)
+
+    await row.click()
+    await expect(row).toHaveAttribute('aria-expanded', 'true')
+
+    await expect(detail).toBeVisible()
+    await expect(detail).toContainText('reputation')
+    await expect(detail).toContainText('92')
+    await expect(detail).toContainText('e2e-test-provider')
+    await expect(detail.getByTestId('log-action')).toHaveText('Move to allowlist')
+  })
+
+  // ── Test 4: move-to-allowlist round-trip ─────────────────────────────────────
+
+  test('move-to-allowlist removes the firewall row and adds the IP to the allowlist', async ({ page }) => {
+    // Defensive cleanup: allowlist.ip is UNIQUE, so a prior failed attempt or
+    // a Playwright retry re-running this test would 500 on a second insert —
+    // the same guard firewall.spec.ts uses before its own allowlist add.
+    await page.request.delete(`/api/admin/firewall/allowlist/${FIREWALL_IP}`).catch(() => {})
+
+    await page.goto(LOGS)
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
+
+    await page.getByTestId('filter-search').fill(FIREWALL_IP)
+    const row = page.getByTestId('log-row')
+    await expect(row).toHaveCount(1)
+    await row.click()
+
+    const actionBtn = page.locator('[data-testid="log-row"][aria-expanded="true"] + div').getByTestId('log-action')
+    const moveResp = page.waitForResponse(r =>
+      r.url().includes('/firewall/move-to-allow') && r.request().method() === 'POST',
+    )
+    await actionBtn.click()
+    const resp = await moveResp
+    expect(resp.ok()).toBe(true)
+
+    // Optimistic drop — the row leaves the feed without a refetch, and no
+    // action-error banner appears.
+    await expect(row).toHaveCount(0)
+    await expect(page.getByTestId('logs-action-error')).toHaveCount(0)
+
+    // Verify via API: the IP actually landed in the allowlist (persistence,
+    // not just the client-side optimistic removal).
+    const allowRes = await page.request.get('/api/admin/firewall/allowlist')
+    expect(allowRes.ok()).toBe(true)
+    const allowed = await allowRes.json() as Array<{ ip: string }>
+    expect(allowed.some(e => e.ip === FIREWALL_IP)).toBe(true)
+  })
+})
