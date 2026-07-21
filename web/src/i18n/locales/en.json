@@ -2382,7 +2382,6 @@
     },
     "logsPage": {
       "title": "Logs",
-      "subtitle": "Unified activity across audit, firewall, honeypot, and encode.",
       "loading": "Loading logs...",
       "count": "{n} log entry | {n} log entries",
       "allCategories": "All",

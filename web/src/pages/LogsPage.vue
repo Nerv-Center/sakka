@@ -138,7 +138,6 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
 <template>
   <PageHeader
     :title="t('pages.logsPage.title')"
-    :subtitle="t('pages.logsPage.subtitle')"
     :count="t('pages.logsPage.count', { n: allEntries.length })"
   />
 
@@ -147,7 +146,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
-      <ErrorBanner v-if="actionError" :message="actionError" @dismiss="actionError = ''" />
+      <ErrorBanner v-if="actionError" data-testid="logs-action-error" :message="actionError" @dismiss="actionError = ''" />
 
       <!-- Count strip: per-category totals, doubles as a quick category filter -->
       <div class="grid grid-cols-5 gap-2 mb-4">

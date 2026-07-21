@@ -82,6 +82,21 @@ describe('LogsPage', () => {
     expect(wrapper.findComponent(ErrorBanner).exists()).toBe(false)
   })
 
+  it('move-to-allowlist failure shows the action error and retains the row', async () => {
+    vi.mocked(client.moveBlockToAllow).mockRejectedValueOnce(new Error('nope'))
+    const { wrapper } = await mountPage()
+    // rows: [firewall, encode, audit, honeypot] newest-first — firewall is rows[0]
+    await wrapper.findAll('[data-testid="log-row"]')[0]!.trigger('click')
+    await wrapper.find('[data-testid="log-action"]').trigger('click')
+    await flushPromises()
+    expect(client.moveBlockToAllow).toHaveBeenCalledWith('203.0.113.5')
+    // No optimistic drop on failure — the row must still be there.
+    expect(wrapper.findAll('[data-testid="log-row"]').length).toBe(4)
+    const banner = wrapper.find('[data-testid="logs-action-error"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('nope')
+  })
+
   it('link action navigates to the action target route', async () => {
     const { wrapper, router } = await mountPage()
     const rows = wrapper.findAll('[data-testid="log-row"]')
