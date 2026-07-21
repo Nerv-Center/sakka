@@ -2279,18 +2279,6 @@
       "next": "Next",
       "pageOf": "Page {page} of {total}"
     },
-    "botProtectionPage": {
-      "trappedIpsTitle": "Trapped IPs",
-      "trappedIpsSubtitle": "Bots that hit the honeypot link. Unblock false positives.",
-      "noBotsTrapped": "No bots trapped yet.",
-      "colIpAddress": "IP Address",
-      "colUserAgent": "User Agent",
-      "colHits": "Hits",
-      "colFirstSeen": "First Seen",
-      "colLastSeen": "Last Seen",
-      "colActions": "Actions",
-      "unblock": "Unblock"
-    },
     "settingsPage": {
       "title": "Settings"
     },

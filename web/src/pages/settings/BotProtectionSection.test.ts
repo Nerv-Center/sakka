@@ -18,7 +18,7 @@ vi.mock('@/api/client', () => ({
   verifyCanary: vi.fn(),
 }))
 
-import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview } from '@/api/client'
+import { getSettings, updateSettings, listHoneypot, getRobotsPreview } from '@/api/client'
 import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
 import BotProtectionSection from './BotProtectionSection.vue'
 
@@ -52,43 +52,13 @@ beforeEach(() => {
 })
 
 describe('BotProtectionSection', () => {
-  it('renders both halves: the settings tier picker and the honeypot table', async () => {
+  it('renders the settings tier picker', async () => {
     const { wrapper } = mountWithCtx()
     await flushPromises()
 
-    // Settings half (BotProtectionSettings.vue) — tier picker with presets.
+    // BotProtectionSection is a thin wrapper — BotProtectionSettings.vue's
+    // tier picker with presets is its entire content.
     expect(wrapper.find('[data-testid="radio-card-standard"]').exists()).toBe(true)
-
-    // Honeypot half (this section's own Trapped IPs card) — no entries yet,
-    // so the empty state shows.
-    expect(wrapper.text()).toContain('Trapped IPs')
-    expect(wrapper.text()).toContain('No bots trapped yet.')
-  })
-
-  it('lists trapped IPs from listHoneypot and unblocks one via unblockHoneypot', async () => {
-    vi.mocked(listHoneypot).mockResolvedValue({
-      entries: [
-        { ip: '203.0.113.9', user_agent: 'EvilBot/1.0', hits: 42, first_seen: 1_700_000_000, last_seen: 1_700_000_500 },
-      ],
-      total: 1,
-    } as never)
-    vi.mocked(unblockHoneypot).mockResolvedValue(undefined as never)
-
-    const { wrapper } = mountWithCtx()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('203.0.113.9')
-    expect(wrapper.text()).toContain('EvilBot/1.0')
-    expect(wrapper.text()).not.toContain('No bots trapped yet.')
-
-    const unblockBtn = wrapper.findAll('button').find(b => b.text() === 'Unblock')
-    expect(unblockBtn, 'Unblock button not found in the trapped-IPs table').toBeTruthy()
-    await unblockBtn!.trigger('click')
-    await flushPromises()
-
-    expect(unblockHoneypot).toHaveBeenCalledWith('203.0.113.9')
-    expect(wrapper.text()).not.toContain('203.0.113.9')
-    expect(wrapper.text()).toContain('No bots trapped yet.')
   })
 
   it('does not provide its own settings-save context — BotProtectionSettings registers under the ambient one', async () => {
