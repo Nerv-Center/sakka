@@ -21,7 +21,7 @@
     "users": "Users",
     "invitations": "Invitations",
     "firewall": "Firewall",
-    "audit_log": "Audit Log"
+    "logs": "Logs"
   },
   "common": {
     "save": "Save",
@@ -2085,27 +2085,6 @@
       "add": "Add",
       "previewNote": "Live preview · effects re-resolve from the scanner as you edit.",
       "loadFailed": "Failed to load addons"
-    },
-    "auditPage": {
-      "title": "Audit Log",
-      "subtitle": "Activity trail for security-relevant events.",
-      "loading": "Loading audit log...",
-      "colAction": "Action",
-      "colResource": "Resource",
-      "colIp": "IP",
-      "colTime": "Time",
-      "searchPlaceholder": "Search events...",
-      "allActions": "All actions",
-      "anyTime": "Any time",
-      "customRange": "Custom range",
-      "last24h": "Last 24 hours",
-      "last7d": "Last 7 days",
-      "last30d": "Last 30 days",
-      "last90d": "Last 90 days",
-      "cardResource": "Resource",
-      "cardDetail": "Detail",
-      "cardIp": "IP",
-      "empty": "No audit events recorded yet."
     },
     "componentsPage": {
       "heading": "Components",

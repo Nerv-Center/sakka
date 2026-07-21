@@ -40,7 +40,7 @@ export const HOUSE_DOMAINS: DomainDef[] = [
     { title: 'Defense', views: [
       { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
       { id: 'firewall',       label: 'Firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
-      { id: 'audit',          label: 'Audit Log',      icon: 'i-carbon-activity', path: '/admin/audit' },
+      { id: 'logs',           label: 'Logs',           icon: 'i-carbon-catalog',  path: '/admin/logs' },
       { id: 'baitai',         label: 'Encoder Queue',  icon: 'i-carbon-task',     path: '/admin/baitai' },
     ] },
     { title: 'Site', views: [

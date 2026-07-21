@@ -207,14 +207,14 @@ export const atoms: Atom[] = [
     },
   },
   {
-    id: 'audit',
-    label: 'nav.audit_log',
-    icon: 'i-carbon-activity',
+    id: 'logs',
+    label: 'nav.logs',
+    icon: 'i-carbon-catalog',
     category: 'configure',
     requiredRole: 'admin',
     ownScroll: true,
     views: {
-      admin: () => import('@/pages/AuditPage.vue'),
+      admin: () => import('@/pages/LogsPage.vue'),
     },
   },
   {
