@@ -2976,6 +2976,10 @@
     "cssUnitInput": {
       "mobile": "Mobile",
       "tablet": "Tablet"
+    },
+    "logFeed": {
+      "empty": "No log entries yet.",
+      "moveToAllowlist": "Move to allowlist"
     }
   }
 }
