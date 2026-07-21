@@ -5,6 +5,7 @@
 // and in before/afterAll hooks. The bootstrap admin is a SYSTEM admin granted
 // `space-admin` on the `example` scaffold space, so it can author there.
 import { execSync } from 'child_process'
+import { dirname, join } from 'path'
 import { workerServer } from './fixtures'
 
 /**
@@ -171,4 +172,93 @@ export function seedBaitaiJobs(jobs: BaitaiSeedJob[]): void {
 
   const sql = statements.join('\n')
   execSync(`sqlite3 "${dbPath}"`, { input: sql })
+}
+
+// ── Firewall connection-log seed helper ────────────────────────────────────
+//
+// connection_log lives in a SEPARATE SQLite file (firewall.sqlite, next to
+// sakka.sqlite in the worker's project dir) — sakka-db/src/firewall.rs
+// isolates security state so it can be backed up/rotated independently of
+// content data. Same delete-then-insert sqlite3-CLI pattern as
+// seedBaitaiJobs above, just pointed at the other file. Columns verified
+// against firewall-migrations-sqlite/0002_connection_log.sql.
+
+export interface ConnectionLogSeedEntry {
+  ip: string
+  /** 'reputation' | 'tor' | 'vpn' | 'geo' — drives the row's severity in logs/adapters.ts. */
+  reason: string
+  score?: number | null
+  provider: string
+  country?: string | null
+  /** Defaults to 1. */
+  hits?: number
+  /** Any string Date.parse() accepts; defaults to now. */
+  first_seen?: string
+  last_seen?: string
+}
+
+function firewallDbPath(): string {
+  return join(dirname(workerServer().dbPath), 'firewall.sqlite')
+}
+
+/**
+ * Seed connection_log rows directly into the worker's firewall.sqlite.
+ * Must be called inside beforeAll/beforeEach, after the per-worker server
+ * (and hence firewall.sqlite, created by sakka_db::firewall::init on
+ * startup) exists. Existing rows for the given (ip, reason) pairs are
+ * deleted first — the table's real unique index is on (ip, reason).
+ */
+export function seedConnectionLog(entries: ConnectionLogSeedEntry[]): void {
+  const nowIso = new Date().toISOString()
+
+  const statements = entries.flatMap(e => {
+    const deleteStmt = `DELETE FROM connection_log WHERE ip = ${sqlStr(e.ip)} AND reason = ${sqlStr(e.reason)};`
+    const insertStmt = [
+      'INSERT INTO connection_log',
+      '  (ip, reason, score, provider, country, hits, first_seen, last_seen)',
+      'VALUES',
+      `  (${sqlStr(e.ip)}, ${sqlStr(e.reason)}, ${e.score ?? 'NULL'}, ${sqlStr(e.provider)}, ${sqlStr(e.country ?? null)},`,
+      `   ${e.hits ?? 1}, ${sqlStr(e.first_seen ?? nowIso)}, ${sqlStr(e.last_seen ?? nowIso)});`,
+    ].join('\n')
+    return [deleteStmt, insertStmt]
+  })
+
+  execSync(`sqlite3 "${firewallDbPath()}"`, { input: statements.join('\n') })
+}
+
+// ── Honeypot seed helper ────────────────────────────────────────────────────
+//
+// Unlike connection_log, honeypot_hits lives in the main content DB
+// (workerServer().dbPath) — see migrations-sqlite/0030_honeypot_hits.sql.
+
+export interface HoneypotSeedEntry {
+  ip: string
+  user_agent: string
+  /** Defaults to 1. */
+  hits?: number
+  /** Unix seconds; defaults to now. */
+  first_seen?: number
+  last_seen?: number
+}
+
+/**
+ * Seed honeypot_hits rows directly into the worker's SQLite DB. Same
+ * delete-then-insert pattern as seedBaitaiJobs; `ip` is the table's primary
+ * key so a rerun for the same IP replaces rather than conflicts.
+ */
+export function seedHoneypotHits(entries: HoneypotSeedEntry[]): void {
+  const { dbPath } = workerServer()
+  const now = Math.floor(Date.now() / 1000)
+
+  const statements = entries.flatMap(e => {
+    const deleteStmt = `DELETE FROM honeypot_hits WHERE ip = ${sqlStr(e.ip)};`
+    const insertStmt = [
+      'INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)',
+      'VALUES',
+      `  (${sqlStr(e.ip)}, ${sqlStr(e.user_agent)}, ${e.hits ?? 1}, ${e.first_seen ?? now}, ${e.last_seen ?? now});`,
+    ].join('\n')
+    return [deleteStmt, insertStmt]
+  })
+
+  execSync(`sqlite3 "${dbPath}"`, { input: statements.join('\n') })
 }

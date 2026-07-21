@@ -215,6 +215,9 @@ const atomSubRoutes: RouteRecordRaw[] = [
   // Bot Protection joined the settings hub; the atom that generated
   // /admin/bot-protection is gone, so this preserves old admin links.
   { path: '/admin/bot-protection', redirect: '/admin/settings/bot-protection' },
+  // The standalone Audit Log page folded into the unified Logs page; preserve
+  // old admin links.
+  { path: '/admin/audit', redirect: '/admin/logs' },
 ]
 
 // Legacy redirects — preserve old bookmarks under /<atom> by 301-ing them
@@ -263,7 +266,7 @@ const legacyRedirects: RouteRecordRaw[] = [
   { path: '/invitations', redirect: '/admin/invitations' },
   { path: '/bot-protection', redirect: '/admin/settings/bot-protection' },
   { path: '/firewall', redirect: '/admin/firewall' },
-  { path: '/audit', redirect: '/admin/audit' },
+  { path: '/audit', redirect: '/admin/logs' },
   // /components and /home-sections are first-class admin pages again (the
   // default theme's); the workspace-relative mounts remain under /admin/themes.
   { path: '/home-sections', redirect: '/admin/portal' },

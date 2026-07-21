@@ -98,24 +98,6 @@ test.describe('Firewall Page', () => {
     await expect(page.getByText('Unsaved changes')).not.toBeVisible()
   })
 
-  test('live/history toggle switches data source', async ({ page }) => {
-    await page.goto('/_kanri/firewall')
-
-    // Enable firewall
-    await page.getByRole('switch').first().click()
-
-    // Default is Live — empty state shown when no blocks recorded
-    await expect(page.getByText('since last restart')).toBeVisible()
-
-    // Switch to History
-    await page.getByRole('button', { name: 'History' }).click()
-    await expect(page.getByText('No persistent blocks recorded yet')).toBeVisible()
-
-    // Switch back to Live
-    await page.getByRole('button', { name: 'Live' }).click()
-    await expect(page.getByText('since last restart')).toBeVisible()
-  })
-
   test('can add and remove allowlist entry', async ({ page }) => {
     await page.goto('/_kanri/firewall')
 

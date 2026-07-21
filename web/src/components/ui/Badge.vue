@@ -39,6 +39,9 @@ const variantClasses: Record<string, string> = {
   orange:   'bg-orange-50 text-orange-600',
   purple:   'bg-purple-50 text-purple-600',
   blue:     'bg-blue-50 text-blue-600',
+  rose:     'bg-rose-50 text-rose-600',
+  amber:    'bg-amber-50 text-amber-600',
+  violet:   'bg-violet-50 text-violet-600',
 }
 </script>
 
