@@ -66,6 +66,13 @@ export function connectionLogToLogEntries(res: ConnectionLogResponse): LogEntry[
   })
 }
 
+/** unix seconds -> "YYYY-MM-DD HH:MM:SS" UTC, matching the firewall adapter's
+ *  first_seen wire format (an ISO datetime string) so the detail rail reads
+ *  the same across categories instead of a raw epoch integer. */
+function formatUtcDateTime(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toISOString().replace('T', ' ').slice(0, 19)
+}
+
 export function honeypotToLogEntries(res: HoneypotListResponse): LogEntry[] {
   return res.entries.map((row): LogEntry => ({
     id: `honeypot:${row.ip}`,
@@ -77,7 +84,7 @@ export function honeypotToLogEntries(res: HoneypotListResponse): LogEntry[] {
     detail: [
       { key: 'user_agent', value: row.user_agent },
       { key: 'hits', value: String(row.hits) },
-      { key: 'first_seen', value: String(row.first_seen) },
+      { key: 'first_seen', value: formatUtcDateTime(row.first_seen) },
     ],
     actions: [],
   }))

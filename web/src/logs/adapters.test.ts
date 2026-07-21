@@ -32,6 +32,14 @@ describe('connectionLogToLogEntries', () => {
     expect(mk('vpn').severity).toBe('warning')
     expect(mk('geo').severity).toBe('notice')
   })
+  it('reads a timezone-less last_seen (single-hit row, sqlite datetime default) as UTC', () => {
+    // A single-hit row never takes the dedup UPDATE path that stamps an
+    // ISO-Z last_seen — it keeps the DB's naive `datetime('now')` default,
+    // e.g. "2026-07-21 14:29:00" (no Z, no offset).
+    const res = { ...base, entries: [{ id: 2, ip: '198.51.100.9', reason: 'reputation', provider: 'sfs', hits: 1, first_seen: '2026-07-21 14:29:00', last_seen: '2026-07-21 14:29:00' }] }
+    const [e] = connectionLogToLogEntries(res) as [LogEntry]
+    expect(e.at).toBe(Date.parse('2026-07-21T14:29:00Z'))
+  })
 })
 
 describe('honeypotToLogEntries', () => {
@@ -40,6 +48,10 @@ describe('honeypotToLogEntries', () => {
     expect(e.category).toBe('honeypot'); expect(e.severity).toBe('warning')
     expect(e.at).toBe(1_700_000_500_000); expect(e.actor).toBe('185.220.101.44')
     expect(e.detail.some(d => d.key === 'user_agent')).toBe(true)
+    // first_seen renders as a readable UTC datetime (matching the firewall
+    // adapter's detail format), not the raw epoch integer.
+    expect(e.detail.some(d => d.key === 'first_seen' && d.value === '2023-11-14 22:13:20')).toBe(true)
+    expect(e.detail.some(d => d.key === 'first_seen' && d.value === '1700000000')).toBe(false)
   })
 })
 

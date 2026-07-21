@@ -32,7 +32,12 @@ export interface LogEntry {
 
 /** unix seconds (number) OR ISO string -> unix ms. */
 export function toMillis(v: number | string): number {
-  return typeof v === 'number' ? v * 1000 : Date.parse(v)
+  if (typeof v === 'number') return v * 1000
+  // A timezone-less datetime (the connection_log DB default `datetime('now')`
+  // for a single-hit row, e.g. "2026-07-21 14:29:00") must be read as UTC, not
+  // the browser's local zone. ISO strings that already carry Z/offset parse as-is.
+  const hasZone = /[zZ]$|[+-]\d\d:?\d\d$/.test(v)
+  return Date.parse(hasZone ? v : v.replace(' ', 'T') + 'Z')
 }
 
 export interface LogCategoryMeta { key: LogCategory; label: string; icon: string }
