@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -7,13 +7,12 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import Badge from '@/components/ui/Badge.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import SaveFooter from '@/components/ui/SaveFooter.vue'
-import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist, getConnectionLog, moveBlockToAllow } from '@/api/client'
-import type { FirewallStatus, BlockEvent, AllowEntry, BlocklistEntry, ConnectionLogEntry } from '@/api/types'
+import { getFirewallStatus, getSettings, updateSettings, listAllowlist, addAllowlist, removeAllowlist, listBlocklist, addBlocklist, removeBlocklist } from '@/api/client'
+import type { FirewallStatus, AllowEntry, BlocklistEntry } from '@/api/types'
 
 const { t } = useI18n()
 
@@ -22,12 +21,6 @@ const { t } = useI18n()
 const status = ref<FirewallStatus | null>(null)
 const loading = ref(true)
 const error = ref('')
-const activeFilter = ref<'all' | 'reputation' | 'tor' | 'vpn' | 'geo'>('all')
-
-// ── Data source toggle: live (in-memory) vs history (DB) ──
-
-type DataSource = 'live' | 'history'
-const dataSource = ref<DataSource>('live')
 
 // ── Config state ──
 
@@ -70,7 +63,6 @@ async function load() {
       getFirewallStatus(),
       getSettings(),
       loadOverrides(),
-      loadConnectionLog(),
     ])
     status.value = fw
 
@@ -125,100 +117,6 @@ function discardConfig() {
   configDirty.value = false
   saveStatus.value = 'idle'
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
-}
-
-// ── Blocks helpers ──
-
-const filteredLiveBlocks = computed<BlockEvent[]>(() => {
-  if (!status.value) return []
-  const blocks = status.value.recent_blocks
-  if (activeFilter.value === 'all') return blocks
-  return blocks.filter(b => b.reason === activeFilter.value)
-})
-
-const filteredHistoryBlocks = computed<ConnectionLogEntry[]>(() => {
-  if (activeFilter.value === 'all') return connectionLog.value
-  return connectionLog.value.filter(e => e.reason === activeFilter.value)
-})
-
-function formatTime(ts: number): string {
-  const diff = Math.floor(Date.now() / 1000) - ts
-  if (diff < 60) return t('pages.firewallPage.timeJustNow')
-  if (diff < 3600) return t('pages.firewallPage.timeMinAgo', { n: Math.floor(diff / 60) })
-  if (diff < 86400) return t('pages.firewallPage.timeHrsAgo', { n: Math.floor(diff / 3600) })
-  return t('pages.firewallPage.timeDaysAgo', { n: Math.floor(diff / 86400) })
-}
-
-function reasonLabel(reason: string): string {
-  const map: Record<string, string> = {
-    reputation: t('pages.firewallPage.reasonReputation'),
-    tor: t('pages.firewallPage.reasonTor'),
-    vpn: t('pages.firewallPage.reasonVpn'),
-    geo: t('pages.firewallPage.reasonGeo'),
-  }
-  return map[reason] ?? reason
-}
-
-function reasonVariant(reason: string): string {
-  const map: Record<string, string> = { reputation: 'red', tor: 'purple', vpn: 'blue', geo: 'amber' }
-  return map[reason] ?? 'gray'
-}
-
-function providerVariant(provider: string): string {
-  const map: Record<string, string> = { abuseipdb: 'red', crowdsec: 'blue', 'tor-list': 'purple', getipintel: 'indigo' }
-  return map[provider] ?? 'gray'
-}
-
-function setFilter(filter: typeof activeFilter.value) {
-  activeFilter.value = activeFilter.value === filter ? 'all' : filter
-}
-
-// ── Connection log (history) ──
-
-const connectionLog = ref<ConnectionLogEntry[]>([])
-const logTotal = ref(0)
-const logPage = ref(1)
-const logLimit = 50
-
-async function loadConnectionLog() {
-  try {
-    const resp = await getConnectionLog(logPage.value, logLimit)
-    connectionLog.value = resp.entries
-    logTotal.value = resp.total
-  } catch {
-    // Non-critical
-  }
-}
-
-const logTotalPages = computed(() => Math.max(1, Math.ceil(logTotal.value / logLimit)))
-
-function logPrevPage() {
-  if (logPage.value > 1) {
-    logPage.value--
-    loadConnectionLog()
-  }
-}
-
-function logNextPage() {
-  if (logPage.value < logTotalPages.value) {
-    logPage.value++
-    loadConnectionLog()
-  }
-}
-
-// ── Block-to-allow action ──
-
-async function handleMoveToAllow(ip: string) {
-  overrideError.value = ''
-  try {
-    const entry = await moveBlockToAllow(ip)
-    allowEntries.value.unshift(entry)
-    blockEntries.value = blockEntries.value.filter(e => e.ip !== ip)
-    status.value = await getFirewallStatus()
-    loadConnectionLog()
-  } catch (e: unknown) {
-    overrideError.value = toErrorMessage(e, 'Failed to move to allowlist')
-  }
 }
 
 // ── Manual overrides (allow/blocklist) ──
@@ -364,183 +262,6 @@ async function handleRemoveBlock(ip: string) {
           </template>
         </SectionCard>
 
-        <!-- ── Blocks (when enabled) ── -->
-        <template v-if="config.enabled">
-          <!-- Stats strip + source toggle -->
-          <div class="flex items-center gap-3 mt-6 mb-4">
-            <!-- Stats cards -->
-            <button
-              v-for="stat in [
-                { key: 'reputation' as const, color: 'red', count: status.counters.reputation },
-                { key: 'tor' as const, color: 'purple', count: status.counters.tor },
-                { key: 'vpn' as const, color: 'blue', count: status.counters.vpn },
-                { key: 'geo' as const, color: 'amber', count: status.counters.geo },
-                { key: 'all' as const, color: 'emerald', count: status.counters.allowed },
-              ]"
-              :key="stat.key"
-              class="flex-1 rounded-lg p-3 text-left transition-all cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
-              :class="activeFilter === stat.key
-                ? `bg-${stat.color}-50 ring-${stat.color}-200`
-                : 'bg-admin-surface ring-admin-border hover:bg-admin-surface hover:ring-admin-muted'"
-              @click="setFilter(stat.key)"
-            >
-              <div class="text-xl font-bold" :class="`text-${stat.color}-600`">{{ stat.count.toLocaleString() }}</div>
-              <div class="text-[10px] text-admin-muted mt-0.5 uppercase tracking-wide">
-                {{ stat.key === 'all' ? t('pages.firewallPage.allowed') : reasonLabel(stat.key) }}
-              </div>
-            </button>
-
-            <!-- Source toggle -->
-            <div class="flex flex-col items-center gap-1 ml-1">
-              <div class="source-toggle">
-                <button
-                  class="source-btn"
-                  :class="dataSource === 'live' ? 'source-btn-active' : ''"
-                  @click="dataSource = 'live'"
-                >{{ t('pages.firewallPage.sourceLive') }}</button>
-                <button
-                  class="source-btn"
-                  :class="dataSource === 'history' ? 'source-btn-active' : ''"
-                  @click="dataSource = 'history'"
-                >{{ t('pages.firewallPage.sourceHistory') }}</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Active layers -->
-          <div class="flex items-center gap-2 mb-4 text-xs">
-            <Badge :variant="status.reputation_enabled ? 'emerald' : 'gray'">
-              {{ t('pages.firewallPage.badgeReputation', { state: status.reputation_enabled ? t('pages.firewallPage.stateOn') : t('pages.firewallPage.stateOff') }) }}
-            </Badge>
-            <Badge :variant="status.tor_enabled ? 'purple' : 'gray'">
-              {{ t('pages.firewallPage.badgeTor', { state: status.tor_enabled ? t('pages.firewallPage.stateBlocked') : t('pages.firewallPage.stateOff') }) }}
-            </Badge>
-            <Badge :variant="status.vpn_enabled ? 'indigo' : 'gray'">
-              {{ t('pages.firewallPage.badgeVpn', { state: status.vpn_enabled ? t('pages.firewallPage.stateBlocked') : t('pages.firewallPage.stateOff') }) }}
-            </Badge>
-            <Badge :variant="status.geoip_enabled ? 'blue' : 'gray'">
-              {{ t('pages.firewallPage.badgeGeoip', { state: status.geoip_enabled ? t('pages.firewallPage.stateOn') : t('pages.firewallPage.stateOff') }) }}
-            </Badge>
-            <span class="ml-auto text-admin-muted">{{ t('pages.firewallPage.threshold', { n: status.threshold }) }}</span>
-          </div>
-
-          <!-- ═══ Live blocks ═══ -->
-          <div v-if="dataSource === 'live'" class="bg-admin-surface border border-admin-border rounded-lg p-5">
-            <EmptyState v-if="filteredLiveBlocks.length === 0" icon="i-carbon-security" compact>
-              {{ t('pages.firewallPage.noLiveBlocks') }}
-            </EmptyState>
-
-            <table v-else class="w-full text-sm">
-              <thead>
-                <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colIpAddress') }}</th>
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colReason') }}</th>
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colCountry') }}</th>
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colScore') }}</th>
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colSource') }}</th>
-                  <th class="pb-2 font-medium">{{ t('pages.firewallPage.colTime') }}</th>
-                  <th class="pb-2 font-medium text-right">{{ t('pages.firewallPage.colHits') }}</th>
-                  <th class="pb-2 font-medium text-right">{{ t('pages.firewallPage.colActions') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="event in filteredLiveBlocks"
-                  :key="event.ip"
-                  class="border-b border-admin-border hover:bg-admin-surface/50"
-                >
-                  <td class="py-2.5 font-mono text-xs text-admin-muted">{{ event.ip }}</td>
-                  <td class="py-2.5">
-                    <Badge :variant="reasonVariant(event.reason)" size="xs">{{ reasonLabel(event.reason) }}</Badge>
-                  </td>
-                  <td class="py-2.5 text-xs text-admin-muted">{{ event.country ?? '—' }}</td>
-                  <td class="py-2.5 text-admin-muted">{{ event.score ?? '—' }}</td>
-                  <td class="py-2.5">
-                    <Badge :variant="providerVariant(event.provider)" size="xs">{{ event.provider }}</Badge>
-                  </td>
-                  <td class="py-2.5 text-admin-muted">{{ formatTime(event.timestamp) }}</td>
-                  <td class="py-2.5 text-right text-admin-muted">{{ event.hits }}</td>
-                  <td class="py-2.5 text-right">
-                    <button
-                      class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
-                      @click="handleMoveToAllow(event.ip)"
-                    >{{ t('pages.firewallPage.allow') }}</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- ═══ History blocks ═══ -->
-          <div v-if="dataSource === 'history'" class="bg-admin-surface border border-admin-border rounded-lg p-5">
-            <EmptyState v-if="filteredHistoryBlocks.length === 0" icon="i-carbon-catalog" compact>
-              {{ t('pages.firewallPage.noHistoryBlocks') }}
-            </EmptyState>
-
-            <template v-else>
-              <table class="w-full text-sm">
-                <thead>
-                  <tr class="text-left text-xs text-admin-muted uppercase tracking-wide border-b border-admin-border">
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colIpAddress') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colReason') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colCountry') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colScore') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colSource') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colFirstSeen') }}</th>
-                    <th class="pb-2 font-medium">{{ t('pages.firewallPage.colLastSeen') }}</th>
-                    <th class="pb-2 font-medium text-right">{{ t('pages.firewallPage.colHits') }}</th>
-                    <th class="pb-2 font-medium text-right">{{ t('pages.firewallPage.colActions') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="entry in filteredHistoryBlocks"
-                    :key="entry.id"
-                    class="border-b border-admin-border hover:bg-admin-surface/50"
-                  >
-                    <td class="py-2.5 font-mono text-xs text-admin-muted">{{ entry.ip }}</td>
-                    <td class="py-2.5">
-                      <Badge :variant="reasonVariant(entry.reason)" size="xs">{{ reasonLabel(entry.reason) }}</Badge>
-                    </td>
-                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.country ?? '—' }}</td>
-                    <td class="py-2.5 text-admin-muted">{{ entry.score ?? '—' }}</td>
-                    <td class="py-2.5">
-                      <Badge :variant="providerVariant(entry.provider)" size="xs">{{ entry.provider }}</Badge>
-                    </td>
-                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.first_seen }}</td>
-                    <td class="py-2.5 text-xs text-admin-muted">{{ entry.last_seen }}</td>
-                    <td class="py-2.5 text-right text-admin-muted">{{ entry.hits }}</td>
-                    <td class="py-2.5 text-right">
-                      <button
-                        class="text-xs text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200"
-                        @click="handleMoveToAllow(entry.ip)"
-                      >{{ t('pages.firewallPage.allow') }}</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <!-- Pagination -->
-              <div v-if="logTotalPages > 1" class="flex items-center justify-between mt-3 text-xs text-admin-muted">
-                <span>{{ t('pages.firewallPage.entriesTotal', { n: logTotal }) }}</span>
-                <div class="flex items-center gap-2">
-                  <button
-                    class="px-2 py-1 border border-admin-border rounded hover:bg-admin-surface disabled:opacity-40"
-                    :disabled="logPage <= 1"
-                    @click="logPrevPage"
-                  >{{ t('pages.firewallPage.prev') }}</button>
-                  <span>{{ t('pages.firewallPage.pageOf', { page: logPage, total: logTotalPages }) }}</span>
-                  <button
-                    class="px-2 py-1 border border-admin-border rounded hover:bg-admin-surface disabled:opacity-40"
-                    :disabled="logPage >= logTotalPages"
-                    @click="logNextPage"
-                  >{{ t('pages.firewallPage.next') }}</button>
-                </div>
-              </div>
-            </template>
-          </div>
-        </template>
-
         <!-- ── Rules (collapsible) ── -->
         <DisclosureSection :title="t('pages.firewallPage.allowBlockListsTitle')" class="mt-6" v-model:open="listsOpen">
           <template #header-right>
@@ -625,29 +346,3 @@ async function handleRemoveBlock(ip: string) {
 
   <SaveFooter :dirty="configDirty" :saving="saving" :save-status="saveStatus" @save="saveConfig" @discard="discardConfig" />
 </template>
-
-<style scoped>
-
-/* ── Source toggle ── */
-.source-toggle {
-  display: flex;
-  border: 1px solid var(--admin-border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.source-btn {
-  padding: 0.35rem 0.6rem;
-  font-size: 0.65rem;
-  font-weight: 500;
-  border: none;
-  cursor: pointer;
-  background: var(--admin-surface);
-  color: var(--admin-muted);
-  transition: all 0.15s;
-}
-.source-btn:hover { background: var(--admin-bg); color: var(--admin-muted); }
-.source-btn-active {
-  background: var(--admin-accent-soft);
-  color: var(--admin-accent);
-}
-</style>
