@@ -1287,8 +1287,8 @@ export function moveBlockToAllow(ip: string): Promise<AllowEntry> {
 
 // --- Honeypot ---
 
-export function listHoneypot(): Promise<HoneypotListResponse> {
-  return request('/admin/honeypot', {}, HoneypotListResponseSchema)
+export function listHoneypot(limit = 100): Promise<HoneypotListResponse> {
+  return request(`/admin/honeypot?limit=${limit}`, {}, HoneypotListResponseSchema)
 }
 
 export function unblockHoneypot(ip: string): Promise<{ removed: boolean }> {

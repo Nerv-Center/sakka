@@ -43,7 +43,7 @@ const { loading } = usePageLoad(async () => {
   const [audit, firewall, honeypot, encode] = await Promise.all([
     listAudit(500, 0).then(auditToLogEntries).catch(() => []),
     getConnectionLog(1, 500).then(r => connectionLogToLogEntries(r, tr)).catch(() => []),
-    listHoneypot().then(r => honeypotToLogEntries(r, tr)).catch(() => []),
+    listHoneypot(500).then(r => honeypotToLogEntries(r, tr)).catch(() => []),
     listBaitaiJobs(500).then(r => encodeToLogEntries(r, tr)).catch(() => []),
   ])
   allEntries.value = [...audit, ...firewall, ...honeypot, ...encode]
