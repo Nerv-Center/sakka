@@ -16,15 +16,20 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import MultiSelect from '@/components/ui/MultiSelect.vue'
 import OptionSelect from '@/components/ui/OptionSelect.vue'
 import LogFeed from '@/logs/LogFeed.vue'
-import { LOG_CATEGORIES } from '@/logs/logEntry'
+import { LOG_CATEGORIES, categoryLabelKey } from '@/logs/logEntry'
 import type { LogEntry, LogCategory, LogAction } from '@/logs/logEntry'
 import { auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from '@/logs/adapters'
+import type { TranslateFn } from '@/logs/adapters'
 import { listAudit, getConnectionLog, listHoneypot, listBaitaiJobs, moveBlockToAllow } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
 const router = useRouter()
+
+// vue-i18n's `t` carries many overloads; narrow it to the shape the pure
+// adapters accept (TranslateFn) so threading it in stays type-clean.
+const tr: TranslateFn = (key, named) => (named ? t(key, named) : t(key))
 
 // ── Load: four independent sources merged into one list ─────────────────────
 // Each source is caught individually so a single dead endpoint degrades to
@@ -37,9 +42,9 @@ const error = ref('')
 const { loading } = usePageLoad(async () => {
   const [audit, firewall, honeypot, encode] = await Promise.all([
     listAudit(500, 0).then(auditToLogEntries).catch(() => []),
-    getConnectionLog(1, 500).then(connectionLogToLogEntries).catch(() => []),
-    listHoneypot().then(honeypotToLogEntries).catch(() => []),
-    listBaitaiJobs(500).then(encodeToLogEntries).catch(() => []),
+    getConnectionLog(1, 500).then(r => connectionLogToLogEntries(r, tr)).catch(() => []),
+    listHoneypot().then(r => honeypotToLogEntries(r, tr)).catch(() => []),
+    listBaitaiJobs(500).then(r => encodeToLogEntries(r, tr)).catch(() => []),
   ])
   allEntries.value = [...audit, ...firewall, ...honeypot, ...encode]
 }, error)
@@ -61,7 +66,7 @@ const severityOptions = computed(() => [
 ])
 
 const categoryOptions = computed(() =>
-  LOG_CATEGORIES.map(c => ({ value: c.key, label: c.label, icon: c.icon })),
+  LOG_CATEGORIES.map(c => ({ value: c.key, label: t(categoryLabelKey(c.key)), icon: c.icon })),
 )
 
 const timeWindowOptions = computed(() => [
@@ -171,7 +176,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
           @click="toggleCategory(cat.key)"
         >
           <div class="text-[10px] uppercase tracking-wide font-semibold text-admin-muted flex items-center gap-1">
-            <span :class="cat.icon" class="text-xs" />{{ cat.label }}
+            <span :class="cat.icon" class="text-xs" />{{ t(categoryLabelKey(cat.key)) }}
           </div>
           <div class="text-xl font-bold text-admin-fg mt-0.5">
             {{ categoryCounts.get(cat.key)?.total ?? 0 }}

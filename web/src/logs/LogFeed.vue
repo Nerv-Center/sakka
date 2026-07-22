@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
-import { LOG_CATEGORIES } from './logEntry'
+import { LOG_CATEGORIES, categoryLabelKey } from './logEntry'
 import type { LogEntry, LogAction, LogCategory, LogSeverity } from './logEntry'
 
 defineProps<{
@@ -85,11 +85,11 @@ const DAY = 24 * HOUR
 /** Compact relative-time label; falls back to a locale date past a week. */
 function timeAgo(at: number): string {
   const diff = Date.now() - at
-  if (diff < MINUTE) return 'Just now'
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m ago`
-  if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`
+  if (diff < MINUTE) return t('ui.logFeed.justNow')
+  if (diff < HOUR) return t('ui.logFeed.minutesAgo', { n: Math.floor(diff / MINUTE) })
+  if (diff < DAY) return t('ui.logFeed.hoursAgo', { n: Math.floor(diff / HOUR) })
   const days = Math.floor(diff / DAY)
-  if (days < 7) return `${days}d ago`
+  if (days < 7) return t('ui.logFeed.daysAgo', { n: days })
   return new Date(at).toLocaleDateString()
 }
 
@@ -121,7 +121,7 @@ function absoluteTime(at: number): string {
 
           <Badge :variant="CATEGORY_BADGE_VARIANT[entry.category]">
             <span :class="categoryMeta(entry.category)?.icon" class="text-xs" />
-            {{ categoryMeta(entry.category)?.label }}
+            {{ t(categoryLabelKey(entry.category)) }}
           </Badge>
 
           <span

@@ -11,6 +11,12 @@ import type { AuditEntry, ConnectionLogResponse, HoneypotListResponse, BaitaiJob
 import { toMillis } from './logEntry'
 import type { LogEntry, LogDetailField, LogSeverity } from './logEntry'
 
+/** Minimal translator the copy-authoring adapters accept, so they stay pure
+ *  (no vue-i18n import, no global lookup) while the summary/action wording
+ *  they emit is localized. The logs page passes its own `t` in. Compatible
+ *  with vue-i18n's `t(key)` and `t(key, named)` call shapes. */
+export type TranslateFn = (key: string, named?: Record<string, unknown>) => string
+
 export function auditToLogEntries(rows: AuditEntry[]): LogEntry[] {
   return rows.map((row): LogEntry => {
     const resource = `${row.resource_type ?? ''} ${row.resource_id ?? ''}`.trim()
@@ -44,7 +50,13 @@ function firewallSeverity(reason: string): LogSeverity {
   return 'warning'
 }
 
-export function connectionLogToLogEntries(res: ConnectionLogResponse): LogEntry[] {
+/** " · N hits" suffix shared by the firewall + honeypot summaries, appended
+ *  only when a row rolled up more than one hit. */
+function hitsSuffix(hits: number, t: TranslateFn): string {
+  return hits > 1 ? ` ${t('pages.logsPage.summary.hits', { n: hits })}` : ''
+}
+
+export function connectionLogToLogEntries(res: ConnectionLogResponse, t: TranslateFn): LogEntry[] {
   return res.entries.map((row): LogEntry => {
     const detail: LogDetailField[] = [{ key: 'reason', value: row.reason }]
     if (row.score != null) detail.push({ key: 'score', value: String(row.score) })
@@ -59,7 +71,7 @@ export function connectionLogToLogEntries(res: ConnectionLogResponse): LogEntry[
       category: 'firewall',
       severity: firewallSeverity(row.reason),
       actor: row.ip,
-      summary: `Blocked — ${row.reason}${row.hits > 1 ? ` · ${row.hits} hits` : ''}`,
+      summary: t('pages.logsPage.summary.firewallBlocked', { reason: row.reason }) + hitsSuffix(row.hits, t),
       detail,
       actions: [{ type: 'move-to-allowlist', ip: row.ip }],
     }
@@ -73,14 +85,14 @@ function formatUtcDateTime(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toISOString().replace('T', ' ').slice(0, 19)
 }
 
-export function honeypotToLogEntries(res: HoneypotListResponse): LogEntry[] {
+export function honeypotToLogEntries(res: HoneypotListResponse, t: TranslateFn): LogEntry[] {
   return res.entries.map((row): LogEntry => ({
     id: `honeypot:${row.ip}`,
     at: toMillis(row.last_seen),
     category: 'honeypot',
     severity: 'warning',
     actor: row.ip,
-    summary: `Bot tripped honeypot${row.hits > 1 ? ` · ${row.hits} hits` : ''}`,
+    summary: t('pages.logsPage.summary.honeypotTripped') + hitsSuffix(row.hits, t),
     detail: [
       { key: 'user_agent', value: row.user_agent },
       { key: 'hits', value: String(row.hits) },
@@ -92,7 +104,7 @@ export function honeypotToLogEntries(res: HoneypotListResponse): LogEntry[] {
 
 const ENCODE_TERMINAL_STATUSES = new Set(['done', 'failed', 'canceled'])
 
-export function encodeToLogEntries(res: BaitaiJobsResponse): LogEntry[] {
+export function encodeToLogEntries(res: BaitaiJobsResponse, t: TranslateFn): LogEntry[] {
   return res.jobs
     .filter((job) => ENCODE_TERMINAL_STATUSES.has(job.status))
     .map((job): LogEntry => {
@@ -116,9 +128,10 @@ export function encodeToLogEntries(res: BaitaiJobsResponse): LogEntry[] {
         category: 'encode',
         severity: job.status === 'failed' ? 'error' : job.status === 'canceled' ? 'notice' : 'info',
         actor: job.media_filename,
-        summary: `Encode job #${job.id} ${job.status}${job.status === 'failed' && job.last_error ? ` — ${job.last_error}` : ''}`,
+        summary: t('pages.logsPage.summary.encodeJob', { id: job.id, status: job.status })
+          + (job.status === 'failed' && job.last_error ? ` — ${job.last_error}` : ''),
         detail,
-        actions: [{ type: 'link', label: 'View in Encoder Queue', to: '/admin/baitai' }],
+        actions: [{ type: 'link', label: t('pages.logsPage.summary.viewInEncoder'), to: '/admin/baitai' }],
       }
     })
 }

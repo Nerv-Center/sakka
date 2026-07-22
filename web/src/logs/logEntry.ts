@@ -40,10 +40,16 @@ export function toMillis(v: number | string): number {
   return Date.parse(hasZone ? v : v.replace(' ', 'T') + 'Z')
 }
 
-export interface LogCategoryMeta { key: LogCategory; label: string; icon: string }
+export interface LogCategoryMeta { key: LogCategory; icon: string }
 export const LOG_CATEGORIES: LogCategoryMeta[] = [
-  { key: 'audit',    label: 'Audit',    icon: 'i-carbon-activity' },
-  { key: 'firewall', label: 'Firewall', icon: 'i-carbon-security' },
-  { key: 'honeypot', label: 'Honeypot', icon: 'i-carbon-bot' },
-  { key: 'encode',   label: 'Encode',   icon: 'i-carbon-task' },
+  { key: 'audit',    icon: 'i-carbon-activity' },
+  { key: 'firewall', icon: 'i-carbon-security' },
+  { key: 'honeypot', icon: 'i-carbon-bot' },
+  { key: 'encode',   icon: 'i-carbon-task' },
 ]
+
+/** i18n message key for a category's display label. This module stays
+ *  i18n-agnostic — the caller resolves the key through its own `t`. */
+export function categoryLabelKey(category: LogCategory): string {
+  return `pages.logsPage.categories.${category}`
+}

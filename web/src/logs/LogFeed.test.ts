@@ -35,4 +35,8 @@ describe('LogFeed', () => {
     const w = mount(LogFeed, { props: { entries: [] } })
     expect(w.find('[data-testid="log-empty"]').exists()).toBe(true)
   })
+  it('localizes the relative timestamp', () => {
+    const w = mount(LogFeed, { props: { entries: [{ ...entry, at: Date.now() - 5 * 60_000 }] } })
+    expect(w.text()).toContain('5m ago')
+  })
 })

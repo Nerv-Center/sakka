@@ -2330,7 +2330,20 @@
       "window7d": "Last 7 days",
       "window30d": "Last 30 days",
       "window90d": "Last 90 days",
-      "searchPlaceholder": "Search by actor or message..."
+      "searchPlaceholder": "Search by actor or message...",
+      "categories": {
+        "audit": "Audit",
+        "firewall": "Firewall",
+        "honeypot": "Honeypot",
+        "encode": "Encode"
+      },
+      "summary": {
+        "firewallBlocked": "Blocked — {reason}",
+        "honeypotTripped": "Bot tripped honeypot",
+        "encodeJob": "Encode job #{id} {status}",
+        "viewInEncoder": "View in Encoder Queue",
+        "hits": "· {n} hits"
+      }
     },
     "homeSectionsPage": {
       "title": "Portal",
@@ -2931,7 +2944,11 @@
     },
     "logFeed": {
       "empty": "No log entries yet.",
-      "moveToAllowlist": "Move to allowlist"
+      "moveToAllowlist": "Move to allowlist",
+      "justNow": "Just now",
+      "minutesAgo": "{n}m ago",
+      "hoursAgo": "{n}h ago",
+      "daysAgo": "{n}d ago"
     }
   }
 }
