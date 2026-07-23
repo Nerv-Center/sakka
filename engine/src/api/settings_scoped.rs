@@ -503,18 +503,39 @@ const REPUTATION_KEYS: &[&str] = &[
     "geoip.allowed_countries",
 ];
 
+/// Rebuild the `IpReputationChecker` from the current DB state and swap it
+/// into `state.ip_reputation`, carrying the outgoing checker's `block_log`
+/// forward so its counters and hourly ring survive the swap. Every write
+/// path that can touch a `REPUTATION_KEYS` value calls this: the instance
+/// PATCH handler below, the write-only secrets endpoints (the three
+/// provider keys are `Secret`-flagged and never reach the PATCH handler —
+/// `validate_patch` rejects `Secret` keys there by design, so
+/// `put_instance_secret`/`delete_instance_secret` are their only write
+/// path), and settings import (`settings::import_settings`).
+///
+/// On a settings-read failure (e.g. a transient DB error), logs a warning
+/// and leaves the current checker in place instead of swapping in `None` —
+/// for a firewall, keeping the last-known-good checker running beats
+/// silently going dark because a read hiccuped.
+pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
+    let old_log = state.ip_reputation.read().await.as_ref().map(|c| c.block_log.clone());
+    match crate::serve::build_ip_reputation_checker_with_log(&state.pool, old_log).await {
+        Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
+        Err(e) => tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}"),
+    }
+}
+
 /// `PATCH /api/settings/instance` — Admin-gated. Validates the patch against
 /// the manifest, applies it, audits the write (mirroring `settings.rs`'s
 /// `update_settings` handler it replaces), then returns a fresh `read_scope`
 /// rather than echoing the request.
 ///
-/// When the patch touches any `REPUTATION_KEYS` entry, also rebuilds the
-/// `IpReputationChecker` from the just-applied DB state and swaps it into
-/// `state.ip_reputation` — carrying the outgoing checker's `block_log`
-/// forward so its counters and hourly ring survive the swap. This makes
-/// every intel setting (master switch, threshold, providers, tor/vpn,
-/// country rules) take effect on the next request instead of at the next
-/// restart.
+/// When the patch touches any `REPUTATION_KEYS` entry, also calls
+/// `rebuild_ip_reputation` so the running `IpReputationChecker` picks up the
+/// change. This covers every *non-secret* intel setting (master switch,
+/// threshold, tor/vpn, country rules) — the three provider-key secrets hot-
+/// apply through `put_instance_secret`/`delete_instance_secret` instead,
+/// since they never reach this handler.
 pub async fn patch_instance_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -525,9 +546,7 @@ pub async fn patch_instance_settings(
     let restart_keys = apply_patch(&state, ScopeRef::Instance, entries).await?;
 
     if touches_reputation {
-        let old_log = state.ip_reputation.read().await.as_ref().map(|c| c.block_log.clone());
-        let rebuilt = crate::serve::build_ip_reputation_checker_with_log(&state.pool, old_log).await;
-        *state.ip_reputation.write().await = rebuilt.map(Arc::new);
+        rebuild_ip_reputation(&state).await;
     }
 
     let _ = sakka_db::audit::log(
@@ -578,6 +597,13 @@ fn ensure_settable_secret(key: &str) -> Result<(), ApiError> {
 /// Returns a fresh instance `ScopeSettings` so the caller sees the updated
 /// `secrets_set` fingerprint — the value just written never appears in the
 /// response (`read_scope` never puts `Secret`-flagged keys in `values`).
+///
+/// If `key` is one of the three reputation provider secrets
+/// (`security.abuseipdb_key`/`crowdsec_key`/`getipintel_email` —
+/// `REPUTATION_KEYS` covers all eleven, so plain membership is the right
+/// test), also rebuilds the running `IpReputationChecker`: this is the
+/// *only* write path those three keys ever take, since `validate_patch`
+/// rejects `Secret` keys on the generic instance PATCH.
 pub async fn put_instance_secret(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -587,6 +613,10 @@ pub async fn put_instance_secret(
     ensure_settable_secret(&key)?;
 
     sakka_db::settings::set(&state.pool, &key, &body.value).await?;
+
+    if REPUTATION_KEYS.contains(&key.as_str()) {
+        rebuild_ip_reputation(&state).await;
+    }
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -598,13 +628,15 @@ pub async fn put_instance_secret(
 }
 
 /// `DELETE /api/settings/instance/secrets/{key}` — Admin-gated, write-only.
-/// Clears one `Secret`-flagged instance key. Same existence/flag gate as
-/// `put_instance_secret`. `security.mac_config` is no longer reachable
-/// here — it moved off `Secret` onto `AdminPrivate` (see
-/// `settings_manifest.rs`), so `ensure_settable_secret` now rejects it here
-/// with "not a secret", the same as any other non-`Secret` key; clearing it
-/// back to allow-all means PATCHing `{}` through `PATCH /settings/instance`
-/// instead.
+/// Clears one `Secret`-flagged instance key. Same existence/flag gate — and
+/// the same reputation-provider-key hot-apply, see the doc comment above —
+/// as `put_instance_secret`: clearing a provider credential must drop it
+/// from the running checker just as reliably as setting one adds it.
+/// `security.mac_config` is no longer reachable here — it moved off
+/// `Secret` onto `AdminPrivate` (see `settings_manifest.rs`), so
+/// `ensure_settable_secret` now rejects it here with "not a secret", the
+/// same as any other non-`Secret` key; clearing it back to allow-all means
+/// PATCHing `{}` through `PATCH /settings/instance` instead.
 pub async fn delete_instance_secret(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
@@ -613,6 +645,10 @@ pub async fn delete_instance_secret(
     ensure_settable_secret(&key)?;
 
     sakka_db::settings::delete(&state.pool, &key).await?;
+
+    if REPUTATION_KEYS.contains(&key.as_str()) {
+        rebuild_ip_reputation(&state).await;
+    }
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -2098,7 +2134,7 @@ mod http_tests {
             ("security.abuseipdb_key", "test-key"),
         ]).await;
         *state.ip_reputation.write().await =
-            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
         assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built at 'startup'");
 
         // PATCH: turn the master off through the real handler.
@@ -2126,7 +2162,7 @@ mod http_tests {
             ("security.abuseipdb_key", "test-key"),
         ]).await;
         *state.ip_reputation.write().await =
-            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
         let before = state.ip_reputation.read().await.clone().expect("checker built");
         before.block_log.record_block_at(
             "203.0.113.9".parse().unwrap(),
@@ -2159,7 +2195,7 @@ mod http_tests {
             ("security.abuseipdb_key", "test-key"),
         ]).await;
         *state.ip_reputation.write().await =
-            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
         let before = state.ip_reputation.read().await.clone().expect("checker built");
 
         patch_instance(&state, &[("geoip.blocked_countries", serde_json::json!("CN,RU"))]).await;
@@ -2168,6 +2204,7 @@ mod http_tests {
         assert!(!Arc::ptr_eq(&before, &after), "a blocked-countries change must trigger a rebuild too");
 
         let config = crate::serve::build_ip_reputation_config(&state.pool).await
+            .unwrap()
             .expect("master switch is still on");
         assert_eq!(config.geoip_blocked_countries, vec!["CN".to_string(), "RU".to_string()]);
         assert!(config.geoip_path.is_none(), "no MMDB fixture needed for this test");
@@ -2185,7 +2222,7 @@ mod http_tests {
             ("security.abuseipdb_key", "test-key"),
         ]).await;
         *state.ip_reputation.write().await =
-            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
         let before = state.ip_reputation.read().await.clone().expect("checker built");
 
         patch_instance(&state, &[("site.title", serde_json::json!("Unrelated"))]).await;
@@ -2207,6 +2244,72 @@ mod http_tests {
                 "'{key}' is hot-applied now — must not also be RestartRequired",
             );
         }
+    }
+
+    /// The three reputation provider secrets
+    /// (`security.abuseipdb_key`/`crowdsec_key`/`getipintel_email`) are
+    /// `Secret`-flagged, so they never reach `patch_instance_settings` —
+    /// `validate_patch` 400s a `Secret` key on the generic instance PATCH by
+    /// design. Their only write path is `put_instance_secret`/
+    /// `delete_instance_secret`, so hot-apply has to live there too, or
+    /// rotating/clearing a provider credential silently requires a restart —
+    /// the exact bug this feature exists to close, through a door the PATCH
+    /// trigger alone can't reach.
+    #[tokio::test]
+    async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[("security.ip_reputation_enabled", "true")]).await;
+        // Master switch on but nothing configured yet -> no checker.
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        assert!(state.ip_reputation.read().await.is_none(), "precondition: enabled but unconfigured");
+
+        put_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+            Json(SecretBody { value: "test-key".to_string() }),
+        ).await.unwrap();
+        assert!(state.ip_reputation.read().await.is_some(), "PUTting the only provider key must hot-apply a checker");
+
+        delete_instance_secret(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Path("security.abuseipdb_key".to_string()),
+        ).await.unwrap();
+        assert!(state.ip_reputation.read().await.is_none(), "DELETEing the only provider key must drop the checker again");
+    }
+
+    /// A settings-read failure during a hot-apply rebuild must never be
+    /// mistaken for "the admin turned it off" — that would silently take
+    /// the firewall offline while the triggering write still reports
+    /// success. Closing the pool makes every subsequent query return an
+    /// error (`sqlx::Error::PoolClosed`), the minimal way to force a real
+    /// read failure against the in-memory sqlite test DB without touching
+    /// any production code path.
+    #[tokio::test]
+    async fn rebuild_keeps_the_old_checker_on_a_settings_read_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+
+        state.pool.close().await;
+
+        rebuild_ip_reputation(&state).await;
+
+        let after = state.ip_reputation.read().await.clone()
+            .expect("a settings-read failure must not drop the checker to None");
+        assert!(
+            Arc::ptr_eq(&before, &after),
+            "a settings-read failure during rebuild must keep the exact old checker, not rebuild or drop it",
+        );
     }
 }
 

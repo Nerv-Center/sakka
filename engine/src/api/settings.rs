@@ -11,7 +11,7 @@ use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
 use super::settings_manifest::{find, SettingFlag, SettingScope, Store, MANIFEST};
-use super::settings_scoped::{apply_toml_field, toml_field};
+use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
 use super::ApiError;
 
 /// Key prefixes that contain secrets and must never appear in the
@@ -364,6 +364,15 @@ pub async fn import_settings(
             "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
         ))),
     };
+
+    // An import can silently write any subset of the reputation/geoip keys
+    // (v1 batch-writes everything non-secret; v2's `settings` map does too,
+    // once it passes the stricter per-key validation) — the same stale-
+    // checker exposure `patch_instance_settings` closes, through the
+    // backup-restore door instead of the settings form. Unconditional is
+    // deliberate: figuring out which of the 11 keys an import actually
+    // touched isn't worth it when the rebuild itself is cheap.
+    rebuild_ip_reputation(&state).await;
 
     let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
@@ -899,6 +908,36 @@ mod export_import_v2_tests {
         assert_eq!(
             sakka_db::settings::get(&state.pool, "site.title").await.unwrap(), title_before,
             "an unrecognized version must reject before writing anything",
+        );
+    }
+
+    /// `import_settings` can write any subset of the reputation/geoip keys
+    /// (v1 batch-writes them; v2's `settings` map does too, once each key
+    /// passes manifest validation) without ever touching the running
+    /// checker — the same stale-config bug `patch_instance_settings`'s
+    /// hot-apply closes, reachable through the backup-restore door instead
+    /// of the settings form.
+    #[tokio::test]
+    async fn import_settings_hot_applies_reputation_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "security.ip_reputation_enabled", "true").await.unwrap();
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "test-key").await.unwrap();
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built");
+
+        let mut settings = HashMap::new();
+        settings.insert("security.ip_reputation_enabled".to_string(), "false".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+
+        import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+
+        assert!(
+            state.ip_reputation.read().await.is_none(),
+            "import must hot-apply the reputation settings it just wrote, dropping the checker like the PATCH handler does",
         );
     }
 }

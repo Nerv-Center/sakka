@@ -459,44 +459,50 @@ fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderNam
 /// raw values a settings-triggered rebuild reads (e.g.
 /// `geoip.blocked_countries`) without needing a GeoIP MMDB fixture just to
 /// construct a full checker.
+///
+/// Returns `Err` on a genuine settings-read failure (e.g. a transient DB
+/// error) rather than folding it into "disabled" — a settings-triggered
+/// rebuild (`settings_scoped.rs::rebuild_ip_reputation`) must be able to
+/// tell "the admin turned this off" apart from "the DB hiccuped", since the
+/// latter must never silently swap a live checker out for `None`.
 pub(crate) async fn build_ip_reputation_config(
     pool: &db::Pool,
-) -> Option<sakka_security::ip_reputation::IpReputationConfig> {
+) -> Result<Option<sakka_security::ip_reputation::IpReputationConfig>> {
     use sakka_db::settings as s;
 
     /// Load an optional non-empty string setting from the DB.
-    async fn load_setting(pool: &db::Pool, key: &str) -> Option<String> {
-        s::get(pool, key).await.ok().flatten().filter(|v| !v.is_empty())
+    async fn load_setting(pool: &db::Pool, key: &str) -> Result<Option<String>> {
+        Ok(s::get(pool, key).await?.filter(|v| !v.is_empty()))
     }
-    async fn load_bool(pool: &db::Pool, key: &str) -> bool {
-        load_setting(pool, key).await.map(|v| v == "true").unwrap_or(false)
+    async fn load_bool(pool: &db::Pool, key: &str) -> Result<bool> {
+        Ok(load_setting(pool, key).await?.map(|v| v == "true").unwrap_or(false))
     }
-    async fn load_csv(pool: &db::Pool, key: &str) -> Vec<String> {
-        load_setting(pool, key).await
+    async fn load_csv(pool: &db::Pool, key: &str) -> Result<Vec<String>> {
+        Ok(load_setting(pool, key).await?
             .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
-    if !load_bool(pool, s::IP_REPUTATION_ENABLED).await {
-        return None;
+    if !load_bool(pool, s::IP_REPUTATION_ENABLED).await? {
+        return Ok(None);
     }
 
-    Some(sakka_security::ip_reputation::IpReputationConfig {
+    Ok(Some(sakka_security::ip_reputation::IpReputationConfig {
         enabled: true,
-        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await
+        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await?
             .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
         cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
-        abuseipdb_key:    load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await,
-        crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await,
-        crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await,
-        getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await,
+        abuseipdb_key:    load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await?,
+        crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await?,
+        crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await?,
+        getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await?,
         skip_private: true,
-        block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await,
-        block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await,
-        geoip_path:              load_setting(pool, "geoip.mmdb_path").await,
-        geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await,
-        geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await,
-    })
+        block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await?,
+        block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await?,
+        geoip_path:              load_setting(pool, "geoip.mmdb_path").await?,
+        geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await?,
+        geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await?,
+    }))
 }
 
 /// Build the IP-reputation checker from DB settings. `log` carries a shared
@@ -505,19 +511,24 @@ pub(crate) async fn build_ip_reputation_config(
 /// the outgoing checker's log so its counters and hourly ring survive a
 /// settings-triggered rebuild instead of resetting to zero.
 ///
-/// Returns `None` when IP-reputation checking is disabled in settings, or
-/// when no provider/Tor/VPN/GeoIP protection ends up configured.
+/// Returns `Ok(None)` when IP-reputation checking is disabled in settings,
+/// or when no provider/Tor/VPN/GeoIP protection ends up configured. Returns
+/// `Err` only on a genuine settings-read failure — see
+/// `build_ip_reputation_config`.
 pub(crate) async fn build_ip_reputation_checker_with_log(
     pool: &db::Pool,
     log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
-) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
-    let config = build_ip_reputation_config(pool).await?;
-    sakka_security::ip_reputation::IpReputationChecker::new_with_log(&config, log)
+) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
+    let config = match build_ip_reputation_config(pool).await? {
+        Some(config) => config,
+        None => return Ok(None),
+    };
+    Ok(sakka_security::ip_reputation::IpReputationChecker::new_with_log(&config, log))
 }
 
 /// Build the IP-reputation checker with no prior block log to hand off.
 /// Used at server startup, where no earlier checker exists yet.
-pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
+pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
     build_ip_reputation_checker_with_log(pool, None).await
 }
 
@@ -1036,8 +1047,18 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
         // Load IP reputation config from DB settings. The field is lock-wrapped
         // so a later settings change can swap the checker at runtime — this
-        // startup population uses the same write path, not a special case.
-        let ip_reputation_checker = build_ip_reputation_checker(&pool).await.map(Arc::new);
+        // startup population uses the same write path, not a special case. A
+        // settings-read error here just leaves no checker installed (there is
+        // no prior one to fall back to at startup) — unlike the
+        // settings-triggered rebuild later, which keeps the outgoing checker
+        // on the same kind of error instead of going dark.
+        let ip_reputation_checker = match build_ip_reputation_checker(&pool).await {
+            Ok(checker) => checker.map(Arc::new),
+            Err(e) => {
+                tracing::warn!("Failed to load IP reputation settings at startup (starting without it): {e}");
+                None
+            }
+        };
         if ip_reputation_checker.is_some() {
             println!("IP reputation checking enabled");
         }
