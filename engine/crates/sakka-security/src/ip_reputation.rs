@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -403,6 +403,12 @@ pub struct BlockLog {
     /// Counters: reputation_blocks, tor_blocks, geo_blocks, allowed
     counters: Mutex<BlockCounters>,
     max_events: usize,
+    /// The single most recent block occurrence, refreshed on every call to
+    /// `record_block_at` — including dedup hits on an IP that's already logged.
+    last: Mutex<Option<BlockEvent>>,
+    /// Block occurrences bucketed by the hour they happened in, oldest first,
+    /// capped at the most recent 24 hours.
+    hourly: Mutex<std::collections::VecDeque<HourlyBucket>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
@@ -416,12 +422,26 @@ pub struct BlockCounters {
     pub cache_misses: u64,
 }
 
+/// Block counts for a single hour, keyed by the hour's start (unix seconds,
+/// truncated to the hour). Powers the admin dashboard's activity-over-time
+/// chart.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct HourlyBucket {
+    pub hour_start: i64,
+    pub reputation: u64,
+    pub tor: u64,
+    pub vpn: u64,
+    pub geo: u64,
+}
+
 impl BlockLog {
     pub fn new(max_events: usize) -> Self {
         Self {
             events: Mutex::new(Vec::new()),
             counters: Mutex::new(BlockCounters::default()),
             max_events,
+            last: Mutex::new(None),
+            hourly: Mutex::new(std::collections::VecDeque::new()),
         }
     }
 
@@ -431,10 +451,22 @@ impl BlockLog {
         self.record_block_with_country(ip, reason, None);
     }
 
-    /// Record a block event with an optional country code.
+    /// Record a block event with an optional country code, timestamped now.
     pub fn record_block_with_country(&self, ip: IpAddr, reason: BlockReason, country: Option<String>) {
+        let ts = chrono::Utc::now().timestamp();
+        self.record_block_at(ip, reason, country, ts);
+    }
+
+    /// Record a block event at an explicit unix-seconds timestamp — the
+    /// deterministic-time entry point (used directly by tests, and by
+    /// `record_block_with_country` which supplies `Utc::now()`).
+    ///
+    /// Deduplicates by IP: if the IP is already in the event log, this
+    /// increments its hit count instead of adding a new row. The last-block
+    /// record and hourly ring are refreshed on *every* call regardless of
+    /// dedup — they track occurrences, not unique IPs.
+    pub fn record_block_at(&self, ip: IpAddr, reason: BlockReason, country: Option<String>, ts: i64) {
         let ip_str = ip.to_string();
-        let now = chrono::Utc::now().timestamp();
 
         // Update counters
         {
@@ -447,39 +479,71 @@ impl BlockLog {
             }
         }
 
-        let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
-
-        // Deduplicate: if same IP already in log, increment hits
-        if let Some(existing) = events.iter_mut().find(|e| e.ip == ip_str) {
-            existing.hits += 1;
-            existing.timestamp = now;
-            // Update country if we have it now and didn't before
-            if existing.country.is_none() && country.is_some() {
-                existing.country = country;
-            }
-            return;
-        }
-
+        // This occurrence's event fields — reused for both a fresh event row
+        // (new IPs only) and the last-block snapshot (every occurrence).
         let (event_reason, score, provider, block_country) = match &reason {
-            BlockReason::Reputation { score, provider } => (BlockEventReason::Reputation, Some(*score), *provider, country),
-            BlockReason::TorExit => (BlockEventReason::Tor, None, "tor-list", country),
-            BlockReason::Vpn => (BlockEventReason::Vpn, None, "vpn-list", country),
+            BlockReason::Reputation { score, provider } => (BlockEventReason::Reputation, Some(*score), *provider, country.clone()),
+            BlockReason::TorExit => (BlockEventReason::Tor, None, "tor-list", country.clone()),
+            BlockReason::Vpn => (BlockEventReason::Vpn, None, "vpn-list", country.clone()),
             BlockReason::Geo { country: c } => (BlockEventReason::Geo, None, "geoip", Some(c.clone())),
         };
 
-        events.push(BlockEvent {
+        let hits = {
+            let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
+
+            // Deduplicate: if same IP already in log, increment hits
+            if let Some(existing) = events.iter_mut().find(|e| e.ip == ip_str) {
+                existing.hits += 1;
+                existing.timestamp = ts;
+                // Update country if we have it now and didn't before
+                if existing.country.is_none() && country.is_some() {
+                    existing.country = country;
+                }
+                existing.hits
+            } else {
+                events.push(BlockEvent {
+                    ip: ip_str.clone(),
+                    reason: event_reason,
+                    score,
+                    provider,
+                    timestamp: ts,
+                    hits: 1,
+                    country: block_country.clone(),
+                });
+
+                // Cap size
+                if events.len() > self.max_events {
+                    events.remove(0);
+                }
+
+                1
+            }
+        };
+
+        // last-block record: always a fresh clone with the current ts + updated hits
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(BlockEvent {
             ip: ip_str,
             reason: event_reason,
             score,
             provider,
-            timestamp: now,
-            hits: 1,
+            timestamp: ts,
+            hits,
             country: block_country,
         });
 
-        // Cap size
-        if events.len() > self.max_events {
-            events.remove(0);
+        // hourly ring
+        let hour = ts - ts.rem_euclid(3600);
+        let mut ring = self.hourly.lock().unwrap_or_else(|e| e.into_inner());
+        if ring.back().map(|b| b.hour_start) != Some(hour) {
+            ring.push_back(HourlyBucket { hour_start: hour, reputation: 0, tor: 0, vpn: 0, geo: 0 });
+            if ring.len() > 24 { ring.pop_front(); }
+        }
+        let b = ring.back_mut().unwrap();
+        match &reason {
+            BlockReason::Reputation { .. } => b.reputation += 1,
+            BlockReason::TorExit => b.tor += 1,
+            BlockReason::Vpn => b.vpn += 1,
+            BlockReason::Geo { .. } => b.geo += 1,
         }
     }
 
@@ -520,6 +584,20 @@ impl BlockLog {
 
     pub fn counters(&self) -> BlockCounters {
         self.counters.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The single most recently blocked occurrence. Unlike `recent_blocks()`,
+    /// this refreshes on every block — including a dedup hit against an IP
+    /// that's already in the event log.
+    pub fn last_block(&self) -> Option<BlockEvent> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Block counts bucketed by hour, oldest first, capped at the most
+    /// recent 24 hours. Counts every occurrence (dedup hits included), not
+    /// unique IPs — this is an activity-over-time view, not an IP census.
+    pub fn hourly_blocks(&self) -> Vec<HourlyBucket> {
+        self.hourly.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
     }
 }
 
@@ -777,12 +855,20 @@ pub struct IpReputationChecker {
     tor_list: Option<TorExitList>,
     vpn_list: Option<VpnList>,
     geoip: Option<GeoIpDb>,
-    pub block_log: BlockLog,
+    pub block_log: Arc<BlockLog>,
 }
 
 impl IpReputationChecker {
     /// Create a new checker from config. Returns `None` if no protection is active.
     pub fn new(config: &IpReputationConfig) -> Option<Self> {
+        Self::new_with_log(config, None)
+    }
+
+    /// Create a new checker from config, optionally continuing to record into
+    /// an existing block log (e.g. handed across a settings-triggered checker
+    /// rebuild so history survives it). Pass `None` to start a fresh log.
+    /// Returns `None` if no protection ends up configured.
+    pub fn new_with_log(config: &IpReputationConfig, log: Option<Arc<BlockLog>>) -> Option<Self> {
         if !config.has_any_protection() {
             return None;
         }
@@ -867,7 +953,7 @@ impl IpReputationChecker {
             tor_list,
             vpn_list,
             geoip,
-            block_log: BlockLog::new(200),
+            block_log: log.unwrap_or_else(|| Arc::new(BlockLog::new(200))),
         })
     }
 
@@ -1255,7 +1341,7 @@ mod tests {
             tor_list: None,
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         }
     }
 
@@ -1277,7 +1363,7 @@ mod tests {
             tor_list: Some(list),
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         }
     }
 
@@ -1465,7 +1551,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: Some(list),
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
         assert!(checker.is_allowed(ip).await);
@@ -1599,6 +1685,33 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.allowed, 2);
         assert_eq!(c.cache_hits, 3);
         assert_eq!(c.cache_misses, 1);
+    }
+
+    #[test]
+    fn hourly_ring_buckets_by_hour_and_caps_at_24() {
+        let log = BlockLog::new(100);
+        let base = 1_700_000_000_i64 - (1_700_000_000 % 3600); // hour-aligned
+        log.record_block_at("1.1.1.1".parse().unwrap(), BlockReason::TorExit, None, base + 10);
+        log.record_block_at("1.1.1.2".parse().unwrap(), BlockReason::TorExit, None, base + 20);
+        log.record_block_at("2.2.2.2".parse().unwrap(), BlockReason::Vpn, None, base + 3600 + 5);
+        let h = log.hourly_blocks();
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].hour_start, base);      assert_eq!(h[0].tor, 2);
+        assert_eq!(h[1].hour_start, base + 3600); assert_eq!(h[1].vpn, 1);
+        // 30 distinct hours -> only the latest 24 buckets survive
+        for i in 0..30 { log.record_block_at("3.3.3.3".parse().unwrap(), BlockReason::TorExit, None, base + 7200 + i * 3600); }
+        assert_eq!(log.hourly_blocks().len(), 24);
+    }
+
+    #[test]
+    fn last_block_refreshes_on_dedup() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "9.9.9.9".parse().unwrap();
+        log.record_block_at(ip, BlockReason::TorExit, None, 1000);
+        log.record_block_at(ip, BlockReason::TorExit, None, 2000); // same IP -> dedup path
+        let last = log.last_block().unwrap();
+        assert_eq!(last.timestamp, 2000, "dedup must still refresh last_block");
+        assert_eq!(last.hits, 2);
     }
 
     #[tokio::test]
@@ -1750,7 +1863,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: Some(list),
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
         assert!(!checker.is_allowed(ip).await);
@@ -1786,7 +1899,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: Some(list),
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
 
         // Private IP — always allowed, skips everything
@@ -1908,7 +2021,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: None,
             vpn_list: None,
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
 
         // Any public IP is allowed since no providers to check against
@@ -1987,7 +2100,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: None,
             vpn_list: Some(vpn),
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
         assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()).await);
 
@@ -2015,7 +2128,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: None,
             vpn_list: Some(vpn),
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
         assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
     }
@@ -2037,7 +2150,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             tor_list: None,
             vpn_list: Some(vpn),
             geoip: None,
-            block_log: BlockLog::new(200),
+            block_log: Arc::new(BlockLog::new(200)),
         };
         assert!(checker.is_allowed("45.85.106.10".parse().unwrap()).await);
     }
