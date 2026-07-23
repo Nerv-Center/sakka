@@ -449,6 +449,62 @@ fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderNam
     }
 }
 
+/// Build the IP-reputation checker from DB settings. `log` carries a shared
+/// block-history log across checker rebuilds; it is not yet consumed here —
+/// `IpReputationChecker::new` still starts its own empty log internally.
+///
+/// Returns `None` when IP-reputation checking is disabled in settings, or
+/// when no provider/Tor/VPN/GeoIP protection ends up configured.
+pub(crate) async fn build_ip_reputation_checker_with_log(
+    pool: &db::Pool,
+    log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
+) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
+    let _ = log;
+
+    use sakka_db::settings as s;
+
+    /// Load an optional non-empty string setting from the DB.
+    async fn load_setting(pool: &db::Pool, key: &str) -> Option<String> {
+        s::get(pool, key).await.ok().flatten().filter(|v| !v.is_empty())
+    }
+    async fn load_bool(pool: &db::Pool, key: &str) -> bool {
+        load_setting(pool, key).await.map(|v| v == "true").unwrap_or(false)
+    }
+    async fn load_csv(pool: &db::Pool, key: &str) -> Vec<String> {
+        load_setting(pool, key).await
+            .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+            .unwrap_or_default()
+    }
+
+    if !load_bool(pool, s::IP_REPUTATION_ENABLED).await {
+        return None;
+    }
+
+    let config = sakka_security::ip_reputation::IpReputationConfig {
+        enabled: true,
+        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await
+            .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
+        cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
+        abuseipdb_key:    load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await,
+        crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await,
+        crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await,
+        getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await,
+        skip_private: true,
+        block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await,
+        block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await,
+        geoip_path:              load_setting(pool, "geoip.mmdb_path").await,
+        geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await,
+        geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await,
+    };
+    sakka_security::ip_reputation::IpReputationChecker::new(&config)
+}
+
+/// Build the IP-reputation checker with no prior block log to hand off.
+/// Used at server startup, where no earlier checker exists yet.
+pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
+    build_ip_reputation_checker_with_log(pool, None).await
+}
+
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
@@ -963,47 +1019,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
 
         // Load IP reputation config from DB settings
-        {
-            use sakka_db::settings as s;
-
-            /// Load an optional non-empty string setting from the DB.
-            async fn load_setting(pool: &db::Pool, key: &str) -> Option<String> {
-                s::get(pool, key).await.ok().flatten().filter(|v| !v.is_empty())
-            }
-            async fn load_bool(pool: &db::Pool, key: &str) -> bool {
-                load_setting(pool, key).await.map(|v| v == "true").unwrap_or(false)
-            }
-            async fn load_csv(pool: &db::Pool, key: &str) -> Vec<String> {
-                load_setting(pool, key).await
-                    .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
-                    .unwrap_or_default()
-            }
-
-            let enabled = load_bool(&pool, s::IP_REPUTATION_ENABLED).await;
-            if enabled {
-                let config = sakka_security::ip_reputation::IpReputationConfig {
-                    enabled: true,
-                    block_threshold: load_setting(&pool, s::IP_REPUTATION_THRESHOLD).await
-                        .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
-                    cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
-                    abuseipdb_key:    load_setting(&pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await,
-                    crowdsec_url:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_URL).await,
-                    crowdsec_key:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await,
-                    getipintel_email: load_setting(&pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await,
-                    skip_private: true,
-                    block_tor: load_bool(&pool, s::IP_REPUTATION_BLOCK_TOR).await,
-                    block_vpn: load_bool(&pool, s::IP_REPUTATION_BLOCK_VPN).await,
-                    geoip_path:              load_setting(&pool, "geoip.mmdb_path").await,
-                    geoip_blocked_countries: load_csv(&pool, "geoip.blocked_countries").await,
-                    geoip_allowed_countries: load_csv(&pool, "geoip.allowed_countries").await,
-                };
-                if let Some(checker) = sakka_security::ip_reputation::IpReputationChecker::new(&config) {
-                    // Safety: we just created state with Arc::new, this is the only reference
-                    let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
-                    state_mut.ip_reputation = Some(Arc::new(checker));
-                    println!("IP reputation checking enabled");
-                }
-            }
+        if let Some(checker) = build_ip_reputation_checker(&pool).await {
+            // Safety: we just created state with Arc::new, this is the only reference
+            let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
+            state_mut.ip_reputation = Some(Arc::new(checker));
+            println!("IP reputation checking enabled");
         }
 
         // Set up file watcher
