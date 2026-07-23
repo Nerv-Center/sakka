@@ -278,8 +278,11 @@ async fn rate_limit_middleware(
         }
     }
 
-    // IP reputation check (if configured)
-    if let Some(ref checker) = state.ip_reputation
+    // IP reputation check (if configured). Clone the checker out from behind
+    // the lock and drop the guard before awaiting `is_allowed` — never hold
+    // the read lock across a provider query.
+    let checker = state.ip_reputation.read().await.clone();
+    if let Some(ref checker) = checker
         && !checker.is_allowed(ip).await {
             return (
                 StatusCode::FORBIDDEN,

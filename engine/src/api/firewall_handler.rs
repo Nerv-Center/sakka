@@ -36,7 +36,10 @@ pub struct FirewallStatus {
 pub async fn get_status(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<FirewallStatus>, ApiError> {
-    Ok(match &state.ip_reputation {
+    // Clone the checker out from behind the lock and drop the guard before
+    // using it — the checker can be swapped by a settings change at any time.
+    let checker = state.ip_reputation.read().await.clone();
+    Ok(match checker {
         Some(checker) => {
             let counters = checker.block_log.counters();
             let total_cache = counters.cache_hits + counters.cache_misses;
@@ -220,6 +223,40 @@ mod tests {
         assert_eq!(status.counters.cache_misses, 0);
         assert_eq!(status.cache_hit_rate, 0.0);
         assert!(status.recent_blocks.is_empty());
+    }
+
+    /// Proves swap visibility: writing a checker into `state.ip_reputation`
+    /// is seen by a handler reading through the SAME `Arc<AppState>` handle,
+    /// with no rebuild or replacement of `state` itself.
+    ///
+    /// Uses a provider-backed config (`abuseipdb_key`) rather than
+    /// `block_tor`/`block_vpn`: `IpReputationChecker::new` runs a
+    /// synchronous network fetch when either of those layers is enabled
+    /// (`TorExitList`/`VpnList::refresh()`), which `sakka-security`'s own
+    /// tests avoid for the same reason. A provider key alone activates the
+    /// checker (`has_any_protection`) with no fetch at construction time —
+    /// the provider's own network call only happens lazily inside
+    /// `is_allowed`, which `get_status` never calls.
+    #[tokio::test]
+    async fn test_get_status_reflects_swapped_checker() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(before) = get_status(State(state.clone())).await.unwrap();
+        assert!(!before.enabled);
+
+        let config = sakka_security::ip_reputation::IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("test-key".to_string()),
+            ..Default::default()
+        };
+        let checker = sakka_security::ip_reputation::IpReputationChecker::new(&config)
+            .expect("checker must build with a provider configured");
+        *state.ip_reputation.write().await = Some(Arc::new(checker));
+
+        let Json(after) = get_status(State(state)).await.unwrap();
+        assert!(after.enabled);
+        assert!(after.reputation_enabled);
     }
 
     // ── get_connection_log ─────────────────────────────────────────────

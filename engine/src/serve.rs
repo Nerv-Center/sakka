@@ -277,7 +277,11 @@ pub struct AppState {
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
     pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
-    pub ip_reputation: Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>,
+    /// Lock-wrapped so a settings change can swap the checker at runtime
+    /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
+    /// out and drop the read guard before awaiting anything on it — never
+    /// hold the lock across an `.await` on `is_allowed` or a provider query.
+    pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -390,7 +394,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         mfa_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         totp_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-        ip_reputation: None,
+        ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -927,7 +931,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         };
 
-        let mut state = Arc::new(AppState {
+        let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
@@ -969,7 +973,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            ip_reputation:       None, // Loaded from DB below
+            ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
@@ -1018,13 +1022,14 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         }
 
-        // Load IP reputation config from DB settings
-        if let Some(checker) = build_ip_reputation_checker(&pool).await {
-            // Safety: we just created state with Arc::new, this is the only reference
-            let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
-            state_mut.ip_reputation = Some(Arc::new(checker));
+        // Load IP reputation config from DB settings. The field is lock-wrapped
+        // so a later settings change can swap the checker at runtime — this
+        // startup population uses the same write path, not a special case.
+        let ip_reputation_checker = build_ip_reputation_checker(&pool).await.map(Arc::new);
+        if ip_reputation_checker.is_some() {
             println!("IP reputation checking enabled");
         }
+        *state.ip_reputation.write().await = ip_reputation_checker;
 
         // Set up file watcher
         if watch {
@@ -1139,6 +1144,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let preview_store  = state.preview_store.clone();
             let session_cache  = state.session_cache.clone();
             let login_backoff  = state.login_backoff.clone();
+            // Clone the lock handle, not its contents — the checker can be
+            // swapped by a settings change between ticks, so it's re-read
+            // fresh inside the loop rather than captured once here.
             let ip_reputation  = state.ip_reputation.clone();
             let cleanup_pool   = pool.clone();
             let cleanup_fw_pool = state.firewall_pool.clone();
@@ -1160,8 +1168,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
                     session_cache.sweep_expired().await;
                     login_backoff.sweep_expired();
-                    // Refresh block lists (each internally rate-limited)
-                    if let Some(ref checker) = ip_reputation {
+                    // Refresh block lists (each internally rate-limited). Re-read
+                    // the checker on every tick — clone out, drop the guard,
+                    // then use it — so a runtime swap takes effect immediately.
+                    let checker = ip_reputation.read().await.clone();
+                    if let Some(checker) = checker {
                         checker.refresh_lists();
                     }
 
@@ -1270,7 +1281,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 });
             }
 
-            // Flush in-memory block events to the firewall DB every 30s
+            // Flush in-memory block events to the firewall DB every 30s. Clone
+            // the lock handle, not its contents — re-read fresh each tick so a
+            // runtime checker swap (and its fresh block log) takes effect
+            // immediately instead of only after this task is restarted.
             let flush_checker = state.ip_reputation.clone();
             let flush_pool = state.firewall_pool.clone();
             tokio::spawn(async move {
@@ -1278,7 +1292,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 interval.tick().await; // skip immediate first tick
                 loop {
                     interval.tick().await;
-                    if let Some(ref checker) = flush_checker {
+                    let checker = flush_checker.read().await.clone();
+                    if let Some(checker) = checker {
                         let events = checker.block_log.snapshot_for_flush();
                         for event in &events {
                             let _ = sakka_db::firewall::log_block(
