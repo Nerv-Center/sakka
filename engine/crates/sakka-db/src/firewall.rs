@@ -325,8 +325,13 @@ pub struct ConnectionLogEntry {
     pub last_seen: String,
 }
 
-/// Record a blocked IP in the persistent log. Deduplicates by (ip, reason):
-/// if already logged, increments hits and updates last_seen.
+/// Record blocked-IP occurrences in the persistent log. Deduplicates by
+/// (ip, reason): if already logged, adds `hits_delta` to the existing hit
+/// count and updates last_seen; otherwise inserts a fresh row with `hits`
+/// set to `hits_delta` (not the schema default of 1). `hits_delta` is the
+/// number of occurrences this single call represents — the flush loop
+/// batches everything queued between ticks into one call instead of
+/// writing a row per occurrence.
 pub async fn log_block(
     pool: &Pool,
     ip: &str,
@@ -334,18 +339,22 @@ pub async fn log_block(
     score: Option<i64>,
     provider: &str,
     country: Option<&str>,
+    hits_delta: u32,
 ) -> Result<()> {
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let delta = hits_delta as i64;
     sqlx::query(crate::sq(
-        "INSERT INTO connection_log (ip, reason, score, provider, country) \
-         VALUES ($1, $2, $3, $4, $5) \
+        "INSERT INTO connection_log (ip, reason, score, provider, country, hits) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT(ip, reason) DO UPDATE SET \
-           hits = connection_log.hits + 1, \
-           last_seen = $6, \
+           hits = connection_log.hits + $7, \
+           last_seen = $8, \
            score = COALESCE(excluded.score, connection_log.score), \
            country = COALESCE(excluded.country, connection_log.country)"
     ))
     .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
+    .bind(delta)
+    .bind(delta)
     .bind(&now)
     .execute(pool)
     .await?;
@@ -632,7 +641,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         // First block
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].ip, "1.2.3.4");
@@ -641,15 +650,37 @@ mod tests {
         assert_eq!(entries[0].hits, 1);
 
         // Same IP + reason = dedup (increment hits)
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].hits, 2);
 
         // Different reason = new entry
-        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn log_block_insert_sets_explicit_hits_delta() {
+        let pool = init_in_memory().await.unwrap();
+
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].hits, 3, "INSERT arm must set hits to the delta, not the schema default of 1");
+    }
+
+    #[tokio::test]
+    async fn log_block_conflict_adds_delta() {
+        let pool = init_in_memory().await.unwrap();
+
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 2).await.unwrap();
+
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].hits, 5, "ON CONFLICT arm must add the delta to the existing hits");
     }
 
     #[tokio::test]
@@ -657,8 +688,8 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         assert_eq!(log_count(&pool).await.unwrap(), 0);
-        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None).await.unwrap();
-        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU")).await.unwrap();
+        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None, 1).await.unwrap();
+        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU"), 1).await.unwrap();
         assert_eq!(log_count(&pool).await.unwrap(), 2);
     }
 
@@ -667,7 +698,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         for i in 1..=5 {
-            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None).await.unwrap();
+            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None, 1).await.unwrap();
         }
 
         let page1 = log_list(&pool, 2, 0).await.unwrap();

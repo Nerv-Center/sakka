@@ -1314,10 +1314,13 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 });
             }
 
-            // Flush in-memory block events to the firewall DB every 30s. Clone
-            // the lock handle, not its contents — re-read fresh each tick so a
-            // runtime checker swap (and its fresh block log) takes effect
-            // immediately instead of only after this task is restarted.
+            // Flush pending block-occurrence deltas to the firewall DB every
+            // 30s. Draining (not snapshotting) means each occurrence is
+            // flushed exactly once, as a per-(ip, reason) delta, regardless
+            // of how many ticks its dashboard event survives afterward.
+            // Clone the lock handle, not its contents — re-read fresh each
+            // tick so a runtime checker swap (and its fresh block log) takes
+            // effect immediately instead of only after this task is restarted.
             let flush_checker = state.ip_reputation.clone();
             let flush_pool = state.firewall_pool.clone();
             tokio::spawn(async move {
@@ -1327,15 +1330,15 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     interval.tick().await;
                     let checker = flush_checker.read().await.clone();
                     if let Some(checker) = checker {
-                        let events = checker.block_log.snapshot_for_flush();
-                        for event in &events {
+                        for pending in checker.block_log.drain_pending() {
                             let _ = sakka_db::firewall::log_block(
                                 &flush_pool,
-                                &event.ip,
-                                event.reason.as_str(),
-                                event.score.map(|s| s as i64),
-                                event.provider,
-                                event.country.as_deref(),
+                                &pending.ip,
+                                pending.reason.as_str(),
+                                pending.score.map(|s| s as i64),
+                                pending.provider,
+                                pending.country.as_deref(),
+                                pending.occurrences,
                             )
                             .await;
                         }

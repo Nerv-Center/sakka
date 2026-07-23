@@ -361,7 +361,7 @@ pub fn parse_tor_exit_list(text: &str) -> HashSet<IpAddr> {
 /// Which protection layer produced a block — a closed set, not free text.
 /// Serializes to the flat wire strings this dashboard has always sent:
 /// "reputation"/"tor"/"vpn"/"geo".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BlockEventReason {
     Reputation,
@@ -397,6 +397,20 @@ pub struct BlockEvent {
     pub country: Option<String>,
 }
 
+/// A pending occurrence delta for one (ip, reason) pair, queued by
+/// `record_block_at` and drained by the flush loop into a single DB
+/// UPSERT instead of one row-write per occurrence. Internal to the flush
+/// pipeline — never serialized to the API, so no schema derives.
+#[derive(Debug, Clone)]
+pub struct PendingBlockFlush {
+    pub ip: String,
+    pub reason: BlockEventReason,
+    pub score: Option<u8>,
+    pub provider: &'static str,
+    pub country: Option<String>,
+    pub occurrences: u32,
+}
+
 /// In-memory log of recent blocks + counters.
 pub struct BlockLog {
     events: Mutex<Vec<BlockEvent>>,
@@ -409,6 +423,10 @@ pub struct BlockLog {
     /// Block occurrences bucketed by the hour they happened in, oldest first,
     /// capped at the most recent 24 hours.
     hourly: Mutex<std::collections::VecDeque<HourlyBucket>>,
+    /// Occurrence deltas queued for the next DB flush, keyed by (ip, reason).
+    /// Drained (swapped out, not cloned) by `drain_pending`. Bounded at
+    /// `MAX_PENDING_PAIRS` distinct pairs — see `record_block_at`.
+    pending: Mutex<HashMap<(String, BlockEventReason), PendingBlockFlush>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
@@ -435,6 +453,13 @@ pub struct HourlyBucket {
 }
 
 impl BlockLog {
+    /// Hard cap on distinct (ip, reason) pairs the pending-flush map may
+    /// hold between drains. Bounds worst-case memory under a sustained
+    /// attack spraying many distinct source IPs; once the cap is hit,
+    /// `record_block_at` drops brand-new pairs (existing pairs keep
+    /// accumulating normally) until the next `drain_pending` frees space.
+    const MAX_PENDING_PAIRS: usize = 10_000;
+
     pub fn new(max_events: usize) -> Self {
         Self {
             events: Mutex::new(Vec::new()),
@@ -442,6 +467,7 @@ impl BlockLog {
             max_events,
             last: Mutex::new(None),
             hourly: Mutex::new(std::collections::VecDeque::new()),
+            pending: Mutex::new(HashMap::new()),
         }
     }
 
@@ -479,14 +505,45 @@ impl BlockLog {
             }
         }
 
-        // This occurrence's event fields — reused for both a fresh event row
-        // (new IPs only) and the last-block snapshot (every occurrence).
+        // This occurrence's event fields — reused for the fresh event row
+        // (new IPs only), the last-block snapshot (every occurrence), and
+        // the pending-flush queue below.
         let (event_reason, score, provider, block_country) = match &reason {
             BlockReason::Reputation { score, provider } => (BlockEventReason::Reputation, Some(*score), *provider, country.clone()),
             BlockReason::TorExit => (BlockEventReason::Tor, None, "tor-list", country.clone()),
             BlockReason::Vpn => (BlockEventReason::Vpn, None, "vpn-list", country.clone()),
             BlockReason::Geo { country: c } => (BlockEventReason::Geo, None, "geoip", Some(c.clone())),
         };
+
+        // Queue this occurrence for the next DB flush. Keyed by (ip, reason)
+        // so N occurrences between flush ticks collapse into one UPSERT
+        // carrying an occurrence delta, instead of N row-writes. Repeat
+        // occurrences of the same pair overwrite score/provider/country with
+        // this occurrence's values (latest wins) and bump the count. Once
+        // `MAX_PENDING_PAIRS` distinct pairs are queued, a brand-new pair is
+        // dropped rather than growing the map without bound — this only
+        // delays that pair's DB flush until the next drain frees capacity;
+        // the in-memory dashboard log (events/last/hourly/counters) below is
+        // completely unaffected.
+        {
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let key = (ip_str.clone(), event_reason);
+            if let Some(entry) = pending.get_mut(&key) {
+                entry.occurrences += 1;
+                entry.score = score;
+                entry.provider = provider;
+                entry.country = block_country.clone();
+            } else if pending.len() < Self::MAX_PENDING_PAIRS {
+                pending.insert(key, PendingBlockFlush {
+                    ip: ip_str.clone(),
+                    reason: event_reason,
+                    score,
+                    provider,
+                    country: block_country.clone(),
+                    occurrences: 1,
+                });
+            }
+        }
 
         let hits = {
             let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
@@ -562,11 +619,21 @@ impl BlockLog {
         c.cache_misses += 1;
     }
 
-    /// Get a snapshot of all events for flushing to a persistent store.
-    /// Does NOT clear the in-memory log (events remain for dashboard display).
-    pub fn snapshot_for_flush(&self) -> Vec<BlockEvent> {
-        let events = self.events.lock().unwrap_or_else(|e| e.into_inner());
-        events.clone()
+    /// Drain all occurrence deltas queued since the last drain, for flushing
+    /// to the persistent connection log. Swaps the pending map out for an
+    /// empty one under a single lock acquisition — not a clone — so
+    /// occurrences recorded after this call belong to the next drain, and a
+    /// repeated call with no intervening `record_block_at` returns empty.
+    /// Every recorded occurrence is flushed exactly once.
+    ///
+    /// The pending map is bounded to `MAX_PENDING_PAIRS` distinct (ip,
+    /// reason) pairs between drains; see `record_block_at` for the drop
+    /// policy once that cap is hit. This does not touch the in-memory
+    /// dashboard log (events/last/hourly/counters), which is unbounded by
+    /// this cap and keeps its own independent size limits.
+    pub fn drain_pending(&self) -> Vec<PendingBlockFlush> {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *pending).into_values().collect()
     }
 
     /// Get recent block events, sorted by severity (high score first, then Tor, then geo).
@@ -1712,6 +1779,94 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let last = log.last_block().unwrap();
         assert_eq!(last.timestamp, 2000, "dedup must still refresh last_block");
         assert_eq!(last.hits, 2);
+    }
+
+    // ── Pending flush queue tests ──
+
+    #[test]
+    fn drain_pending_returns_occurrence_deltas_then_empties() {
+        let log = BlockLog::new(100);
+        let ip1: IpAddr = "1.2.3.4".parse().unwrap();
+        let ip2: IpAddr = "5.6.7.8".parse().unwrap();
+        log.record_block_at(ip1, BlockReason::TorExit, None, 1000);
+        log.record_block_at(ip1, BlockReason::TorExit, None, 1001);
+        log.record_block_at(ip2, BlockReason::Vpn, None, 1002);
+
+        let mut drained = log.drain_pending();
+        drained.sort_by(|a, b| a.ip.cmp(&b.ip));
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].ip, "1.2.3.4");
+        assert_eq!(drained[0].reason, BlockEventReason::Tor);
+        assert_eq!(drained[0].occurrences, 2);
+        assert_eq!(drained[1].ip, "5.6.7.8");
+        assert_eq!(drained[1].reason, BlockEventReason::Vpn);
+        assert_eq!(drained[1].occurrences, 1);
+
+        // Regression guard: a repeated drain with no intervening
+        // record_block_at calls returns nothing — every recorded
+        // occurrence is flushed exactly once.
+        assert!(log.drain_pending().is_empty());
+    }
+
+    #[test]
+    fn drain_pending_tracks_same_ip_different_reasons_separately() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        log.record_block_at(ip, BlockReason::TorExit, None, 1000);
+        log.record_block_at(ip, BlockReason::Vpn, None, 1001);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 2, "same IP, different reasons, are separate pending pairs");
+    }
+
+    #[test]
+    fn drain_pending_latest_score_provider_country_wins() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "9.9.9.9".parse().unwrap();
+        log.record_block_at(
+            ip,
+            BlockReason::Reputation { score: 50, provider: "abuseipdb" },
+            None,
+            1000,
+        );
+        log.record_block_at(
+            ip,
+            BlockReason::Reputation { score: 95, provider: "crowdsec" },
+            Some("DE".into()),
+            1001,
+        );
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].occurrences, 2);
+        assert_eq!(drained[0].score, Some(95), "latest score wins");
+        assert_eq!(drained[0].provider, "crowdsec", "latest provider wins");
+        assert_eq!(drained[0].country.as_deref(), Some("DE"), "latest country wins");
+    }
+
+    #[test]
+    fn drain_pending_bounded_drops_new_pairs_beyond_cap() {
+        let log = BlockLog::new(100);
+        // Fill the pending map to its 10_000 (ip, reason) pair cap.
+        for i in 0..10_000u32 {
+            let ip = IpAddr::V4(std::net::Ipv4Addr::from(i + 1));
+            log.record_block_at(ip, BlockReason::TorExit, None, 1000);
+        }
+        // A brand-new pair beyond the cap is dropped, not queued.
+        let overflow_ip: IpAddr = "255.255.255.254".parse().unwrap();
+        log.record_block_at(overflow_ip, BlockReason::TorExit, None, 1000);
+        // An already-queued pair keeps accumulating even while the map is full.
+        let existing_ip = IpAddr::V4(std::net::Ipv4Addr::from(1u32));
+        log.record_block_at(existing_ip, BlockReason::TorExit, None, 1001);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 10_000, "pending map must stay capped at 10_000 pairs");
+        assert!(
+            !drained.iter().any(|p| p.ip == overflow_ip.to_string()),
+            "a new pair beyond the cap must be dropped"
+        );
+        let existing = drained.iter().find(|p| p.ip == existing_ip.to_string()).unwrap();
+        assert_eq!(existing.occurrences, 2, "existing pairs keep accumulating at capacity");
     }
 
     #[tokio::test]
