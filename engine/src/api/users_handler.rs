@@ -56,8 +56,8 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<UserListResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).min(500);
-    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
     let rows = sakka_db::users::list_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::users::count(&state.pool).await?;
     let user_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
@@ -319,5 +319,29 @@ mod tests {
 
         assert_eq!(resp.users.len(), 2);
         assert_eq!(resp.total, 2);
+    }
+
+    /// `?limit=-1` must clamp to the floor (1), not fall through to SQLite's
+    /// negative-LIMIT-means-unbounded behavior.
+    #[tokio::test]
+    async fn test_list_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            sakka_db::users::create(
+                &state.pool, &format!("user{i}"),
+                "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+                sakka_db::users::Role::User,
+            ).await.unwrap();
+        }
+
+        let Json(resp) = list(
+            State(state),
+            Query(PaginationQuery { limit: Some(-1), offset: Some(-1) }),
+        ).await.unwrap();
+
+        assert_eq!(resp.users.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(resp.total, 5, "total must still report the true count");
     }
 }

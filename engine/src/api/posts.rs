@@ -218,8 +218,8 @@ pub async fn list_all(
     State(state): State<Arc<AppState>>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
-    let offset = params.offset.unwrap_or(0);
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
+    let offset = params.offset.unwrap_or(0).max(0);
     // Public feed: only non-draft, non-private posts in non-private spaces.
     // Anonymous callers must never receive drafts or content from private spaces.
     let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
@@ -250,8 +250,8 @@ pub async fn list_in_space(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     validate_slug(&space_slug)?;
 
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
-    let offset = params.offset.unwrap_or(0);
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
+    let offset = params.offset.unwrap_or(0).max(0);
 
     let rows = sakka_db::posts::list_in_space(&state.pool, &space_slug, limit, offset).await?;
 
@@ -295,7 +295,7 @@ pub async fn list_readable(
     Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
     let offset = params.offset.unwrap_or(0);
 
     // Readable spaces for this caller: public ∪ spaces where they hold a role.
@@ -4165,5 +4165,84 @@ pub(crate) mod tests {
             .expect("git-only contributor should surface as fallback");
         assert_eq!(last_editor.identity, "bob@external.com");
         assert!(!last_editor.is_local);
+    }
+
+    // ── pagination clamp (negative limit must not disable the cap) ─────────
+    //
+    // `?limit=-1` must clamp to the floor (1), not fall through to SQLite's
+    // negative-LIMIT-means-unbounded behavior. Mirrors the fix-round tests
+    // in firewall_handler.rs.
+
+    #[tokio::test]
+    async fn list_all_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "pager1",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+
+        for i in 0..5u8 {
+            let slug = format!("pub-post-{i}");
+            create_post_on_disk(tmp.path(), "docs", "general", &slug);
+            create_post_in_db(&state.pool, "docs", "general", &slug, user_id).await;
+        }
+
+        let query = Query(PaginationParams { limit: Some(-1), offset: Some(-1) });
+        let Json(posts) = list_all(State(state), query).await.unwrap();
+        assert_eq!(posts.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+    }
+
+    #[tokio::test]
+    async fn list_in_space_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "pager2",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+
+        for i in 0..5u8 {
+            let slug = format!("space-post-{i}");
+            create_post_on_disk(tmp.path(), "docs", "general", &slug);
+            create_post_in_db(&state.pool, "docs", "general", &slug, user_id).await;
+        }
+
+        let user = AuthUser { id: user_id, username: "pager2".into(), role: "user".into() };
+        let query = Query(PaginationParams { limit: Some(-1), offset: Some(-1) });
+        let Json(posts) = list_in_space(
+            State(state), Extension(user), Path("docs".into()), query,
+        ).await.unwrap();
+        assert_eq!(posts.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+    }
+
+    #[tokio::test]
+    async fn list_readable_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        create_public_space_in_db(&state.pool, "docs").await;
+
+        let user_id = sakka_db::users::create(
+            &state.pool, "pager3",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        ).await.unwrap();
+
+        for i in 0..5u8 {
+            let slug = format!("readable-post-{i}");
+            create_post_on_disk(tmp.path(), "docs", "general", &slug);
+            create_post_in_db(&state.pool, "docs", "general", &slug, user_id).await;
+        }
+
+        let user = AuthUser { id: user_id, username: "pager3".into(), role: "user".into() };
+        let query = Query(PaginationParams { limit: Some(-1), offset: Some(-1) });
+        let Json(posts) = list_readable(State(state), Extension(user), query).await.unwrap();
+        assert_eq!(posts.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
     }
 }

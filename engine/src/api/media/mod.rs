@@ -408,8 +408,8 @@ pub async fn list_admin(
     Query(query): Query<AdminMediaQuery>,
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
 
-    let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
-    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
 
     let config = SiteConfig::load(&state.project_dir)?;
 
@@ -1789,6 +1789,42 @@ mod tests {
 
         assert!(entry.url.contains("X-Amz-Signature="),
             "S3 backend must rewrite the URL to a signed one, got: {}", entry.url);
+    }
+
+    // ── list_admin pagination clamp ───────────────────────────────────────
+    //
+    // `?limit=-1` must clamp to the floor (1), not fall through to SQLite's
+    // negative-LIMIT-means-unbounded behavior.
+
+    #[tokio::test]
+    async fn list_admin_clamps_negative_limit() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        // list_admin resolves each entry's URL through SiteConfig, so it needs
+        // a minimal sakka.toml — the bare TempDir from make_state has none.
+        std::fs::write(
+            tmp.path().join("sakka.toml"),
+            "title = \"Test Site\"\nbase_url = \"http://localhost\"\n",
+        ).unwrap();
+
+        for i in 0..5u8 {
+            sakka_db::media::upsert(&state.pool, &sakka_db::media::MediaRow {
+                filename: format!("photo-{i}.png"), content_type: "image/png".into(),
+                size: 100, sha256: format!("sha{i}"), uploaded_at: 1000 + i as i64,
+                uploaded_by: None, backend: "local".into(), is_private: false,
+                probe_json: None,
+            }).await.unwrap();
+        }
+
+        let Json(entries) = list_admin(
+            State(state),
+            Query(AdminMediaQuery {
+                uploader: None, space: None, backend: None,
+                limit: Some(-1), offset: Some(-1),
+            }),
+        ).await.unwrap();
+
+        assert_eq!(entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
     }
 
     // ── resolve_media_url: is_private × backend-kind routing ─────────────
