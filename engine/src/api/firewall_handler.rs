@@ -168,8 +168,8 @@ pub async fn list_allowlist(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<AllowlistResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).min(500);
-    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
 
     let (entries, total) = tokio::try_join!(
         sakka_db::firewall::allow_list_paginated(&state.firewall_pool, limit, offset),
@@ -204,8 +204,8 @@ pub async fn list_blocklist(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<BlocklistResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).min(500);
-    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
 
     let (entries, total) = tokio::try_join!(
         sakka_db::firewall::block_list_paginated(&state.firewall_pool, limit, offset),
@@ -469,6 +469,26 @@ mod tests {
         assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
     }
 
+    /// Regression: a negative `limit` must not disable the cap. SQLite
+    /// treats `LIMIT -1` as "no limit" — `unwrap_or(100).min(500)` only
+    /// bounds the value from above, so `limit=-1` sailed through unclamped
+    /// and the whole table came back instead of a bounded page.
+    #[tokio::test]
+    async fn test_list_allowlist_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("10.0.0.{i}"), note: String::new() };
+            add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let Json(page) = list_allowlist(State(state), query).await.unwrap();
+        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(page.total, 5, "total must still report the true count");
+    }
+
     // ── blocklist CRUD ─────────────────────────────────────────────────
 
     #[tokio::test]
@@ -533,6 +553,23 @@ mod tests {
         let query = Query(PaginationQuery { limit: Some(2), offset: Some(4) });
         let Json(page3) = list_blocklist(State(state), query).await.unwrap();
         assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
+    }
+
+    /// Blocklist counterpart of `test_list_allowlist_clamps_negative_limit`.
+    #[tokio::test]
+    async fn test_list_blocklist_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("203.0.113.{i}"), note: String::new() };
+            add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let Json(page) = list_blocklist(State(state), query).await.unwrap();
+        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(page.total, 5, "total must still report the true count");
     }
 
     // ── move_to_allow ──────────────────────────────────────────────────
