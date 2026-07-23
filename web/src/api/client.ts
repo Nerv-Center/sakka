@@ -23,6 +23,8 @@ import type {
   FirewallStatus,
   AllowEntry,
   BlocklistEntry,
+  AllowlistResponse,
+  BlocklistResponse,
   ConnectionLogResponse,
   HoneypotListResponse,
   RobotsPreviewResponse,
@@ -125,6 +127,8 @@ import {
   FirewallStatus as FirewallStatusSchema,
   AllowEntry as AllowEntrySchema,
   BlocklistEntry as BlocklistEntrySchema,
+  AllowlistResponse as AllowlistResponseSchema,
+  BlocklistResponse as BlocklistResponseSchema,
   ConnectionLogResponse as ConnectionLogResponseSchema,
   HoneypotListResponse as HoneypotListResponseSchema,
   RobotsPreviewResponse as RobotsPreviewResponseSchema,
@@ -1244,8 +1248,8 @@ export function getFirewallStatus(): Promise<FirewallStatus> {
   return request('/admin/firewall', {}, FirewallStatusSchema)
 }
 
-export function listAllowlist(): Promise<AllowEntry[]> {
-  return request('/admin/firewall/allowlist', {}, Type.Array(AllowEntrySchema))
+export function listAllowlist(limit = 100, offset = 0): Promise<AllowlistResponse> {
+  return request(`/admin/firewall/allowlist?limit=${limit}&offset=${offset}`, {}, AllowlistResponseSchema)
 }
 
 export function addAllowlist(ip: string, note: string): Promise<AllowEntry> {
@@ -1259,8 +1263,8 @@ export function removeAllowlist(ip: string): Promise<{ removed: boolean }> {
   return request(`/admin/firewall/allowlist/${e(ip)}`, { method: 'DELETE' }, RemovedResponseSchema)
 }
 
-export function listBlocklist(): Promise<BlocklistEntry[]> {
-  return request('/admin/firewall/blocklist', {}, Type.Array(BlocklistEntrySchema))
+export function listBlocklist(limit = 100, offset = 0): Promise<BlocklistResponse> {
+  return request(`/admin/firewall/blocklist?limit=${limit}&offset=${offset}`, {}, BlocklistResponseSchema)
 }
 
 export function addBlocklist(ip: string, note: string): Promise<BlocklistEntry> {

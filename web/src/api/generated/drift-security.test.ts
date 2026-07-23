@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { Value } from '@sinclair/typebox/value'
 import {
-  FirewallStatus, AllowEntry, BlocklistEntry, ConnectionLogResponse,
+  FirewallStatus, AllowEntry, BlocklistEntry, AllowlistResponse, BlocklistResponse, ConnectionLogResponse,
   HoneypotListResponse, RobotsPreviewResponse, CanaryVerifyResponse, AuditEntry,
 } from './index'
 
@@ -20,12 +20,15 @@ describe('FirewallStatus (getFirewallStatus)', () => {
     ip: '203.0.113.7', reason: 'reputation', score: 92, provider: 'abuseipdb',
     timestamp: 1700000000, hits: 3, country: 'US',
   }
+  const hourlyBucket = { hour_start: 1700000000, reputation: 2, tor: 1, vpn: 0, geo: 0 }
   const valid = {
     enabled: true, reputation_enabled: true, tor_enabled: false, vpn_enabled: false,
     geoip_enabled: true, threshold: 80,
     counters: { reputation: 12, tor: 3, geo: 0, vpn: 1, allowed: 40, cache_hits: 900, cache_misses: 15 },
     cache_hit_rate: 98.4,
     recent_blocks: [blockEvent],
+    hourly_blocks: [hourlyBucket],
+    last_block: blockEvent,
   }
   it('accepts a complete payload', () => {
     expect(Value.Check(FirewallStatus, valid)).toBe(true)
@@ -124,6 +127,28 @@ describe('BlocklistEntry (listBlocklist, addBlocklist)', () => {
   })
   it('rejects a retyped field', () => {
     expect(Value.Check(BlocklistEntry, { ...valid, id: '1' })).toBe(false)
+  })
+})
+
+describe('AllowlistResponse (listAllowlist)', () => {
+  const entry = { id: 1, ip: '10.0.0.1', note: 'trusted office IP', created_at: '2026-01-01T00:00:00Z' }
+  const valid = { entries: [entry], total: 1 }
+  it('accepts a complete payload', () => {
+    expect(Value.Check(AllowlistResponse, valid)).toBe(true)
+  })
+  it('rejects a retyped field', () => {
+    expect(Value.Check(AllowlistResponse, { ...valid, total: '1' })).toBe(false)
+  })
+})
+
+describe('BlocklistResponse (listBlocklist)', () => {
+  const entry = { id: 1, ip: '203.0.113.5', reason: 'spam source', created_at: '2026-01-01T00:00:00Z' }
+  const valid = { entries: [entry], total: 1 }
+  it('accepts a complete payload', () => {
+    expect(Value.Check(BlocklistResponse, valid)).toBe(true)
+  })
+  it('rejects a retyped field', () => {
+    expect(Value.Check(BlocklistResponse, { ...valid, total: '1' })).toBe(false)
   })
 })
 

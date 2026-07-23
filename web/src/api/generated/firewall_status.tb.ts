@@ -40,6 +40,72 @@ export const FirewallStatus = Type.Object(
       description: "Whether any firewall protection is active",
     }),
     geoip_enabled: Type.Boolean(),
+    hourly_blocks: Type.Array(
+      Type.Object(
+        {
+          geo: Type.Number({ format: "uint64", minimum: 0 }),
+          hour_start: Type.Number({ format: "int64" }),
+          reputation: Type.Number({ format: "uint64", minimum: 0 }),
+          tor: Type.Number({ format: "uint64", minimum: 0 }),
+          vpn: Type.Number({ format: "uint64", minimum: 0 }),
+        },
+        {
+          description:
+            "Block counts for a single hour, keyed by the hour's start (unix seconds,\ntruncated to the hour). Powers the admin dashboard's activity-over-time\nchart.",
+        }
+      ),
+      {
+        description:
+          "Block counts bucketed by hour, oldest first, most recent 24 hours",
+      }
+    ),
+    last_block: Type.Optional(
+      Type.Union(
+        [
+          Type.Object(
+            {
+              country: Type.Optional(
+                Type.Union([
+                  Type.String({
+                    description:
+                      "ISO 3166-1 alpha-2 country code (from GeoIP lookup, if available)",
+                  }),
+                  Type.Null({
+                    description:
+                      "ISO 3166-1 alpha-2 country code (from GeoIP lookup, if available)",
+                  }),
+                ])
+              ),
+              hits: Type.Number({ format: "uint32", minimum: 0 }),
+              ip: Type.String(),
+              provider: Type.String(),
+              reason: Type.Union(
+                [
+                  Type.Literal("reputation"),
+                  Type.Literal("tor"),
+                  Type.Literal("vpn"),
+                  Type.Literal("geo"),
+                ],
+                {
+                  description:
+                    'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
+                }
+              ),
+              score: Type.Optional(
+                Type.Union([
+                  Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                  Type.Null({ format: "uint8", maximum: 255, minimum: 0 }),
+                ])
+              ),
+              timestamp: Type.Number({ format: "int64" }),
+            },
+            { description: "A recorded block event for the admin dashboard." }
+          ),
+          Type.Null(),
+        ],
+        { description: "The single most recently blocked occurrence" }
+      )
+    ),
     recent_blocks: Type.Array(
       Type.Object(
         {
@@ -151,6 +217,19 @@ export const FirewallStatus = Type.Object(
           'Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n"reputation"/"tor"/"vpn"/"geo".',
         type: "string",
         enum: ["reputation", "tor", "vpn", "geo"],
+      },
+      HourlyBucket: {
+        description:
+          "Block counts for a single hour, keyed by the hour's start (unix seconds,\ntruncated to the hour). Powers the admin dashboard's activity-over-time\nchart.",
+        type: "object",
+        properties: {
+          geo: { type: "integer", format: "uint64", minimum: 0 },
+          hour_start: { type: "integer", format: "int64" },
+          reputation: { type: "integer", format: "uint64", minimum: 0 },
+          tor: { type: "integer", format: "uint64", minimum: 0 },
+          vpn: { type: "integer", format: "uint64", minimum: 0 },
+        },
+        required: ["hour_start", "reputation", "tor", "vpn", "geo"],
       },
     },
     $id: "FirewallStatus",

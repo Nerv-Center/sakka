@@ -426,6 +426,14 @@ export interface BlockCounters {
   cache_misses: number
 }
 
+export interface HourlyBucket {
+  hour_start: number
+  reputation: number
+  tor: number
+  vpn: number
+  geo: number
+}
+
 export interface FirewallStatus {
   enabled: boolean
   reputation_enabled: boolean
@@ -436,6 +444,8 @@ export interface FirewallStatus {
   counters: BlockCounters
   cache_hit_rate: number
   recent_blocks: BlockEvent[]
+  hourly_blocks: HourlyBucket[]
+  last_block?: BlockEvent | null
 }
 
 export interface AllowEntry {
@@ -450,6 +460,16 @@ export interface BlocklistEntry {
   ip: string
   reason: string
   created_at: string
+}
+
+export interface AllowlistResponse {
+  entries: AllowEntry[]
+  total: number
+}
+
+export interface BlocklistResponse {
+  entries: BlocklistEntry[]
+  total: number
 }
 
 // --- Honeypot ---

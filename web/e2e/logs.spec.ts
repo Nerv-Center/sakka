@@ -207,7 +207,7 @@ test.describe('Unified Logs page', () => {
     // not just the client-side optimistic removal).
     const allowRes = await page.request.get('/api/admin/firewall/allowlist')
     expect(allowRes.ok()).toBe(true)
-    const allowed = await allowRes.json() as Array<{ ip: string }>
-    expect(allowed.some(e => e.ip === FIREWALL_IP)).toBe(true)
+    const allowed = await allowRes.json() as { entries: Array<{ ip: string }> }
+    expect(allowed.entries.some(e => e.ip === FIREWALL_IP)).toBe(true)
   })
 })

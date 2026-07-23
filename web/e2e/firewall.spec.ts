@@ -123,8 +123,8 @@ test.describe('Firewall Page', () => {
 
     // Verify via API that the entry was persisted
     const addResponse = await page.request.get('/api/admin/firewall/allowlist')
-    const afterAdd = await addResponse.json() as Array<{ ip: string }>
-    expect(afterAdd.some(e => e.ip === testIp)).toBe(true)
+    const afterAdd = await addResponse.json() as { entries: Array<{ ip: string }> }
+    expect(afterAdd.entries.some(e => e.ip === testIp)).toBe(true)
 
     // Remove it — the remove button uses an icon (i-carbon-close), no text
     const entry = page.locator(`text=${testIp}`).locator('..')
@@ -136,8 +136,8 @@ test.describe('Firewall Page', () => {
 
     // Verify via API that the entry was removed
     const removeResponse = await page.request.get('/api/admin/firewall/allowlist')
-    const afterRemove = await removeResponse.json() as Array<{ ip: string }>
-    expect(afterRemove.some(e => e.ip === testIp)).toBe(false)
+    const afterRemove = await removeResponse.json() as { entries: Array<{ ip: string }> }
+    expect(afterRemove.entries.some(e => e.ip === testIp)).toBe(false)
   })
 
 })

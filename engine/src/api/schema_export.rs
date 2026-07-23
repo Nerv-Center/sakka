@@ -37,7 +37,7 @@ mod export {
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
     use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
-    use crate::api::firewall_handler::{ConnectionLogResponse, FirewallStatus};
+    use crate::api::firewall_handler::{AllowlistResponse, BlocklistResponse, ConnectionLogResponse, FirewallStatus};
     use crate::api::git_handler::{
         GitConfigResponse, GitStatusResponse, RestoreResponse, SyncResponse, VersionContent,
     };
@@ -244,6 +244,8 @@ mod export {
             ("firewall_status", schema_for_root::<FirewallStatus>()),
             ("allow_entry", schema_for_root::<AllowEntry>()),
             ("blocklist_entry", schema_for_root::<BlocklistEntry>()),
+            ("allowlist_response", schema_for_root::<AllowlistResponse>()),
+            ("blocklist_response", schema_for_root::<BlocklistResponse>()),
             ("connection_log_response", schema_for_root::<ConnectionLogResponse>()),
             ("honeypot_list_response", schema_for_root::<HoneypotListResponse>()),
             ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),

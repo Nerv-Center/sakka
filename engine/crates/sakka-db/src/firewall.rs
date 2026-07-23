@@ -209,13 +209,26 @@ pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn allow_list(pool: &Pool) -> Result<Vec<AllowEntry>> {
+/// Paginated allowlist, most recent first.
+pub async fn allow_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AllowEntry>> {
     let rows = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, note, created_at FROM allowlist
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2"),
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Total number of allowlist entries (for pagination metadata).
+pub async fn allow_count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM allowlist"))
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
 }
 
 pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
@@ -272,13 +285,26 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn block_list(pool: &Pool) -> Result<Vec<BlocklistEntry>> {
+/// Paginated blocklist, most recent first.
+pub async fn block_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<BlocklistEntry>> {
     let rows = sqlx::query_as::<_, BlocklistEntry>(
-        crate::sq("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, reason, created_at FROM blocklist
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2"),
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Total number of blocklist entries (for pagination metadata).
+pub async fn block_count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM blocklist"))
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
 }
 
 pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
@@ -564,7 +590,7 @@ mod tests {
         assert_eq!(entry.note, "trusted server");
 
         // List
-        let list = allow_list(&pool).await.unwrap();
+        let list = allow_list_paginated(&pool, 100, 0).await.unwrap();
         assert_eq!(list.len(), 1);
 
         // Contains
@@ -632,6 +658,49 @@ mod tests {
 
         let result = block_add(&pool, "999.999.999.999", "bad").await;
         assert!(result.is_err());
+    }
+
+    // ── Admin-list cap regression ───────────────────────────────────────
+
+    /// The admin allow/blocklist views must stay bounded by their LIMIT: a
+    /// firewall with thousands of manual rules can never dump every row into
+    /// one response. The `/admin/firewall/allowlist` and `.../blocklist`
+    /// handlers default the limit to 100 and cap it at 500; this guards the
+    /// DB layer they call — same smell, same fix as the honeypot list.
+    #[tokio::test]
+    async fn allow_and_block_lists_enforce_limit_and_report_total() {
+        let pool = init_in_memory().await.unwrap();
+
+        // More rows than a single page holds.
+        for i in 0..150u32 {
+            let ip = format!("10.0.{}.{}", i / 256, i % 256);
+            allow_add(&pool, &ip, "bulk").await.unwrap();
+        }
+
+        // A page returns at most `limit` rows, never the whole table...
+        let page = allow_list_paginated(&pool, 100, 0).await.unwrap();
+        assert_eq!(page.len(), 100, "LIMIT bounds the page, not the table size");
+
+        // ...while count() still reports the true total for pagination metadata.
+        assert_eq!(allow_count(&pool).await.unwrap(), 150);
+
+        // A limit wider than the table simply returns everything present.
+        let all = allow_list_paginated(&pool, 500, 0).await.unwrap();
+        assert_eq!(all.len(), 150);
+
+        // Same guarantees for the blocklist, a separate table/query pair.
+        for i in 0..150u32 {
+            let ip = format!("172.16.{}.{}", i / 256, i % 256);
+            block_add(&pool, &ip, "bulk").await.unwrap();
+        }
+
+        let page = block_list_paginated(&pool, 100, 0).await.unwrap();
+        assert_eq!(page.len(), 100, "LIMIT bounds the page, not the table size");
+
+        assert_eq!(block_count(&pool).await.unwrap(), 150);
+
+        let all = block_list_paginated(&pool, 500, 0).await.unwrap();
+        assert_eq!(all.len(), 150);
     }
 
     // ── Connection log ──

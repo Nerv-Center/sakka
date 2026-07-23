@@ -129,8 +129,8 @@ const overrideError = ref('')
 async function loadOverrides() {
   try {
     const [allow, block] = await Promise.all([listAllowlist(), listBlocklist()])
-    allowEntries.value = allow
-    blockEntries.value = block
+    allowEntries.value = allow.entries
+    blockEntries.value = block.entries
   } catch {
     // Non-critical
   }
