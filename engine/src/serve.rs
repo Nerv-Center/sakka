@@ -453,18 +453,15 @@ fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderNam
     }
 }
 
-/// Build the IP-reputation checker from DB settings. `log` carries a shared
-/// block-history log across checker rebuilds; it is not yet consumed here —
-/// `IpReputationChecker::new` still starts its own empty log internally.
-///
-/// Returns `None` when IP-reputation checking is disabled in settings, or
-/// when no provider/Tor/VPN/GeoIP protection ends up configured.
-pub(crate) async fn build_ip_reputation_checker_with_log(
+/// Load the IP-reputation config from DB settings, or `None` when the master
+/// switch (`security.ip_reputation_enabled`) is off. Split out from
+/// `build_ip_reputation_checker_with_log` so a hot-apply test can inspect the
+/// raw values a settings-triggered rebuild reads (e.g.
+/// `geoip.blocked_countries`) without needing a GeoIP MMDB fixture just to
+/// construct a full checker.
+pub(crate) async fn build_ip_reputation_config(
     pool: &db::Pool,
-    log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
-) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
-    let _ = log;
-
+) -> Option<sakka_security::ip_reputation::IpReputationConfig> {
     use sakka_db::settings as s;
 
     /// Load an optional non-empty string setting from the DB.
@@ -484,7 +481,7 @@ pub(crate) async fn build_ip_reputation_checker_with_log(
         return None;
     }
 
-    let config = sakka_security::ip_reputation::IpReputationConfig {
+    Some(sakka_security::ip_reputation::IpReputationConfig {
         enabled: true,
         block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await
             .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
@@ -499,8 +496,23 @@ pub(crate) async fn build_ip_reputation_checker_with_log(
         geoip_path:              load_setting(pool, "geoip.mmdb_path").await,
         geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await,
         geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await,
-    };
-    sakka_security::ip_reputation::IpReputationChecker::new(&config)
+    })
+}
+
+/// Build the IP-reputation checker from DB settings. `log` carries a shared
+/// block-history log across checker rebuilds — the instance settings PATCH
+/// hot-apply path (`settings_scoped.rs::patch_instance_settings`) hands in
+/// the outgoing checker's log so its counters and hourly ring survive a
+/// settings-triggered rebuild instead of resetting to zero.
+///
+/// Returns `None` when IP-reputation checking is disabled in settings, or
+/// when no provider/Tor/VPN/GeoIP protection ends up configured.
+pub(crate) async fn build_ip_reputation_checker_with_log(
+    pool: &db::Pool,
+    log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
+) -> Option<sakka_security::ip_reputation::IpReputationChecker> {
+    let config = build_ip_reputation_config(pool).await?;
+    sakka_security::ip_reputation::IpReputationChecker::new_with_log(&config, log)
 }
 
 /// Build the IP-reputation checker with no prior block log to hand off.

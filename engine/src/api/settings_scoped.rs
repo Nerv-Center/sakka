@@ -483,17 +483,52 @@ pub async fn get_instance_settings(
     Ok(Json(read_scope(&state, ScopeRef::Instance, true).await?))
 }
 
+/// Instance-settings keys that shape a running `IpReputationChecker`.
+/// Changing any of these used to require a process restart even though the
+/// settings UI reported "Saved" — `patch_instance_settings` rebuilds the
+/// checker from the DB whenever a PATCH touches one of them, so none of the
+/// eleven carries `SettingFlag::RestartRequired` in the manifest (hot-apply
+/// supersedes that flag; see `reputation_keys_are_not_restart_required`).
+const REPUTATION_KEYS: &[&str] = &[
+    "security.ip_reputation_enabled",
+    "security.ip_reputation_threshold",
+    "security.abuseipdb_key",
+    "security.crowdsec_url",
+    "security.crowdsec_key",
+    "security.getipintel_email",
+    "security.block_tor",
+    "security.block_vpn",
+    "geoip.mmdb_path",
+    "geoip.blocked_countries",
+    "geoip.allowed_countries",
+];
+
 /// `PATCH /api/settings/instance` — Admin-gated. Validates the patch against
 /// the manifest, applies it, audits the write (mirroring `settings.rs`'s
 /// `update_settings` handler it replaces), then returns a fresh `read_scope`
 /// rather than echoing the request.
+///
+/// When the patch touches any `REPUTATION_KEYS` entry, also rebuilds the
+/// `IpReputationChecker` from the just-applied DB state and swaps it into
+/// `state.ip_reputation` — carrying the outgoing checker's `block_log`
+/// forward so its counters and hourly ring survive the swap. This makes
+/// every intel setting (master switch, threshold, providers, tor/vpn,
+/// country rules) take effect on the next request instead of at the next
+/// restart.
 pub async fn patch_instance_settings(
     State(state): State<Arc<AppState>>,
     Extension(auth_user): Extension<AuthUser>,
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Instance, &patch).map_err(ApiError::bad_request)?;
+    let touches_reputation = entries.iter().any(|e| REPUTATION_KEYS.contains(&e.def.key));
     let restart_keys = apply_patch(&state, ScopeRef::Instance, entries).await?;
+
+    if touches_reputation {
+        let old_log = state.ip_reputation.read().await.as_ref().map(|c| c.block_log.clone());
+        let rebuilt = crate::serve::build_ip_reputation_checker_with_log(&state.pool, old_log).await;
+        *state.ip_reputation.write().await = rebuilt.map(Arc::new);
+    }
 
     let _ = sakka_db::audit::log(
         &state.pool, Some(auth_user.id).filter(|&id| id != 0),
@@ -1222,6 +1257,29 @@ mod http_tests {
             m.insert((*k).to_string(), v.clone());
         }
         m
+    }
+
+    // Helpers for the reputation hot-apply tests further down. `patch_instance`
+    // goes through the real `patch_instance_settings` handler (not `patch_of`
+    // in `mod tests` above, which only builds `ValidatedEntry`s for the
+    // lower-level `apply_patch` tests) — the hot-apply trigger lives inside
+    // the handler itself, so proving it fires means calling the handler.
+
+    /// PATCH `/api/settings/instance` through the real handler, as an admin.
+    async fn patch_instance(state: &Arc<AppState>, pairs: &[(&str, serde_json::Value)]) -> PatchResponse {
+        patch_instance_settings(
+            State(state.clone()),
+            Extension(admin_auth()),
+            Json(patch_body(pairs)),
+        ).await.unwrap().0
+    }
+
+    /// Seed instance KV settings directly (bypassing validation) to establish
+    /// a starting DB state before exercising a PATCH.
+    async fn seed_settings(state: &AppState, pairs: &[(&str, &str)]) {
+        for (k, v) in pairs {
+            sakka_db::settings::set(&state.pool, k, v).await.unwrap();
+        }
     }
 
     /// A non-admin caller — proves the user-scope handlers don't gate on
@@ -2010,6 +2068,145 @@ mod http_tests {
         assert_eq!(entry.resource_type.as_deref(), Some("setting"));
         assert_eq!(entry.resource_id.as_deref(), Some("security.abuseipdb_key"),
             "DELETE must record which key was cleared, for incident attribution");
+    }
+
+    // ── instance scope: reputation settings hot-apply ────────────────
+    //
+    // Regression tests for the bug this feature fixes: `patch_instance_settings`
+    // used to persist reputation/geoip settings to the DB and stop there — the
+    // already-running `IpReputationChecker` never learned about the change, so
+    // every intel setting (master switch, threshold, providers, tor/vpn,
+    // country rules) silently required a process restart while the settings
+    // UI reported "Saved".
+    //
+    // These tests seed a provider key (`security.abuseipdb_key`) rather than
+    // enabling `security.block_tor`/`security.block_vpn`: either of those
+    // makes `IpReputationChecker::new`/`new_with_log` perform a real,
+    // synchronous network fetch at construction time (`TorExitList`/
+    // `VpnList::refresh()`), which would make these tests flaky or hang
+    // without network access. A provider key alone activates the checker
+    // (`has_any_protection`) with no fetch at construction time — see
+    // `firewall_handler.rs`'s `test_get_status_reflects_swapped_checker` for
+    // the same avoidance.
+
+    #[tokio::test]
+    async fn instance_patch_hot_applies_reputation_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+        assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built at 'startup'");
+
+        // PATCH: turn the master off through the real handler.
+        patch_instance(&state, &[("security.ip_reputation_enabled", serde_json::json!(false))]).await;
+        assert!(state.ip_reputation.read().await.is_none(), "hot-apply must drop the checker");
+
+        // PATCH: back on with a changed threshold.
+        patch_instance(&state, &[
+            ("security.ip_reputation_enabled", serde_json::json!(true)),
+            ("security.ip_reputation_threshold", serde_json::json!(65)),
+        ]).await;
+        let checker = state.ip_reputation.read().await.clone().expect("rebuilt");
+        assert_eq!(checker.threshold(), 65, "new threshold live without restart");
+    }
+
+    /// Hot-apply swaps in a brand-new checker, but must hand it the outgoing
+    /// checker's `block_log` — otherwise every counter and the hourly ring
+    /// would silently reset to zero each time an admin tunes a threshold.
+    #[tokio::test]
+    async fn hot_apply_carries_counters_across_swap() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+        before.block_log.record_block_at(
+            "203.0.113.9".parse().unwrap(),
+            sakka_security::ip_reputation::BlockReason::TorExit,
+            None,
+            1_700_000_000,
+        );
+
+        patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
+
+        let after = state.ip_reputation.read().await.clone().expect("rebuilt");
+        assert!(!Arc::ptr_eq(&before, &after), "hot-apply must swap in a genuinely new checker, not a no-op");
+        assert!(Arc::ptr_eq(&before.block_log, &after.block_log), "the block log itself must carry over, not just its current counts");
+        assert_eq!(after.block_log.counters().tor, 1, "counters must survive the swap");
+        assert!(!after.block_log.hourly_blocks().is_empty(), "hourly ring must survive the swap");
+    }
+
+    /// The DDoS case at the config level: PATCHing `geoip.blocked_countries`
+    /// must reach the rebuilt config even with no MMDB configured. `GeoIpDb`
+    /// enforcement given a config is `sakka-security`'s own concern (covered
+    /// by its geoip tests); this only proves hot-apply's rebuild reads the
+    /// freshly-patched value rather than whatever config the stale checker
+    /// was built from — so no MMDB fixture is needed here.
+    #[tokio::test]
+    async fn hot_apply_applies_blocked_countries_config() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+
+        patch_instance(&state, &[("geoip.blocked_countries", serde_json::json!("CN,RU"))]).await;
+
+        let after = state.ip_reputation.read().await.clone().expect("still enabled via the provider key");
+        assert!(!Arc::ptr_eq(&before, &after), "a blocked-countries change must trigger a rebuild too");
+
+        let config = crate::serve::build_ip_reputation_config(&state.pool).await
+            .expect("master switch is still on");
+        assert_eq!(config.geoip_blocked_countries, vec!["CN".to_string(), "RU".to_string()]);
+        assert!(config.geoip_path.is_none(), "no MMDB fixture needed for this test");
+    }
+
+    /// Negative case: a PATCH that touches no `REPUTATION_KEYS` entry must
+    /// not rebuild the checker at all — proving the trigger is scoped to
+    /// exactly the 11 keys, not "any instance PATCH".
+    #[tokio::test]
+    async fn patch_instance_settings_unrelated_key_does_not_touch_checker() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.map(Arc::new);
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+
+        patch_instance(&state, &[("site.title", serde_json::json!("Unrelated"))]).await;
+
+        let after = state.ip_reputation.read().await.clone().expect("still present");
+        assert!(Arc::ptr_eq(&before, &after), "a non-reputation key must not trigger a rebuild");
+    }
+
+    /// Hot-apply supersedes `SettingFlag::RestartRequired` for all eleven
+    /// reputation/geoip keys — a restart flag next to a live hot-apply
+    /// trigger would be a stale, misleading UI badge.
+    #[test]
+    fn reputation_keys_are_not_restart_required() {
+        for key in REPUTATION_KEYS {
+            let def = find(SettingScope::Instance, key)
+                .unwrap_or_else(|| panic!("unknown manifest key '{key}'"));
+            assert!(
+                !def.has(SettingFlag::RestartRequired),
+                "'{key}' is hot-applied now — must not also be RestartRequired",
+            );
+        }
     }
 }
 
