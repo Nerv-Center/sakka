@@ -1316,8 +1316,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
 
             // Flush pending block-occurrence deltas to the firewall DB every
             // 30s. Draining (not snapshotting) means each occurrence is
-            // flushed exactly once, as a per-(ip, reason) delta, regardless
-            // of how many ticks its dashboard event survives afterward.
+            // drained exactly once, as a per-(ip, reason) delta, regardless
+            // of how many ticks its dashboard event survives afterward. A
+            // drained entry whose write fails is re-queued (`BlockLog::
+            // requeue`) instead of dropped, so a DB hiccup delays a flush
+            // rather than losing it.
             // Clone the lock handle, not its contents — re-read fresh each
             // tick so a runtime checker swap (and its fresh block log) takes
             // effect immediately instead of only after this task is restarted.
@@ -1330,8 +1333,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     interval.tick().await;
                     let checker = flush_checker.read().await.clone();
                     if let Some(checker) = checker {
+                        let mut failed = Vec::new();
                         for pending in checker.block_log.drain_pending() {
-                            let _ = sakka_db::firewall::log_block(
+                            let result = sakka_db::firewall::log_block(
                                 &flush_pool,
                                 &pending.ip,
                                 pending.reason.as_str(),
@@ -1341,6 +1345,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                                 pending.occurrences,
                             )
                             .await;
+                            if result.is_err() {
+                                failed.push(pending);
+                            }
+                        }
+                        if !failed.is_empty() {
+                            tracing::warn!(
+                                "firewall flush: {} block-event write(s) failed, re-queued for next tick",
+                                failed.len()
+                            );
+                            checker.block_log.requeue(failed);
                         }
                     }
                 }

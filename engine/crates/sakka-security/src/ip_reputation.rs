@@ -619,12 +619,17 @@ impl BlockLog {
         c.cache_misses += 1;
     }
 
-    /// Drain all occurrence deltas queued since the last drain, for flushing
-    /// to the persistent connection log. Swaps the pending map out for an
+    /// Drain all occurrence deltas queued since the last drain, handing
+    /// ownership to the caller to persist. Swaps the pending map out for an
     /// empty one under a single lock acquisition — not a clone — so
     /// occurrences recorded after this call belong to the next drain, and a
     /// repeated call with no intervening `record_block_at` returns empty.
-    /// Every recorded occurrence is flushed exactly once.
+    ///
+    /// This method only guarantees each occurrence is *drained* exactly
+    /// once — it says nothing about persistence. If the caller fails to
+    /// write one or more drained entries (e.g. a DB error), it must call
+    /// `requeue` with those entries so they retry on the next flush instead
+    /// of silently disappearing.
     ///
     /// The pending map is bounded to `MAX_PENDING_PAIRS` distinct (ip,
     /// reason) pairs between drains; see `record_block_at` for the drop
@@ -634,6 +639,36 @@ impl BlockLog {
     pub fn drain_pending(&self) -> Vec<PendingBlockFlush> {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *pending).into_values().collect()
+    }
+
+    /// Put previously drained entries back into the pending map — call this
+    /// when the caller fails to persist one or more entries returned by
+    /// `drain_pending` (e.g. a DB write error), so a failed flush retries on
+    /// the next tick instead of silently losing those occurrences.
+    ///
+    /// For a pair already back in the map (`record_block_at` queued a fresh
+    /// occurrence for it since the drain), the re-queued occurrence count is
+    /// ADDED to the existing entry's count, but the existing entry's
+    /// score/provider/country are left alone — the map's value is fresher
+    /// than the re-queued one, so it wins. For a pair not currently in the
+    /// map, the re-queued entry is inserted as-is, subject to the same
+    /// `MAX_PENDING_PAIRS` cap as `record_block_at`: a brand-new pair beyond
+    /// the cap is dropped. That cap is also the backstop against unbounded
+    /// growth while the DB is down — a sustained outage re-queues every
+    /// tick's failures, and without the cap that queue would grow without
+    /// limit for the duration of the outage.
+    pub fn requeue(&self, entries: Vec<PendingBlockFlush>) {
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for entry in entries {
+            let key = (entry.ip.clone(), entry.reason);
+            if let Some(existing) = pending.get_mut(&key) {
+                existing.occurrences += entry.occurrences;
+            } else if pending.len() < Self::MAX_PENDING_PAIRS {
+                pending.insert(key, entry);
+            }
+            // else: dropped — map is at capacity and this is a brand-new
+            // pair; see the cap discussion above.
+        }
     }
 
     /// Get recent block events, sorted by severity (high score first, then Tor, then geo).
@@ -1867,6 +1902,122 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         );
         let existing = drained.iter().find(|p| p.ip == existing_ip.to_string()).unwrap();
         assert_eq!(existing.occurrences, 2, "existing pairs keep accumulating at capacity");
+    }
+
+    #[test]
+    fn requeue_restores_drained_entries_for_next_drain() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "1.2.3.4".parse().unwrap();
+        log.record_block_at(ip, BlockReason::TorExit, None, 1000);
+        log.record_block_at(ip, BlockReason::TorExit, None, 1001);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].occurrences, 2);
+
+        // Simulate a failed DB flush: the caller puts the drained entries back.
+        log.requeue(drained);
+
+        let redrained = log.drain_pending();
+        assert_eq!(redrained.len(), 1);
+        assert_eq!(redrained[0].occurrences, 2, "requeue must preserve the occurrence count");
+        assert_eq!(redrained[0].ip, "1.2.3.4");
+        assert_eq!(redrained[0].reason, BlockEventReason::Tor);
+    }
+
+    #[test]
+    fn requeue_merges_occurrences_into_fresher_pending_entry() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "9.9.9.9".parse().unwrap();
+
+        log.record_block_at(ip, BlockReason::TorExit, None, 1000);
+        log.record_block_at(ip, BlockReason::TorExit, None, 1001);
+        let first_batch = log.drain_pending();
+        assert_eq!(first_batch.len(), 1);
+        assert_eq!(first_batch[0].occurrences, 2);
+
+        // More occurrences land for the same pair after the drain — this is
+        // the "fresher" pending entry already back in the map.
+        log.record_block_at(ip, BlockReason::TorExit, None, 1002);
+        log.record_block_at(ip, BlockReason::TorExit, None, 1003);
+        log.record_block_at(ip, BlockReason::TorExit, None, 1004);
+
+        // The first batch's flush failed — requeue it.
+        log.requeue(first_batch);
+
+        let merged = log.drain_pending();
+        assert_eq!(merged.len(), 1, "same (ip, reason) pair merges into one entry");
+        assert_eq!(merged[0].occurrences, 5, "2 requeued + 3 fresh = 5");
+    }
+
+    #[test]
+    fn requeue_keeps_fresher_score_provider_country_on_merge() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "7.7.7.7".parse().unwrap();
+
+        log.record_block_at(
+            ip,
+            BlockReason::Reputation { score: 10, provider: "abuseipdb" },
+            None,
+            1000,
+        );
+        let stale_batch = log.drain_pending();
+        assert_eq!(stale_batch.len(), 1);
+        assert_eq!(stale_batch[0].score, Some(10));
+
+        // A fresh occurrence lands after the drain, with a different
+        // score/provider/country — this is now the fresher pending entry.
+        log.record_block_at(
+            ip,
+            BlockReason::Reputation { score: 90, provider: "crowdsec" },
+            Some("DE".into()),
+            1001,
+        );
+
+        log.requeue(stale_batch);
+
+        let merged = log.drain_pending();
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].occurrences, 2);
+        assert_eq!(merged[0].score, Some(90), "the map's fresher score must win over the requeued stale value");
+        assert_eq!(merged[0].provider, "crowdsec", "the map's fresher provider must win");
+        assert_eq!(merged[0].country.as_deref(), Some("DE"), "the map's fresher country must win");
+    }
+
+    #[test]
+    fn requeue_drops_new_pairs_beyond_cap() {
+        let log = BlockLog::new(100);
+
+        // Build a batch of exactly MAX_PENDING_PAIRS synthetic entries, plus
+        // one more beyond the cap — cheaper than driving 10,000 calls
+        // through record_block_at just to set up state for this test.
+        let mut batch: Vec<PendingBlockFlush> = (0..10_000u32)
+            .map(|i| PendingBlockFlush {
+                ip: format!("10.{}.{}.{}", i / 65536, (i / 256) % 256, i % 256),
+                reason: BlockEventReason::Tor,
+                score: None,
+                provider: "tor-list",
+                country: None,
+                occurrences: 1,
+            })
+            .collect();
+        batch.push(PendingBlockFlush {
+            ip: "255.255.255.254".to_string(),
+            reason: BlockEventReason::Tor,
+            score: None,
+            provider: "tor-list",
+            country: None,
+            occurrences: 1,
+        });
+
+        log.requeue(batch);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 10_000, "requeue must respect the same cap as record_block_at");
+        assert!(
+            !drained.iter().any(|p| p.ip == "255.255.255.254"),
+            "a brand-new pair beyond the cap must be dropped on requeue too"
+        );
     }
 
     #[tokio::test]
