@@ -237,8 +237,10 @@ pub async fn list_all(
 /// that feed.
 ///
 /// Access model mirrors `list_lightweight`:
-///   1. `require_space_read` gates the whole space (404 for a private space the
-///      caller has no role in — no existence disclosure).
+///   1. The whole space is gated centrally, not in this function: this route's
+///      `SpaceRead` entry in `policy.rs` makes the `enforce_policy` middleware
+///      call `require_space_read` before the handler ever runs (404 for a
+///      private space the caller has no role in — no existence disclosure).
 ///   2. `readable_post_keys_in_space` drops draft/private posts the caller can't
 ///      see (keeps own-authored + share-granted) in two batched queries rather
 ///      than a per-post N+1.
@@ -296,7 +298,7 @@ pub async fn list_readable(
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0);
+    let offset = params.offset.unwrap_or(0).max(0);
 
     // Readable spaces for this caller: public ∪ spaces where they hold a role.
     // Mirrors the /spaces directory: unlisted/private are URL-only and only
@@ -342,7 +344,7 @@ pub async fn list_readable(
     all.sort_by(|a, b| b.info.date.cmp(&a.info.date));
     let paged: Vec<PostEntry> = all
         .into_iter()
-        .skip(offset.max(0) as usize)
+        .skip(offset as usize)
         .take(limit as usize)
         .collect();
     Ok(Json(paged))

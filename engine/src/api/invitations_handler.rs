@@ -1044,6 +1044,13 @@ mod tests {
         ).await.unwrap();
 
         assert_eq!(resp.invitations.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        // Unlike list_for_space's page-scoped counts, this handler's `counts`
+        // comes from count_by_status() — an independent COUNT(*) over the
+        // whole table, no LIMIT. It must report the true totals regardless
+        // of how the page itself got clamped.
+        assert_eq!(resp.counts.active, 5, "counts is a page-independent aggregate and must report the true total");
+        assert_eq!(resp.counts.used, 0);
+        assert_eq!(resp.counts.expired, 0);
     }
 
     #[tokio::test]
