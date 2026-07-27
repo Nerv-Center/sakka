@@ -20,7 +20,7 @@ import DashboardTab from './DashboardTab.vue'
 import * as client from '@/api/client'
 import SaveFooter from '@/components/ui/SaveFooter.vue'
 import type { FirewallStatus, SettingsResponse } from '@/api/types'
-import type { ScopeSettings } from '@/api/client'
+import type { ScopeSettings, PatchSettingsResponse } from '@/api/client'
 
 function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
   return {
@@ -56,10 +56,18 @@ function makeRouter() {
   return router
 }
 
+// DashboardTab sets up two REAL setIntervals per mount (10s status poll, 1s
+// clock tick), cleared only in onUnmounted. Every mounted instance is
+// tracked here and unmounted in afterEach — otherwise each test leaves its
+// timers running for the rest of the file, free to fire mid-assertion in a
+// LATER test (a real source of flakiness, not a hypothetical one).
+let mountedWrappers: ReturnType<typeof mount>[] = []
+
 async function mountTab() {
   const router = makeRouter()
   await router.isReady()
   const wrapper = mount(DashboardTab, { global: { plugins: [router] } })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -71,7 +79,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  vi.useRealTimers()
+  for (const wrapper of mountedWrappers) wrapper.unmount()
+  mountedWrappers = []
 })
 
 describe('DashboardTab — hero states', () => {
@@ -264,33 +273,71 @@ describe('DashboardTab — cockpit telemetry', () => {
 })
 
 describe('DashboardTab — master switch (instant apply)', () => {
-  it('clicking the switch PATCHes the setting and flips state without a save button', async () => {
+  it('clicking the switch flips it optimistically, before the PATCH resolves, and stays flipped on success', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
-    vi.mocked(client.patchInstanceSettings).mockResolvedValue({ values: {}, secrets_set: {}, restart_required: [] })
+
+    // A manually-controlled (deferred) promise, not mockResolvedValue's
+    // already-settled one: an already-settled promise's `await` continuation
+    // can race ahead of this test's own post-trigger() microtask, which
+    // would make "checked right after the click" pass even for a
+    // wait-then-commit implementation — not a real proof of optimism. A
+    // promise that's still genuinely pending when the assertion runs is.
+    let resolvePatch!: (value: PatchSettingsResponse) => void
+    vi.mocked(client.patchInstanceSettings).mockReturnValue(
+      new Promise<PatchSettingsResponse>((resolve) => { resolvePatch = resolve }),
+    )
 
     const wrapper = await mountTab()
     expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Off')
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('false')
 
     await wrapper.find('[data-testid="fw-hero-switch"]').trigger('click')
+
+    // Optimistic: the switch has already moved while the PATCH is still
+    // genuinely pending — this is what "instant apply" means.
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('true')
+
+    resolvePatch({ values: {}, secrets_set: {}, restart_required: [] })
     await flushPromises()
 
+    // Stays flipped once the PATCH resolves — no flicker-back on success.
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('true')
     expect(client.patchInstanceSettings).toHaveBeenCalledWith({ 'security.ip_reputation_enabled': true })
     // getFirewallStatus is re-polled immediately after a successful toggle.
     expect(client.getFirewallStatus).toHaveBeenCalledTimes(2)
   })
 
-  it('a failed toggle surfaces an inline error without hiding the rest of the dashboard', async () => {
+  it('a failed toggle reverts the optimistic switch position and surfaces an inline error, without hiding the rest of the dashboard', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
-    vi.mocked(client.patchInstanceSettings).mockRejectedValue(new Error('network down'))
+
+    // Same deferred-promise reasoning as the success test above — a
+    // pre-rejected mock can settle before this test's post-trigger()
+    // assertion runs, which would make the revert look like it never
+    // flipped at all rather than proving the optimistic-then-revert order.
+    let rejectPatch!: (reason: Error) => void
+    vi.mocked(client.patchInstanceSettings).mockReturnValue(
+      new Promise<PatchSettingsResponse>((_resolve, reject) => { rejectPatch = reject }),
+    )
 
     const wrapper = await mountTab()
-    await wrapper.find('[data-testid="fw-hero-switch"]').trigger('click')
+    const toggleSwitch = wrapper.find('[data-testid="fw-hero-switch"]')
+    expect(toggleSwitch.attributes('aria-checked')).toBe('false')
+
+    await toggleSwitch.trigger('click')
+
+    // Optimistic: flips immediately, same as the success path, while the
+    // PATCH is still pending.
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('true')
+
+    rejectPatch(new Error('network down'))
     await flushPromises()
 
+    // Reverted once the PATCH rejects.
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('false')
     expect(wrapper.find('[data-testid="fw-action-error"]').text()).toContain('network down')
     // The rest of the dashboard (hero, layers) must still be visible — only
     // the page-load error path replaces the whole view.

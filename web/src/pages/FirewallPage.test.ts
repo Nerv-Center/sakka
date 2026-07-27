@@ -1,5 +1,5 @@
 import { config, mount, flushPromises } from '@vue/test-utils'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
@@ -57,14 +57,26 @@ function makeRouter() {
   })
 }
 
+// The dashboard route mounts the real DashboardTab, which sets up two REAL
+// setIntervals (10s poll, 1s clock) cleared only on unmount — every mount
+// here is tracked and unmounted in afterEach so a later test's assertions
+// can't race a stray timer left ticking from an earlier one.
+let mountedWrappers: ReturnType<typeof mount>[] = []
+
 async function mountPage(startPath: string) {
   const router = makeRouter()
   router.push(startPath)
   await router.isReady()
   const wrapper = mount(FirewallPage, { global: { plugins: [router] } })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   return { wrapper, router }
 }
+
+afterEach(() => {
+  for (const wrapper of mountedWrappers) wrapper.unmount()
+  mountedWrappers = []
+})
 
 describe('FirewallPage — shell', () => {
   it('renders a tab bar with all three tabs, dashboard active by default', async () => {

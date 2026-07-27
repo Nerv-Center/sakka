@@ -88,6 +88,9 @@ export function geoLayer(
   if (!masterOn || (blocked.length === 0 && allowed.length === 0)) {
     return { kind: 'off' }
   }
+  // Both lists populated is a real, if unusual, config (the sheet exposes
+  // them as two independent chip editors). Blocked counts first — it's the
+  // more common of the two and the one the mockup's own label counts.
   const n = blocked.length > 0 ? blocked.length : allowed.length
   return {
     kind: 'blocking',

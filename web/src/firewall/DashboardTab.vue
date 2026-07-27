@@ -108,11 +108,20 @@ async function toggleMaster(next: boolean) {
   if (togglingMaster.value) return
   togglingMaster.value = true
   toggleError.value = ''
+
+  // Optimistic mutation — the switch, hero, and layer cells (all derived
+  // from masterOn via computed()) move immediately; hero/layer-state
+  // reactivity does the rest. Same idiom as NavigatorPanel.vue's
+  // applyReparent: mutate before the await, revert on failure.
+  const previous = masterOn.value
+  masterOn.value = next
+
   try {
     await patchInstanceSettings({ 'security.ip_reputation_enabled': next })
-    masterOn.value = next
     await refreshStatus()
   } catch (e: unknown) {
+    // Revert.
+    masterOn.value = previous
     toggleError.value = toErrorMessage(e, 'Failed to update automated blocking')
   } finally {
     togglingMaster.value = false
