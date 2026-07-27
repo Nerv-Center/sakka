@@ -2385,6 +2385,7 @@
         "modalCommit": "Add rule",
         "modalCommitting": "Adding…",
         "actionErrorFlip": "Failed to update the rule",
+        "actionErrorFlipRevertFailed": "{ip} could not be moved or restored — it is now in neither list. Re-add it manually.",
         "actionErrorRemove": "Failed to remove the rule",
         "actionErrorAdd": "Failed to add the rule"
       }

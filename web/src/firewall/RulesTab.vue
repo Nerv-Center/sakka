@@ -17,7 +17,10 @@ import IconButton from '@/components/ui/IconButton.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue'
 import { removeAllowlist, removeBlocklist } from '@/api/client'
-import { useFirewallRules, flipVerdict, type FirewallRule, type RuleFilter, type RuleVerdict } from './useFirewallRules'
+import {
+  useFirewallRules, flipVerdict, entryToRule, RevertFailedError,
+  type FirewallRule, type RuleFilter, type RuleVerdict,
+} from './useFirewallRules'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
@@ -151,6 +154,8 @@ async function onFlip(rule: FirewallRule) {
   rowActionError.value = ''
   markPending(rule.ip)
 
+  const newVerdict: RuleVerdict = rule.verdict === 'block' ? 'allow' : 'block'
+
   // The optimistic row needs an id that can't collide with a real row
   // already sitting in the TARGET cache: allow.id and block.id come from two
   // independently-autoincrementing tables, so a coincidental cross-table id
@@ -158,17 +163,34 @@ async function onFlip(rule: FirewallRule) {
   // expected, not a corner case. insertRule() only dedupes by id, so reusing
   // rule.id verbatim across the table boundary would risk silently no-oping
   // the optimistic insert whenever it collided. Negating it guarantees no
-  // clash with any real (always-positive) server id in either cache.
-  const optimistic: FirewallRule = { ...rule, id: -rule.id, verdict: rule.verdict === 'block' ? 'allow' : 'block' }
+  // clash with any real (always-positive) server id in either cache — but
+  // only while it stays negative. On success below the placeholder is
+  // replaced with the server's real id, so `rule.id` going into any LATER
+  // flip of the same row is always a genuine positive id again, and negating
+  // it stays safe indefinitely. Without that reconciliation, flipping the
+  // same row back would compute -(-id) = the original positive id, which
+  // could by then collide with a real, unrelated row already loaded into
+  // that table's cache.
+  const optimistic: FirewallRule = { ...rule, id: -rule.id, verdict: newVerdict }
   removeRule(rule.id, rule.verdict)
   insertRule(optimistic)
 
   try {
-    await flipVerdict(rule)
+    const serverEntity = await flipVerdict(rule)
+    removeRule(optimistic.id, optimistic.verdict)
+    insertRule(entryToRule(serverEntity, newVerdict))
   } catch (e) {
     removeRule(optimistic.id, optimistic.verdict)
-    insertRule(rule)
-    rowActionError.value = toErrorMessage(e, t('pages.firewallPage.rules.actionErrorFlip'))
+    if (e instanceof RevertFailedError) {
+      // addBlocklist failed AND the automatic re-add-to-allow revert ALSO
+      // failed — removeAllowlist already succeeded, so the rule is now in
+      // NEITHER table server-side. Restoring it to the allow list here
+      // would misrepresent that; leave it removed and say so plainly.
+      rowActionError.value = t('pages.firewallPage.rules.actionErrorFlipRevertFailed', { ip: rule.ip })
+    } else {
+      insertRule(rule)
+      rowActionError.value = toErrorMessage(e, t('pages.firewallPage.rules.actionErrorFlip'))
+    }
   } finally {
     clearPending(rule.ip)
   }
@@ -336,7 +358,7 @@ async function commitAdd() {
       @close="closeAddModal"
     >
       <div class="px-5 py-4 flex flex-col gap-3">
-        <ErrorBanner v-if="addError" data-testid="fw-action-error" :message="addError" @dismiss="addError = ''" />
+        <ErrorBanner v-if="addError" data-testid="fw-rule-modal-error" :message="addError" @dismiss="addError = ''" />
 
         <div class="flex flex-col gap-1.5">
           <label class="text-xs font-medium text-admin-muted">{{ t('pages.firewallPage.rules.modalIp') }}</label>
@@ -368,6 +390,7 @@ async function commitAdd() {
             data-testid="fw-rule-modal-verdict"
             :model-value="addVerdict"
             :options="addVerdictOptions"
+            :aria-label="t('pages.firewallPage.rules.modalVerdict')"
             @update:model-value="setAddVerdict"
           />
         </div>

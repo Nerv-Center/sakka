@@ -252,6 +252,70 @@ describe('RulesTab — verdict flip', () => {
     expect(client.addAllowlist).toHaveBeenCalledWith('7.7.7.7', 'probe')
     expect(wrapper.find('[data-testid="fw-action-error"]').text()).toContain('duplicate ip')
   })
+
+  it('reconciles a successful flip with the server-assigned entry, so a later flip-back cannot collide with an id the table reused meanwhile', async () => {
+    // 2.2.2.2 starts in block with id 42. It gets flipped to allow (server
+    // assigns a fresh, unrelated id, 500), then a NEW block rule is added
+    // that the server happens to assign id 42 — the id 2.2.2.2 itself just
+    // vacated. If the cache still carried 2.2.2.2's OPTIMISTIC placeholder
+    // (-42) instead of having reconciled to 500, flipping 2.2.2.2 back to
+    // block would compute -(-42) = 42 for its own optimistic step, which
+    // now collides with the just-added row — and insertRule's dedupe-by-id
+    // would silently drop 2.2.2.2 instead of showing it.
+    vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [], total: 0 })
+    vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [blockEntry({ id: 42, ip: '2.2.2.2', reason: 'flip me' })], total: 1 })
+    vi.mocked(client.moveBlockToAllow).mockResolvedValue(allowEntry({ id: 500, ip: '2.2.2.2', note: 'flip me' }))
+    vi.mocked(client.removeAllowlist).mockResolvedValue({ removed: true })
+    vi.mocked(client.addBlocklist)
+      .mockResolvedValueOnce(blockEntry({ id: 42, ip: 'other-new-row', reason: 'added meanwhile' }))
+      .mockResolvedValueOnce(blockEntry({ id: 99, ip: '2.2.2.2', reason: 'flip me' }))
+
+    const wrapper = await mountTab()
+
+    // Flip 2.2.2.2 to allow (reconciles to real id 500).
+    await wrapper.find('[data-testid="fw-rule-verdict"]').trigger('click')
+    await flushPromises()
+
+    // Add a new block rule; the server reuses id 42.
+    await wrapper.find('[data-testid="fw-rule-add"]').trigger('click')
+    setInputValue(q('[data-testid="fw-rule-modal-ip"]'), 'other-new-row')
+    await flushPromises()
+    q('[data-testid="fw-rule-modal-commit"]')!.click()
+    await flushPromises()
+
+    // Flip 2.2.2.2 straight back to block.
+    const target = wrapper.findAll('[data-testid="fw-rule-row"]').find(r => r.text().includes('2.2.2.2'))!
+    await target.find('[data-testid="fw-rule-verdict"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="fw-rule-row"]')
+    expect(rows.some(r => r.text().includes('other-new-row'))).toBe(true)
+    expect(rows.some(r => r.text().includes('2.2.2.2'))).toBe(true)
+    expect(rows).toHaveLength(2)
+  })
+
+  it('when the revert ALSO fails, removes the row entirely instead of lying that it was restored, and shows a distinct message', async () => {
+    vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [allowEntry({ ip: '9.1.1.1', note: 'x' })], total: 1 })
+    vi.mocked(client.removeAllowlist).mockResolvedValue({ removed: true })
+    vi.mocked(client.addBlocklist).mockRejectedValue(new Error('duplicate ip'))
+    vi.mocked(client.addAllowlist).mockRejectedValue(new Error('network down'))
+
+    const wrapper = await mountTab()
+    await wrapper.find('[data-testid="fw-rule-verdict"]').trigger('click')
+    await flushPromises()
+
+    // Not shown as Allow (its old verdict) and not shown as Block — the row
+    // is genuinely gone from both lists, matching server reality (removeAllowlist
+    // succeeded; neither addBlocklist nor the addAllowlist revert did).
+    expect(wrapper.find('[data-testid="fw-rule-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="fw-rules-empty"]').exists()).toBe(true)
+
+    const banner = wrapper.find('[data-testid="fw-action-error"]')
+    expect(banner.text()).toContain('9.1.1.1')
+    // Distinct from the ordinary single-failure message — this one states
+    // the rule needs to be re-added, not just that the update failed.
+    expect(banner.text()).not.toBe('Failed to update the rule')
+  })
 })
 
 describe('RulesTab — remove', () => {
@@ -322,7 +386,10 @@ describe('RulesTab — add rule', () => {
     await flushPromises()
 
     expect(q('[data-testid="fw-rule-modal-commit"]')).not.toBeNull() // still open
-    expect(q('[data-testid="fw-action-error"]')?.textContent).toContain('ip already listed')
+    // Its own dedicated testid — never fw-action-error, so the two error
+    // banners (page-level row actions vs. in-modal add) can't collide.
+    expect(q('[data-testid="fw-rule-modal-error"]')?.textContent).toContain('ip already listed')
+    expect(q('[data-testid="fw-action-error"]')).toBeNull()
   })
 
   it('disables commit until an ip is entered', async () => {

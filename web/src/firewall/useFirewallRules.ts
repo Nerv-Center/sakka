@@ -11,7 +11,11 @@
  * endpoints and has no cache state of its own. The caller (RulesTab.vue)
  * is responsible for the optimistic mutate-before-await / revert-in-catch
  * dance around it, using `insertRule`/`removeRule` below, exactly like
- * DashboardTab.vue's toggleMaster does for the master switch.
+ * DashboardTab.vue's toggleMaster does for the master switch. It resolves
+ * with the server's own AllowEntry/BlocklistEntry (not void) so the caller
+ * can replace its optimistic placeholder with the real id/createdAt —
+ * without that, a row flipped more than once could eventually collide with
+ * an unrelated row already in the target cache (see RulesTab.vue's onFlip).
  */
 import { ref, computed, type ComputedRef, type Ref } from 'vue'
 import {
@@ -62,6 +66,14 @@ function allowEntryToRule(e: AllowEntry): FirewallRule {
  *  name the same concept differently. */
 function blockEntryToRule(e: BlocklistEntry): FirewallRule {
   return { id: e.id, ip: e.ip, note: e.reason, createdAt: e.created_at, verdict: 'block' }
+}
+
+/** Maps a server response entity to a FirewallRule for the given verdict.
+ *  Shared by `addRule` (committing a freshly-created row) and by
+ *  RulesTab.vue's onFlip (reconciling a successful flip's optimistic
+ *  placeholder with the server's real id/createdAt). */
+export function entryToRule(entry: AllowEntry | BlocklistEntry, verdict: RuleVerdict): FirewallRule {
+  return verdict === 'allow' ? allowEntryToRule(entry as AllowEntry) : blockEntryToRule(entry as BlocklistEntry)
 }
 
 /**
@@ -208,10 +220,8 @@ export function useFirewallRules(): UseFirewallRules {
    *  before the request resolves. The caller (the add-rule modal) provides
    *  its own pending affordance instead of an optimistic row. */
   async function addRule(ip: string, note: string, verdict: RuleVerdict): Promise<void> {
-    const rule = verdict === 'allow'
-      ? allowEntryToRule(await addAllowlist(ip, note))
-      : blockEntryToRule(await addBlocklist(ip, note))
-    insertRule(rule)
+    const entry = verdict === 'allow' ? await addAllowlist(ip, note) : await addBlocklist(ip, note)
+    insertRule(entryToRule(entry, verdict))
   }
 
   return {
@@ -221,22 +231,49 @@ export function useFirewallRules(): UseFirewallRules {
 }
 
 /**
- * Flips a rule's verdict via the existing endpoints. block→allow is a
- * single call (`moveBlockToAllow`); allow→block has no direct endpoint, so
- * it's composed as remove-then-add, with a revert (re-add to allowlist) if
- * the add-to-blocklist half fails, so a rule is never silently dropped from
- * both lists.
+ * Thrown when an allow→block flip's `addBlocklist` call fails AND the
+ * automatic revert (re-adding to the allowlist) ALSO fails. In that case
+ * the rule is in neither table server-side — `removeAllowlist` already
+ * succeeded, and neither `addBlocklist` nor the revert `addAllowlist` did.
+ * Distinguished from an ordinary flip failure (where the revert succeeded
+ * and the rule really is back where it started) so the caller never
+ * pretends the rule was restored when it wasn't. Carries both underlying
+ * errors — the revert's rejection would otherwise silently mask the
+ * original one.
  */
-export async function flipVerdict(rule: FirewallRule): Promise<void> {
+export class RevertFailedError extends Error {
+  constructor(public readonly originalError: unknown, public readonly revertError: unknown) {
+    super(
+      `${toErrorMessage(originalError, 'the action failed')} `
+      + `(revert also failed: ${toErrorMessage(revertError, 'unknown error')})`,
+    )
+    this.name = 'RevertFailedError'
+  }
+}
+
+/**
+ * Flips a rule's verdict via the existing endpoints, resolving with the
+ * server's own AllowEntry/BlocklistEntry so the caller can reconcile its
+ * optimistic placeholder with real server truth. block→allow is a single
+ * call (`moveBlockToAllow`); allow→block has no direct endpoint, so it's
+ * composed as remove-then-add, with a revert (re-add to allowlist) if the
+ * add-to-blocklist half fails — and if that revert ALSO fails, throws
+ * `RevertFailedError` instead of the plain original error, since the rule
+ * is now in neither table and the caller must not treat it as restored.
+ */
+export async function flipVerdict(rule: FirewallRule): Promise<AllowEntry | BlocklistEntry> {
   if (rule.verdict === 'block') {
-    await moveBlockToAllow(rule.ip)
-    return
+    return await moveBlockToAllow(rule.ip)
   }
   await removeAllowlist(rule.ip)
   try {
-    await addBlocklist(rule.ip, rule.note)
+    return await addBlocklist(rule.ip, rule.note)
   } catch (e) {
-    await addAllowlist(rule.ip, rule.note)
+    try {
+      await addAllowlist(rule.ip, rule.note)
+    } catch (revertError) {
+      throw new RevertFailedError(e, revertError)
+    }
     throw e
   }
 }

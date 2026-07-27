@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({
   moveBlockToAllow: vi.fn(),
 }))
 
-import { useFirewallRules, flipVerdict, type FirewallRule } from './useFirewallRules'
+import { useFirewallRules, flipVerdict, entryToRule, RevertFailedError, type FirewallRule } from './useFirewallRules'
 import * as client from '@/api/client'
 import type { AllowEntry, BlocklistEntry } from '@/api/types'
 
@@ -162,28 +162,38 @@ describe('useFirewallRules — insertRule / removeRule (local cache primitives)'
 })
 
 describe('flipVerdict', () => {
-  it('block -> allow calls only moveBlockToAllow', async () => {
-    vi.mocked(client.moveBlockToAllow).mockResolvedValue(allowEntry())
+  it('block -> allow calls only moveBlockToAllow, and resolves with its AllowEntry', async () => {
+    const resolved = allowEntry({ id: 42, ip: '5.5.5.5' })
+    vi.mocked(client.moveBlockToAllow).mockResolvedValue(resolved)
 
-    await flipVerdict(rule({ ip: '5.5.5.5', note: 'n', verdict: 'block' }))
+    const result = await flipVerdict(rule({ ip: '5.5.5.5', note: 'n', verdict: 'block' }))
 
     expect(client.moveBlockToAllow).toHaveBeenCalledWith('5.5.5.5')
     expect(client.removeAllowlist).not.toHaveBeenCalled()
     expect(client.addBlocklist).not.toHaveBeenCalled()
+    // The caller (RulesTab.vue) reconciles its optimistic placeholder with
+    // this — it must be the server's own entity, not discarded.
+    expect(result).toBe(resolved)
   })
 
-  it('allow -> block calls removeAllowlist then addBlocklist, in order, on success', async () => {
+  it('allow -> block calls removeAllowlist then addBlocklist, in order, on success, and resolves with the BlocklistEntry', async () => {
     const calls: string[] = []
+    let resolved!: BlocklistEntry
     vi.mocked(client.removeAllowlist).mockImplementation(async (ip: string) => { calls.push('remove:' + ip); return { removed: true } })
-    vi.mocked(client.addBlocklist).mockImplementation(async (ip: string, note: string) => { calls.push('add:' + ip + ':' + note); return blockEntry({ ip }) })
+    vi.mocked(client.addBlocklist).mockImplementation(async (ip: string, note: string) => {
+      calls.push('add:' + ip + ':' + note)
+      resolved = blockEntry({ ip })
+      return resolved
+    })
 
-    await flipVerdict(rule({ ip: '6.6.6.6', note: 'spam', verdict: 'allow' }))
+    const result = await flipVerdict(rule({ ip: '6.6.6.6', note: 'spam', verdict: 'allow' }))
 
     expect(calls).toEqual(['remove:6.6.6.6', 'add:6.6.6.6:spam'])
     expect(client.addAllowlist).not.toHaveBeenCalled()
+    expect(result).toBe(resolved)
   })
 
-  it('allow -> block reverts (re-adds to allowlist) when addBlocklist rejects, and rethrows', async () => {
+  it('allow -> block reverts (re-adds to allowlist) when addBlocklist rejects, and rethrows the original error', async () => {
     vi.mocked(client.removeAllowlist).mockResolvedValue({ removed: true })
     vi.mocked(client.addBlocklist).mockRejectedValue(new Error('duplicate ip'))
     vi.mocked(client.addAllowlist).mockResolvedValue(allowEntry())
@@ -194,5 +204,37 @@ describe('flipVerdict', () => {
     expect(client.removeAllowlist).toHaveBeenCalledWith('7.7.7.7')
     expect(client.addBlocklist).toHaveBeenCalledWith('7.7.7.7', 'probe')
     expect(client.addAllowlist).toHaveBeenCalledWith('7.7.7.7', 'probe')
+  })
+
+  it('allow -> block: when the revert ALSO fails, throws RevertFailedError carrying both failures instead of silently pretending the revert worked', async () => {
+    vi.mocked(client.removeAllowlist).mockResolvedValue({ removed: true })
+    vi.mocked(client.addBlocklist).mockRejectedValue(new Error('duplicate ip'))
+    vi.mocked(client.addAllowlist).mockRejectedValue(new Error('network down'))
+
+    const target = rule({ ip: '8.8.4.4', note: 'x', verdict: 'allow' })
+    const caught: unknown = await flipVerdict(target).catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(RevertFailedError)
+    const err = caught as RevertFailedError
+    expect(err.originalError).toBeInstanceOf(Error)
+    expect((err.originalError as Error).message).toBe('duplicate ip')
+    expect(err.revertError).toBeInstanceOf(Error)
+    expect((err.revertError as Error).message).toBe('network down')
+    // Neither underlying message is swallowed — both are still discoverable
+    // from the thrown error itself (message string + properties).
+    expect(err.message).toContain('duplicate ip')
+    expect(err.message).toContain('network down')
+  })
+})
+
+describe('entryToRule', () => {
+  it('maps an AllowEntry with verdict allow', () => {
+    expect(entryToRule(allowEntry({ id: 7, ip: '1.2.3.4', note: 'x', created_at: 't' }), 'allow'))
+      .toEqual({ id: 7, ip: '1.2.3.4', note: 'x', createdAt: 't', verdict: 'allow' })
+  })
+
+  it('maps a BlocklistEntry with verdict block, normalizing reason -> note', () => {
+    expect(entryToRule(blockEntry({ id: 8, ip: '5.6.7.8', reason: 'y', created_at: 't2' }), 'block'))
+      .toEqual({ id: 8, ip: '5.6.7.8', note: 'y', createdAt: 't2', verdict: 'block' })
   })
 })
