@@ -12,6 +12,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import DashboardTab from '@/firewall/DashboardTab.vue'
+import RulesTab from '@/firewall/RulesTab.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -48,7 +49,7 @@ const TABS: { id: FwTab; to: string; labelKey: string }[] = [
 
     <div class="p-8">
       <DashboardTab v-if="activeTab === 'dashboard'" />
-      <div v-else-if="activeTab === 'rules'" data-testid="fw-rules-stub" />
+      <RulesTab v-else-if="activeTab === 'rules'" />
       <div v-else-if="activeTab === 'automated'" data-testid="fw-automated-stub" />
     </div>
   </div>

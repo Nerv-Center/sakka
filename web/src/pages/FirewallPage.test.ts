@@ -18,7 +18,24 @@ vi.mock('@/api/client', () => ({
   listAllowlist: vi.fn(),
   listBlocklist: vi.fn(),
   patchInstanceSettings: vi.fn(),
+  addAllowlist: vi.fn(),
+  addBlocklist: vi.fn(),
+  removeAllowlist: vi.fn(),
+  removeBlocklist: vi.fn(),
+  moveBlockToAllow: vi.fn(),
 }))
+
+// RulesTab (the real component on the /rules route below) observes its
+// scroll-bottom sentinel via IntersectionObserver, which jsdom doesn't
+// implement — stub it so mounting that route doesn't throw. No assertions
+// here need it to actually fire.
+class IntersectionObserverStub {
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+  constructor(_cb: IntersectionObserverCallback, _options?: IntersectionObserverInit) {}
+}
+vi.stubGlobal('IntersectionObserver', IntersectionObserverStub)
 
 import FirewallPage from './FirewallPage.vue'
 import * as client from '@/api/client'
@@ -97,9 +114,9 @@ describe('FirewallPage — shell', () => {
     expect(wrapper.find('[data-testid="fw-rules-stub"]').exists()).toBe(false)
   })
 
-  it('shows the rules placeholder stub and marks that tab active on /admin/firewall/rules', async () => {
+  it('renders the real RulesTab and marks that tab active on /admin/firewall/rules', async () => {
     const { wrapper } = await mountPage('/admin/firewall/rules')
-    expect(wrapper.find('[data-testid="fw-rules-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-rule-add"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).toContain('fw-tab--active')
   })
