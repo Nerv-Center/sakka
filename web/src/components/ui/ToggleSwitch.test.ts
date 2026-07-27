@@ -60,4 +60,9 @@ describe('ToggleSwitch', () => {
     const amber = mount(ToggleSwitch, { props: { modelValue: true, color: 'amber' } })
     expect(amber.find('button').classes()).toContain('bg-amber-400')
   })
+
+  it('the emerald color variant is a fixed green, not the theme-reactive admin accent', () => {
+    const w = mount(ToggleSwitch, { props: { modelValue: true, color: 'emerald' } })
+    expect(w.find('button').classes()).toContain('bg-emerald-500')
+  })
 })
