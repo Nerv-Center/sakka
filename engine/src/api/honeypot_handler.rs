@@ -6,6 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::pagination::clamp_page;
 use crate::api::responses::RemovedResponse;
 use crate::serve::AppState;
 
@@ -27,8 +28,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<HoneypotListResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).clamp(1, 500);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 100, 500);
     let entries = sakka_db::honeypot::list_blocked_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::honeypot::count(&state.pool).await?;
 

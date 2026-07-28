@@ -6,6 +6,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::pagination::clamp_page;
 use crate::serve::AppState;
 
 use super::responses::DeletedId;
@@ -56,8 +57,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<UserListResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).clamp(1, 500);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 100, 500);
     let rows = sakka_db::users::list_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::users::count(&state.pool).await?;
     let user_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();

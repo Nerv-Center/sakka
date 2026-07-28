@@ -159,6 +159,7 @@ pub mod theme_assignments_handler;
 pub mod theme_configs_handler;
 pub mod user_profile_handler;
 pub mod responses;
+pub mod pagination;
 mod policy;
 mod schema_export;
 

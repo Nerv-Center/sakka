@@ -7,6 +7,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
+use crate::api::pagination::clamp_page;
 use crate::serve::AppState;
 use sakka_auth::sha256_hex;
 
@@ -111,8 +112,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
 
@@ -347,8 +347,7 @@ pub async fn list_for_space(
     Path(space): Path<String>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
     let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
     // Compute counts from the already-fetched, space-scoped rows so the space
     // tab shows counts for this space only — not the instance-wide total.

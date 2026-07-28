@@ -10,6 +10,7 @@ use crate::api::access::{
     can_read_post, readable_post_keys_in_space, require_space_read, PostMeta,
 };
 use crate::api::auth::{self, AuthUser};
+use crate::api::pagination::clamp_page;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::context_snippet::extract_context_snippet;
 use sakka_content::content::frontmatter::{parse_frontmatter, Frontmatter};
@@ -218,8 +219,7 @@ pub async fn list_all(
     State(state): State<Arc<AppState>>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
     // Public feed: only non-draft, non-private posts in non-private spaces.
     // Anonymous callers must never receive drafts or content from private spaces.
     let rows = sakka_db::posts::list_public(&state.pool, limit, offset).await?;
@@ -252,8 +252,7 @@ pub async fn list_in_space(
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
     validate_slug(&space_slug)?;
 
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
     let rows = sakka_db::posts::list_in_space(&state.pool, &space_slug, limit, offset).await?;
 
@@ -297,8 +296,7 @@ pub async fn list_readable(
     Extension(auth_user): Extension<AuthUser>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<Vec<PostEntry>>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = params.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(params.limit, params.offset, DEFAULT_PAGE_SIZE, 500);
 
     // Readable spaces for this caller: public ∪ spaces where they hold a role.
     // Mirrors the /spaces directory: unlisted/private are URL-only and only

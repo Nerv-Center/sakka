@@ -9,6 +9,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket};
+use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
 use crate::api::ApiError;
 use crate::serve::AppState;
@@ -109,7 +110,12 @@ pub async fn get_connection_log(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(query): axum::extract::Query<LogQuery>,
 ) -> Result<Json<ConnectionLogResponse>, ApiError> {
-    let limit = query.limit.clamp(1, 200);
+    // `LogQuery.limit` is a bare `i64` (serde-defaulted, not `Option`), so
+    // only the limit half of the shared helper applies here; `offset` is
+    // derived from `page`, not caller-supplied directly, and stays safe
+    // because `page.max(1)` keeps `page - 1` non-negative once `limit` is
+    // floored to a positive value.
+    let limit = clamp_limit(Some(query.limit), default_limit(), 200);
     let offset = (query.page.max(1) - 1) * limit;
 
     let (entries, total) = tokio::try_join!(
@@ -168,8 +174,7 @@ pub async fn list_allowlist(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<AllowlistResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).clamp(1, 500);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 100, 500);
 
     let (entries, total) = tokio::try_join!(
         sakka_db::firewall::allow_list_paginated(&state.firewall_pool, limit, offset),
@@ -204,8 +209,7 @@ pub async fn list_blocklist(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<BlocklistResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).clamp(1, 500);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 100, 500);
 
     let (entries, total) = tokio::try_join!(
         sakka_db::firewall::block_list_paginated(&state.firewall_pool, limit, offset),
