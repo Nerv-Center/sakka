@@ -19,6 +19,7 @@
 //! lenient toward.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -535,15 +536,67 @@ const REPUTATION_KEYS: &[&str] = &[
 /// ahead of it, so the live checker can never permanently lose a committed
 /// setting change. The lock is scoped to this function only: it never
 /// wraps `apply_patch` or the HTTP handler.
+///
+/// **Coalescing (`state.rebuild_requested`).** Serializing alone still
+/// leaves a cancellation gap: a caller commits its DB write, then calls
+/// this function, and its own future can be dropped while still queued on
+/// `ip_reputation_rebuild.lock()` — a client disconnect or proxy timeout
+/// cancels the in-flight request. The already-committed write is real, but
+/// nothing ever rebuilds the live checker from it until some later,
+/// unrelated rebuild happens to run. `rebuild_requested` closes this: every
+/// caller sets it BEFORE trying to acquire the mutex (so the flag survives
+/// the caller's own future being dropped), and the loop below keeps
+/// rebuilding for as long as the flag is set at the top of each pass.
+///
+/// Two separate guarantees combine to make this safe: (1) the database
+/// itself, independent of anything below — once a caller's write commits
+/// (which every caller awaits, in program order, before ever calling this
+/// function), that write is durably visible to every subsequent read
+/// against the database, from any task, forever after; and (2) the flag's
+/// `Release`/`AcqRel` ordering, which only has to guarantee the SIGNAL
+/// itself is never lost or reordered away between the `store` that sets it
+/// and the `swap` that later observes and consumes it. Combined: whichever
+/// task's loop iteration consumes a `true` it didn't set itself is
+/// guaranteed to be reacting to a caller whose write already committed
+/// before that `store` ran — so that iteration's DB read, happening after
+/// the `swap` in program order, sees a database that already contains
+/// every such write. The write is never permanently lost, regardless of
+/// whether the request that made it ever resumes. This also coalesces: N
+/// requests that land while a rebuild is in flight (or while the mutex is
+/// simply busy) collapse into exactly one extra rebuild once the current
+/// pass finishes, not N redundant ones.
+///
+/// Nothing inside the loop body sets `rebuild_requested` — only external
+/// callers of this function do, as the very first statement below — so the
+/// loop cannot spin on its own; it advances only once per distinct external
+/// trigger. On a settings-read failure the loop `break`s instead of
+/// retrying immediately, so a persistent DB outage can't spin this task
+/// hot; any flag left set by a request that landed after this pass's own
+/// `swap` stays set and is picked up whenever the next call reaches this
+/// mutex, however long that takes.
 pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
+    // Record that a rebuild covering everything committed to the DB up to
+    // this point is owed — BEFORE attempting to acquire the mutex. See the
+    // "Coalescing" section above for why this ordering is what closes the
+    // cancellation gap.
+    state.rebuild_requested.store(true, Ordering::Release);
+
     let _rebuild_guard = state.ip_reputation_rebuild.lock().await;
 
-    let carried = state.ip_reputation.read().await.as_ref()
-        .map(|c| c.carry_state())
-        .unwrap_or_default();
-    match crate::serve::build_ip_reputation_checker_with_carried(&state.pool, carried).await {
-        Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
-        Err(e) => tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}"),
+    // `swap(false, ..)` both reads and consumes the flag atomically, so a
+    // request landing *during* this loop's own read-build-swap sets it
+    // again and buys one more pass instead of being lost.
+    while state.rebuild_requested.swap(false, Ordering::AcqRel) {
+        let carried = state.ip_reputation.read().await.as_ref()
+            .map(|c| c.carry_state())
+            .unwrap_or_default();
+        match crate::serve::build_ip_reputation_checker_with_carried(&state.pool, carried).await {
+            Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
+            Err(e) => {
+                tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}");
+                break;
+            }
+        }
     }
 }
 
@@ -2483,6 +2536,120 @@ mod http_tests {
 
         assert!(state.ip_reputation.read().await.is_some(),
             "the blocked rebuild must still have run to completion once unblocked");
+    }
+
+    /// The bug `state.rebuild_requested` exists to close: a caller commits
+    /// its DB write, then calls `rebuild_ip_reputation`, and its own future
+    /// is dropped while still queued on `ip_reputation_rebuild` — a client
+    /// disconnect or reverse-proxy timeout cancelling the in-flight
+    /// request. Before this flag existed, that committed write just sat in
+    /// the DB, unreflected in the live checker, until some later,
+    /// unrelated rebuild happened to run.
+    ///
+    /// Deterministic, not timing-based. The cancelled call's
+    /// `store(true, Release)` happens in its own task before it ever tries
+    /// to acquire the mutex (plain program order), so by the time this test
+    /// confirms — via the same bounded-`timeout` technique as the test
+    /// above — that the call is genuinely queued (not completed), the flag
+    /// is already set. The test holds `guard` throughout, so the queued
+    /// call cannot possibly make progress and complete on its own; only
+    /// then does the test `abort()` it, dropping its future while it's
+    /// still parked in the mutex's wait queue — literally the scenario
+    /// being guarded against — and `.await`s the aborted handle to prove
+    /// the drop has fully run (and really was a cancellation, not a
+    /// completion) before proceeding. Because nothing consumed the flag in
+    /// the meantime (the guard was never released while the cancelled call
+    /// was alive), it survives the drop, so the next caller to reach the
+    /// mutex — here, a plain direct call standing in for whichever request
+    /// gets there next, possibly much later — still performs one more pass
+    /// and picks up the cancelled call's already-committed change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rebuild_ip_reputation_applies_change_from_a_request_cancelled_while_queued() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+            ("security.ip_reputation_threshold", "10"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        assert_eq!(state.ip_reputation.read().await.as_ref().unwrap().threshold(), 10, "precondition");
+
+        // Simulate "a rebuild is already in flight" exactly like the
+        // serialization test above.
+        let guard = state.ip_reputation_rebuild.lock().await;
+
+        // The DB write a real PATCH handler would already have committed
+        // before calling `rebuild_ip_reputation` — the precondition the
+        // whole design leans on.
+        sakka_db::settings::set(&state.pool, "security.ip_reputation_threshold", "42").await.unwrap();
+
+        let state2 = state.clone();
+        let mut handle = tokio::spawn(async move {
+            rebuild_ip_reputation(&state2).await;
+        });
+
+        // Confirm it's genuinely queued on the mutex, not completed, before
+        // cancelling it.
+        let still_blocked = tokio::time::timeout(std::time::Duration::from_millis(200), &mut handle).await;
+        assert!(still_blocked.is_err(), "precondition: the call must be queued on the mutex, not completed");
+
+        // Cancel it — stands in for the client disconnecting / the proxy
+        // timing out while this request was still waiting for the mutex.
+        handle.abort();
+        let aborted = handle.await;
+        assert!(
+            aborted.is_err_and(|e| e.is_cancelled()),
+            "the spawned call must have actually been cancelled, not completed, for this test to prove anything"
+        );
+
+        drop(guard);
+
+        // Whichever task reaches the mutex next still owes one more pass —
+        // stand in for that with a fresh, ordinary call.
+        rebuild_ip_reputation(&state).await;
+
+        let checker = state.ip_reputation.read().await.clone().expect("still enabled");
+        assert_eq!(checker.threshold(), 42,
+            "a request cancelled while queued on the mutex must not lose its already-committed DB write");
+    }
+
+    /// If the flag were ever left set after a rebuild pass consumed it —
+    /// say, a bug that stored instead of swapping, or consumed it in the
+    /// wrong order relative to the DB read — every subsequent call would
+    /// perform an extra redundant pass forever, and (worse) a caller could
+    /// spin hot against a failing DB. Proves the loop actually settles:
+    /// once a call's own pass completes, the flag it set is gone, not
+    /// stuck true.
+    #[tokio::test]
+    async fn rebuild_ip_reputation_settles_the_flag_after_completing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+
+        rebuild_ip_reputation(&state).await;
+        assert!(
+            !state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+            "the flag must be fully drained once the rebuild it triggered has completed"
+        );
+
+        // A second, ordinary call still owes its OWN pass (every caller's
+        // own `store` guarantees at least one), even though nothing changed
+        // and the first call's flag was already drained — and must settle
+        // again afterward rather than leaving anything pending.
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+        rebuild_ip_reputation(&state).await;
+        let after = state.ip_reputation.read().await.clone().expect("still enabled");
+        assert!(!Arc::ptr_eq(&before, &after),
+            "a caller's own store must still trigger its own pass even with nothing new pending");
+        assert!(
+            !state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+            "the flag must settle back to false after this call's own pass too, not stay stuck true"
+        );
     }
 }
 

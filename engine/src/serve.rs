@@ -296,6 +296,20 @@ pub struct AppState {
     /// run. Held only for the rebuild's own read/build/swap — never across
     /// `apply_patch` or the HTTP handler itself.
     pub ip_reputation_rebuild: Arc<tokio::sync::Mutex<()>>,
+    /// Set by every `rebuild_ip_reputation` caller before it tries to
+    /// acquire `ip_reputation_rebuild`, and consumed (swapped back to
+    /// `false`) by whichever task currently holds that mutex, once per loop
+    /// pass, before it releases the mutex. See `rebuild_ip_reputation` for
+    /// the full coalescing loop this drives. Closes a cancellation gap: a
+    /// caller commits its DB write, then can have its own future dropped
+    /// while still queued on the mutex (client disconnect, proxy timeout) —
+    /// because the flag it set survives that drop, whichever task does hold
+    /// the mutex loops once more and rebuilds from a database that already
+    /// contains the cancelled caller's change, instead of that change
+    /// waiting for some later, unrelated rebuild to happen to run. Also
+    /// coalesces: several callers whose requests land while the mutex is
+    /// busy collapse into exactly one extra rebuild, not one each.
+    pub rebuild_requested: Arc<std::sync::atomic::AtomicBool>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -410,6 +424,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
+        rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -1030,6 +1045,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
+            rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
