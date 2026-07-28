@@ -289,17 +289,32 @@ async fn rate_limit_middleware(
     // over the network. This runs on every request from an IP not already
     // cached, so it's the firewall's hot path: offload it to the blocking
     // pool so a slow or hung provider can't stall this tokio worker thread.
-    // `checker` is an `Arc`, so it moves into the closure outright. A
-    // panicked check task fails OPEN (allows the request through), matching
-    // this checker's own documented policy of allowing when a verdict can't
-    // be produced (e.g. every provider erroring out) rather than blocking
-    // the entire site on an internal fault.
+    // `checker` is an `Arc`, so it moves into the closure outright.
+    //
+    // Failing OPEN on `Err` here is a deliberate choice for this specific
+    // defense-in-depth layer, not a reuse of "this checker's own
+    // documented policy" — that policy (allow when every provider errors
+    // out) is about a provider being unavailable, a different failure mode
+    // from the check itself crashing. Before this change a panic inside
+    // `is_allowed` unwound the middleware directly — there is no
+    // `CatchPanicLayer` anywhere in `engine/src` — which failed the whole
+    // request; running it via `spawn_blocking` and failing open on `Err`
+    // is a real behavior change (crash the request -> allow it through),
+    // made on purpose: auth is the primary access-control layer, and a bug
+    // in an optional reputation check should not be able to take the
+    // entire site down. `JoinError` also covers cancellation, not only
+    // panics, but nothing ever calls `.abort()` on this specific handle,
+    // so in practice this arm only ever fires on a real panic — and in a
+    // release build (`panic = "abort"` in the workspace `Cargo.toml`) that
+    // panic takes down the whole process before `spawn_blocking`'s
+    // unwind-catching machinery could turn it into this `Err` at all, so
+    // this arm is effectively debug-only.
     let checker = state.ip_reputation.read().await.clone();
     if let Some(checker) = checker {
         let allowed = match tokio::task::spawn_blocking(move || checker.is_allowed(ip)).await {
             Ok(allowed) => allowed,
             Err(e) => {
-                tracing::warn!("IP reputation check task panicked, allowing request through: {e}");
+                tracing::warn!("IP reputation check task failed ({e}), allowing request through");
                 true
             }
         };
