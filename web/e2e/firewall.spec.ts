@@ -225,7 +225,7 @@ test.describe('Firewall', () => {
 
   // ── 4c. Add via modal + verdict flip round-trip ─────────────────────────
 
-  test('Rules: adding a rule via the modal persists; flipping a block rule to allow persists', async ({ page }) => {
+  test('Rules: adding a rule via the modal persists; removing it persists; flipping a block rule to allow persists', async ({ page }) => {
     // Defensive cleanup for a Playwright retry re-running just this test.
     await page.request.delete(`/api/admin/firewall/blocklist/${FLIP_IP}`).catch(() => {})
     await page.request.delete(`/api/admin/firewall/allowlist/${FLIP_IP}`).catch(() => {})
@@ -261,6 +261,21 @@ test.describe('Firewall', () => {
     await expect(page.getByTestId('fw-rule-row')).toContainText(MODAL_ADD_IP)
 
     expect((await allowlistIps(page)).includes(MODAL_ADD_IP)).toBe(true)
+
+    // ── Remove ── the row's remove control is hover-revealed (opacity:0 by
+    // default, see RulesTab.vue's .rule-rm CSS) — .hover() first mirrors the
+    // real gesture rather than relying on Playwright's click also moving the
+    // pointer there as a side effect.
+    const addedRow = page.getByTestId('fw-rule-row')
+    await addedRow.hover()
+    const removeResp = page.waitForResponse(r =>
+      r.url().includes(`/firewall/allowlist/${MODAL_ADD_IP}`) && r.request().method() === 'DELETE',
+    )
+    await addedRow.getByTestId('fw-rule-remove').click()
+    await removeResp
+    await expect(page.getByTestId('fw-rule-row')).toHaveCount(0)
+
+    expect((await allowlistIps(page)).includes(MODAL_ADD_IP)).toBe(false)
 
     // ── Verdict flip: block -> allow ──
     await page.getByTestId('fw-rule-search').fill(FLIP_IP)
