@@ -352,13 +352,17 @@ impl TorExitList {
     }
 
     /// Apply the outcome of a list fetch: install a non-empty result, but
-    /// keep whatever is already loaded on a zero-entry result. A
-    /// zero-entry parse is a failed refresh wearing a successful HTTP
-    /// response — e.g. the URL 404s and the body is an error page that
-    /// happens to contain no `ExitAddress ` lines — and installing it
-    /// would silently empty a blocklist the admin UI still reports as
-    /// active. Either way the rate-limit clock still resets: a broken URL
-    /// is retried on the normal hourly cadence, not hammered every tick.
+    /// keep whatever is already loaded on a zero-entry result. A 4xx/5xx
+    /// status is not what this guards against: `ureq` is left on its
+    /// default `http_status_as_error: true`, so an error status already
+    /// surfaces as `Err` and takes the arm below, never this one. What a
+    /// zero-entry `Ok` actually means is a *200* response whose body isn't
+    /// the expected `ExitAddress <ip> <date> <time>` format — e.g. the Tor
+    /// Project changes the export layout — which genuinely does parse to
+    /// zero entries and would look like a normal, successful refresh.
+    /// Installing that over a good list would silently disarm the layer.
+    /// Either way the rate-limit clock still resets: a broken URL is
+    /// retried on the normal hourly cadence, not hammered every tick.
     ///
     /// Split out from `refresh` so this decision is unit-testable without
     /// a real network fetch.
@@ -375,10 +379,10 @@ impl TorExitList {
                 let count = ips.len();
                 *self.ips.lock().unwrap_or_else(|e| e.into_inner()) = ips;
                 *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                eprintln!("[tor-exit-list] loaded {count} exit node IPs");
+                tracing::info!(count, "tor exit list loaded");
             }
             Err(e) => {
-                eprintln!("[tor-exit-list] fetch failed: {e}");
+                tracing::warn!(url = TOR_EXIT_LIST_URL, error = %e, "tor exit list fetch failed");
             }
         }
     }
@@ -888,14 +892,18 @@ impl VpnList {
 
     /// Apply the outcome of a list fetch: install a non-empty result, but
     /// keep whatever is already loaded on a zero-entry result — same
-    /// rationale as `TorExitList::apply_fetch_result`: a zero-entry parse
-    /// is a failed refresh wearing a successful HTTP response, and
-    /// installing it would silently empty a blocklist the admin UI still
-    /// reports as active. This is exactly what happened with the previous
-    /// (dead, 404-ing) `VPN_LIST_URL`: the "Block VPN & datacenter IPs"
-    /// toggle read as active while the list behind it was always empty.
-    /// The rate-limit clock still resets either way, so a broken URL is
-    /// retried on the normal 6-hourly cadence, not hammered every tick.
+    /// rationale as `TorExitList::apply_fetch_result`. This is NOT what
+    /// hid the previous (dead, 404-ing) `VPN_LIST_URL`: `ureq` is left on
+    /// its default `http_status_as_error: true`, so the 404 already
+    /// surfaced as `Err` and took the arm below — every six hours, to
+    /// stderr, where nobody was looking — rather than reaching this arm.
+    /// What this guards against is a *200* response whose body isn't the
+    /// expected CIDR-list format — e.g. X4BNet reorganizes the export path
+    /// or line format again — which genuinely does parse to zero ranges
+    /// and would look like a normal, successful refresh. Installing that
+    /// over a good list would silently disarm the layer. The rate-limit
+    /// clock still resets either way, so a broken URL is retried on the
+    /// normal 6-hourly cadence, not hammered every tick.
     ///
     /// Split out from `refresh` so this decision is unit-testable without
     /// a real network fetch.
@@ -912,10 +920,10 @@ impl VpnList {
                 let count = ranges.len();
                 *self.ranges.lock().unwrap_or_else(|e| e.into_inner()) = ranges;
                 *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                eprintln!("[vpn-list] loaded {count} VPN/datacenter CIDR ranges");
+                tracing::info!(count, "vpn list loaded");
             }
             Err(e) => {
-                eprintln!("[vpn-list] fetch failed: {e}");
+                tracing::warn!(url = VPN_LIST_URL, error = %e, "vpn list fetch failed");
             }
         }
     }
@@ -1174,11 +1182,11 @@ impl IpReputationChecker {
                     if !config.geoip_allowed_countries.is_empty() {
                         db.set_allowed_countries(config.geoip_allowed_countries.clone());
                     }
-                    eprintln!("[geoip] loaded database from {path}");
+                    tracing::info!(path = %path, "geoip database loaded");
                     Some(db)
                 }
                 Err(e) => {
-                    eprintln!("[geoip] failed to load database: {e}");
+                    tracing::warn!(path = %path, error = %e, "geoip database failed to load");
                     None
                 }
             }
@@ -1341,7 +1349,7 @@ impl IpReputationChecker {
                     });
                 }
                 Err(e) => {
-                    eprintln!("[ip-reputation] {name} check failed for {ip}: {e}");
+                    tracing::warn!(provider = name, ip = %ip, error = %e, "reputation provider check failed");
                     continue;
                 }
             }
@@ -2789,14 +2797,16 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert!(!list.contains(&"::1".parse().unwrap()));
     }
 
-    /// Pins the exact failure mode that hid a dead `VPN_LIST_URL` for as
-    /// long as it was dead: the old URL 404s, and a 404 response body
-    /// ("404: Not Found") parses as zero CIDR ranges rather than as a
-    /// parse error — so `fetch_list` returned `Ok(vec![])`, not `Err`, and
-    /// nothing about that response shape looked like a failure from the
-    /// caller's side.
+    /// `parse_vpn_list` is a strict filter: a line survives only if it
+    /// splits into an IPv4 address and a `0..=32` prefix. Arbitrary
+    /// non-CIDR text — such as an error page body — has no such lines and
+    /// yields nothing. This does NOT simulate a real HTTP 404: `ureq`'s
+    /// default `http_status_as_error: true` turns a 4xx/5xx status into
+    /// `Err` inside `fetch_list`, so this parser is never called with a
+    /// 404 body in production. See `VpnList::apply_fetch_result` for what
+    /// a zero-entry `Ok` actually means.
     #[test]
-    fn parse_vpn_list_404_response_yields_zero_ranges() {
+    fn parse_vpn_list_empty_when_no_lines_match() {
         let ranges = parse_vpn_list("404: Not Found");
         assert!(ranges.is_empty());
     }
