@@ -536,7 +536,13 @@ impl BlockLog {
             let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             let key = (ip_str.clone(), event_reason);
             if let Some(entry) = pending.get_mut(&key) {
-                entry.occurrences += 1;
+                // Saturating, not wrapping: sustained attack traffic can
+                // push the same (ip, reason) pair's count to u32::MAX
+                // between flush ticks (independently of `requeue`'s own
+                // saturating merge below) — a plain `+=` would silently
+                // wrap in release or panic in debug, the latter on the
+                // request path itself.
+                entry.occurrences = entry.occurrences.saturating_add(1);
                 entry.score = score;
                 entry.provider = provider;
                 entry.country = block_country.clone();
@@ -2227,6 +2233,39 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             country: None,
             occurrences: 5,
         }]);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].occurrences, u32::MAX, "must saturate at u32::MAX, not wrap or panic");
+    }
+
+    /// `record_block_at`'s own pending-map increment must saturate too, not
+    /// just `requeue`'s merge above — the two are separate code paths that
+    /// can each push the same map entry past `u32::MAX`: sustained attack
+    /// traffic hitting `record_block_at` directly (the request path), versus
+    /// a stuck DB outage pushing failed flushes back through `requeue` (the
+    /// flush loop). Without saturation here, the very next block recorded
+    /// for an entry already at the ceiling wraps silently in release or
+    /// panics in debug — on the request path itself.
+    #[test]
+    fn record_block_at_saturates_pending_occurrences_instead_of_overflowing() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "4.4.4.4".parse().unwrap();
+
+        // Seed a pending entry already sitting at the u32 ceiling, as if
+        // `record_block_at` had already been called u32::MAX times for
+        // this (ip, reason) pair.
+        log.requeue(vec![PendingBlockFlush {
+            ip: ip.to_string(),
+            reason: BlockEventReason::Tor,
+            score: None,
+            provider: "tor-list",
+            country: None,
+            occurrences: u32::MAX,
+        }]);
+
+        // One more recorded block for the same pair must not wrap or panic.
+        log.record_block_at(ip, BlockReason::TorExit, None, 1_700_000_000);
 
         let drained = log.drain_pending();
         assert_eq!(drained.len(), 1);

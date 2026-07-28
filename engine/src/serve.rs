@@ -282,6 +282,16 @@ pub struct AppState {
     /// out and drop the read guard before awaiting anything on it — never
     /// hold the lock across an `.await` on `is_allowed` or a provider query.
     pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
+    /// Serializes the read -> build -> swap sequence in
+    /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
+    /// settings writes that each trigger a hot-apply rebuild can't
+    /// interleave. Without this, a checker built from an OLDER database
+    /// read could finish its swap into `ip_reputation` AFTER a checker
+    /// built from a NEWER read, permanently discarding whichever setting
+    /// committed in between until some unrelated later rebuild happens to
+    /// run. Held only for the rebuild's own read/build/swap — never across
+    /// `apply_patch` or the HTTP handler itself.
+    pub ip_reputation_rebuild: Arc<tokio::sync::Mutex<()>>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -395,6 +405,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         totp_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
+        ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -1001,6 +1012,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
+            ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
