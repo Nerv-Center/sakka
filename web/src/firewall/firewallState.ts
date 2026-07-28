@@ -42,6 +42,11 @@ export type LayerState =
   | { kind: 'blocking'; label: string; sub?: string }
   | { kind: 'off'; sub?: string }
   | { kind: 'not-configured'; sub: string }
+  // The layer is on and needs no setup, but its list is empty, so it is
+  // matching nothing. Distinct from `not-configured` on purpose: there is
+  // nothing for the admin to configure here, and saying otherwise would
+  // send them looking for a setting that does not exist.
+  | { kind: 'unavailable'; sub: string }
 
 /**
  * Reputation layer. Precedence is not-configured > off > blocking: a missing
@@ -112,9 +117,10 @@ export function geoLayer(
  * still pending, or every fetch since has come back empty/failed and been
  * rejected by `apply_fetch_result` (engine/crates/sakka-security/src/ip_reputation.rs)
  * — which used to render identically to a healthy list, since the toggle
- * was the only signal this function had. Report that with the same
- * not-configured treatment `reputationLayer`/`geoLayer` use for "the switch
- * is on but there's nothing to enforce with", instead of a false "Blocking".
+ * was the only signal this function had. Report that as `unavailable`
+ * rather than `blocking` (which would be a lie) or `not-configured`
+ * (which would send the admin hunting for a setting that does not exist —
+ * these lists have no setup step; a failed fetch retries on its own).
  */
 export function binaryLayer(
   masterOn: boolean,
@@ -125,7 +131,7 @@ export function binaryLayer(
 ): LayerState {
   if (!masterOn || !layerOn) return { kind: 'off' }
   if (listLen == null || listLen === 0) {
-    return { kind: 'not-configured', sub: t('pages.firewallPage.subListUnavailable') }
+    return { kind: 'unavailable', sub: t('pages.firewallPage.subListUnavailable') }
   }
   return { kind: 'blocking', label: '', sub: t('pages.firewallPage.subToday', { n: todayCount }) }
 }

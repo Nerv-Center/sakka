@@ -101,12 +101,15 @@ describe('binaryLayer (Tor/VPN)', () => {
   it('blocking with an empty label (no qualifier) and a today count', () => {
     expect(binaryLayer(true, true, 40, 78, t)).toEqual({ kind: 'blocking', label: '', sub: '78 today' })
   })
-  it('not-configured when on but the list loaded zero entries (dead/broken list URL) — the bug this closes', () => {
-    expect(binaryLayer(true, true, 0, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
+  it('unavailable — not "not-configured" — when on but the list loaded zero entries (dead/broken list URL)', () => {
+    // These lists have no setup step, so "Not configured" would send the
+    // admin looking for a setting that does not exist. The layer is on and
+    // simply matching nothing.
+    expect(binaryLayer(true, true, 0, 78, t)).toEqual({ kind: 'unavailable', sub: 'list unavailable, retrying' })
   })
-  it('not-configured when on but listLen is unknown — treat missing data as unconfirmed, not a false "Blocking"', () => {
-    expect(binaryLayer(true, true, null, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
-    expect(binaryLayer(true, true, undefined, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
+  it('unavailable when on but listLen is unknown — treat missing data as unconfirmed, not a false "Blocking"', () => {
+    expect(binaryLayer(true, true, null, 78, t)).toEqual({ kind: 'unavailable', sub: 'list unavailable, retrying' })
+    expect(binaryLayer(true, true, undefined, 78, t)).toEqual({ kind: 'unavailable', sub: 'list unavailable, retrying' })
   })
 })
 

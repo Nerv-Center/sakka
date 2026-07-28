@@ -212,6 +212,7 @@ const layerCells = computed<LayerCell[]>(() => [
 
 function layerValueText(state: LayerState): string {
   if (state.kind === 'not-configured') return t('pages.firewallPage.layerNotConfigured')
+  if (state.kind === 'unavailable') return t('pages.firewallPage.layerNotBlocking')
   if (state.kind === 'off') return t('pages.firewallPage.layerOff')
   return state.label
     ? t('pages.firewallPage.layerBlockingWithLabel', { label: state.label })

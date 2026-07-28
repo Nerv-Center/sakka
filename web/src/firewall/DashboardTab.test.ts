@@ -180,7 +180,7 @@ describe('DashboardTab — layers grid', () => {
     expect(wrapper.find('[data-testid="fw-layer-vpn"]').text()).toContain('Off')
   })
 
-  it('tor cell reads "Not configured" / "list unavailable" when enabled but the list loaded zero entries, while a healthy vpn list still reads "Blocking" in the same render', async () => {
+  it('tor cell reads "Not blocking" / "list unavailable" when enabled but the list loaded zero entries, while a healthy vpn list still reads "Blocking" in the same render', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
       tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 340,
     }))
@@ -189,7 +189,8 @@ describe('DashboardTab — layers grid', () => {
 
     const wrapper = await mountTab()
     const torCell = wrapper.find('[data-testid="fw-layer-tor"]')
-    expect(torCell.text()).toContain('Not configured')
+    expect(torCell.text()).toContain('Not blocking')
+    expect(torCell.text()).not.toContain('Not configured') // nothing for the admin to configure here
     expect(torCell.text()).toContain('list unavailable')
     expect(wrapper.find('[data-testid="fw-layer-vpn"]').text()).toContain('Blocking')
   })
