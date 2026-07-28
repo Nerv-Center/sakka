@@ -348,7 +348,29 @@ impl TorExitList {
                 }
         }
 
-        match Self::fetch_list() {
+        self.apply_fetch_result(Self::fetch_list());
+    }
+
+    /// Apply the outcome of a list fetch: install a non-empty result, but
+    /// keep whatever is already loaded on a zero-entry result. A
+    /// zero-entry parse is a failed refresh wearing a successful HTTP
+    /// response — e.g. the URL 404s and the body is an error page that
+    /// happens to contain no `ExitAddress ` lines — and installing it
+    /// would silently empty a blocklist the admin UI still reports as
+    /// active. Either way the rate-limit clock still resets: a broken URL
+    /// is retried on the normal hourly cadence, not hammered every tick.
+    ///
+    /// Split out from `refresh` so this decision is unit-testable without
+    /// a real network fetch.
+    fn apply_fetch_result(&self, result: Result<HashSet<IpAddr>, String>) {
+        match result {
+            Ok(ips) if ips.is_empty() => {
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                tracing::warn!(
+                    url = TOR_EXIT_LIST_URL,
+                    "tor exit list fetch returned zero entries — keeping the previous list, not overwriting it"
+                );
+            }
             Ok(ips) => {
                 let count = ips.len();
                 *self.ips.lock().unwrap_or_else(|e| e.into_inner()) = ips;
@@ -809,7 +831,7 @@ impl ReputationCache {
 // ── VPN list (X4BNet) ───────────────────────────────────────────────────────
 
 /// URL for the X4BNet VPN + datacenter IP list (IPv4 CIDR ranges).
-const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn-ipv4.txt";
+const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt";
 
 /// In-memory set of known VPN/datacenter IP ranges, refreshed periodically.
 pub struct VpnList {
@@ -861,7 +883,31 @@ impl VpnList {
                 }
         }
 
-        match Self::fetch_list() {
+        self.apply_fetch_result(Self::fetch_list());
+    }
+
+    /// Apply the outcome of a list fetch: install a non-empty result, but
+    /// keep whatever is already loaded on a zero-entry result — same
+    /// rationale as `TorExitList::apply_fetch_result`: a zero-entry parse
+    /// is a failed refresh wearing a successful HTTP response, and
+    /// installing it would silently empty a blocklist the admin UI still
+    /// reports as active. This is exactly what happened with the previous
+    /// (dead, 404-ing) `VPN_LIST_URL`: the "Block VPN & datacenter IPs"
+    /// toggle read as active while the list behind it was always empty.
+    /// The rate-limit clock still resets either way, so a broken URL is
+    /// retried on the normal 6-hourly cadence, not hammered every tick.
+    ///
+    /// Split out from `refresh` so this decision is unit-testable without
+    /// a real network fetch.
+    fn apply_fetch_result(&self, result: Result<Vec<(u32, u32)>, String>) {
+        match result {
+            Ok(ranges) if ranges.is_empty() => {
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                tracing::warn!(
+                    url = VPN_LIST_URL,
+                    "vpn list fetch returned zero entries — keeping the previous list, not overwriting it"
+                );
+            }
             Ok(ranges) => {
                 let count = ranges.len();
                 *self.ranges.lock().unwrap_or_else(|e| e.into_inner()) = ranges;
@@ -1765,6 +1811,28 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         let text = "ExitAddress 1.1.1.1 2026-01-01\nExitAddress 1.1.1.1 2026-01-02\n";
         let ips = parse_tor_exit_list(text);
         assert_eq!(ips.len(), 1);
+    }
+
+    // ── Tor list refresh: don't let an empty fetch wipe a good list ──
+
+    /// Regression coverage for the class of bug a dead/broken list URL
+    /// causes: a fetch that "succeeds" (200 OK) but parses to zero entries
+    /// must not silently empty out an already-populated list. Network-free
+    /// — exercises `apply_fetch_result` directly rather than `refresh`,
+    /// which would need a real fetch.
+    #[test]
+    fn tor_list_refresh_does_not_overwrite_existing_list_with_empty_result() {
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            set.insert("185.220.101.34".parse().unwrap());
+        }
+
+        list.apply_fetch_result(Ok(HashSet::new()));
+
+        let set = list.ips.lock().unwrap();
+        assert_eq!(set.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+        assert!(set.contains(&"185.220.101.34".parse().unwrap()));
     }
 
     // ── Tor blocking tests ──
@@ -2719,6 +2787,41 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         }
         // IPv6 addresses are never in the IPv4 VPN list
         assert!(!list.contains(&"::1".parse().unwrap()));
+    }
+
+    /// Pins the exact failure mode that hid a dead `VPN_LIST_URL` for as
+    /// long as it was dead: the old URL 404s, and a 404 response body
+    /// ("404: Not Found") parses as zero CIDR ranges rather than as a
+    /// parse error — so `fetch_list` returned `Ok(vec![])`, not `Err`, and
+    /// nothing about that response shape looked like a failure from the
+    /// caller's side.
+    #[test]
+    fn parse_vpn_list_404_response_yields_zero_ranges() {
+        let ranges = parse_vpn_list("404: Not Found");
+        assert!(ranges.is_empty());
+    }
+
+    // ── VPN list refresh: don't let an empty fetch wipe a good list ──
+
+    /// Same regression class as `tor_list_refresh_does_not_overwrite_existing_list_with_empty_result`:
+    /// a fetch that "succeeds" but parses to zero ranges must not silently
+    /// empty out an already-populated list. Network-free — exercises
+    /// `apply_fetch_result` directly rather than `refresh`.
+    #[test]
+    fn vpn_list_refresh_does_not_overwrite_existing_list_with_empty_result() {
+        let list = VpnList::new();
+        {
+            let mut ranges = list.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+
+        list.apply_fetch_result(Ok(Vec::new()));
+
+        {
+            let ranges = list.ranges.lock().unwrap();
+            assert_eq!(ranges.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+        }
+        assert!(list.contains(&"45.85.106.10".parse().unwrap()));
     }
 
     #[test]
