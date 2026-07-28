@@ -952,6 +952,28 @@ impl GeoIpDb {
 
 // ── Checker (public API) ────────────────────────────────────────────────────
 
+/// State an outgoing `IpReputationChecker` can hand to its replacement
+/// across a settings-triggered rebuild, so a change to one reputation
+/// setting doesn't reset or re-fetch pieces the change didn't touch.
+///
+/// `None` in any field means "nothing to carry" — either this is the first
+/// checker built (server startup passes `CarriedState::default()`), or the
+/// outgoing checker didn't have that piece (e.g. Tor blocking was off).
+/// Build one from a live checker with `IpReputationChecker::carry_state`.
+#[derive(Default)]
+pub struct CarriedState {
+    /// The outgoing checker's block-history log, so counters and the
+    /// hourly ring survive the rebuild instead of resetting to zero.
+    pub log: Option<Arc<BlockLog>>,
+    /// The outgoing checker's Tor exit-node list, reused as-is when Tor
+    /// blocking stays enabled so the rebuild doesn't re-fetch
+    /// `check.torproject.org` synchronously.
+    pub tor_list: Option<Arc<TorExitList>>,
+    /// The outgoing checker's VPN/datacenter range list, same rationale as
+    /// `tor_list` but for the X4BNet list.
+    pub vpn_list: Option<Arc<VpnList>>,
+}
+
 /// IP reputation checker with caching, pluggable providers, and blocklists.
 ///
 /// Three independent layers, each with its own toggle:
@@ -965,8 +987,8 @@ pub struct IpReputationChecker {
     skip_private: bool,
     block_tor: bool,
     block_vpn: bool,
-    tor_list: Option<TorExitList>,
-    vpn_list: Option<VpnList>,
+    tor_list: Option<Arc<TorExitList>>,
+    vpn_list: Option<Arc<VpnList>>,
     geoip: Option<GeoIpDb>,
     pub block_log: Arc<BlockLog>,
 }
@@ -974,14 +996,31 @@ pub struct IpReputationChecker {
 impl IpReputationChecker {
     /// Create a new checker from config. Returns `None` if no protection is active.
     pub fn new(config: &IpReputationConfig) -> Option<Self> {
-        Self::new_with_log(config, None)
+        Self::new_with_carried(config, CarriedState::default())
     }
 
-    /// Create a new checker from config, optionally continuing to record into
-    /// an existing block log (e.g. handed across a settings-triggered checker
-    /// rebuild so history survives it). Pass `None` to start a fresh log.
-    /// Returns `None` if no protection ends up configured.
-    pub fn new_with_log(config: &IpReputationConfig, log: Option<Arc<BlockLog>>) -> Option<Self> {
+    /// Create a new checker from config, reusing whatever pieces of
+    /// `carried` still apply under the new config instead of rebuilding
+    /// them from scratch. Returns `None` if no protection ends up
+    /// configured.
+    ///
+    /// - `carried.log`: reused if present — a block-history log has no
+    ///   on/off flag, it just keeps recording. Pass `None` to start fresh.
+    /// - `carried.tor_list` / `carried.vpn_list`: reused ONLY while the new
+    ///   config keeps `block_tor`/`block_vpn` enabled (same Arc allocation —
+    ///   no re-fetch). If the flag turned off, the carried list is dropped.
+    ///   If the flag is on but nothing was carried (freshly enabled, or
+    ///   server startup), a new list is constructed — which performs a
+    ///   blocking network fetch, exactly like a from-scratch build always
+    ///   has.
+    ///
+    /// This is what makes a settings-triggered rebuild
+    /// (`serve.rs::build_ip_reputation_checker_with_carried`,
+    /// `settings_scoped.rs::rebuild_ip_reputation`) cheap for a change to an
+    /// unrelated reputation key: it no longer re-downloads the Tor exit
+    /// list or the X4BNet VPN list just because *some* reputation setting
+    /// changed.
+    pub fn new_with_carried(config: &IpReputationConfig, carried: CarriedState) -> Option<Self> {
         if !config.has_any_protection() {
             return None;
         }
@@ -1011,20 +1050,27 @@ impl IpReputationChecker {
             config.block_threshold
         };
 
-        // Initialize Tor exit list if blocking is enabled
+        // Tor exit list: reuse the carried Arc (no fetch) if Tor blocking
+        // stayed enabled across this rebuild; otherwise construct fresh
+        // (blocking fetch) — same as a from-scratch build, e.g. at startup
+        // or the moment an admin first flips the flag on.
         let tor_list = if config.block_tor {
-            let list = TorExitList::new();
-            list.refresh(); // Initial fetch (blocking, runs at startup)
-            Some(list)
+            Some(carried.tor_list.unwrap_or_else(|| {
+                let list = Arc::new(TorExitList::new());
+                list.refresh(); // Initial fetch (blocking)
+                list
+            }))
         } else {
             None
         };
 
-        // Initialize VPN list if blocking is enabled
+        // VPN list: same carry-or-construct rule as the Tor list above.
         let vpn_list = if config.block_vpn {
-            let list = VpnList::new();
-            list.refresh();
-            Some(list)
+            Some(carried.vpn_list.unwrap_or_else(|| {
+                let list = Arc::new(VpnList::new());
+                list.refresh(); // Initial fetch (blocking)
+                list
+            }))
         } else {
             None
         };
@@ -1066,8 +1112,21 @@ impl IpReputationChecker {
             tor_list,
             vpn_list,
             geoip,
-            block_log: log.unwrap_or_else(|| Arc::new(BlockLog::new(200))),
+            block_log: carried.log.unwrap_or_else(|| Arc::new(BlockLog::new(200))),
         })
+    }
+
+    /// Snapshot the pieces of this checker a rebuild should carry forward:
+    /// the block-history log (always) and whichever Tor/VPN lists this
+    /// checker currently has loaded (only if that layer is active). Call
+    /// this on the OUTGOING checker before building its replacement — see
+    /// `new_with_carried`.
+    pub fn carry_state(&self) -> CarriedState {
+        CarriedState {
+            log: Some(self.block_log.clone()),
+            tor_list: self.tor_list.clone(),
+            vpn_list: self.vpn_list.clone(),
+        }
     }
 
     /// Refresh the Tor exit node list and VPN list. Call periodically.
@@ -1473,7 +1532,7 @@ mod tests {
             skip_private: true,
             block_tor: true,
             block_vpn: false,
-            tor_list: Some(list),
+            tor_list: Some(Arc::new(list)),
             vpn_list: None,
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
@@ -1661,13 +1720,121 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             skip_private: true,
             block_tor: false, // disabled
             block_vpn: false,
-            tor_list: Some(list),
+            tor_list: Some(Arc::new(list)),
             vpn_list: None,
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
         assert!(checker.is_allowed(ip).await);
+    }
+
+    // ── Carrying Tor/VPN lists across a rebuild ──
+    //
+    // Regression tests for the bug this feature fixes: a settings-triggered
+    // rebuild (`new_with_carried`) used to always build a fresh
+    // `TorExitList`/`VpnList` when the corresponding flag was on, which
+    // performs a blocking network fetch — so nudging an unrelated
+    // reputation key (e.g. the threshold) re-downloaded the Tor exit list
+    // and/or the X4BNet VPN list synchronously inside the admin's request.
+    //
+    // These tests only exercise the REUSE and DROP branches, which are
+    // fetch-free by construction (`Some(list) => list` never calls
+    // `TorExitList::new()`/`VpnList::new()`/`.refresh()`). The "nothing
+    // carried, flag on -> construct fresh" branch is identical to the
+    // pre-existing from-scratch construction path and is NOT exercised
+    // here for the same reason every other test in this file avoids
+    // `block_tor`/`block_vpn` with real construction: it performs a real
+    // network fetch. That branch is reasoned-only, verified by code
+    // review rather than execution.
+
+    #[test]
+    fn carried_tor_list_is_reused_when_block_tor_stays_enabled() {
+        let carried_list = Arc::new(TorExitList::new());
+        let config = IpReputationConfig {
+            enabled: true,
+            block_tor: true,
+            ..Default::default()
+        };
+        let carried = CarriedState { tor_list: Some(carried_list.clone()), ..Default::default() };
+
+        let checker = IpReputationChecker::new_with_carried(&config, carried)
+            .expect("tor blocking alone activates the checker");
+
+        assert!(
+            Arc::ptr_eq(&carried_list, checker.tor_list.as_ref().unwrap()),
+            "a carried Tor list must be reused (same allocation), not rebuilt from scratch"
+        );
+    }
+
+    #[test]
+    fn carried_vpn_list_is_reused_when_block_vpn_stays_enabled() {
+        let carried_list = Arc::new(VpnList::new());
+        let config = IpReputationConfig {
+            enabled: true,
+            block_vpn: true,
+            ..Default::default()
+        };
+        let carried = CarriedState { vpn_list: Some(carried_list.clone()), ..Default::default() };
+
+        let checker = IpReputationChecker::new_with_carried(&config, carried)
+            .expect("vpn blocking alone activates the checker");
+
+        assert!(
+            Arc::ptr_eq(&carried_list, checker.vpn_list.as_ref().unwrap()),
+            "a carried VPN list must be reused (same allocation), not rebuilt from scratch"
+        );
+    }
+
+    #[test]
+    fn carried_tor_list_is_dropped_when_block_tor_becomes_disabled() {
+        let carried_list = Arc::new(TorExitList::new());
+        let config = IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("test-key".to_string()), // keeps the checker alive, no network at construction
+            block_tor: false, // flag turned off this rebuild
+            ..Default::default()
+        };
+        let carried = CarriedState { tor_list: Some(carried_list), ..Default::default() };
+
+        let checker = IpReputationChecker::new_with_carried(&config, carried)
+            .expect("provider key alone activates the checker");
+
+        assert!(checker.tor_list.is_none(), "a carried Tor list must be dropped once block_tor is disabled");
+    }
+
+    #[test]
+    fn carried_vpn_list_is_dropped_when_block_vpn_becomes_disabled() {
+        let carried_list = Arc::new(VpnList::new());
+        let config = IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("test-key".to_string()),
+            block_vpn: false, // flag turned off this rebuild
+            ..Default::default()
+        };
+        let carried = CarriedState { vpn_list: Some(carried_list), ..Default::default() };
+
+        let checker = IpReputationChecker::new_with_carried(&config, carried)
+            .expect("provider key alone activates the checker");
+
+        assert!(checker.vpn_list.is_none(), "a carried VPN list must be dropped once block_vpn is disabled");
+    }
+
+    #[test]
+    fn carry_state_snapshots_log_and_active_lists() {
+        let checker = make_checker_with_tor(&["1.2.3.4"]);
+
+        let carried = checker.carry_state();
+
+        assert!(
+            Arc::ptr_eq(&checker.block_log, carried.log.as_ref().unwrap()),
+            "carry_state must hand over the SAME block log allocation"
+        );
+        assert!(
+            Arc::ptr_eq(checker.tor_list.as_ref().unwrap(), carried.tor_list.as_ref().unwrap()),
+            "carry_state must hand over the SAME tor list allocation"
+        );
+        assert!(carried.vpn_list.is_none(), "vpn was never active on this checker, nothing to carry");
     }
 
     // ── Config with Tor/VPN flags ──
@@ -2212,7 +2379,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             skip_private: true,
             block_tor: true,
             block_vpn: false,
-            tor_list: Some(list),
+            tor_list: Some(Arc::new(list)),
             vpn_list: None,
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
@@ -2248,7 +2415,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             skip_private: true,
             block_tor: true,
             block_vpn: false,
-            tor_list: Some(list),
+            tor_list: Some(Arc::new(list)),
             vpn_list: None,
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
@@ -2450,7 +2617,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false,
             block_vpn: true,
             tor_list: None,
-            vpn_list: Some(vpn),
+            vpn_list: Some(Arc::new(vpn)),
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
@@ -2478,7 +2645,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false,
             block_vpn: true,
             tor_list: None,
-            vpn_list: Some(vpn),
+            vpn_list: Some(Arc::new(vpn)),
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
@@ -2500,7 +2667,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_tor: false,
             block_vpn: false, // disabled
             tor_list: None,
-            vpn_list: Some(vpn),
+            vpn_list: Some(Arc::new(vpn)),
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };

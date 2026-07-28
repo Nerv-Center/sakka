@@ -505,21 +505,29 @@ const REPUTATION_KEYS: &[&str] = &[
 
 /// Rebuild the `IpReputationChecker` from the current DB state and swap it
 /// into `state.ip_reputation`, carrying the outgoing checker's `block_log`
-/// forward so its counters and hourly ring survive the swap. Every write
-/// path that can touch a `REPUTATION_KEYS` value calls this: the instance
-/// PATCH handler below, the write-only secrets endpoints (the three
-/// provider keys are `Secret`-flagged and never reach the PATCH handler —
-/// `validate_patch` rejects `Secret` keys there by design, so
-/// `put_instance_secret`/`delete_instance_secret` are their only write
-/// path), and settings import (`settings::import_settings`).
+/// AND its already-loaded Tor/VPN lists forward (`IpReputationChecker::
+/// carry_state`), read under one momentary lock acquisition before the
+/// rebuild starts. The block log keeps its counters and hourly ring across
+/// the swap; the Tor/VPN lists are reused as-is (no re-fetch) as long as
+/// the corresponding flag stays enabled — so tuning an unrelated key like
+/// the threshold doesn't re-download the Tor exit list or the X4BNet VPN
+/// list inside this request. Every write path that can touch a
+/// `REPUTATION_KEYS` value calls this: the instance PATCH handler below,
+/// the write-only secrets endpoints (the three provider keys are
+/// `Secret`-flagged and never reach the PATCH handler — `validate_patch`
+/// rejects `Secret` keys there by design, so `put_instance_secret`/
+/// `delete_instance_secret` are their only write path), and settings import
+/// (`settings::import_settings`).
 ///
 /// On a settings-read failure (e.g. a transient DB error), logs a warning
 /// and leaves the current checker in place instead of swapping in `None` —
 /// for a firewall, keeping the last-known-good checker running beats
 /// silently going dark because a read hiccuped.
 pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
-    let old_log = state.ip_reputation.read().await.as_ref().map(|c| c.block_log.clone());
-    match crate::serve::build_ip_reputation_checker_with_log(&state.pool, old_log).await {
+    let carried = state.ip_reputation.read().await.as_ref()
+        .map(|c| c.carry_state())
+        .unwrap_or_default();
+    match crate::serve::build_ip_reputation_checker_with_carried(&state.pool, carried).await {
         Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
         Err(e) => tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}"),
     }
@@ -2115,15 +2123,19 @@ mod http_tests {
     // country rules) silently required a process restart while the settings
     // UI reported "Saved".
     //
-    // These tests seed a provider key (`security.abuseipdb_key`) rather than
-    // enabling `security.block_tor`/`security.block_vpn`: either of those
-    // makes `IpReputationChecker::new`/`new_with_log` perform a real,
-    // synchronous network fetch at construction time (`TorExitList`/
-    // `VpnList::refresh()`), which would make these tests flaky or hang
-    // without network access. A provider key alone activates the checker
-    // (`has_any_protection`) with no fetch at construction time — see
-    // `firewall_handler.rs`'s `test_get_status_reflects_swapped_checker` for
-    // the same avoidance.
+    // Most of these tests seed a provider key (`security.abuseipdb_key`)
+    // rather than enabling `security.block_tor`/`security.block_vpn`:
+    // constructing a Tor/VPN list from scratch (`IpReputationChecker::
+    // new_with_carried` with nothing carried) performs a real, synchronous
+    // network fetch (`TorExitList`/`VpnList::refresh()`), which would make
+    // these tests flaky or hang without network access. A provider key
+    // alone activates the checker (`has_any_protection`) with no fetch at
+    // construction time — see `firewall_handler.rs`'s
+    // `test_get_status_reflects_swapped_checker` for the same avoidance.
+    // `hot_apply_carries_tor_list_across_swap` below is the one exception:
+    // it enables `block_tor` but always carries an already-loaded list in,
+    // so it only ever takes the fetch-free REUSE branch — see its own doc
+    // comment.
 
     #[tokio::test]
     async fn instance_patch_hot_applies_reputation_settings() {
@@ -2178,6 +2190,50 @@ mod http_tests {
         assert!(Arc::ptr_eq(&before.block_log, &after.block_log), "the block log itself must carry over, not just its current counts");
         assert_eq!(after.block_log.counters().tor, 1, "counters must survive the swap");
         assert!(!after.block_log.hourly_blocks().is_empty(), "hourly ring must survive the swap");
+    }
+
+    /// Hot-apply must also carry the outgoing checker's Tor exit list
+    /// forward when `security.block_tor` stays enabled — otherwise an
+    /// unrelated settings change (bumping the threshold) would force a
+    /// synchronous re-fetch of `check.torproject.org` inside this PATCH.
+    ///
+    /// Seeds the precondition through `IpReputationChecker::new_with_carried`
+    /// with an already-loaded (never `.refresh()`d) Tor list carried in —
+    /// which takes the REUSE branch, not the fetch branch — so this test
+    /// never touches the network, same as why every other reputation
+    /// hot-apply test in this file avoids `block_tor`/`block_vpn` with a
+    /// from-scratch build in favor of a provider key.
+    #[tokio::test]
+    async fn hot_apply_carries_tor_list_across_swap() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.block_tor", "true"),
+        ]).await;
+
+        let seed_list = Arc::new(sakka_security::ip_reputation::TorExitList::new());
+        let config = sakka_security::ip_reputation::IpReputationConfig {
+            enabled: true,
+            block_tor: true,
+            ..Default::default()
+        };
+        let carried = sakka_security::ip_reputation::CarriedState {
+            tor_list: Some(seed_list.clone()),
+            ..Default::default()
+        };
+        let seeded = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+            .expect("tor blocking alone activates the checker");
+        *state.ip_reputation.write().await = Some(Arc::new(seeded));
+
+        patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
+
+        let after = state.ip_reputation.read().await.clone().expect("rebuilt");
+        let after_carried = after.carry_state();
+        assert!(
+            Arc::ptr_eq(&seed_list, after_carried.tor_list.as_ref().unwrap()),
+            "an unrelated settings PATCH must reuse the outgoing checker's Tor list, not re-fetch it"
+        );
     }
 
     /// The DDoS case at the config level: PATCHing `geoip.blocked_countries`
