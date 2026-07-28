@@ -174,21 +174,21 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     //    lists; security.ip_reputation_*/block_tor/block_vpn remain
     //    FirewallPage.vue's "Automated blocking"/level/Tor/VPN controls —
     //    a separate top-level nav page, but the same manifest section. Those
-    //    four entries carry `route: '/admin/firewall'` since their control
-    //    isn't in this shell's DOM at all — a same-page scroll-jump could
-    //    never resolve them, so the jump handler navigates there instead.
-    //    The master switch (ip-reputation-enabled) lives on the Dashboard
-    //    tab; the level/Tor/VPN controls (ip-reputation-threshold, block-tor,
-    //    block-vpn) will live on the Automated tab once it's built — until
-    //    then they route to the Dashboard too, same as before tabs existed.) ──
+    //    four entries carry a `route` since their control isn't in this
+    //    shell's DOM at all — a same-page scroll-jump could never resolve
+    //    them, so the jump handler navigates there instead. The master
+    //    switch (ip-reputation-enabled) lives on the Dashboard tab, so it
+    //    routes to '/admin/firewall'; the level/Tor/VPN controls
+    //    (ip-reputation-threshold, block-tor, block-vpn) live on the
+    //    Automated tab, so they route to '/admin/firewall/automated'.) ──
     { id: 'abuseipdb', sectionId: 'integrations', label: 'AbuseIPDB', description: t('settings.integrationsSettings.abuseipdb.subtitle'), keywords: ['api key', 'ip abuse', 'confidence score'], covers: ['security.abuseipdb_key'] },
     { id: 'crowdsec', sectionId: 'integrations', label: 'CrowdSec', description: t('settings.integrationsSettings.crowdsec.subtitle'), keywords: ['api url', 'bouncer key'], covers: ['security.crowdsec_url', 'security.crowdsec_key'] },
     { id: 'geoip-path', sectionId: 'integrations', label: t('settings.integrationsSettings.geoip.mmdbPathLabel'), description: t('settings.integrationsSettings.geoip.subtitle'), keywords: ['mmdb', 'maxmind', 'geoip database'], covers: ['geoip.mmdb_path'] },
     { id: 'getipintel', sectionId: 'integrations', label: 'GetIPIntel', description: t('settings.integrationsSettings.getipintel.subtitle'), keywords: ['proxy', 'vpn detection', 'email'], covers: ['security.getipintel_email'] },
     { id: 'ip-reputation-enabled', sectionId: 'integrations', label: t('pages.firewallPage.masterSwitchAriaLabel'), description: t('pages.firewallPage.masterSwitchHint'), typeChip: chipFor('security.ip_reputation_enabled'), route: '/admin/firewall', covers: ['security.ip_reputation_enabled'] },
-    { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.levelGroupLabel'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall', covers: ['security.ip_reputation_threshold'] },
-    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), description: t('pages.firewallPage.torHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall', covers: ['security.block_tor'] },
-    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), description: t('pages.firewallPage.vpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall', covers: ['security.block_vpn'] },
+    { id: 'ip-reputation-threshold', sectionId: 'integrations', label: t('pages.firewallPage.levelGroupLabel'), keywords: ['confidence score', 'threshold', 'abuseipdb'], typeChip: chipFor('security.ip_reputation_threshold', { min: 0, max: 100, unit: '%' }), route: '/admin/firewall/automated', covers: ['security.ip_reputation_threshold'] },
+    { id: 'block-tor', sectionId: 'integrations', label: t('pages.firewallPage.torTitle'), description: t('pages.firewallPage.torHint'), typeChip: chipFor('security.block_tor'), route: '/admin/firewall/automated', covers: ['security.block_tor'] },
+    { id: 'block-vpn', sectionId: 'integrations', label: t('pages.firewallPage.vpnTitle'), description: t('pages.firewallPage.vpnHint'), typeChip: chipFor('security.block_vpn'), route: '/admin/firewall/automated', covers: ['security.block_vpn'] },
     { id: 'geoip-countries', sectionId: 'integrations', label: t('settings.searchIndex.countryFiltering.label'), description: t('settings.searchIndex.countryFiltering.description'), keywords: ['iso code', 'allowlist', 'blocklist'], covers: ['geoip.blocked_countries', 'geoip.allowed_countries'] },
 
     // ── Security (pages/settings/SecuritySettings.vue) ─────────────────

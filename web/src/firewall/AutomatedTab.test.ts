@@ -223,6 +223,37 @@ describe('AutomatedTab — reputation level (providers configured)', () => {
     expect(client.patchInstanceSettings).toHaveBeenCalledWith({ 'security.ip_reputation_threshold': 90 })
   })
 
+  it('disables the custom threshold stepper while a commit is in flight, so a second step cannot silently diverge the shown value from what was actually committed', async () => {
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_threshold': '85' }))
+    let resolvePatch!: (v: PatchSettingsResponse) => void
+    vi.mocked(client.patchInstanceSettings).mockReturnValue(new Promise((resolve) => { resolvePatch = resolve }))
+
+    const wrapper = await mountTab()
+    const stepperValue = () => wrapper.find('[data-testid="fw-custom-threshold"] [data-testid="stepper-value"]')
+    const stepperInc = () => wrapper.find('[data-testid="fw-custom-threshold"] [data-testid="stepper-inc"]')
+
+    await stepperInc().trigger('click') // 85 -> 86; the commit is now pending.
+
+    expect((stepperValue().element as HTMLInputElement).value).toBe('86')
+    expect(stepperValue().attributes('disabled')).toBeDefined()
+
+    // A second attempted step while the first commit is still in flight must
+    // be blocked at the stepper itself, not just dropped downstream while
+    // the displayed value keeps advancing — that would show 87 in the UI
+    // while the server (and the one in-flight PATCH) only ever received 86,
+    // a silent display/server divergence on a security control.
+    await stepperInc().trigger('click')
+    expect((stepperValue().element as HTMLInputElement).value).toBe('86')
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(client.patchInstanceSettings).toHaveBeenCalledWith({ 'security.ip_reputation_threshold': 86 })
+
+    resolvePatch(await settledPatch())
+    await flushPromises()
+
+    expect(stepperValue().attributes('disabled')).toBeUndefined()
+    expect((stepperValue().element as HTMLInputElement).value).toBe('86')
+  })
+
   it('selecting a preset after Custom was clicked returns to that preset (no stale Custom selection)', async () => {
     vi.mocked(client.patchInstanceSettings).mockResolvedValue(await settledPatch())
     const wrapper = await mountTab() // Standard(80)

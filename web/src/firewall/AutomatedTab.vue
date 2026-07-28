@@ -290,6 +290,7 @@ function commitAllowedCountries(next: string[]) {
               :min="0"
               :max="100"
               :show-reset="false"
+              :disabled="patchingThreshold"
               @update:model-value="onCustomThresholdInput"
             />
             <span v-else class="r-value mono">{{ t('pages.firewallPage.levelScoreValuePlaceholder') }}</span>

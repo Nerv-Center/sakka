@@ -201,17 +201,18 @@ describe('cross-route jump entries', () => {
   // These five entries' real controls live on other top-level routes, not
   // in this shell's own DOM — a same-page scroll-jump can never resolve
   // their `data-setting-id` because it doesn't exist in this shell at all.
-  // security.ip_reputation_enabled/_threshold/block_tor/block_vpn live on
-  // FirewallPage.vue, a separate top-level nav item at '/admin/firewall'
-  // (verified against router/index.ts's build-bundle-routes test and
+  // security.ip_reputation_enabled lives on FirewallPage.vue's Dashboard
+  // tab ('/admin/firewall'); ip_reputation_threshold/block_tor/block_vpn
+  // live on its Automated tab ('/admin/firewall/automated') — both verified
+  // against router/index.ts's static /admin/firewall route entries and
   // atoms.ts's 'firewall' nav entry, category 'configure'); editor_fab_visible
   // lives on ProfilePage.vue at '/profile' (router/index.ts). `route` tells
   // the jump handler to navigate to the page instead of scrolling.
   const EXPECTED_ROUTES: Record<string, string> = {
     'ip-reputation-enabled': '/admin/firewall',
-    'ip-reputation-threshold': '/admin/firewall',
-    'block-tor': '/admin/firewall',
-    'block-vpn': '/admin/firewall',
+    'ip-reputation-threshold': '/admin/firewall/automated',
+    'block-tor': '/admin/firewall/automated',
+    'block-vpn': '/admin/firewall/automated',
     'editor-fab-visible': '/profile',
   }
 
