@@ -2270,6 +2270,15 @@ mod http_tests {
     /// never touches the network, same as why every other reputation
     /// hot-apply test in this file avoids `block_tor`/`block_vpn` with a
     /// from-scratch build in favor of a provider key.
+    ///
+    /// Also asserts `!Arc::ptr_eq(before, after)`: without it, a rebuild
+    /// that silently no-op'd — e.g. took the settings-read-failure branch
+    /// and kept the OLD checker instead of installing a new one — would
+    /// still pass the Tor-list assertion below, since the old checker
+    /// trivially carries its own list forward unchanged. Requiring BOTH "a
+    /// genuinely new checker was installed" AND "it has the same list
+    /// allocation" is what actually proves a real rebuild reused the list,
+    /// rather than nothing happening at all.
     #[tokio::test]
     async fn hot_apply_carries_tor_list_across_swap() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -2291,11 +2300,14 @@ mod http_tests {
         };
         let seeded = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
             .expect("tor blocking alone activates the checker");
-        *state.ip_reputation.write().await = Some(Arc::new(seeded));
+        let before = Arc::new(seeded);
+        *state.ip_reputation.write().await = Some(before.clone());
 
         patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
 
         let after = state.ip_reputation.read().await.clone().expect("rebuilt");
+        assert!(!Arc::ptr_eq(&before, &after),
+            "hot-apply must install a genuinely new checker, not silently no-op and keep the old one");
         let after_carried = after.carry_state();
         assert!(
             Arc::ptr_eq(&seed_list, after_carried.tor_list.as_ref().unwrap()),
@@ -2315,6 +2327,12 @@ mod http_tests {
     /// (never `.refresh()`d) VPN list is carried in via
     /// `IpReputationChecker::new_with_carried`, which takes the REUSE
     /// branch, not the fetch branch.
+    ///
+    /// Also asserts `!Arc::ptr_eq(before, after)` for the same reason as
+    /// the Tor test above: without it, a rebuild that silently no-op'd
+    /// (e.g. the settings-read-failure branch keeping the OLD checker)
+    /// would still pass the VPN-list assertion below, since the old
+    /// checker trivially carries its own list forward unchanged.
     #[tokio::test]
     async fn hot_apply_carries_vpn_list_across_swap() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -2336,11 +2354,14 @@ mod http_tests {
         };
         let seeded = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
             .expect("vpn blocking alone activates the checker");
-        *state.ip_reputation.write().await = Some(Arc::new(seeded));
+        let before = Arc::new(seeded);
+        *state.ip_reputation.write().await = Some(before.clone());
 
         patch_instance(&state, &[("security.ip_reputation_threshold", serde_json::json!(50))]).await;
 
         let after = state.ip_reputation.read().await.clone().expect("rebuilt");
+        assert!(!Arc::ptr_eq(&before, &after),
+            "hot-apply must install a genuinely new checker, not silently no-op and keep the old one");
         let after_carried = after.carry_state();
         assert!(
             Arc::ptr_eq(&seed_list, after_carried.vpn_list.as_ref().unwrap()),
