@@ -10,12 +10,25 @@
 //!
 //! `clamp_limit` and `clamp_page` apply the floor unconditionally, so the
 //! safe form is the only form a handler can reach for.
+//!
+//! Reach for `clamp_page` when the handler exposes both `limit` and
+//! `offset`, and `clamp_limit` when it exposes only a limit (a handler
+//! deriving its offset some other way — from a page number, say — clamps
+//! the limit here and keeps its own offset arithmetic).
+//!
+//! Both take `Option<i64>`. A handler whose params are `Option<usize>`
+//! cannot reach this module, and does not need to: an unsigned param
+//! rejects a negative value during deserialization, so the request fails
+//! before a handler ever runs.
 
 /// Clamps a caller-supplied `limit` to `[1, cap]`, defaulting when absent.
 ///
-/// The floor of 1 is not optional: a negative or zero limit passed straight
-/// through to SQLite's `LIMIT` clause is interpreted as unbounded, not as
-/// "zero rows".
+/// The floor of 1 is not optional: a *negative* limit passed straight
+/// through to SQLite's `LIMIT` clause is interpreted as unbounded rather
+/// than rejected. Zero is floored for a different, non-security reason —
+/// a page of nothing is never what a caller wants, and `LIMIT 0` would
+/// return an empty page that reads like an empty table.
+#[must_use]
 pub fn clamp_limit(limit: Option<i64>, default: i64, cap: i64) -> i64 {
     limit.unwrap_or(default).clamp(1, cap)
 }
@@ -23,6 +36,11 @@ pub fn clamp_limit(limit: Option<i64>, default: i64, cap: i64) -> i64 {
 /// Clamps a caller-supplied page window (`limit` + `offset`) to a safe
 /// range: `limit` is floored to 1 and capped at `cap` (defaulting when
 /// absent); `offset` is floored to 0 (defaulting when absent).
+///
+/// The offset floor matters beyond SQL: a handler that pages an in-memory
+/// collection with `.skip(offset as usize)` would turn a negative offset
+/// into a near-`usize::MAX` skip, silently yielding an empty page.
+#[must_use]
 pub fn clamp_page(limit: Option<i64>, offset: Option<i64>, default: i64, cap: i64) -> (i64, i64) {
     (clamp_limit(limit, default, cap), offset.unwrap_or(0).max(0))
 }

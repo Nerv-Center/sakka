@@ -1490,6 +1490,10 @@ pub async fn list_lightweight(
 ) -> Result<Json<Vec<PostLight>>, ApiError> {
     validate_slug(&space_slug)?;
 
+    // Not routed through `api::pagination`: `limit` is a `usize` (a negative
+    // value is rejected during deserialization) and it truncates an
+    // in-memory Vec rather than feeding a SQL `LIMIT`, so the floor the
+    // shared helper enforces has nothing to protect against here.
     let limit = params.limit.unwrap_or(LIST_LIGHT_DEFAULT).min(LIST_LIGHT_MAX);
 
     let content_dir = state.project_dir.join("content");
