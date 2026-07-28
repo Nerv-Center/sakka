@@ -132,6 +132,10 @@ pub async fn get_history(
     // metadata) must not leak to space readers who can't read the post itself.
     require_post_read(&state, &auth_user, &space, &category, &slug).await?;
 
+    // Not routed through `api::pagination`: `limit` is a `usize`, so a
+    // negative value is rejected during deserialization rather than
+    // reaching a `LIMIT` clause. It carries no upper cap, though — a
+    // caller can ask for the whole history in one response.
     let limit = query.limit.unwrap_or(50);
 
     let codename = sakka_db::spaces::get(&state.pool, &space)

@@ -282,6 +282,16 @@ pub struct AppState {
     /// out and drop the read guard before awaiting anything on it — never
     /// hold the lock across an `.await` on `is_allowed` or a provider query.
     pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
+    /// Serializes the read -> build -> swap sequence in
+    /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
+    /// settings writes that each trigger a hot-apply rebuild can't
+    /// interleave. Without this, a checker built from an OLDER database
+    /// read could finish its swap into `ip_reputation` AFTER a checker
+    /// built from a NEWER read, permanently discarding whichever setting
+    /// committed in between until some unrelated later rebuild happens to
+    /// run. Held only for the rebuild's own read/build/swap — never across
+    /// `apply_patch` or the HTTP handler itself.
+    pub ip_reputation_rebuild: Arc<tokio::sync::Mutex<()>>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -395,6 +405,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         totp_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
+        ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -455,8 +466,8 @@ fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderNam
 
 /// Load the IP-reputation config from DB settings, or `None` when the master
 /// switch (`security.ip_reputation_enabled`) is off. Split out from
-/// `build_ip_reputation_checker_with_log` so a hot-apply test can inspect the
-/// raw values a settings-triggered rebuild reads (e.g.
+/// `build_ip_reputation_checker_with_carried` so a hot-apply test can inspect
+/// the raw values a settings-triggered rebuild reads (e.g.
 /// `geoip.blocked_countries`) without needing a GeoIP MMDB fixture just to
 /// construct a full checker.
 ///
@@ -505,31 +516,35 @@ pub(crate) async fn build_ip_reputation_config(
     }))
 }
 
-/// Build the IP-reputation checker from DB settings. `log` carries a shared
-/// block-history log across checker rebuilds — the instance settings PATCH
-/// hot-apply path (`settings_scoped.rs::patch_instance_settings`) hands in
-/// the outgoing checker's log so its counters and hourly ring survive a
-/// settings-triggered rebuild instead of resetting to zero.
+/// Build the IP-reputation checker from DB settings. `carried` holds the
+/// outgoing checker's block-history log and its already-loaded Tor/VPN
+/// lists — the instance settings PATCH hot-apply path
+/// (`settings_scoped.rs::patch_instance_settings`) hands these in so a
+/// rebuild triggered by an unrelated reputation key:
+/// - keeps the log's counters and hourly ring instead of resetting to zero;
+/// - reuses the Tor exit list / X4BNet VPN list instead of re-fetching them
+///   synchronously inside the admin's request (only a flag flipping off, or
+///   on with nothing carried yet, constructs — and fetches — a fresh one).
 ///
 /// Returns `Ok(None)` when IP-reputation checking is disabled in settings,
 /// or when no provider/Tor/VPN/GeoIP protection ends up configured. Returns
 /// `Err` only on a genuine settings-read failure — see
 /// `build_ip_reputation_config`.
-pub(crate) async fn build_ip_reputation_checker_with_log(
+pub(crate) async fn build_ip_reputation_checker_with_carried(
     pool: &db::Pool,
-    log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
+    carried: sakka_security::ip_reputation::CarriedState,
 ) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
     let config = match build_ip_reputation_config(pool).await? {
         Some(config) => config,
         None => return Ok(None),
     };
-    Ok(sakka_security::ip_reputation::IpReputationChecker::new_with_log(&config, log))
+    Ok(sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried))
 }
 
-/// Build the IP-reputation checker with no prior block log to hand off.
-/// Used at server startup, where no earlier checker exists yet.
+/// Build the IP-reputation checker with nothing carried over from a prior
+/// instance. Used at server startup, where no earlier checker exists yet.
 pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
-    build_ip_reputation_checker_with_log(pool, None).await
+    build_ip_reputation_checker_with_carried(pool, Default::default()).await
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -997,6 +1012,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
+            ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }

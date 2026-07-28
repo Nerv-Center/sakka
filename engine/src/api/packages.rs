@@ -282,6 +282,9 @@ pub async fn search_packages(
         .collect();
 
     let total = filtered.len();
+    // Not routed through `api::pagination`: these are `usize` page/per_page
+    // params (negatives are rejected during deserialization) paging an
+    // in-memory Vec, not a SQL `LIMIT`/`OFFSET` pair.
     let per_page = params.per_page.unwrap_or(DEFAULT_PER_PAGE).min(MAX_PER_PAGE);
     let page = params.page.unwrap_or(1).max(1);
     let skip = (page - 1) * per_page;

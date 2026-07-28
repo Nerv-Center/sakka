@@ -141,16 +141,26 @@ export function useFirewallRules(): UseFirewallRules {
    *  one side still has pages left costs exactly one request, not two. */
   async function fetchSource(kind: RuleVerdict): Promise<void> {
     const cacheRef = kind === 'allow' ? allowCache : blockCache
-    const cache = cacheRef.value
-    if (cache.fetchedOnce && cache.items.length >= cache.total) return
+    const before = cacheRef.value
+    if (before.fetchedOnce && before.items.length >= before.total) return
 
     const res = kind === 'allow'
-      ? await listAllowlist(WINDOW_SIZE, cache.offset)
-      : await listBlocklist(WINDOW_SIZE, cache.offset)
+      ? await listAllowlist(WINDOW_SIZE, before.offset)
+      : await listBlocklist(WINDOW_SIZE, before.offset)
 
     const mapped: FirewallRule[] = kind === 'allow'
       ? res.entries.map(e => allowEntryToRule(e as AllowEntry))
       : res.entries.map(e => blockEntryToRule(e as BlocklistEntry))
+
+    // Re-read after the await instead of writing from the `before` snapshot
+    // above: an insertRule/removeRule (add-rule modal, verdict flip, row
+    // remove) can land on this same cache while the request was in flight —
+    // e.g. a scroll-triggered loadMore overlapping an add — and building the
+    // write below from the stale snapshot would silently discard it, so the
+    // row would flicker back / disappear until the next fetch. Only the
+    // request param and the early-exit check above use `before`; everything
+    // written below reads `current`.
+    const current = cacheRef.value
 
     // A row inserted locally (add-rule / flip) between windows can otherwise
     // reappear once the next offset-based page happens to include it —
@@ -159,13 +169,23 @@ export function useFirewallRules(): UseFirewallRules {
     // concurrent insert shifting later pages by one; that's an accepted,
     // pre-existing limitation of the offset-paginated list/blocklist API,
     // not something introduced here.)
-    const known = new Set(cache.items.map(r => r.id))
+    const known = new Set(current.items.map(r => r.id))
     const appended = mapped.filter(r => !known.has(r.id))
 
+    // insertRule/removeRule already applied their +1/-1 to `total`
+    // optimistically; `res.total` only reflects the server as of when this
+    // request was issued, so re-adding that local delta (`drift`) on top of
+    // it keeps the header count matching what the user just did instead of
+    // this fetch silently reverting it.
+    const drift = current.total - before.total
+
     cacheRef.value = {
-      items: [...cache.items, ...appended],
-      offset: cache.offset + res.entries.length,
-      total: res.total,
+      items: [...current.items, ...appended],
+      // Advances by what was actually fetched — a local insert/remove
+      // doesn't shift the server-side window, so this stays keyed off
+      // `before.offset`, not `current.offset`.
+      offset: before.offset + res.entries.length,
+      total: res.total + drift,
       fetchedOnce: true,
     }
   }

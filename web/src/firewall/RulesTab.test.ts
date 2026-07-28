@@ -130,6 +130,13 @@ describe('RulesTab — rendering', () => {
 })
 
 describe('RulesTab — search (client-side, over loaded rows)', () => {
+  it('the search input has an aria-label, since its placeholder alone is not an accessible name', async () => {
+    const wrapper = await mountTab()
+    const input = wrapper.find('[data-testid="fw-rule-search"]')
+    expect(input.attributes('aria-label')).toBeTruthy()
+    expect(input.attributes('aria-label')).toBe('Search rules')
+  })
+
   it('narrows to rows whose ip or note match, and re-widens when cleared', async () => {
     vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [allowEntry({ id: 1, ip: '10.0.0.1', note: 'quiet office' })], total: 1 })
     vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [blockEntry({ id: 2, ip: '10.0.0.2', reason: 'loud spammer' })], total: 1 })
@@ -352,6 +359,14 @@ describe('RulesTab — remove', () => {
 })
 
 describe('RulesTab — add rule', () => {
+  it('the ip and note inputs have aria-labels, since their placeholders alone are not accessible names', async () => {
+    const wrapper = await mountTab()
+    await wrapper.find('[data-testid="fw-rule-add"]').trigger('click')
+
+    expect(q('[data-testid="fw-rule-modal-ip"]')?.getAttribute('aria-label')).toBe('IP address or CIDR')
+    expect(q('[data-testid="fw-rule-modal-note"]')?.getAttribute('aria-label')).toBe('Note')
+  })
+
   it('opens the modal, commits a single create call, unshifts the new row, and closes', async () => {
     vi.mocked(client.addBlocklist).mockResolvedValue(blockEntry({ id: 999, ip: '4.4.4.4', reason: 'new threat', created_at: '2026-08-01T00:00:00Z' }))
 

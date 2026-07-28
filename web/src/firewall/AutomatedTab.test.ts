@@ -377,6 +377,12 @@ describe('AutomatedTab — countries sheet', () => {
     return wrapper
   }
 
+  it('the blocked and allowed chip inputs each have an aria-label, since their placeholder alone is not an accessible name', async () => {
+    await openSheet()
+    expect(q('[data-testid="fw-countries-blocked-input"]')?.getAttribute('aria-label')).toBe('Add a blocked country code')
+    expect(q('[data-testid="fw-countries-allowed-input"]')?.getAttribute('aria-label')).toBe('Add an allowed country code')
+  })
+
   it('adding a valid blocked code PATCHes the CSV and renders the new chip', async () => {
     vi.mocked(client.patchInstanceSettings).mockResolvedValue(await settledPatch())
     await openSheet()

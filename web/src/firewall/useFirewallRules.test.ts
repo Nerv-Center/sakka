@@ -96,6 +96,69 @@ describe('useFirewallRules — loadMore / exhausted', () => {
   })
 })
 
+describe('useFirewallRules — fetchSource race with a concurrent local mutation', () => {
+  it('an insertRule that lands while a loadMore() is in flight survives the write, and totals reflect it', async () => {
+    // Page 1 settles normally, leaving the allow source unexhausted (1 of 2
+    // loaded) so a second loadMore() actually issues a request instead of
+    // no-oping.
+    vi.mocked(client.listAllowlist).mockResolvedValueOnce({ entries: [allowEntry({ id: 1 })], total: 2 })
+    vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 0 })
+
+    const { rules, totals, loadMore, insertRule } = useFirewallRules()
+    await loadMore()
+    expect(totals.value.allow).toBe(2)
+
+    // Page 2 is deferred so a local mutation can land while it's in flight.
+    let resolvePage2!: (v: { entries: AllowEntry[]; total: number }) => void
+    vi.mocked(client.listAllowlist).mockReturnValueOnce(new Promise((resolve) => { resolvePage2 = resolve }))
+
+    const inFlight = loadMore()
+    // Simulates the add-rule modal committing (or a verdict flip) while the
+    // scroll-triggered page-2 request above is still pending.
+    insertRule(rule({ id: 5, ip: '9.9.9.9', note: 'inserted mid-flight', verdict: 'allow' }))
+    expect(totals.value.allow).toBe(3) // insertRule's own optimistic bump
+
+    resolvePage2({ entries: [allowEntry({ id: 2 })], total: 2 })
+    await inFlight
+
+    const ids = rules.value.filter(r => r.verdict === 'allow').map(r => r.id).sort((a, b) => a - b)
+    // id 5 (inserted mid-flight) must still be present, not clobbered by the
+    // page-2 write; id 2 is the newly-fetched row.
+    expect(ids).toEqual([1, 2, 5])
+    // res.total (2) + drift (current.total 3 - before.total 2 = 1) = 3.
+    expect(totals.value.allow).toBe(3)
+  })
+
+  it('a removeRule that lands while a loadMore() is in flight stays removed, and totals reflect it', async () => {
+    vi.mocked(client.listAllowlist).mockResolvedValueOnce({ entries: [allowEntry({ id: 1 })], total: 2 })
+    vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 0 })
+
+    const { rules, totals, loadMore, removeRule } = useFirewallRules()
+    await loadMore()
+    expect(totals.value.allow).toBe(2)
+
+    let resolvePage2!: (v: { entries: AllowEntry[]; total: number }) => void
+    vi.mocked(client.listAllowlist).mockReturnValueOnce(new Promise((resolve) => { resolvePage2 = resolve }))
+
+    const inFlight = loadMore()
+    // Simulates removing id 1 (row-remove action) while page 2 is in flight.
+    removeRule(1, 'allow')
+    expect(totals.value.allow).toBe(1) // removeRule's own optimistic decrement
+
+    // Server's page 2 still reports id 1's old total (2) — it hasn't caught
+    // up with the removal yet — and, realistically, would not re-serve id 1
+    // on a later page anyway; id 2 is a genuinely new row.
+    resolvePage2({ entries: [allowEntry({ id: 2 })], total: 2 })
+    await inFlight
+
+    const ids = rules.value.filter(r => r.verdict === 'allow').map(r => r.id).sort((a, b) => a - b)
+    // id 1 must stay gone — a stale-snapshot write would resurrect it here.
+    expect(ids).toEqual([2])
+    // res.total (2) + drift (current.total 1 - before.total 2 = -1) = 1.
+    expect(totals.value.allow).toBe(1)
+  })
+})
+
 describe('useFirewallRules — verdict filter', () => {
   it('narrows to one source without issuing extra fetches', async () => {
     vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [allowEntry({ id: 1 })], total: 1 })

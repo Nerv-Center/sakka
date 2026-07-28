@@ -146,3 +146,32 @@ describe('FirewallPage — shell', () => {
     expect(wrapper.findComponent(SaveFooter).exists()).toBe(false)
   })
 })
+
+describe('FirewallPage — tab/panel ARIA pairing', () => {
+  it('each tab carries a stable id, and its aria-controls points at the shared panel', async () => {
+    const { wrapper } = await mountPage('/admin/firewall')
+
+    const panel = wrapper.find('#fw-tabpanel')
+    expect(panel.exists()).toBe(true)
+    const panelId = panel.attributes('id')!
+
+    for (const id of ['dashboard', 'rules', 'automated']) {
+      const tab = wrapper.find(`[data-testid="fw-tab-${id}"]`)
+      expect(tab.attributes('id')).toBe(`fw-tab-${id}`)
+      expect(tab.attributes('aria-controls')).toBe(panelId)
+    }
+  })
+
+  it('the panel has role="tabpanel" and aria-labelledby pointing at the ACTIVE tab, updating when the active tab changes', async () => {
+    const { wrapper, router } = await mountPage('/admin/firewall')
+
+    const panel = wrapper.find('#fw-tabpanel')
+    expect(panel.attributes('role')).toBe('tabpanel')
+    expect(panel.attributes('aria-labelledby')).toBe('fw-tab-dashboard')
+
+    await wrapper.find('[data-testid="fw-tab-rules"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#fw-tabpanel').attributes('aria-labelledby')).toBe('fw-tab-rules')
+    expect(router.currentRoute.value.path).toBe('/admin/firewall/rules')
+  })
+})

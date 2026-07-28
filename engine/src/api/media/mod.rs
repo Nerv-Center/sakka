@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::api::auth::AuthUser;
+use crate::api::pagination::clamp_page;
 use crate::api::responses::DeletedName;
 use sakka_content::config::SiteConfig;
 use sakka_media as media;
@@ -407,9 +408,7 @@ pub async fn list_admin(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AdminMediaQuery>,
 ) -> Result<Json<Vec<AdminMediaEntry>>, ApiError> {
-
-    let limit = query.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, DEFAULT_PAGE_SIZE, 500);
 
     let config = SiteConfig::load(&state.project_dir)?;
 

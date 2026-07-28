@@ -16,6 +16,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use tokio_stream::{wrappers::BroadcastStream, Stream, StreamExt as _};
 
 use crate::api::auth::AuthUser;
+use crate::api::pagination::clamp_limit;
 use crate::api::ApiError;
 use crate::serve::AppState;
 
@@ -77,7 +78,8 @@ fn derive_output_path(
 pub async fn list_jobs(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ListQuery>,
-) -> Result<Json<BaitaiJobsResponse>, ApiError> {    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+) -> Result<Json<BaitaiJobsResponse>, ApiError> {
+    let limit = clamp_limit(query.limit, 100, 500);
 
     // Proxy the standalone hub when configured (hub URL + admin key). Sakka
     // still owns the byte plane, so it enriches the hub's job-plane rows with

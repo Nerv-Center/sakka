@@ -4,6 +4,7 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
+use crate::api::pagination::clamp_page;
 use crate::serve::AppState;
 
 use super::ApiError;
@@ -49,8 +50,7 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    let limit  = query.limit.unwrap_or(50).clamp(1, 200);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 50, 200);
 
     let rows = sakka_db::audit::list(&state.pool, limit, offset).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))
@@ -62,8 +62,7 @@ pub async fn list_for_user(
     Path(user_id): Path<i64>,
     Query(query): Query<AuditQuery>,
 ) -> Result<Json<Vec<AuditEntry>>, ApiError> {
-    let limit  = query.limit.unwrap_or(50).clamp(1, 200);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let (limit, offset) = clamp_page(query.limit, query.offset, 50, 200);
 
     let rows = sakka_db::audit::list_for_user(&state.pool, user_id, limit, offset).await?;
     Ok(Json(rows.into_iter().map(AuditEntry::from).collect()))

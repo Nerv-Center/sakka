@@ -30,6 +30,18 @@ const TABS: { id: FwTab; to: string; labelKey: string }[] = [
   { id: 'rules', to: '/admin/firewall/rules', labelKey: 'pages.firewallPage.tabRules' },
   { id: 'automated', to: '/admin/firewall/automated', labelKey: 'pages.firewallPage.tabAutomated' },
 ]
+
+// Tab <-> panel ARIA pairing. The three tabs are real navigation (their own
+// deep-linkable URLs via RouterLink, not a JS-driven tab widget), and share
+// one panel container that swaps its content by route — so `PANEL_ID` is a
+// single fixed id every tab's aria-controls points at, and `tabDomId` is the
+// one id each tab carries, reused by the panel's aria-labelledby for
+// whichever tab is currently active.
+const PANEL_ID = 'fw-tabpanel'
+
+function tabDomId(id: FwTab): string {
+  return `fw-tab-${id}`
+}
 </script>
 
 <template>
@@ -40,15 +52,17 @@ const TABS: { id: FwTab; to: string; labelKey: string }[] = [
       <RouterLink
         v-for="tab in TABS" :key="tab.id"
         :to="tab.to"
+        :id="tabDomId(tab.id)"
         :data-testid="`fw-tab-${tab.id}`"
         role="tab"
         :aria-selected="activeTab === tab.id"
+        :aria-controls="PANEL_ID"
         class="fw-tab"
         :class="{ 'fw-tab--active': activeTab === tab.id }"
       >{{ t(tab.labelKey) }}</RouterLink>
     </nav>
 
-    <div class="p-8">
+    <div :id="PANEL_ID" class="p-8" role="tabpanel" :aria-labelledby="tabDomId(activeTab)">
       <DashboardTab v-if="activeTab === 'dashboard'" />
       <RulesTab v-else-if="activeTab === 'rules'" />
       <AutomatedTab v-else-if="activeTab === 'automated'" />

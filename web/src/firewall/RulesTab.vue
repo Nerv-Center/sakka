@@ -283,6 +283,7 @@ async function commitAdd() {
             type="text"
             data-testid="fw-rule-search"
             :placeholder="t('pages.firewallPage.rules.searchPlaceholder')"
+            :aria-label="t('pages.firewallPage.rules.searchAriaLabel')"
             class="rules-search-input"
           >
           <span class="rules-kbd" aria-hidden="true">/</span>
@@ -367,6 +368,7 @@ async function commitAdd() {
             type="text"
             data-testid="fw-rule-modal-ip"
             :placeholder="t('pages.firewallPage.rules.modalIpPlaceholder')"
+            :aria-label="t('pages.firewallPage.rules.modalIpAriaLabel')"
             class="px-2.5 py-1.5 text-sm font-mono rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             @keydown.enter="commitAdd"
           >
@@ -379,6 +381,7 @@ async function commitAdd() {
             type="text"
             data-testid="fw-rule-modal-note"
             :placeholder="t('pages.firewallPage.rules.modalNotePlaceholder')"
+            :aria-label="t('pages.firewallPage.rules.modalNoteAriaLabel')"
             class="px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
             @keydown.enter="commitAdd"
           >
