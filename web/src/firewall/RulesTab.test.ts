@@ -359,6 +359,14 @@ describe('RulesTab — remove', () => {
 })
 
 describe('RulesTab — add rule', () => {
+  it('the ip and note inputs have aria-labels, since their placeholders alone are not accessible names', async () => {
+    const wrapper = await mountTab()
+    await wrapper.find('[data-testid="fw-rule-add"]').trigger('click')
+
+    expect(q('[data-testid="fw-rule-modal-ip"]')?.getAttribute('aria-label')).toBe('IP address or CIDR')
+    expect(q('[data-testid="fw-rule-modal-note"]')?.getAttribute('aria-label')).toBe('Note')
+  })
+
   it('opens the modal, commits a single create call, unshifts the new row, and closes', async () => {
     vi.mocked(client.addBlocklist).mockResolvedValue(blockEntry({ id: 999, ip: '4.4.4.4', reason: 'new threat', created_at: '2026-08-01T00:00:00Z' }))
 
