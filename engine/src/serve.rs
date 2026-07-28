@@ -277,7 +277,11 @@ pub struct AppState {
     /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
     pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
-    pub ip_reputation: Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>,
+    /// Lock-wrapped so a settings change can swap the checker at runtime
+    /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
+    /// out and drop the read guard before awaiting anything on it — never
+    /// hold the lock across an `.await` on `is_allowed` or a provider query.
+    pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -390,7 +394,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         mfa_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         totp_pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-        ip_reputation: None,
+        ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -447,6 +451,85 @@ fn apply_security_headers(res: &mut axum::response::Response, hdrs: &[(HeaderNam
         }
         res.headers_mut().insert(name.clone(), value.clone());
     }
+}
+
+/// Load the IP-reputation config from DB settings, or `None` when the master
+/// switch (`security.ip_reputation_enabled`) is off. Split out from
+/// `build_ip_reputation_checker_with_log` so a hot-apply test can inspect the
+/// raw values a settings-triggered rebuild reads (e.g.
+/// `geoip.blocked_countries`) without needing a GeoIP MMDB fixture just to
+/// construct a full checker.
+///
+/// Returns `Err` on a genuine settings-read failure (e.g. a transient DB
+/// error) rather than folding it into "disabled" — a settings-triggered
+/// rebuild (`settings_scoped.rs::rebuild_ip_reputation`) must be able to
+/// tell "the admin turned this off" apart from "the DB hiccuped", since the
+/// latter must never silently swap a live checker out for `None`.
+pub(crate) async fn build_ip_reputation_config(
+    pool: &db::Pool,
+) -> Result<Option<sakka_security::ip_reputation::IpReputationConfig>> {
+    use sakka_db::settings as s;
+
+    /// Load an optional non-empty string setting from the DB.
+    async fn load_setting(pool: &db::Pool, key: &str) -> Result<Option<String>> {
+        Ok(s::get(pool, key).await?.filter(|v| !v.is_empty()))
+    }
+    async fn load_bool(pool: &db::Pool, key: &str) -> Result<bool> {
+        Ok(load_setting(pool, key).await?.map(|v| v == "true").unwrap_or(false))
+    }
+    async fn load_csv(pool: &db::Pool, key: &str) -> Result<Vec<String>> {
+        Ok(load_setting(pool, key).await?
+            .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
+            .unwrap_or_default())
+    }
+
+    if !load_bool(pool, s::IP_REPUTATION_ENABLED).await? {
+        return Ok(None);
+    }
+
+    Ok(Some(sakka_security::ip_reputation::IpReputationConfig {
+        enabled: true,
+        block_threshold: load_setting(pool, s::IP_REPUTATION_THRESHOLD).await?
+            .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
+        cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
+        abuseipdb_key:    load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await?,
+        crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await?,
+        crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await?,
+        getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await?,
+        skip_private: true,
+        block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await?,
+        block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await?,
+        geoip_path:              load_setting(pool, "geoip.mmdb_path").await?,
+        geoip_blocked_countries: load_csv(pool, "geoip.blocked_countries").await?,
+        geoip_allowed_countries: load_csv(pool, "geoip.allowed_countries").await?,
+    }))
+}
+
+/// Build the IP-reputation checker from DB settings. `log` carries a shared
+/// block-history log across checker rebuilds — the instance settings PATCH
+/// hot-apply path (`settings_scoped.rs::patch_instance_settings`) hands in
+/// the outgoing checker's log so its counters and hourly ring survive a
+/// settings-triggered rebuild instead of resetting to zero.
+///
+/// Returns `Ok(None)` when IP-reputation checking is disabled in settings,
+/// or when no provider/Tor/VPN/GeoIP protection ends up configured. Returns
+/// `Err` only on a genuine settings-read failure — see
+/// `build_ip_reputation_config`.
+pub(crate) async fn build_ip_reputation_checker_with_log(
+    pool: &db::Pool,
+    log: Option<std::sync::Arc<sakka_security::ip_reputation::BlockLog>>,
+) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
+    let config = match build_ip_reputation_config(pool).await? {
+        Some(config) => config,
+        None => return Ok(None),
+    };
+    Ok(sakka_security::ip_reputation::IpReputationChecker::new_with_log(&config, log))
+}
+
+/// Build the IP-reputation checker with no prior block log to hand off.
+/// Used at server startup, where no earlier checker exists yet.
+pub(crate) async fn build_ip_reputation_checker(pool: &db::Pool) -> Result<Option<sakka_security::ip_reputation::IpReputationChecker>> {
+    build_ip_reputation_checker_with_log(pool, None).await
 }
 
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
@@ -871,7 +954,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         };
 
-        let mut state = Arc::new(AppState {
+        let state = Arc::new(AppState {
             project_dir: project_dir.clone(),
             output_dir: output_dir.clone(),
             api_token_hash: config.api_token_hash,
@@ -913,7 +996,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
-            ip_reputation:       None, // Loaded from DB below
+            ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
@@ -962,49 +1045,24 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             }
         }
 
-        // Load IP reputation config from DB settings
-        {
-            use sakka_db::settings as s;
-
-            /// Load an optional non-empty string setting from the DB.
-            async fn load_setting(pool: &db::Pool, key: &str) -> Option<String> {
-                s::get(pool, key).await.ok().flatten().filter(|v| !v.is_empty())
+        // Load IP reputation config from DB settings. The field is lock-wrapped
+        // so a later settings change can swap the checker at runtime — this
+        // startup population uses the same write path, not a special case. A
+        // settings-read error here just leaves no checker installed (there is
+        // no prior one to fall back to at startup) — unlike the
+        // settings-triggered rebuild later, which keeps the outgoing checker
+        // on the same kind of error instead of going dark.
+        let ip_reputation_checker = match build_ip_reputation_checker(&pool).await {
+            Ok(checker) => checker.map(Arc::new),
+            Err(e) => {
+                tracing::warn!("Failed to load IP reputation settings at startup (starting without it): {e}");
+                None
             }
-            async fn load_bool(pool: &db::Pool, key: &str) -> bool {
-                load_setting(pool, key).await.map(|v| v == "true").unwrap_or(false)
-            }
-            async fn load_csv(pool: &db::Pool, key: &str) -> Vec<String> {
-                load_setting(pool, key).await
-                    .map(|v| v.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect())
-                    .unwrap_or_default()
-            }
-
-            let enabled = load_bool(&pool, s::IP_REPUTATION_ENABLED).await;
-            if enabled {
-                let config = sakka_security::ip_reputation::IpReputationConfig {
-                    enabled: true,
-                    block_threshold: load_setting(&pool, s::IP_REPUTATION_THRESHOLD).await
-                        .and_then(|v| v.parse().ok()).unwrap_or(IP_REP_DEFAULT_THRESHOLD),
-                    cache_ttl_secs: IP_REP_CACHE_TTL_SECS,
-                    abuseipdb_key:    load_setting(&pool, s::IP_REPUTATION_ABUSEIPDB_KEY).await,
-                    crowdsec_url:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_URL).await,
-                    crowdsec_key:     load_setting(&pool, s::IP_REPUTATION_CROWDSEC_KEY).await,
-                    getipintel_email: load_setting(&pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await,
-                    skip_private: true,
-                    block_tor: load_bool(&pool, s::IP_REPUTATION_BLOCK_TOR).await,
-                    block_vpn: load_bool(&pool, s::IP_REPUTATION_BLOCK_VPN).await,
-                    geoip_path:              load_setting(&pool, "geoip.mmdb_path").await,
-                    geoip_blocked_countries: load_csv(&pool, "geoip.blocked_countries").await,
-                    geoip_allowed_countries: load_csv(&pool, "geoip.allowed_countries").await,
-                };
-                if let Some(checker) = sakka_security::ip_reputation::IpReputationChecker::new(&config) {
-                    // Safety: we just created state with Arc::new, this is the only reference
-                    let state_mut = Arc::get_mut(&mut state).expect("single Arc ref at startup");
-                    state_mut.ip_reputation = Some(Arc::new(checker));
-                    println!("IP reputation checking enabled");
-                }
-            }
+        };
+        if ip_reputation_checker.is_some() {
+            println!("IP reputation checking enabled");
         }
+        *state.ip_reputation.write().await = ip_reputation_checker;
 
         // Set up file watcher
         if watch {
@@ -1119,6 +1177,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let preview_store  = state.preview_store.clone();
             let session_cache  = state.session_cache.clone();
             let login_backoff  = state.login_backoff.clone();
+            // Clone the lock handle, not its contents — the checker can be
+            // swapped by a settings change between ticks, so it's re-read
+            // fresh inside the loop rather than captured once here.
             let ip_reputation  = state.ip_reputation.clone();
             let cleanup_pool   = pool.clone();
             let cleanup_fw_pool = state.firewall_pool.clone();
@@ -1140,8 +1201,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
                     session_cache.sweep_expired().await;
                     login_backoff.sweep_expired();
-                    // Refresh block lists (each internally rate-limited)
-                    if let Some(ref checker) = ip_reputation {
+                    // Refresh block lists (each internally rate-limited). Re-read
+                    // the checker on every tick — clone out, drop the guard,
+                    // then use it — so a runtime swap takes effect immediately.
+                    let checker = ip_reputation.read().await.clone();
+                    if let Some(checker) = checker {
                         checker.refresh_lists();
                     }
 
@@ -1250,7 +1314,16 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 });
             }
 
-            // Flush in-memory block events to the firewall DB every 30s
+            // Flush pending block-occurrence deltas to the firewall DB every
+            // 30s. Draining (not snapshotting) means each occurrence is
+            // drained exactly once, as a per-(ip, reason) delta, regardless
+            // of how many ticks its dashboard event survives afterward. A
+            // drained entry whose write fails is re-queued (`BlockLog::
+            // requeue`) instead of dropped, so a DB hiccup delays a flush
+            // rather than losing it.
+            // Clone the lock handle, not its contents — re-read fresh each
+            // tick so a runtime checker swap (and its fresh block log) takes
+            // effect immediately instead of only after this task is restarted.
             let flush_checker = state.ip_reputation.clone();
             let flush_pool = state.firewall_pool.clone();
             tokio::spawn(async move {
@@ -1258,18 +1331,30 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 interval.tick().await; // skip immediate first tick
                 loop {
                     interval.tick().await;
-                    if let Some(ref checker) = flush_checker {
-                        let events = checker.block_log.snapshot_for_flush();
-                        for event in &events {
-                            let _ = sakka_db::firewall::log_block(
+                    let checker = flush_checker.read().await.clone();
+                    if let Some(checker) = checker {
+                        let mut failed = Vec::new();
+                        for pending in checker.block_log.drain_pending() {
+                            let result = sakka_db::firewall::log_block(
                                 &flush_pool,
-                                &event.ip,
-                                event.reason.as_str(),
-                                event.score.map(|s| s as i64),
-                                event.provider,
-                                event.country.as_deref(),
+                                &pending.ip,
+                                pending.reason.as_str(),
+                                pending.score.map(|s| s as i64),
+                                pending.provider,
+                                pending.country.as_deref(),
+                                pending.occurrences,
                             )
                             .await;
+                            if result.is_err() {
+                                failed.push(pending);
+                            }
+                        }
+                        if !failed.is_empty() {
+                            tracing::warn!(
+                                "firewall flush: {} block-event write(s) failed, re-queued for next tick",
+                                failed.len()
+                            );
+                            checker.block_log.requeue(failed);
                         }
                     }
                 }

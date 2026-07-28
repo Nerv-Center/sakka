@@ -27,8 +27,8 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PaginationQuery>,
 ) -> Result<Json<HoneypotListResponse>, ApiError> {
-    let limit = query.limit.unwrap_or(100).min(500);
-    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
     let entries = sakka_db::honeypot::list_blocked_paginated(&state.pool, limit, offset).await?;
     let total = sakka_db::honeypot::count(&state.pool).await?;
 
@@ -52,4 +52,36 @@ pub async fn unblock(
     }
 
     Ok(Json(RemovedResponse { removed }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
+    }
+
+    /// Regression: same cap-bypass class as the firewall allow/blocklist
+    /// handlers — `unwrap_or(100).min(500)` only bounds `limit` from
+    /// above, so a negative `limit` sails through unclamped and SQLite's
+    /// `LIMIT -1` returns the whole table instead of a bounded page.
+    #[tokio::test]
+    async fn list_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            sakka_db::honeypot::record_hit(&state.pool, &format!("10.0.0.{i}"), "bot")
+                .await
+                .unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let Json(page) = list(State(state), query).await.unwrap();
+        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(page.total, 5, "total must still report the true count");
+    }
 }

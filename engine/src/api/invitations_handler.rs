@@ -111,8 +111,8 @@ pub async fn list(
     State(state): State<Arc<AppState>>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
-    let offset = params.offset.unwrap_or(0);
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
+    let offset = params.offset.unwrap_or(0).max(0);
     let rows = sakka_db::invitations::list(&state.pool, limit, offset).await?;
     let counts = sakka_db::invitations::count_by_status(&state.pool).await?;
 
@@ -347,8 +347,8 @@ pub async fn list_for_space(
     Path(space): Path<String>,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<InvitationListResponse>, ApiError> {
-    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(500);
-    let offset = params.offset.unwrap_or(0);
+    let limit = params.limit.unwrap_or(DEFAULT_PAGE_SIZE).clamp(1, 500);
+    let offset = params.offset.unwrap_or(0).max(0);
     let rows = sakka_db::invitations::list_for_scope(&state.pool, "space", &space, limit, offset).await?;
     // Compute counts from the already-fetched, space-scoped rows so the space
     // tab shows counts for this space only — not the instance-wide total.
@@ -1016,5 +1016,64 @@ mod tests {
         assert_eq!(err.0, StatusCode::NOT_FOUND, "out-of-scope invite is 404, not revealed");
         // The cooking invite must still exist.
         assert!(sakka_db::invitations::find_valid(&state.pool, "cook_del").await.unwrap().is_some());
+    }
+
+    // ── pagination clamp (negative limit must not disable the cap) ─────────
+    //
+    // `?limit=-1` must clamp to the floor (1), not fall through to SQLite's
+    // negative-LIMIT-means-unbounded behavior.
+
+    #[tokio::test]
+    async fn instance_list_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+                token_hash: &format!("inst_inv_{i}"), email: None, role: "author",
+                invited_by: None, ttl_secs: 3600,
+                identity_type: None, identity_value: None,
+                scope_type: "site", scope_value: None,
+                max_uses: 1, theme: None, message: None,
+            }).await.unwrap();
+        }
+
+        let Json(resp) = list(
+            State(state),
+            Query(PaginationParams { limit: Some(-1), offset: Some(-1) }),
+        ).await.unwrap();
+
+        assert_eq!(resp.invitations.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        // Unlike list_for_space's page-scoped counts, this handler's `counts`
+        // comes from count_by_status() — an independent COUNT(*) over the
+        // whole table, no LIMIT. It must report the true totals regardless
+        // of how the page itself got clamped.
+        assert_eq!(resp.counts.active, 5, "counts is a page-independent aggregate and must report the true total");
+        assert_eq!(resp.counts.used, 0);
+        assert_eq!(resp.counts.expired, 0);
+    }
+
+    #[tokio::test]
+    async fn space_list_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            sakka_db::invitations::create(&state.pool, &sakka_db::invitations::CreateParams {
+                token_hash: &format!("space_inv_{i}"), email: None, role: "author",
+                invited_by: None, ttl_secs: 3600,
+                identity_type: None, identity_value: None,
+                scope_type: "space", scope_value: Some("tech"),
+                max_uses: 1, theme: None, message: None,
+            }).await.unwrap();
+        }
+
+        let Json(resp) = list_for_space(
+            State(state),
+            Path("tech".to_string()),
+            Query(PaginationParams { limit: Some(-1), offset: Some(-1) }),
+        ).await.unwrap();
+
+        assert_eq!(resp.invitations.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
     }
 }

@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use sakka_security::ip_reputation::{BlockCounters, BlockEvent};
+use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket};
 use crate::api::responses::RemovedResponse;
 use crate::api::ApiError;
 use crate::serve::AppState;
@@ -30,13 +30,20 @@ pub struct FirewallStatus {
     pub cache_hit_rate: f64,
     /// Recent block events, sorted by severity
     pub recent_blocks: Vec<BlockEvent>,
+    /// Block counts bucketed by hour, oldest first, most recent 24 hours
+    pub hourly_blocks: Vec<HourlyBucket>,
+    /// The single most recently blocked occurrence
+    pub last_block: Option<BlockEvent>,
 }
 
 /// `GET /api/admin/firewall` — returns firewall status, stats, and recent blocks.
 pub async fn get_status(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<FirewallStatus>, ApiError> {
-    Ok(match &state.ip_reputation {
+    // Clone the checker out from behind the lock and drop the guard before
+    // using it — the checker can be swapped by a settings change at any time.
+    let checker = state.ip_reputation.read().await.clone();
+    Ok(match checker {
         Some(checker) => {
             let counters = checker.block_log.counters();
             let total_cache = counters.cache_hits + counters.cache_misses;
@@ -56,6 +63,8 @@ pub async fn get_status(
                 counters,
                 cache_hit_rate,
                 recent_blocks: checker.block_log.recent_blocks(),
+                hourly_blocks: checker.block_log.hourly_blocks(),
+                last_block: checker.block_log.last_block(),
             })
         }
         None => Json(FirewallStatus {
@@ -68,6 +77,8 @@ pub async fn get_status(
             counters: BlockCounters::default(),
             cache_hit_rate: 0.0,
             recent_blocks: vec![],
+            hourly_blocks: vec![],
+            last_block: None,
         }),
     })
 }
@@ -134,11 +145,39 @@ pub struct AddIpPayload {
     pub note: String,
 }
 
-/// `GET /api/admin/firewall/allowlist`
+#[derive(Deserialize)]
+pub struct PaginationQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct AllowlistResponse {
+    pub entries: Vec<sakka_db::firewall::AllowEntry>,
+    pub total: i64,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct BlocklistResponse {
+    pub entries: Vec<sakka_db::firewall::BlocklistEntry>,
+    pub total: i64,
+}
+
+/// `GET /api/admin/firewall/allowlist?limit=100&offset=0`
 pub async fn list_allowlist(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<sakka_db::firewall::AllowEntry>>, ApiError> {
-    Ok(Json(sakka_db::firewall::allow_list(&state.firewall_pool).await?))
+    Query(query): Query<PaginationQuery>,
+) -> Result<Json<AllowlistResponse>, ApiError> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
+
+    let (entries, total) = tokio::try_join!(
+        sakka_db::firewall::allow_list_paginated(&state.firewall_pool, limit, offset),
+        sakka_db::firewall::allow_count(&state.firewall_pool),
+    )
+    .map_err(ApiError::from)?;
+
+    Ok(Json(AllowlistResponse { entries, total }))
 }
 
 /// `POST /api/admin/firewall/allowlist`
@@ -160,11 +199,21 @@ pub async fn remove_allowlist(
     Ok(Json(RemovedResponse { removed }))
 }
 
-/// `GET /api/admin/firewall/blocklist`
+/// `GET /api/admin/firewall/blocklist?limit=100&offset=0`
 pub async fn list_blocklist(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<sakka_db::firewall::BlocklistEntry>>, ApiError> {
-    Ok(Json(sakka_db::firewall::block_list(&state.firewall_pool).await?))
+    Query(query): Query<PaginationQuery>,
+) -> Result<Json<BlocklistResponse>, ApiError> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0).max(0);
+
+    let (entries, total) = tokio::try_join!(
+        sakka_db::firewall::block_list_paginated(&state.firewall_pool, limit, offset),
+        sakka_db::firewall::block_count(&state.firewall_pool),
+    )
+    .map_err(ApiError::from)?;
+
+    Ok(Json(BlocklistResponse { entries, total }))
 }
 
 /// `POST /api/admin/firewall/blocklist`
@@ -196,6 +245,12 @@ mod tests {
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
+    /// Default `limit`/`offset` (100, 0) — every existing allow/blocklist
+    /// test exercises the un-paginated common case.
+    fn no_pagination() -> Query<PaginationQuery> {
+        Query(PaginationQuery { limit: None, offset: None })
+    }
+
     // ── get_status ─────────────────────────────────────────────────────
 
     #[tokio::test]
@@ -220,6 +275,74 @@ mod tests {
         assert_eq!(status.counters.cache_misses, 0);
         assert_eq!(status.cache_hit_rate, 0.0);
         assert!(status.recent_blocks.is_empty());
+        assert!(status.hourly_blocks.is_empty());
+        assert!(status.last_block.is_none());
+    }
+
+    /// Proves swap visibility: writing a checker into `state.ip_reputation`
+    /// is seen by a handler reading through the SAME `Arc<AppState>` handle,
+    /// with no rebuild or replacement of `state` itself.
+    ///
+    /// Uses a provider-backed config (`abuseipdb_key`) rather than
+    /// `block_tor`/`block_vpn`: `IpReputationChecker::new` runs a
+    /// synchronous network fetch when either of those layers is enabled
+    /// (`TorExitList`/`VpnList::refresh()`), which `sakka-security`'s own
+    /// tests avoid for the same reason. A provider key alone activates the
+    /// checker (`has_any_protection`) with no fetch at construction time —
+    /// the provider's own network call only happens lazily inside
+    /// `is_allowed`, which `get_status` never calls.
+    #[tokio::test]
+    async fn test_get_status_reflects_swapped_checker() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let Json(before) = get_status(State(state.clone())).await.unwrap();
+        assert!(!before.enabled);
+
+        let config = sakka_security::ip_reputation::IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("test-key".to_string()),
+            ..Default::default()
+        };
+        let checker = sakka_security::ip_reputation::IpReputationChecker::new(&config)
+            .expect("checker must build with a provider configured");
+        *state.ip_reputation.write().await = Some(Arc::new(checker));
+
+        let Json(after) = get_status(State(state)).await.unwrap();
+        assert!(after.enabled);
+        assert!(after.reputation_enabled);
+    }
+
+    /// `FirewallStatus.hourly_blocks`/`last_block` must reflect the checker's
+    /// `BlockLog`, not just carry empty defaults forever — proves the wiring,
+    /// not just the struct shape.
+    #[tokio::test]
+    async fn test_get_status_reports_hourly_blocks_and_last_block() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let config = sakka_security::ip_reputation::IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("test-key".to_string()),
+            ..Default::default()
+        };
+        let checker = sakka_security::ip_reputation::IpReputationChecker::new(&config)
+            .expect("checker must build with a provider configured");
+        let ip: std::net::IpAddr = "203.0.113.9".parse().unwrap();
+        checker.block_log.record_block(
+            ip,
+            sakka_security::ip_reputation::BlockReason::Reputation { score: 90, provider: "abuseipdb" },
+        );
+        *state.ip_reputation.write().await = Some(Arc::new(checker));
+
+        let Json(status) = get_status(State(state)).await.unwrap();
+
+        assert_eq!(status.hourly_blocks.len(), 1, "one block must open one hourly bucket");
+        assert_eq!(status.hourly_blocks[0].reputation, 1);
+
+        let last = status.last_block.expect("last_block must be populated after a block");
+        assert_eq!(last.ip, "203.0.113.9");
+        assert_eq!(last.score, Some(90));
     }
 
     // ── get_connection_log ─────────────────────────────────────────────
@@ -269,8 +392,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(list) = list_allowlist(State(state)).await.unwrap();
-        assert!(list.is_empty());
+        let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
+        assert!(list.entries.is_empty());
+        assert_eq!(list.total, 0);
     }
 
     #[tokio::test]
@@ -281,9 +405,10 @@ mod tests {
         let payload = AddIpPayload { ip: "10.0.0.1".to_string(), note: String::new() };
         add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_allowlist(State(state)).await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].ip, "10.0.0.1");
+        let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.total, 1);
+        assert_eq!(list.entries[0].ip, "10.0.0.1");
     }
 
     #[tokio::test]
@@ -299,8 +424,8 @@ mod tests {
             .unwrap();
         assert!(result.removed);
 
-        let Json(list) = list_allowlist(State(state)).await.unwrap();
-        assert!(list.is_empty());
+        let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
+        assert!(list.entries.is_empty());
     }
 
     #[tokio::test]
@@ -314,10 +439,54 @@ mod tests {
         };
         add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_allowlist(State(state)).await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].ip, "192.168.1.100");
-        assert_eq!(list[0].note, "Office gateway");
+        let Json(list) = list_allowlist(State(state), no_pagination()).await.unwrap();
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].ip, "192.168.1.100");
+        assert_eq!(list.entries[0].note, "Office gateway");
+    }
+
+    /// Proves the handler actually forwards `limit`/`offset` to the DB layer
+    /// (not just accepting and ignoring the query) and reports the true
+    /// total independent of the page size — the DB-layer cap itself is
+    /// covered by `sakka-db`'s own regression test.
+    #[tokio::test]
+    async fn test_list_allowlist_respects_limit_and_offset() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("10.0.0.{i}"), note: String::new() };
+            add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(2), offset: Some(0) });
+        let Json(page1) = list_allowlist(State(state.clone()), query).await.unwrap();
+        assert_eq!(page1.entries.len(), 2);
+        assert_eq!(page1.total, 5, "total must reflect the whole table, not the page");
+
+        let query = Query(PaginationQuery { limit: Some(2), offset: Some(4) });
+        let Json(page3) = list_allowlist(State(state), query).await.unwrap();
+        assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
+    }
+
+    /// Regression: a negative `limit` must not disable the cap. SQLite
+    /// treats `LIMIT -1` as "no limit" — `unwrap_or(100).min(500)` only
+    /// bounds the value from above, so `limit=-1` sailed through unclamped
+    /// and the whole table came back instead of a bounded page.
+    #[tokio::test]
+    async fn test_list_allowlist_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("10.0.0.{i}"), note: String::new() };
+            add_allowlist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let Json(page) = list_allowlist(State(state), query).await.unwrap();
+        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(page.total, 5, "total must still report the true count");
     }
 
     // ── blocklist CRUD ─────────────────────────────────────────────────
@@ -327,8 +496,9 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
 
-        let Json(list) = list_blocklist(State(state)).await.unwrap();
-        assert!(list.is_empty());
+        let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();
+        assert!(list.entries.is_empty());
+        assert_eq!(list.total, 0);
     }
 
     #[tokio::test]
@@ -339,10 +509,11 @@ mod tests {
         let payload = AddIpPayload { ip: "203.0.113.50".to_string(), note: "Spam source".to_string() };
         add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
 
-        let Json(list) = list_blocklist(State(state)).await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].ip, "203.0.113.50");
-        assert_eq!(list[0].reason, "Spam source");
+        let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.total, 1);
+        assert_eq!(list.entries[0].ip, "203.0.113.50");
+        assert_eq!(list.entries[0].reason, "Spam source");
     }
 
     #[tokio::test]
@@ -358,8 +529,47 @@ mod tests {
             .unwrap();
         assert!(result.removed);
 
-        let Json(list) = list_blocklist(State(state)).await.unwrap();
-        assert!(list.is_empty());
+        let Json(list) = list_blocklist(State(state), no_pagination()).await.unwrap();
+        assert!(list.entries.is_empty());
+    }
+
+    /// Blocklist counterpart of `test_list_allowlist_respects_limit_and_offset`
+    /// — same handler shape, separate table.
+    #[tokio::test]
+    async fn test_list_blocklist_respects_limit_and_offset() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("203.0.113.{i}"), note: String::new() };
+            add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(2), offset: Some(0) });
+        let Json(page1) = list_blocklist(State(state.clone()), query).await.unwrap();
+        assert_eq!(page1.entries.len(), 2);
+        assert_eq!(page1.total, 5, "total must reflect the whole table, not the page");
+
+        let query = Query(PaginationQuery { limit: Some(2), offset: Some(4) });
+        let Json(page3) = list_blocklist(State(state), query).await.unwrap();
+        assert_eq!(page3.entries.len(), 1, "offset 4 with 5 rows leaves exactly one");
+    }
+
+    /// Blocklist counterpart of `test_list_allowlist_clamps_negative_limit`.
+    #[tokio::test]
+    async fn test_list_blocklist_clamps_negative_limit() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        for i in 0..5u8 {
+            let payload = AddIpPayload { ip: format!("203.0.113.{i}"), note: String::new() };
+            add_blocklist(State(state.clone()), Json(payload)).await.unwrap();
+        }
+
+        let query = Query(PaginationQuery { limit: Some(-1), offset: Some(-1) });
+        let Json(page) = list_blocklist(State(state), query).await.unwrap();
+        assert_eq!(page.entries.len(), 1, "negative limit must clamp to the floor (1), not disable the cap");
+        assert_eq!(page.total, 5, "total must still report the true count");
     }
 
     // ── move_to_allow ──────────────────────────────────────────────────
@@ -378,13 +588,13 @@ mod tests {
         move_to_allow(State(state.clone()), Json(payload)).await.unwrap();
 
         // Blocklist should be empty
-        let Json(blocks) = list_blocklist(State(state.clone())).await.unwrap();
-        assert!(blocks.is_empty());
+        let Json(blocks) = list_blocklist(State(state.clone()), no_pagination()).await.unwrap();
+        assert!(blocks.entries.is_empty());
 
         // Allowlist should contain the moved IP
-        let Json(allows) = list_allowlist(State(state)).await.unwrap();
-        assert_eq!(allows.len(), 1);
-        assert_eq!(allows[0].ip, "198.51.100.1");
-        assert_eq!(allows[0].note, "Moved from blocklist");
+        let Json(allows) = list_allowlist(State(state), no_pagination()).await.unwrap();
+        assert_eq!(allows.entries.len(), 1);
+        assert_eq!(allows.entries[0].ip, "198.51.100.1");
+        assert_eq!(allows.entries[0].note, "Moved from blocklist");
     }
 }

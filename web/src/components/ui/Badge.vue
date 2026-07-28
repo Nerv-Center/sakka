@@ -21,7 +21,7 @@ const props = defineProps<{
 // render invisible text (both resolve to the identical full-opacity
 // color). color-mix() is the only way to get real translucency out of
 // these tokens.
-const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning'])
+const TOKEN_DRIVEN = new Set(['published', 'draft', 'scheduled', 'warning', 'allow', 'block'])
 const isTokenDriven = computed(() => TOKEN_DRIVEN.has(props.variant))
 
 // theme-palette-file: the remaining named variants are self-contained light
@@ -63,5 +63,11 @@ const variantClasses: Record<string, string> = {
 .badge--draft     { background: color-mix(in srgb, var(--admin-warning) 18%, transparent); color: var(--admin-warning); }
 .badge--scheduled { background: color-mix(in srgb, var(--admin-accent)  16%, transparent); color: var(--admin-accent);  }
 .badge--warning   { background: color-mix(in srgb, var(--admin-warning) 15%, transparent); color: var(--admin-warning); }
+/* Firewall rule verdicts (RulesTab.vue) — same token-driven treatment as
+   published/draft/scheduled above, so the allow/block pill reads correctly
+   in both admin themes instead of the fixed light-only `red`/`emerald`
+   variants, which are deliberately non-adapting content palettes. */
+.badge--allow     { background: color-mix(in srgb, var(--admin-success) 15%, transparent); color: var(--admin-success); }
+.badge--block     { background: color-mix(in srgb, var(--admin-danger)  15%, transparent); color: var(--admin-danger);  }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 </style>

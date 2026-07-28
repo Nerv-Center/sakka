@@ -1,7 +1,12 @@
 <script setup lang="ts">
 const props = withDefaults(defineProps<{
   modelValue: boolean
-  color?: 'indigo' | 'amber'
+  /** 'emerald' is a fixed (non-theme-token) green, for switches that live on
+   *  an always-dark instrument surface (e.g. the firewall cockpit) rather
+   *  than normal admin chrome — 'indigo' would pull in the user's admin
+   *  accent seed, which doesn't belong on a surface that's deliberately
+   *  exempt from theme tokens. */
+  color?: 'indigo' | 'amber' | 'emerald'
   /** Accessible name — required whenever the switch has no adjacent visible
    *  label text (e.g. popover rows that only show the label once). Declared
    *  as a real prop (rather than relying on bare attr fallthrough) so it's
@@ -30,6 +35,7 @@ const emit = defineEmits<{
 const colorClass: Record<string, string> = {
   indigo: 'bg-admin-accent',
   amber: 'bg-amber-400',
+  emerald: 'bg-emerald-500',
 }
 
 function toggle() {

@@ -1,73 +1,148 @@
-import { describe, it, expect } from 'vitest'
+import { config, mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 
-// ── Helpers replicated from FirewallPage for testing ──
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
-/** UI sensitivity (0–100) maps to backend threshold (100–0). */
-function sensitivityToThreshold(sensitivity: number): number {
-  return 100 - sensitivity
+// FirewallPage renders DashboardTab for the default tab, which fetches on
+// mount — mocked here (not stubbed) so the real DashboardTab renders and
+// this suite can assert the shell correctly shows/hides it per route,
+// exactly like LogsPage.test.ts mocks the client rather than stubbing
+// LogFeed.
+vi.mock('@/api/client', () => ({
+  getFirewallStatus: vi.fn(),
+  getSettings: vi.fn(),
+  getInstanceSettings: vi.fn(),
+  listAllowlist: vi.fn(),
+  listBlocklist: vi.fn(),
+  patchInstanceSettings: vi.fn(),
+  addAllowlist: vi.fn(),
+  addBlocklist: vi.fn(),
+  removeAllowlist: vi.fn(),
+  removeBlocklist: vi.fn(),
+  moveBlockToAllow: vi.fn(),
+}))
+
+// RulesTab (the real component on the /rules route below) observes its
+// scroll-bottom sentinel via IntersectionObserver, which jsdom doesn't
+// implement — stub it so mounting that route doesn't throw. No assertions
+// here need it to actually fire.
+class IntersectionObserverStub {
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+  constructor(_cb: IntersectionObserverCallback, _options?: IntersectionObserverInit) {}
+}
+vi.stubGlobal('IntersectionObserver', IntersectionObserverStub)
+
+import FirewallPage from './FirewallPage.vue'
+import * as client from '@/api/client'
+import SaveFooter from '@/components/ui/SaveFooter.vue'
+import type { FirewallStatus } from '@/api/types'
+
+function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
+  return {
+    enabled: true, reputation_enabled: true, tor_enabled: true, vpn_enabled: false, geoip_enabled: false,
+    threshold: 80, counters: { reputation: 0, tor: 0, geo: 0, vpn: 0, allowed: 0, cache_hits: 0, cache_misses: 0 },
+    cache_hit_rate: 94, recent_blocks: [], hourly_blocks: [], last_block: null,
+    ...overrides,
+  }
 }
 
-// ── Tests ──
-
-describe('sensitivity ↔ threshold inversion', () => {
-  it('sensitivity 0 → threshold 100 (lenient)', () => {
-    expect(sensitivityToThreshold(0)).toBe(100)
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus())
+  vi.mocked(client.getSettings).mockResolvedValue({
+    config: {} as never, themes: [],
+    runtime_settings: { 'security.ip_reputation_enabled': 'true' },
   })
-
-  it('sensitivity 20 → threshold 80 (recommended)', () => {
-    expect(sensitivityToThreshold(20)).toBe(80)
-  })
-
-  it('sensitivity 100 → threshold 0 (aggressive)', () => {
-    expect(sensitivityToThreshold(100)).toBe(0)
-  })
-
-  it('round-trips correctly', () => {
-    for (const s of [0, 10, 20, 50, 75, 100]) {
-      const t = sensitivityToThreshold(s)
-      expect(100 - t).toBe(s)
-    }
-  })
+  vi.mocked(client.getInstanceSettings).mockResolvedValue({ values: {}, secrets_set: { 'security.abuseipdb_key': true } })
+  vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [], total: 12 })
+  vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [], total: 8 })
 })
 
-describe('config dirty tracking', () => {
-  it('detects changes via JSON comparison', () => {
-    const initial = {
-      enabled: false, threshold: 80,
-      abuseipdbKey: '', crowdsecUrl: '', crowdsecKey: '',
-      blockTor: false, blockVpn: false,
-    }
-    const snapshot = JSON.stringify(initial)
-
-    // No change
-    expect(JSON.stringify(initial) !== snapshot).toBe(false)
-
-    // Change threshold
-    const modified = { ...initial, threshold: 50 }
-    expect(JSON.stringify(modified) !== snapshot).toBe(true)
-
-    // Change toggle
-    const toggled = { ...initial, blockTor: true }
-    expect(JSON.stringify(toggled) !== snapshot).toBe(true)
-
-    // Revert to original
-    const reverted = { ...toggled, blockTor: false }
-    expect(JSON.stringify(reverted) !== snapshot).toBe(false)
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/admin/firewall', component: FirewallPage, meta: { fwTab: 'dashboard' } },
+      { path: '/admin/firewall/rules', component: FirewallPage, meta: { fwTab: 'rules' } },
+      { path: '/admin/firewall/automated', component: FirewallPage, meta: { fwTab: 'automated' } },
+    ],
   })
+}
+
+// The dashboard route mounts the real DashboardTab, which sets up two REAL
+// setIntervals (10s poll, 1s clock) cleared only on unmount — every mount
+// here is tracked and unmounted in afterEach so a later test's assertions
+// can't race a stray timer left ticking from an earlier one.
+let mountedWrappers: ReturnType<typeof mount>[] = []
+
+async function mountPage(startPath: string) {
+  const router = makeRouter()
+  router.push(startPath)
+  await router.isReady()
+  const wrapper = mount(FirewallPage, { global: { plugins: [router] } })
+  mountedWrappers.push(wrapper)
+  await flushPromises()
+  return { wrapper, router }
+}
+
+afterEach(() => {
+  for (const wrapper of mountedWrappers) wrapper.unmount()
+  mountedWrappers = []
 })
 
-describe('AllowEntry and BlocklistEntry types', () => {
-  it('AllowEntry has expected shape', () => {
-    const entry: import('@/api/types').AllowEntry = {
-      id: 1, ip: '10.0.0.0/8', note: 'internal', created_at: '2026-03-23T00:00:00Z',
-    }
-    expect(entry.ip).toBe('10.0.0.0/8')
+describe('FirewallPage — shell', () => {
+  it('renders a tab bar with all three tabs, dashboard active by default', async () => {
+    const { wrapper } = await mountPage('/admin/firewall')
+
+    expect(wrapper.find('[data-testid="fw-tab-dashboard"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-tab-rules"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-tab-automated"]').exists()).toBe(true)
+
+    expect(wrapper.find('[data-testid="fw-tab-dashboard"]').classes()).toContain('fw-tab--active')
+    expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).not.toContain('fw-tab--active')
+    expect(wrapper.find('[data-testid="fw-tab-dashboard"]').attributes('aria-selected')).toBe('true')
   })
 
-  it('BlocklistEntry has expected shape', () => {
-    const entry: import('@/api/types').BlocklistEntry = {
-      id: 1, ip: '91.132.147.89', reason: 'abuse', created_at: '2026-03-23T00:00:00Z',
-    }
-    expect(entry.reason).toBe('abuse')
+  it('renders the real DashboardTab content on the dashboard route', async () => {
+    const { wrapper } = await mountPage('/admin/firewall')
+    expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-rules-stub"]').exists()).toBe(false)
+  })
+
+  it('renders the real RulesTab and marks that tab active on /admin/firewall/rules', async () => {
+    const { wrapper } = await mountPage('/admin/firewall/rules')
+    expect(wrapper.find('[data-testid="fw-rule-add"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).toContain('fw-tab--active')
+  })
+
+  it('renders the real AutomatedTab and marks that tab active on /admin/firewall/automated', async () => {
+    const { wrapper } = await mountPage('/admin/firewall/automated')
+    expect(wrapper.find('[data-testid="fw-master-switch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="fw-tab-automated"]').classes()).toContain('fw-tab--active')
+  })
+
+  it('clicking a tab navigates to that tab\'s route', async () => {
+    const { wrapper, router } = await mountPage('/admin/firewall')
+    await wrapper.find('[data-testid="fw-tab-automated"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin/firewall/automated')
+  })
+
+  it('renders the page title and mockup-verbatim subtitle via PageHeader', async () => {
+    const { wrapper } = await mountPage('/admin/firewall')
+    expect(wrapper.text()).toContain('Firewall')
+    expect(wrapper.text()).toContain('Decides which visitors reach your site.')
+  })
+
+  it('never renders SaveFooter — every control on this page commits instantly', async () => {
+    const { wrapper } = await mountPage('/admin/firewall')
+    expect(wrapper.findComponent(SaveFooter).exists()).toBe(false)
   })
 })

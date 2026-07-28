@@ -11,7 +11,7 @@ use sakka_content::config::{SiteConfig, SiteConfigPublic};
 use crate::serve::AppState;
 
 use super::settings_manifest::{find, SettingFlag, SettingScope, Store, MANIFEST};
-use super::settings_scoped::{apply_toml_field, toml_field};
+use super::settings_scoped::{apply_toml_field, rebuild_ip_reputation, toml_field};
 use super::ApiError;
 
 /// Key prefixes that contain secrets and must never appear in the
@@ -23,18 +23,41 @@ const SECRET_KEY_PREFIXES: &[&str] = &[
     "crawler.canary_secret",
 ];
 
-/// Operational keys that are admin-only — registration policy, default role
-/// assignment, invite TTL, and the MAC access-control policy document.
-/// Returning them anonymously fingerprints the deployment's auth posture
-/// (e.g. `"registration_open": "false"` saves an attacker the wasted
-/// attempt; `security.mac_config` spells out exactly which zones/roles can
-/// log in without MFA). The SPA does not read these from the public
-/// `/api/settings` endpoint; admin UI uses the admin-side write path.
+/// Operational/posture keys that are admin-only — registration policy,
+/// default role assignment, invite TTL, the MAC access-control policy
+/// document, and the firewall's own IP-reputation/GeoIP posture (master
+/// switch, confidence threshold, Tor/VPN blocking, the CrowdSec LAPI URL,
+/// the GeoIP database's host filesystem path, and the blocked/allowed
+/// country lists). Returning them anonymously fingerprints the deployment's
+/// auth *and* firewall posture for free — e.g. `"security.block_tor":
+/// "false"` tells a scanner Tor exits aren't filtered here, and
+/// `geoip.mmdb_path` leaks a host filesystem path, the same disclosure
+/// class `project_root_uri` above already guards against. The three
+/// provider secrets (`security.abuseipdb_key`/`crowdsec_key`/
+/// `getipintel_email`) don't need an entry here — `SECRET_KEY_PREFIXES`
+/// strips them unconditionally, admins included.
+///
+/// The admin settings/firewall pages (`GeneralSettings.vue`,
+/// `DashboardTab.vue`, `AutomatedTab.vue`, `IntegrationsSettings.vue`) *do*
+/// read these keys off this same public endpoint via the SPA's
+/// `getSettings()` — that's safe only because the browser's session cookie
+/// rides along on every fetch (`credentials: 'include'`), so an admin's own
+/// request still resolves `is_admin = true` below and gets the unfiltered
+/// map; a non-admin or anonymous caller hitting this same endpoint never
+/// does.
 const PRIVATE_RUNTIME_KEYS: &[&str] = &[
     "registration_open",
     "default_role",
     "invite_ttl_hours",
     "security.mac_config",
+    "security.ip_reputation_enabled",
+    "security.ip_reputation_threshold",
+    "security.block_tor",
+    "security.block_vpn",
+    "security.crowdsec_url",
+    "geoip.mmdb_path",
+    "geoip.blocked_countries",
+    "geoip.allowed_countries",
 ];
 
 /// Strip secret keys from the runtime settings map — always — and the
@@ -364,6 +387,15 @@ pub async fn import_settings(
             "unsupported export version {v} (expected 1 or {EXPORT_VERSION})"
         ))),
     };
+
+    // An import can silently write any subset of the reputation/geoip keys
+    // (v1 batch-writes everything non-secret; v2's `settings` map does too,
+    // once it passes the stricter per-key validation) — the same stale-
+    // checker exposure `patch_instance_settings` closes, through the
+    // backup-restore door instead of the settings form. Unconditional is
+    // deliberate: figuring out which of the 11 keys an import actually
+    // touched isn't worth it when the rebuild itself is cheap.
+    rebuild_ip_reputation(&state).await;
 
     let detail = format!("imported {} settings", result.imported);
     let _ = sakka_db::audit::log(
@@ -901,6 +933,36 @@ mod export_import_v2_tests {
             "an unrecognized version must reject before writing anything",
         );
     }
+
+    /// `import_settings` can write any subset of the reputation/geoip keys
+    /// (v1 batch-writes them; v2's `settings` map does too, once each key
+    /// passes manifest validation) without ever touching the running
+    /// checker — the same stale-config bug `patch_instance_settings`'s
+    /// hot-apply closes, reachable through the backup-restore door instead
+    /// of the settings form.
+    #[tokio::test]
+    async fn import_settings_hot_applies_reputation_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        sakka_db::settings::set(&state.pool, "security.ip_reputation_enabled", "true").await.unwrap();
+        sakka_db::settings::set(&state.pool, "security.abuseipdb_key", "test-key").await.unwrap();
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        assert!(state.ip_reputation.read().await.is_some(), "precondition: checker built");
+
+        let mut settings = HashMap::new();
+        settings.insert("security.ip_reputation_enabled".to_string(), "false".to_string());
+        let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
+
+        import_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
+        ).await.unwrap();
+
+        assert!(
+            state.ip_reputation.read().await.is_none(),
+            "import must hot-apply the reputation settings it just wrote, dropping the checker like the PATCH handler does",
+        );
+    }
 }
 
 // ── /api/settings: project_root_uri leak regression ─────────────────
@@ -1102,6 +1164,88 @@ base_url = "http://localhost"
         let user = get_settings(axum::extract::State(state), headers).await.unwrap();
         assert!(!user.0.runtime_settings.contains_key("security.mac_config"),
             "non-admin must not see the MAC access-control policy");
+    }
+
+    /// Firewall posture regression: `security.ip_reputation_enabled`,
+    /// `security.ip_reputation_threshold`, `security.block_tor`,
+    /// `security.block_vpn`, `security.crowdsec_url` (the internal CrowdSec
+    /// LAPI endpoint), and `geoip.mmdb_path`/`geoip.blocked_countries`/
+    /// `geoip.allowed_countries` used to fall through `filter_secret_keys`
+    /// unfiltered — an anonymous `GET /api/settings` disclosed which
+    /// firewall layers are armed, at what threshold, and the GeoIP
+    /// database's host filesystem path (the same leak class
+    /// `project_root_uri_tests` pins for the project directory). Same
+    /// treatment as `registration_open`/`security.mac_config` above: present
+    /// for an admin (the DashboardTab/AutomatedTab/IntegrationsSettings
+    /// pages read them back through this exact endpoint), absent for
+    /// anon/non-admin.
+    #[tokio::test]
+    async fn anon_and_non_admin_do_not_see_reputation_or_geoip_posture() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = crate::api::posts::tests::make_state(tmp.path()).await;
+        std::fs::write(
+            state.project_dir.join("sakka.toml"),
+            br#"
+title = "Test"
+base_url = "http://localhost"
+"#,
+        ).unwrap();
+
+        let mut patch = serde_json::Map::new();
+        patch.insert("security.ip_reputation_enabled".to_string(), serde_json::json!(true));
+        patch.insert("security.ip_reputation_threshold".to_string(), serde_json::json!(80));
+        patch.insert("security.crowdsec_url".to_string(), serde_json::json!("http://crowdsec.internal:8080"));
+        patch.insert("security.block_tor".to_string(), serde_json::json!(true));
+        patch.insert("security.block_vpn".to_string(), serde_json::json!(true));
+        patch.insert("geoip.mmdb_path".to_string(), serde_json::json!("/var/lib/sakka/GeoLite2-Country.mmdb"));
+        patch.insert("geoip.blocked_countries".to_string(), serde_json::json!("RU,CN"));
+        patch.insert("geoip.allowed_countries".to_string(), serde_json::json!("US,CA"));
+        let _ = patch_instance_settings(
+            axum::extract::State(state.clone()), Extension(admin_auth()), Json(patch),
+        ).await.unwrap();
+
+        const ADDED_KEYS: &[&str] = &[
+            "security.ip_reputation_enabled",
+            "security.ip_reputation_threshold",
+            "security.block_tor",
+            "security.block_vpn",
+            "security.crowdsec_url",
+            "geoip.mmdb_path",
+            "geoip.blocked_countries",
+            "geoip.allowed_countries",
+        ];
+
+        let anon = get_settings(axum::extract::State(state.clone()), HeaderMap::new()).await.unwrap();
+        for key in ADDED_KEYS {
+            assert!(!anon.0.runtime_settings.contains_key(*key),
+                "anon must not see firewall posture key '{key}'");
+        }
+
+        let headers = bearer_for(&state, "plain-user-reputation", sakka_db::users::Role::User).await;
+        let user = get_settings(axum::extract::State(state.clone()), headers).await.unwrap();
+        for key in ADDED_KEYS {
+            assert!(!user.0.runtime_settings.contains_key(*key),
+                "non-admin must not see firewall posture key '{key}'");
+        }
+
+        let admin_headers = bearer_for(&state, "the-admin-reputation", sakka_db::users::Role::Admin).await;
+        let admin = get_settings(axum::extract::State(state), admin_headers).await.unwrap();
+        assert_eq!(admin.0.runtime_settings.get("security.ip_reputation_enabled").map(String::as_str), Some("true"),
+            "admin must read the reputation master switch back");
+        assert_eq!(admin.0.runtime_settings.get("security.ip_reputation_threshold").map(String::as_str), Some("80"),
+            "admin must read the reputation threshold back");
+        assert_eq!(admin.0.runtime_settings.get("security.crowdsec_url").map(String::as_str), Some("http://crowdsec.internal:8080"),
+            "admin must read the CrowdSec LAPI URL back");
+        assert_eq!(admin.0.runtime_settings.get("security.block_tor").map(String::as_str), Some("true"),
+            "admin must read the Tor-blocking flag back");
+        assert_eq!(admin.0.runtime_settings.get("security.block_vpn").map(String::as_str), Some("true"),
+            "admin must read the VPN-blocking flag back");
+        assert_eq!(admin.0.runtime_settings.get("geoip.mmdb_path").map(String::as_str), Some("/var/lib/sakka/GeoLite2-Country.mmdb"),
+            "admin must read the GeoIP database path back");
+        assert_eq!(admin.0.runtime_settings.get("geoip.blocked_countries").map(String::as_str), Some("RU,CN"),
+            "admin must read the blocked-countries list back");
+        assert_eq!(admin.0.runtime_settings.get("geoip.allowed_countries").map(String::as_str), Some("US,CA"),
+            "admin must read the allowed-countries list back");
     }
 
     /// In dev mode every request already acts as the __dev__ admin on the

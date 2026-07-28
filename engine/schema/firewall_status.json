@@ -19,6 +19,24 @@
     "geoip_enabled": {
       "type": "boolean"
     },
+    "hourly_blocks": {
+      "description": "Block counts bucketed by hour, oldest first, most recent 24 hours",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HourlyBucket"
+      }
+    },
+    "last_block": {
+      "description": "The single most recently blocked occurrence",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BlockEvent"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "recent_blocks": {
       "description": "Recent block events, sorted by severity",
       "type": "array",
@@ -53,7 +71,8 @@
     "threshold",
     "counters",
     "cache_hit_rate",
-    "recent_blocks"
+    "recent_blocks",
+    "hourly_blocks"
   ],
   "$defs": {
     "BlockCounters": {
@@ -156,6 +175,43 @@
       "description": "Which protection layer produced a block — a closed set, not free text.\nSerializes to the flat wire strings this dashboard has always sent:\n\"reputation\"/\"tor\"/\"vpn\"/\"geo\".",
       "type": "string",
       "enum": [
+        "reputation",
+        "tor",
+        "vpn",
+        "geo"
+      ]
+    },
+    "HourlyBucket": {
+      "description": "Block counts for a single hour, keyed by the hour's start (unix seconds,\ntruncated to the hour). Powers the admin dashboard's activity-over-time\nchart.",
+      "type": "object",
+      "properties": {
+        "geo": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "hour_start": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "reputation": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tor": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "vpn": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hour_start",
         "reputation",
         "tor",
         "vpn",

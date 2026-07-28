@@ -212,6 +212,31 @@ const atomSubRoutes: RouteRecordRaw[] = [
       { path: 'crawlers', redirect: '/admin/settings/bot-protection' },
     ],
   },
+  // Admin firewall with tabs (dashboard/rules/automated) — all three routes
+  // point at the SAME page component; FirewallPage.vue reads
+  // `route.meta.fwTab` itself to decide which tab body to render, so there's
+  // no nested RouterView here (unlike /admin/settings above, whose children
+  // each carry a different section component). The dashboard child uses the
+  // empty path '' so it renders AT /admin/firewall itself (verified: a
+  // componentless parent + an empty-path child renders through the app's
+  // single top-level RouterView with no redirect hop and no extra URL
+  // segment) — the spec's routes are exactly /admin/firewall,
+  // /admin/firewall/rules, /admin/firewall/automated, no /dashboard suffix.
+  // This static entry is registered before buildBundleRoutes(atoms, bundles)
+  // below, so it wins over the atom-generated single-path /admin/firewall
+  // route for the same reason /admin/settings' entry above wins over its own
+  // atom route. `requiredRole`/`ownScroll` mirror the 'firewall' atom in
+  // atoms.ts (which this static entry shadows) so the role gate and the
+  // shell's own-scroll layout stay exactly as strict as before this route
+  // grew tabs.
+  {
+    path: '/admin/firewall',
+    children: [
+      { path: '', name: 'admin-firewall-dashboard', component: () => import('../pages/FirewallPage.vue'), meta: { fwTab: 'dashboard', requiredRole: 'admin', ownScroll: true } },
+      { path: 'rules', name: 'admin-firewall-rules', component: () => import('../pages/FirewallPage.vue'), meta: { fwTab: 'rules', requiredRole: 'admin', ownScroll: true } },
+      { path: 'automated', name: 'admin-firewall-automated', component: () => import('../pages/FirewallPage.vue'), meta: { fwTab: 'automated', requiredRole: 'admin', ownScroll: true } },
+    ],
+  },
   // Bot Protection joined the settings hub; the atom that generated
   // /admin/bot-protection is gone, so this preserves old admin links.
   { path: '/admin/bot-protection', redirect: '/admin/settings/bot-protection' },

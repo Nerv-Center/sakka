@@ -209,13 +209,26 @@ pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn allow_list(pool: &Pool) -> Result<Vec<AllowEntry>> {
+/// Paginated allowlist, most recent first.
+pub async fn allow_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AllowEntry>> {
     let rows = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("SELECT id, ip, note, created_at FROM allowlist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, note, created_at FROM allowlist
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2"),
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Total number of allowlist entries (for pagination metadata).
+pub async fn allow_count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM allowlist"))
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
 }
 
 pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
@@ -272,13 +285,26 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
     Ok(result.rows_affected() > 0)
 }
 
-pub async fn block_list(pool: &Pool) -> Result<Vec<BlocklistEntry>> {
+/// Paginated blocklist, most recent first.
+pub async fn block_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<BlocklistEntry>> {
     let rows = sqlx::query_as::<_, BlocklistEntry>(
-        crate::sq("SELECT id, ip, reason, created_at FROM blocklist ORDER BY created_at DESC"),
+        crate::sq("SELECT id, ip, reason, created_at FROM blocklist
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2"),
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// Total number of blocklist entries (for pagination metadata).
+pub async fn block_count(pool: &Pool) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(crate::sq("SELECT COUNT(*) FROM blocklist"))
+        .fetch_one(pool)
+        .await?;
+    Ok(count)
 }
 
 pub async fn block_contains(pool: &Pool, ip: &str) -> Result<bool> {
@@ -325,8 +351,13 @@ pub struct ConnectionLogEntry {
     pub last_seen: String,
 }
 
-/// Record a blocked IP in the persistent log. Deduplicates by (ip, reason):
-/// if already logged, increments hits and updates last_seen.
+/// Record blocked-IP occurrences in the persistent log. Deduplicates by
+/// (ip, reason): if already logged, adds `hits_delta` to the existing hit
+/// count and updates last_seen; otherwise inserts a fresh row with `hits`
+/// set to `hits_delta` (not the schema default of 1). `hits_delta` is the
+/// number of occurrences this single call represents — the flush loop
+/// batches everything queued between ticks into one call instead of
+/// writing a row per occurrence.
 pub async fn log_block(
     pool: &Pool,
     ip: &str,
@@ -334,18 +365,22 @@ pub async fn log_block(
     score: Option<i64>,
     provider: &str,
     country: Option<&str>,
+    hits_delta: u32,
 ) -> Result<()> {
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let delta = hits_delta as i64;
     sqlx::query(crate::sq(
-        "INSERT INTO connection_log (ip, reason, score, provider, country) \
-         VALUES ($1, $2, $3, $4, $5) \
+        "INSERT INTO connection_log (ip, reason, score, provider, country, hits) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
          ON CONFLICT(ip, reason) DO UPDATE SET \
-           hits = connection_log.hits + 1, \
-           last_seen = $6, \
+           hits = connection_log.hits + $7, \
+           last_seen = $8, \
            score = COALESCE(excluded.score, connection_log.score), \
            country = COALESCE(excluded.country, connection_log.country)"
     ))
     .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
+    .bind(delta)
+    .bind(delta)
     .bind(&now)
     .execute(pool)
     .await?;
@@ -555,7 +590,7 @@ mod tests {
         assert_eq!(entry.note, "trusted server");
 
         // List
-        let list = allow_list(&pool).await.unwrap();
+        let list = allow_list_paginated(&pool, 100, 0).await.unwrap();
         assert_eq!(list.len(), 1);
 
         // Contains
@@ -625,6 +660,49 @@ mod tests {
         assert!(result.is_err());
     }
 
+    // ── Admin-list cap regression ───────────────────────────────────────
+
+    /// The admin allow/blocklist views must stay bounded by their LIMIT: a
+    /// firewall with thousands of manual rules can never dump every row into
+    /// one response. The `/admin/firewall/allowlist` and `.../blocklist`
+    /// handlers default the limit to 100 and cap it at 500; this guards the
+    /// DB layer they call — same smell, same fix as the honeypot list.
+    #[tokio::test]
+    async fn allow_and_block_lists_enforce_limit_and_report_total() {
+        let pool = init_in_memory().await.unwrap();
+
+        // More rows than a single page holds.
+        for i in 0..150u32 {
+            let ip = format!("10.0.{}.{}", i / 256, i % 256);
+            allow_add(&pool, &ip, "bulk").await.unwrap();
+        }
+
+        // A page returns at most `limit` rows, never the whole table...
+        let page = allow_list_paginated(&pool, 100, 0).await.unwrap();
+        assert_eq!(page.len(), 100, "LIMIT bounds the page, not the table size");
+
+        // ...while count() still reports the true total for pagination metadata.
+        assert_eq!(allow_count(&pool).await.unwrap(), 150);
+
+        // A limit wider than the table simply returns everything present.
+        let all = allow_list_paginated(&pool, 500, 0).await.unwrap();
+        assert_eq!(all.len(), 150);
+
+        // Same guarantees for the blocklist, a separate table/query pair.
+        for i in 0..150u32 {
+            let ip = format!("172.16.{}.{}", i / 256, i % 256);
+            block_add(&pool, &ip, "bulk").await.unwrap();
+        }
+
+        let page = block_list_paginated(&pool, 100, 0).await.unwrap();
+        assert_eq!(page.len(), 100, "LIMIT bounds the page, not the table size");
+
+        assert_eq!(block_count(&pool).await.unwrap(), 150);
+
+        let all = block_list_paginated(&pool, 500, 0).await.unwrap();
+        assert_eq!(all.len(), 150);
+    }
+
     // ── Connection log ──
 
     #[tokio::test]
@@ -632,7 +710,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         // First block
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].ip, "1.2.3.4");
@@ -641,15 +719,37 @@ mod tests {
         assert_eq!(entries[0].hits, 1);
 
         // Same IP + reason = dedup (increment hits)
-        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].hits, 2);
 
         // Different reason = new entry
-        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE")).await.unwrap();
+        log_block(&pool, "1.2.3.4", "reputation", Some(95), "abuseipdb", Some("DE"), 1).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
         assert_eq!(entries.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn log_block_insert_sets_explicit_hits_delta() {
+        let pool = init_in_memory().await.unwrap();
+
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].hits, 3, "INSERT arm must set hits to the delta, not the schema default of 1");
+    }
+
+    #[tokio::test]
+    async fn log_block_conflict_adds_delta() {
+        let pool = init_in_memory().await.unwrap();
+
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
+        log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 2).await.unwrap();
+
+        let entries = log_list(&pool, 50, 0).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].hits, 5, "ON CONFLICT arm must add the delta to the existing hits");
     }
 
     #[tokio::test]
@@ -657,8 +757,8 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         assert_eq!(log_count(&pool).await.unwrap(), 0);
-        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None).await.unwrap();
-        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU")).await.unwrap();
+        log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None, 1).await.unwrap();
+        log_block(&pool, "10.0.0.2", "geo", None, "geoip", Some("RU"), 1).await.unwrap();
         assert_eq!(log_count(&pool).await.unwrap(), 2);
     }
 
@@ -667,7 +767,7 @@ mod tests {
         let pool = init_in_memory().await.unwrap();
 
         for i in 1..=5 {
-            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None).await.unwrap();
+            log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None, 1).await.unwrap();
         }
 
         let page1 = log_list(&pool, 2, 0).await.unwrap();

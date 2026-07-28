@@ -18,4 +18,12 @@ describe('Badge', () => {
     expect(w.classes()).toContain('bg-orange-50')
     expect(w.classes()).toContain('text-orange-600')
   })
+
+  it('renders the allow/block firewall-verdict variants via the token-driven classes', () => {
+    const allow = mount(Badge, { props: { variant: 'allow' }, slots: { default: 'Allow' } })
+    expect(allow.classes()).toContain('badge--allow')
+
+    const block = mount(Badge, { props: { variant: 'block' }, slots: { default: 'Block' } })
+    expect(block.classes()).toContain('badge--block')
+  })
 })

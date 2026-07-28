@@ -28,11 +28,24 @@ const props = withDefaults(defineProps<{
    *  a compact popover row for an always-concrete preference) — the
    *  button's "reset to null" semantics don't apply there. */
   showReset?: boolean
+  /** Blocks the input and every button (step, reset) natively, plus a
+   *  matching guard on every mutating handler — same pattern as
+   *  ToggleSwitch's own `disabled` prop, and for the same reason: a
+   *  mounted test dispatches events directly on the node, bypassing
+   *  native disabled/focus gating, so the native attribute alone isn't
+   *  enough. Matters beyond tests too: without the handler-level guard,
+   *  a second step/keystroke while a caller's own commit is still in
+   *  flight would still mutate this component's local `draft` (the
+   *  displayed value) even though the caller's own re-entrancy guard
+   *  silently drops the resulting update — the shown value would then
+   *  visibly diverge from whatever actually got committed. */
+  disabled?: boolean
 }>(), {
   min: 0,
   max: 999,
   placeholder: undefined,
   showReset: true,
+  disabled: false,
 })
 const emit = defineEmits<{ 'update:modelValue': [number | null] }>()
 const { t } = useI18n()
@@ -65,14 +78,19 @@ function clamp(n: number) {
 }
 
 function step(delta: number) {
+  if (props.disabled) return
   const next = clamp(effective.value + delta)
   draft.value = String(next)
   dirty.value = false
   emit('update:modelValue', next)
 }
-function reset() { emit('update:modelValue', null) }
+function reset() {
+  if (props.disabled) return
+  emit('update:modelValue', null)
+}
 
 function onInput(event: Event) {
+  if (props.disabled) return
   const raw = (event.target as HTMLInputElement).value
   draft.value = raw
   dirty.value = true
@@ -87,6 +105,7 @@ function onInput(event: Event) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (props.disabled) return
   if (event.key === 'ArrowUp') {
     event.preventDefault()
     step(1)
@@ -99,6 +118,7 @@ function onKeydown(event: KeyboardEvent) {
 function onFocus() { focused.value = true }
 function onBlur() {
   focused.value = false
+  if (props.disabled) return
   if (!dirty.value) return // untouched (e.g. tab-through) — don't emit
   const trimmed = draft.value.trim()
   const parsed = Number(trimmed)
@@ -115,7 +135,7 @@ function onBlur() {
       <button
         type="button"
         data-testid="stepper-dec"
-        :disabled="effective <= min"
+        :disabled="disabled || effective <= min"
         :aria-label="t('ui.numberStepper.decrease')"
         @click="step(-1)"
       >
@@ -128,6 +148,7 @@ function onBlur() {
         inputmode="numeric"
         data-testid="stepper-value"
         :value="draft"
+        :disabled="disabled"
         :aria-label="t('ui.numberStepper.value')"
         @input="onInput"
         @focus="onFocus"
@@ -137,7 +158,7 @@ function onBlur() {
       <button
         type="button"
         data-testid="stepper-inc"
-        :disabled="effective >= max"
+        :disabled="disabled || effective >= max"
         :aria-label="t('ui.numberStepper.increase')"
         @click="step(1)"
       >
@@ -149,6 +170,7 @@ function onBlur() {
       type="button"
       class="reset"
       data-testid="stepper-reset"
+      :disabled="disabled"
       :title="t('ui.numberStepper.reset')"
       :aria-label="t('ui.numberStepper.reset')"
       @click="reset"
@@ -180,10 +202,12 @@ function onBlur() {
 }
 .val.is-placeholder { color: var(--admin-muted); font-weight: 400; }
 .val:focus { background: var(--admin-accent-soft); }
+.val:disabled { opacity: 0.5; cursor: default; }
 .reset {
   width: 1.4rem; height: 1.4rem; display: flex; align-items: center; justify-content: center;
   background: transparent; border: 0; border-radius: 5px; color: var(--admin-muted);
   cursor: pointer; font-size: 0.68rem; transition: background 0.12s, color 0.12s;
 }
-.reset:hover { background: var(--admin-accent-soft); color: var(--admin-fg); }
+.reset:hover:not(:disabled) { background: var(--admin-accent-soft); color: var(--admin-fg); }
+.reset:disabled { opacity: 0.35; cursor: default; }
 </style>

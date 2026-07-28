@@ -99,4 +99,45 @@ describe('NumberStepper', () => {
     await input.trigger('blur')
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual([3])
   })
+
+  it('disabled blocks the input and every button natively', () => {
+    const w = mount(NumberStepper, { props: { modelValue: 6, disabled: true } })
+    expect(w.find('[data-testid="stepper-dec"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="stepper-inc"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="stepper-value"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="stepper-reset"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('disabled guards every mutating handler against a click/keydown/blur/reset that bypasses native gating', async () => {
+    // Mounted tests dispatch events directly on the node, bypassing native
+    // disabled/focus gating (a real browser never delivers these to a
+    // disabled control at all) — same reasoning as ToggleSwitch's own
+    // disabled guard. Click/keydown/blur/reset all read the CURRENT
+    // `effective`/`draft` state rather than an externally-forced one, so
+    // both the emit AND the displayed value are provably unchanged.
+    const w = mount(NumberStepper, { props: { modelValue: 6, disabled: true } })
+    await w.find('[data-testid="stepper-inc"]').trigger('click')
+    await w.find('[data-testid="stepper-dec"]').trigger('click')
+    await w.find('[data-testid="stepper-value"]').trigger('keydown', { key: 'ArrowUp' })
+    await w.find('[data-testid="stepper-value"]').trigger('blur')
+    await w.find('[data-testid="stepper-reset"]').trigger('click')
+
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect((w.find('[data-testid="stepper-value"]').element as HTMLInputElement).value).toBe('6')
+  })
+
+  it('disabled guards onInput too, so no value escapes even if an input event is forced through', async () => {
+    // setValue() writes the DOM node's raw .value directly before dispatching
+    // 'input' — the same low-level mechanism real typing uses, but a real
+    // disabled input never receives real keystrokes in the first place (the
+    // browser blocks them before any JS runs), so this exercises the
+    // handler-level guard specifically, not a scenario reachable by a user.
+    // Only the emit is asserted: onInput's guard returns before touching
+    // `draft`, but the raw DOM `.value` this raw write left behind is a
+    // test-only artifact of bypassing Vue's own :value binding, not
+    // something a disabled, uneditable control needs to defend.
+    const w = mount(NumberStepper, { props: { modelValue: 6, disabled: true } })
+    await w.find('[data-testid="stepper-value"]').setValue('99')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
 })

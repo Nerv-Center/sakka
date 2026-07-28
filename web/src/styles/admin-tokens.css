@@ -42,6 +42,41 @@
   /* Editorial display font — serif by default, swappable via
      useAdminTheme().setFontDisplay() to a system sans stack. */
   --admin-font-display: 'Source Serif 4', ui-serif, Georgia, serif;
+
+  /* Firewall cockpit — a mission-control instrument surface (Little Snitch /
+     UniFi register) that keeps its dark character in BOTH admin themes, so
+     it deliberately does NOT flip in [data-admin-theme="dark"] below, same
+     as --admin-rail-bg above. Named tokens (not inline hex) per the
+     redesign's design-audit: the instrument surface and its data hue are
+     used across several elements of the same component and are visually
+     distinct from the editorial admin chrome, so they earn their own
+     constants rather than an inline literal with a theme-token-allow note. */
+  --fw-cockpit-bg: #14181e;
+  --fw-cockpit-bg-inset: #10141a;
+  --fw-cockpit-fg: #e6e8ec;
+  --fw-cockpit-fg-emphasis: #ffffff;
+  --fw-cockpit-muted: #8b919c;
+  --fw-cockpit-subtle: #9aa3b0;
+  --fw-cockpit-subtle-strong: #cdd3dc;
+  --fw-cockpit-dim: #b7bec9;
+  --fw-cockpit-faint: #6b7280;
+  --fw-cockpit-border: rgb(255 255 255 / 0.07);
+  --fw-cockpit-inset-ring: rgb(255 255 255 / 0.05);
+  --fw-cockpit-link: #7c9cf5;
+  --fw-cockpit-warning: #e8b93e;
+  /* The instrument's status light — a vivid "on" green distinct from the
+     muted --admin-success (that token serves the editorial admin chrome;
+     the cockpit needs a punchier, always-vivid light regardless of how the
+     admin theme's success colour evolves). */
+  --fw-status-on: #34c759;
+  --fw-status-on-ring: rgb(52 199 89 / 0.18);
+  --fw-status-off-ring: rgb(139 145 156 / 0.15);
+  /* The 24h bar graph's own data hue — a muted red distinct from
+     --admin-danger so status-red and data-red never collide. Verified
+     against the dataviz palette validator on the dark instrument surface
+     (lightness band, chroma, >=3:1 contrast). */
+  --fw-data-red: #e05252;
+  --fw-data-red-soft: rgb(224 82 82 / 0.4);
 }
 
 [data-admin-theme="dark"] {
