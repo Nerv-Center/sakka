@@ -226,6 +226,53 @@ export function seedConnectionLog(entries: ConnectionLogSeedEntry[]): void {
   execSync(`sqlite3 "${firewallDbPath()}"`, { input: statements.join('\n') })
 }
 
+// ── Firewall allow/blocklist seed helper ────────────────────────────────────
+//
+// allowlist/blocklist live in the same separate firewall.sqlite as
+// connection_log above (sakka-db isolates all firewall/security state from
+// content data) — columns verified against
+// firewall-migrations-sqlite/0001_firewall.sql. Same delete-then-insert
+// sqlite3-CLI pattern as seedConnectionLog, just against the two manual-rule
+// tables instead. Used by firewall.spec.ts to seed a bulk rule set (hundreds
+// of rows) far faster than driving the add-rule modal that many times over.
+
+export interface FirewallRuleSeedEntry {
+  ip: string
+  verdict: 'allow' | 'block'
+  /** allowlist.note or blocklist.reason, depending on `verdict`. Defaults to ''. */
+  note?: string
+  /** Any string SQLite accepts for the TEXT column; omit to use the table's
+   *  own `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')` default — pass an explicit
+   *  ISO-Z string only where relative recency matters (e.g. guaranteeing a
+   *  row sorts into the first page of a `created_at DESC` list). */
+  created_at?: string
+}
+
+/**
+ * Seed allowlist/blocklist rows directly into the worker's firewall.sqlite.
+ * Must be called inside beforeAll/beforeEach, after the per-worker server
+ * exists. Existing rows for the given ips are deleted first — both tables'
+ * real unique index is on `ip` (shared across verdicts is not enforced at
+ * the DB level since they're separate tables, but a seed re-run for the same
+ * ip+verdict must still replace rather than conflict on the UNIQUE(ip)
+ * index within that one table).
+ */
+export function seedFirewallRules(entries: FirewallRuleSeedEntry[]): void {
+  const statements = entries.flatMap(e => {
+    const table = e.verdict === 'allow' ? 'allowlist' : 'blocklist'
+    const noteColumn = e.verdict === 'allow' ? 'note' : 'reason'
+    const deleteStmt = `DELETE FROM ${table} WHERE ip = ${sqlStr(e.ip)};`
+    const columns = e.created_at ? `(ip, ${noteColumn}, created_at)` : `(ip, ${noteColumn})`
+    const values = e.created_at
+      ? `(${sqlStr(e.ip)}, ${sqlStr(e.note ?? '')}, ${sqlStr(e.created_at)})`
+      : `(${sqlStr(e.ip)}, ${sqlStr(e.note ?? '')})`
+    const insertStmt = `INSERT INTO ${table} ${columns} VALUES ${values};`
+    return [deleteStmt, insertStmt]
+  })
+
+  execSync(`sqlite3 "${firewallDbPath()}"`, { input: statements.join('\n') })
+}
+
 // ── Honeypot seed helper ────────────────────────────────────────────────────
 //
 // Unlike connection_log, honeypot_hits lives in the main content DB
