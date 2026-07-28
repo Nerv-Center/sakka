@@ -491,6 +491,13 @@ impl BlockLog {
     /// increments its hit count instead of adding a new row. The last-block
     /// record and hourly ring are refreshed on *every* call regardless of
     /// dedup — they track occurrences, not unique IPs.
+    ///
+    /// Assumes `ts` is non-decreasing across successive calls (production
+    /// callers only ever pass `Utc::now()`). The hourly ring only compares
+    /// the new bucket against `ring.back()`, so a `ts` that goes backward
+    /// can open a duplicate `hour_start` bucket instead of folding into the
+    /// existing one, breaking the oldest-first ordering `hourly_blocks()`
+    /// promises.
     pub fn record_block_at(&self, ip: IpAddr, reason: BlockReason, country: Option<String>, ts: i64) {
         let ip_str = ip.to_string();
 
@@ -662,7 +669,11 @@ impl BlockLog {
         for entry in entries {
             let key = (entry.ip.clone(), entry.reason);
             if let Some(existing) = pending.get_mut(&key) {
-                existing.occurrences += entry.occurrences;
+                // Saturating, not wrapping: a sustained multi-day DB outage
+                // can requeue the same pair on every flush tick, and a plain
+                // `+=` would silently wrap in release or panic in debug —
+                // the latter permanently kills the spawned flush task.
+                existing.occurrences = existing.occurrences.saturating_add(entry.occurrences);
             } else if pending.len() < Self::MAX_PENDING_PAIRS {
                 pending.insert(key, entry);
             }
@@ -2018,6 +2029,41 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             !drained.iter().any(|p| p.ip == "255.255.255.254"),
             "a brand-new pair beyond the cap must be dropped on requeue too"
         );
+    }
+
+    /// A sustained multi-day DB outage can requeue the same (ip, reason)
+    /// pair every flush tick for a long time; `occurrences` must saturate
+    /// at `u32::MAX` instead of wrapping (release) or panicking (debug —
+    /// which would permanently kill the spawned flush task).
+    #[test]
+    fn requeue_saturates_occurrences_instead_of_overflowing() {
+        let log = BlockLog::new(100);
+        let ip: IpAddr = "3.3.3.3".parse().unwrap();
+
+        // Seed a pending entry sitting just below the u32 ceiling — as if
+        // many prior flush cycles already failed and requeued into it.
+        log.requeue(vec![PendingBlockFlush {
+            ip: ip.to_string(),
+            reason: BlockEventReason::Tor,
+            score: None,
+            provider: "tor-list",
+            country: None,
+            occurrences: u32::MAX - 1,
+        }]);
+
+        // One more requeue for the same pair pushes the merge past u32::MAX.
+        log.requeue(vec![PendingBlockFlush {
+            ip: ip.to_string(),
+            reason: BlockEventReason::Tor,
+            score: None,
+            provider: "tor-list",
+            country: None,
+            occurrences: 5,
+        }]);
+
+        let drained = log.drain_pending();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].occurrences, u32::MAX, "must saturate at u32::MAX, not wrap or panic");
     }
 
     #[tokio::test]
