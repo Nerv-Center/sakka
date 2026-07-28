@@ -130,6 +130,13 @@ describe('RulesTab — rendering', () => {
 })
 
 describe('RulesTab — search (client-side, over loaded rows)', () => {
+  it('the search input has an aria-label, since its placeholder alone is not an accessible name', async () => {
+    const wrapper = await mountTab()
+    const input = wrapper.find('[data-testid="fw-rule-search"]')
+    expect(input.attributes('aria-label')).toBeTruthy()
+    expect(input.attributes('aria-label')).toBe('Search rules')
+  })
+
   it('narrows to rows whose ip or note match, and re-widens when cleared', async () => {
     vi.mocked(client.listAllowlist).mockResolvedValue({ entries: [allowEntry({ id: 1, ip: '10.0.0.1', note: 'quiet office' })], total: 1 })
     vi.mocked(client.listBlocklist).mockResolvedValue({ entries: [blockEntry({ id: 2, ip: '10.0.0.2', reason: 'loud spammer' })], total: 1 })

@@ -283,6 +283,7 @@ async function commitAdd() {
             type="text"
             data-testid="fw-rule-search"
             :placeholder="t('pages.firewallPage.rules.searchPlaceholder')"
+            :aria-label="t('pages.firewallPage.rules.searchAriaLabel')"
             class="rules-search-input"
           >
           <span class="rules-kbd" aria-hidden="true">/</span>
