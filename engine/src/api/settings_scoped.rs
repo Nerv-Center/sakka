@@ -566,14 +566,31 @@ const REPUTATION_KEYS: &[&str] = &[
 /// simply busy) collapse into exactly one extra rebuild once the current
 /// pass finishes, not N redundant ones.
 ///
-/// Nothing inside the loop body sets `rebuild_requested` — only external
-/// callers of this function do, as the very first statement below — so the
-/// loop cannot spin on its own; it advances only once per distinct external
-/// trigger. On a settings-read failure the loop `break`s instead of
-/// retrying immediately, so a persistent DB outage can't spin this task
-/// hot; any flag left set by a request that landed after this pass's own
-/// `swap` stays set and is picked up whenever the next call reaches this
-/// mutex, however long that takes.
+/// Every external caller sets `rebuild_requested` before trying to acquire
+/// the mutex (the very first statement below). Inside the loop, only the
+/// failure arm touches it, and only to re-assert it immediately before an
+/// unconditional `break` — never inside a path the `while` re-checks — so
+/// the loop still cannot spin on its own; it advances only once per
+/// distinct trigger, and a persistent DB outage never causes a hot retry
+/// loop here.
+///
+/// On a settings-read failure the loop re-stores the flag before it
+/// breaks, rather than dropping it. The pass that just failed may have
+/// consumed a flag set by a DIFFERENT caller's already-committed write —
+/// coalescing collapses every pending caller into the same single bit, so
+/// there is no way to tell, from inside the loop, whether the `true` this
+/// pass consumed was only this call's own, or also covered a write this
+/// pass never got to service. Treating it as the latter and re-storing is
+/// the safe choice: dropping it instead would mean a transient failure
+/// (a momentary `SQLITE_BUSY`, say) could silently discard whichever
+/// caller's change that pass was supposed to cover — the caller's write
+/// already committed and its handler already returned success, so nothing
+/// would ever retry it, and it would sit unenforced until some unrelated
+/// later change happened to trigger a rebuild. Re-storing costs nothing
+/// when nothing was actually missed: a caller with no pending peer just
+/// leaves a harmless `true` for the next trigger — of which there might
+/// be none for a while, exactly the same as any other uncontended,
+/// nothing-new-pending call already behaves.
 pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
     // Record that a rebuild covering everything committed to the DB up to
     // this point is owed — BEFORE attempting to acquire the mutex. See the
@@ -594,6 +611,12 @@ pub(crate) async fn rebuild_ip_reputation(state: &AppState) {
             Ok(rebuilt) => *state.ip_reputation.write().await = rebuilt.map(Arc::new),
             Err(e) => {
                 tracing::warn!("IP reputation hot-apply: settings read failed, keeping the current checker: {e}");
+                // This pass's consumed flag might have covered a DIFFERENT
+                // caller's already-committed write, not just this call's
+                // own — re-assert it before giving up so that write is
+                // still owed, not silently dropped. See the doc comment
+                // above for why this can never cause the loop to spin.
+                state.rebuild_requested.store(true, Ordering::Release);
                 break;
             }
         }
@@ -2498,6 +2521,41 @@ mod http_tests {
         assert!(
             Arc::ptr_eq(&before, &after),
             "a settings-read failure during rebuild must keep the exact old checker, not rebuild or drop it",
+        );
+    }
+
+    /// A settings-read failure must leave `rebuild_requested` set, not
+    /// consume it silently. The pass that just failed may have been
+    /// servicing a DIFFERENT caller's already-committed write (coalescing
+    /// collapses every pending caller into the same bit, so there is no
+    /// way to tell whose `true` this was) — dropping the flag here would
+    /// let that write sit committed-but-unenforced until some unrelated
+    /// later rebuild happened to run, the exact "saved but not enforced"
+    /// class this whole flag exists to close. Same failure injection as
+    /// `rebuild_keeps_the_old_checker_on_a_settings_read_failure` above
+    /// (`state.pool.close()`), checking the flag instead of the checker
+    /// identity. Covers the failure path; `rebuild_ip_reputation_settles_the_flag_after_completing`
+    /// below covers the success path — the two assert opposite flag states
+    /// on purpose, for different scenarios, and do not conflict.
+    #[tokio::test]
+    async fn rebuild_ip_reputation_leaves_the_flag_set_on_a_settings_read_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+
+        state.pool.close().await;
+
+        rebuild_ip_reputation(&state).await;
+
+        assert!(
+            state.rebuild_requested.load(std::sync::atomic::Ordering::Acquire),
+            "a settings-read failure must leave the flag set — a write it may have been \
+             covering is still owed, and dropping the flag here would silently lose it"
         );
     }
 
