@@ -21,7 +21,16 @@ pub struct FirewallStatus {
     /// Which layers are active
     pub reputation_enabled: bool,
     pub tor_enabled: bool,
+    /// Tor exit IPs currently loaded. `None` when Tor blocking is off;
+    /// `Some(0)` means the layer is on but the list hasn't loaded any
+    /// entries — distinct from `None`, and worth surfacing separately
+    /// from `tor_enabled` since a dead/broken list URL still reads as
+    /// "enabled" while enforcing nothing.
+    pub tor_list_len: Option<usize>,
     pub vpn_enabled: bool,
+    /// VPN/datacenter CIDR ranges currently loaded. Same `None`/`Some(0)`
+    /// distinction as `tor_list_len`.
+    pub vpn_list_len: Option<usize>,
     pub geoip_enabled: bool,
     /// Current threshold (reputation only)
     pub threshold: u8,
@@ -58,7 +67,9 @@ pub async fn get_status(
                 enabled: true,
                 reputation_enabled: !checker.providers_empty(),
                 tor_enabled: checker.tor_enabled(),
+                tor_list_len: checker.tor_list_len(),
                 vpn_enabled: checker.vpn_enabled(),
+                vpn_list_len: checker.vpn_list_len(),
                 geoip_enabled: checker.geoip_enabled(),
                 threshold: checker.threshold(),
                 counters,
@@ -72,7 +83,9 @@ pub async fn get_status(
             enabled: false,
             reputation_enabled: false,
             tor_enabled: false,
+            tor_list_len: None,
             vpn_enabled: false,
+            vpn_list_len: None,
             geoip_enabled: false,
             threshold: 80,
             counters: BlockCounters::default(),
@@ -267,7 +280,9 @@ mod tests {
         assert!(!status.enabled);
         assert!(!status.reputation_enabled);
         assert!(!status.tor_enabled);
+        assert_eq!(status.tor_list_len, None, "layer off must read None, not Some(0)");
         assert!(!status.vpn_enabled);
+        assert_eq!(status.vpn_list_len, None, "layer off must read None, not Some(0)");
         assert!(!status.geoip_enabled);
         assert_eq!(status.threshold, 80);
         assert_eq!(status.counters.reputation, 0);
@@ -347,6 +362,39 @@ mod tests {
         let last = status.last_block.expect("last_block must be populated after a block");
         assert_eq!(last.ip, "203.0.113.9");
         assert_eq!(last.score, Some(90));
+    }
+
+    /// A layer that's on but whose list never loaded (or a dead/broken
+    /// list URL kept the fetch permanently failing) must report
+    /// `Some(0)`, not `None` — `None` means the layer is off, which is a
+    /// different admin-facing situation entirely. Builds the checker via
+    /// `new_with_carried` with an already-constructed (empty) `VpnList`
+    /// so this stays network-free: `IpReputationChecker::new` would
+    /// perform a real blocking fetch the moment `block_vpn` is set,
+    /// same reason the other tests in this module avoid it.
+    #[tokio::test]
+    async fn test_get_status_reports_zero_for_active_but_empty_vpn_list() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let config = sakka_security::ip_reputation::IpReputationConfig {
+            enabled: true,
+            block_vpn: true,
+            ..Default::default()
+        };
+        let carried = sakka_security::ip_reputation::CarriedState {
+            vpn_list: Some(Arc::new(sakka_security::ip_reputation::VpnList::new())),
+            ..Default::default()
+        };
+        let checker = sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+            .expect("vpn blocking alone activates the checker");
+        *state.ip_reputation.write().await = Some(Arc::new(checker));
+
+        let Json(status) = get_status(State(state)).await.unwrap();
+
+        assert!(status.vpn_enabled, "the toggle itself must still read enabled");
+        assert_eq!(status.vpn_list_len, Some(0), "on but empty must be Some(0), not None");
+        assert_eq!(status.tor_list_len, None, "tor was never enabled on this checker");
     }
 
     // ── get_connection_log ─────────────────────────────────────────────

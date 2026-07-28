@@ -198,8 +198,8 @@ const reputationState = computed(() => reputationLayer(
   masterOn.value, providers.value, levelLabel.value,
   status.value ? status.value.cache_hit_rate : null, tr,
 ))
-const torState = computed(() => binaryLayer(masterOn.value, status.value?.tor_enabled ?? false, hourlySums.value.tor, tr))
-const vpnState = computed(() => binaryLayer(masterOn.value, status.value?.vpn_enabled ?? false, hourlySums.value.vpn, tr))
+const torState = computed(() => binaryLayer(masterOn.value, status.value?.tor_enabled ?? false, status.value?.tor_list_len, hourlySums.value.tor, tr))
+const vpnState = computed(() => binaryLayer(masterOn.value, status.value?.vpn_enabled ?? false, status.value?.vpn_list_len, hourlySums.value.vpn, tr))
 const geoState = computed(() => geoLayer(masterOn.value, !!geoipPath.value, geoipBlocked.value, geoipAllowed.value, hourlySums.value.geo, tr))
 
 interface LayerCell { id: string; nameKey: string; state: LayerState }

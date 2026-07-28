@@ -438,7 +438,9 @@ export interface FirewallStatus {
   enabled: boolean
   reputation_enabled: boolean
   tor_enabled: boolean
+  tor_list_len?: number | null
   vpn_enabled: boolean
+  vpn_list_len?: number | null
   geoip_enabled: boolean
   threshold: number
   counters: BlockCounters

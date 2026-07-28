@@ -24,7 +24,8 @@ import type { ScopeSettings, PatchSettingsResponse } from '@/api/client'
 
 function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
   return {
-    enabled: true, reputation_enabled: true, tor_enabled: true, vpn_enabled: false, geoip_enabled: false,
+    enabled: true, reputation_enabled: true, tor_enabled: true, tor_list_len: 1200,
+    vpn_enabled: false, vpn_list_len: null, geoip_enabled: false,
     threshold: 80, counters: { reputation: 0, tor: 0, geo: 0, vpn: 0, allowed: 0, cache_hits: 0, cache_misses: 0 },
     cache_hit_rate: 94.4, recent_blocks: [], hourly_blocks: [], last_block: null,
     ...overrides,
@@ -177,6 +178,20 @@ describe('DashboardTab — layers grid', () => {
     const wrapper = await mountTab()
     expect(wrapper.find('[data-testid="fw-layer-tor"]').text()).toContain('Blocking')
     expect(wrapper.find('[data-testid="fw-layer-vpn"]').text()).toContain('Off')
+  })
+
+  it('tor cell reads "Not configured" / "list unavailable" when enabled but the list loaded zero entries, while a healthy vpn list still reads "Blocking" in the same render', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 340,
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+
+    const wrapper = await mountTab()
+    const torCell = wrapper.find('[data-testid="fw-layer-tor"]')
+    expect(torCell.text()).toContain('Not configured')
+    expect(torCell.text()).toContain('list unavailable')
+    expect(wrapper.find('[data-testid="fw-layer-vpn"]').text()).toContain('Blocking')
   })
 
   it('manual cell shows the allow+block total and links to the Rules tab; automated cells link to Automated', async () => {

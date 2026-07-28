@@ -93,13 +93,20 @@ describe('geoLayer', () => {
 
 describe('binaryLayer (Tor/VPN)', () => {
   it('off when master is off, even if the layer itself is enabled', () => {
-    expect(binaryLayer(false, true, 78, t)).toEqual({ kind: 'off' })
+    expect(binaryLayer(false, true, 40, 78, t)).toEqual({ kind: 'off' })
   })
   it('off when master on but the layer itself is disabled', () => {
-    expect(binaryLayer(true, false, 0, t)).toEqual({ kind: 'off' })
+    expect(binaryLayer(true, false, null, 0, t)).toEqual({ kind: 'off' })
   })
   it('blocking with an empty label (no qualifier) and a today count', () => {
-    expect(binaryLayer(true, true, 78, t)).toEqual({ kind: 'blocking', label: '', sub: '78 today' })
+    expect(binaryLayer(true, true, 40, 78, t)).toEqual({ kind: 'blocking', label: '', sub: '78 today' })
+  })
+  it('not-configured when on but the list loaded zero entries (dead/broken list URL) — the bug this closes', () => {
+    expect(binaryLayer(true, true, 0, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
+  })
+  it('not-configured when on but listLen is unknown — treat missing data as unconfirmed, not a false "Blocking"', () => {
+    expect(binaryLayer(true, true, null, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
+    expect(binaryLayer(true, true, undefined, 78, t)).toEqual({ kind: 'not-configured', sub: 'list unavailable' })
   })
 })
 

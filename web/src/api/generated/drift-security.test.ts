@@ -22,8 +22,8 @@ describe('FirewallStatus (getFirewallStatus)', () => {
   }
   const hourlyBucket = { hour_start: 1700000000, reputation: 2, tor: 1, vpn: 0, geo: 0 }
   const valid = {
-    enabled: true, reputation_enabled: true, tor_enabled: false, vpn_enabled: false,
-    geoip_enabled: true, threshold: 80,
+    enabled: true, reputation_enabled: true, tor_enabled: false, tor_list_len: null,
+    vpn_enabled: false, vpn_list_len: null, geoip_enabled: true, threshold: 80,
     counters: { reputation: 12, tor: 3, geo: 0, vpn: 1, allowed: 40, cache_hits: 900, cache_misses: 15 },
     cache_hit_rate: 98.4,
     recent_blocks: [blockEvent],

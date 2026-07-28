@@ -100,14 +100,33 @@ export function geoLayer(
 }
 
 /**
- * Tor/VPN layers. Unlike reputation/geo, these have no external prerequisite
- * (the exit-node/VPN-range lists are fetched automatically) — just two
- * states, blocking or off. `label` is the empty-string sentinel for "no
+ * Tor/VPN layers. Unlike reputation/geo, there's no user-facing setup step
+ * gating them — the exit-node/VPN-range lists are fetched automatically the
+ * moment the layer turns on. `label` is the empty-string sentinel for "no
  * qualifier word": the caller renders bare "Blocking" instead of
  * "Blocking · <label>" when label is ''.
+ *
+ * `listLen` is `FirewallStatus.tor_list_len`/`vpn_list_len`: `null`/
+ * `undefined` while the layer is off, and a count once it's on. A count of
+ * exactly 0 means the layer is on but nothing has loaded — first fetch
+ * still pending, or every fetch since has come back empty/failed and been
+ * rejected by `apply_fetch_result` (engine/crates/sakka-security/src/ip_reputation.rs)
+ * — which used to render identically to a healthy list, since the toggle
+ * was the only signal this function had. Report that with the same
+ * not-configured treatment `reputationLayer`/`geoLayer` use for "the switch
+ * is on but there's nothing to enforce with", instead of a false "Blocking".
  */
-export function binaryLayer(masterOn: boolean, layerOn: boolean, todayCount: number, t: TranslateFn): LayerState {
+export function binaryLayer(
+  masterOn: boolean,
+  layerOn: boolean,
+  listLen: number | null | undefined,
+  todayCount: number,
+  t: TranslateFn,
+): LayerState {
   if (!masterOn || !layerOn) return { kind: 'off' }
+  if (listLen == null || listLen === 0) {
+    return { kind: 'not-configured', sub: t('pages.firewallPage.subListUnavailable') }
+  }
   return { kind: 'blocking', label: '', sub: t('pages.firewallPage.subToday', { n: todayCount }) }
 }
 

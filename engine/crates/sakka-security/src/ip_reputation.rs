@@ -336,6 +336,17 @@ impl TorExitList {
         set.contains(ip)
     }
 
+    /// Number of exit node IPs currently loaded. `0` both immediately
+    /// after construction (before the first fetch completes) and if every
+    /// fetch since then has come back empty and been rejected by
+    /// `apply_fetch_result` — callers that need to tell "never loaded" or
+    /// "stuck empty" apart from "this layer isn't active" should check
+    /// `IpReputationChecker::tor_list_len` instead, which wraps this in an
+    /// `Option`.
+    pub fn count(&self) -> usize {
+        self.ips.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     /// Fetch the latest exit node list from the Tor Project.
     /// Safe to call frequently — internally rate-limited to once per hour.
     pub fn refresh(&self) {
@@ -877,6 +888,14 @@ impl VpnList {
         (ip_u32 & mask) == (net & mask)
     }
 
+    /// Number of CIDR ranges currently loaded. Same "0 means never-loaded
+    /// or stuck-empty, not necessarily off" caveat as `TorExitList::count`
+    /// — see `IpReputationChecker::vpn_list_len` for the `Option`-wrapped
+    /// version that distinguishes those.
+    pub fn count(&self) -> usize {
+        self.ranges.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     /// Fetch the latest VPN list. Rate-limited to once per 6 hours.
     pub fn refresh(&self) {
         {
@@ -1373,9 +1392,26 @@ impl IpReputationChecker {
         self.block_tor
     }
 
+    /// Number of Tor exit IPs currently loaded. `None` when Tor blocking
+    /// is off (`tor_list` was never built); `Some(n)` when on — `Some(0)`
+    /// means the layer is active but the list hasn't loaded any entries
+    /// (first fetch still pending, or every fetch since has come back
+    /// empty and been rejected by `TorExitList::apply_fetch_result`),
+    /// which is a materially different state from "off" even though both
+    /// would otherwise render as the same "Blocking" toggle.
+    pub fn tor_list_len(&self) -> Option<usize> {
+        self.tor_list.as_ref().map(|list| list.count())
+    }
+
     /// Whether VPN blocking is enabled.
     pub fn vpn_enabled(&self) -> bool {
         self.block_vpn
+    }
+
+    /// Number of VPN/datacenter CIDR ranges currently loaded. Same
+    /// None/`Some(0)`/`Some(n)` distinction as `tor_list_len`.
+    pub fn vpn_list_len(&self) -> Option<usize> {
+        self.vpn_list.as_ref().map(|list| list.count())
     }
 
     /// Whether GeoIP blocking is active (database loaded).
@@ -1997,6 +2033,83 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             "carry_state must hand over the SAME tor list allocation"
         );
         assert!(carried.vpn_list.is_none(), "vpn was never active on this checker, nothing to carry");
+    }
+
+    // ── List-length accessors (tor_list_len / vpn_list_len) ──
+    //
+    // The Dashboard's TOR/VPN cells used to read `tor_enabled`/`vpn_enabled`
+    // only — the toggle, not whether a list ever loaded — so a dead list
+    // URL (185 KB of ranges expected, zero actually loaded) rendered
+    // identically to a healthy one. These pin the three states the
+    // accessors must tell apart: off (`None`), on but never
+    // loaded/stuck-empty (`Some(0)`), and on with entries (`Some(n)`).
+
+    #[test]
+    fn tor_list_len_distinguishes_off_empty_and_loaded() {
+        let off = make_checker(vec![], 80);
+        assert_eq!(off.tor_list_len(), None, "off must read None, not Some(0)");
+
+        let on_but_empty = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: true,
+            block_vpn: false,
+            tor_list: Some(Arc::new(TorExitList::new())),
+            vpn_list: None,
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(
+            on_but_empty.tor_list_len(), Some(0),
+            "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
+        );
+
+        let loaded = make_checker_with_tor(&["185.220.101.34", "185.220.101.35"]);
+        assert_eq!(loaded.tor_list_len(), Some(2));
+    }
+
+    #[test]
+    fn vpn_list_len_distinguishes_off_empty_and_loaded() {
+        let off = make_checker(vec![], 80);
+        assert_eq!(off.vpn_list_len(), None, "off must read None, not Some(0)");
+
+        let on_but_empty = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(Arc::new(VpnList::new())),
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(
+            on_but_empty.vpn_list_len(), Some(0),
+            "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
+        );
+
+        let vpn = VpnList::new();
+        {
+            let mut ranges = vpn.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n198.51.100.0/24\n");
+        }
+        let loaded = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(Arc::new(vpn)),
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(loaded.vpn_list_len(), Some(2));
     }
 
     // ── Config with Tor/VPN flags ──
