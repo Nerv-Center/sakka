@@ -121,9 +121,10 @@ describe('FirewallPage — shell', () => {
     expect(wrapper.find('[data-testid="fw-tab-rules"]').classes()).toContain('fw-tab--active')
   })
 
-  it('shows the automated placeholder stub and marks that tab active on /admin/firewall/automated', async () => {
+  it('renders the real AutomatedTab and marks that tab active on /admin/firewall/automated', async () => {
     const { wrapper } = await mountPage('/admin/firewall/automated')
-    expect(wrapper.find('[data-testid="fw-automated-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-master-switch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="fw-tab-automated"]').classes()).toContain('fw-tab--active')
   })
 
