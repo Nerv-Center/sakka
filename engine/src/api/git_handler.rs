@@ -79,6 +79,16 @@ pub struct HistoryQuery {
     pub limit: Option<usize>,
 }
 
+/// Default and ceiling for a post's version history page. The web client
+/// asks for the default; the ceiling exists so a hand-written request
+/// cannot pull an entire commit history in one response.
+const HISTORY_DEFAULT_LIMIT: usize = 50;
+const HISTORY_MAX_LIMIT: usize = 200;
+
+fn clamp_history_limit(limit: Option<usize>) -> usize {
+    limit.unwrap_or(HISTORY_DEFAULT_LIMIT).clamp(1, HISTORY_MAX_LIMIT)
+}
+
 // --- Handlers ---
 
 pub async fn get_status(
@@ -134,9 +144,10 @@ pub async fn get_history(
 
     // Not routed through `api::pagination`: `limit` is a `usize`, so a
     // negative value is rejected during deserialization rather than
-    // reaching a `LIMIT` clause. It carries no upper cap, though — a
-    // caller can ask for the whole history in one response.
-    let limit = query.limit.unwrap_or(50);
+    // reaching a `LIMIT` clause and there is no floor to enforce. The
+    // ceiling still matters — without it a caller can ask for a post's
+    // entire commit history in one response.
+    let limit = clamp_history_limit(query.limit);
 
     let codename = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -530,6 +541,32 @@ fn build_auth_method(config: &sakka_content::config::GitConfig) -> AuthMethod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- History page window ---
+
+    #[test]
+    fn history_limit_defaults_when_absent() {
+        assert_eq!(clamp_history_limit(None), HISTORY_DEFAULT_LIMIT);
+    }
+
+    #[test]
+    fn history_limit_is_capped() {
+        assert_eq!(
+            clamp_history_limit(Some(10_000)),
+            HISTORY_MAX_LIMIT,
+            "an oversized request must not return a post's whole commit history",
+        );
+    }
+
+    #[test]
+    fn history_limit_passes_through_in_range() {
+        assert_eq!(clamp_history_limit(Some(120)), 120);
+    }
+
+    #[test]
+    fn history_limit_floors_zero_to_one() {
+        assert_eq!(clamp_history_limit(Some(0)), 1);
+    }
 
     // --- Remote URL validation ---
 
