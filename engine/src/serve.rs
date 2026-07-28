@@ -279,8 +279,12 @@ pub struct AppState {
     /// IP reputation checker (optional — only active when configured with API keys).
     /// Lock-wrapped so a settings change can swap the checker at runtime
     /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
-    /// out and drop the read guard before awaiting anything on it — never
-    /// hold the lock across an `.await` on `is_allowed` or a provider query.
+    /// out and drop the read guard before doing anything else with it —
+    /// never hold the lock across `is_allowed` or a provider query. Those
+    /// are plain blocking calls (not `async fn` — `sakka-security` has no
+    /// tokio dependency), so a caller on the async request path must also
+    /// run them via `tokio::task::spawn_blocking`, same as any other
+    /// blocking work, rather than calling them inline.
     pub ip_reputation: Arc<tokio::sync::RwLock<Option<Arc<sakka_security::ip_reputation::IpReputationChecker>>>>,
     /// Serializes the read -> build -> swap sequence in
     /// `settings_scoped.rs::rebuild_ip_reputation` so two concurrent
@@ -292,6 +296,20 @@ pub struct AppState {
     /// run. Held only for the rebuild's own read/build/swap — never across
     /// `apply_patch` or the HTTP handler itself.
     pub ip_reputation_rebuild: Arc<tokio::sync::Mutex<()>>,
+    /// Set by every `rebuild_ip_reputation` caller before it tries to
+    /// acquire `ip_reputation_rebuild`, and consumed (swapped back to
+    /// `false`) by whichever task currently holds that mutex, once per loop
+    /// pass, before it releases the mutex. See `rebuild_ip_reputation` for
+    /// the full coalescing loop this drives. Closes a cancellation gap: a
+    /// caller commits its DB write, then can have its own future dropped
+    /// while still queued on the mutex (client disconnect, proxy timeout) —
+    /// because the flag it set survives that drop, whichever task does hold
+    /// the mutex loops once more and rebuilds from a database that already
+    /// contains the cancelled caller's change, instead of that change
+    /// waiting for some later, unrelated rebuild to happen to run. Also
+    /// coalesces: several callers whose requests land while the mutex is
+    /// busy collapse into exactly one extra rebuild, not one each.
+    pub rebuild_requested: Arc<std::sync::atomic::AtomicBool>,
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
@@ -406,6 +424,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         preview_store: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
         ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
+        rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -529,7 +548,16 @@ pub(crate) async fn build_ip_reputation_config(
 /// Returns `Ok(None)` when IP-reputation checking is disabled in settings,
 /// or when no provider/Tor/VPN/GeoIP protection ends up configured. Returns
 /// `Err` only on a genuine settings-read failure — see
-/// `build_ip_reputation_config`.
+/// `build_ip_reputation_config` — or if the blocking construction task
+/// below panics or is cancelled.
+///
+/// `IpReputationChecker::new_with_carried` itself makes no offloading
+/// decision (`sakka-security` has no tokio dependency) — when the Tor or
+/// VPN flag just turned on with nothing carried over in `carried`, it
+/// performs a synchronous, blocking fetch of that list. This function is
+/// the async caller, so it runs the construction on `spawn_blocking` rather
+/// than on whichever tokio worker thread is running this future: `config`
+/// and `carried` are both owned here, so they move into the closure outright.
 pub(crate) async fn build_ip_reputation_checker_with_carried(
     pool: &db::Pool,
     carried: sakka_security::ip_reputation::CarriedState,
@@ -538,7 +566,11 @@ pub(crate) async fn build_ip_reputation_checker_with_carried(
         Some(config) => config,
         None => return Ok(None),
     };
-    Ok(sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried))
+    tokio::task::spawn_blocking(move || {
+        sakka_security::ip_reputation::IpReputationChecker::new_with_carried(&config, carried)
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("IP reputation checker build task panicked or was cancelled: {e}"))
 }
 
 /// Build the IP-reputation checker with nothing carried over from a prior
@@ -1013,6 +1045,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
             ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
+            rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
             firewall_pool: firewall_pool.clone(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
@@ -1222,7 +1255,18 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     // then use it — so a runtime swap takes effect immediately.
                     let checker = ip_reputation.read().await.clone();
                     if let Some(checker) = checker {
-                        checker.refresh_lists();
+                        // `refresh_lists` is a plain blocking call (`sakka-security`
+                        // has no tokio dependency) — most ticks are a fast no-op
+                        // because each list rate-limits itself internally (Tor:
+                        // hourly, VPN: every 6h), but when a window is open this
+                        // is a real synchronous HTTP fetch. Run it on the blocking
+                        // pool so it can't stall this task's tokio worker thread;
+                        // `checker` is an `Arc`, so it moves into the closure
+                        // outright. A panic just skips this tick — the lists keep
+                        // whatever they already had, and the next tick tries again.
+                        if let Err(e) = tokio::task::spawn_blocking(move || checker.refresh_lists()).await {
+                            tracing::warn!("IP reputation list refresh task panicked: {e}");
+                        }
                     }
 
                     // Retention cleanup: audit log (90 days), connection log (30 days)

@@ -42,6 +42,11 @@ export type LayerState =
   | { kind: 'blocking'; label: string; sub?: string }
   | { kind: 'off'; sub?: string }
   | { kind: 'not-configured'; sub: string }
+  // The layer is on and needs no setup, but its list is empty, so it is
+  // matching nothing. Distinct from `not-configured` on purpose: there is
+  // nothing for the admin to configure here, and saying otherwise would
+  // send them looking for a setting that does not exist.
+  | { kind: 'unavailable'; sub: string }
 
 /**
  * Reputation layer. Precedence is not-configured > off > blocking: a missing
@@ -100,14 +105,34 @@ export function geoLayer(
 }
 
 /**
- * Tor/VPN layers. Unlike reputation/geo, these have no external prerequisite
- * (the exit-node/VPN-range lists are fetched automatically) — just two
- * states, blocking or off. `label` is the empty-string sentinel for "no
+ * Tor/VPN layers. Unlike reputation/geo, there's no user-facing setup step
+ * gating them — the exit-node/VPN-range lists are fetched automatically the
+ * moment the layer turns on. `label` is the empty-string sentinel for "no
  * qualifier word": the caller renders bare "Blocking" instead of
  * "Blocking · <label>" when label is ''.
+ *
+ * `listLen` is `FirewallStatus.tor_list_len`/`vpn_list_len`: `null`/
+ * `undefined` while the layer is off, and a count once it's on. A count of
+ * exactly 0 means the layer is on but nothing has loaded — first fetch
+ * still pending, or every fetch since has come back empty/failed and been
+ * rejected by `apply_fetch_result` (engine/crates/sakka-security/src/ip_reputation.rs)
+ * — which used to render identically to a healthy list, since the toggle
+ * was the only signal this function had. Report that as `unavailable`
+ * rather than `blocking` (which would be a lie) or `not-configured`
+ * (which would send the admin hunting for a setting that does not exist —
+ * these lists have no setup step; a failed fetch retries on its own).
  */
-export function binaryLayer(masterOn: boolean, layerOn: boolean, todayCount: number, t: TranslateFn): LayerState {
+export function binaryLayer(
+  masterOn: boolean,
+  layerOn: boolean,
+  listLen: number | null | undefined,
+  todayCount: number,
+  t: TranslateFn,
+): LayerState {
   if (!masterOn || !layerOn) return { kind: 'off' }
+  if (listLen == null || listLen === 0) {
+    return { kind: 'unavailable', sub: t('pages.firewallPage.subListUnavailable') }
+  }
   return { kind: 'blocking', label: '', sub: t('pages.firewallPage.subToday', { n: todayCount }) }
 }
 

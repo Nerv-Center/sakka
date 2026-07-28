@@ -10,10 +10,47 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+// ── Shared HTTP agent ───────────────────────────────────────────────────────
+
+/// Shared `ureq` agent for every outbound call this module makes: the three
+/// reputation providers (AbuseIPDB, CrowdSec, GetIPIntel) and the two
+/// blocklist fetches (Tor exit list, X4BNet VPN list). Built once, lazily,
+/// on first use, and reused after that — `ureq::Agent` is cheap to clone
+/// internally (`Arc`-backed), so there's no benefit to per-call agents.
+///
+/// Both the connect timeout and the overall per-call timeout are 5 seconds.
+/// `timeout_connect` bounds just the TCP/TLS handshake, so a connection
+/// attempt to an unreachable or firewalled host fails fast instead of idling
+/// silently. `timeout_global` bounds the entire call end-to-end — DNS,
+/// connect, send, and reading the full response body — so 5s is a hard
+/// ceiling on this call regardless of which phase actually stalls; that is
+/// what matters here, since every caller either runs on the firewall's
+/// per-request hot path (`IpReputationChecker::query`, on a cache miss) or
+/// inside a periodic background refresh, and neither may block its caller
+/// indefinitely on a hung or slow endpoint. 5s is generous enough for a
+/// normal round trip to any of these services while still bounding the
+/// worst case tightly enough that a stuck provider can't tie up a caller for
+/// more than a handful of seconds.
+///
+/// `ureq` 3.x configures timeouts on the `Agent`'s `Config` (built via
+/// `Agent::config_builder()`), not on a per-request builder — see
+/// `Config::timeouts()` for the full set this crate leaves at their
+/// defaults (`None`, meaning unbounded) versus the two set here.
+fn http_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(5)))
+            .timeout_global(Some(Duration::from_secs(5)))
+            .build();
+        ureq::Agent::new_with_config(config)
+    })
+}
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -130,7 +167,7 @@ impl ReputationProvider for AbuseIpDb {
     }
 
     fn check(&self, ip: IpAddr) -> Result<u8, String> {
-        let resp = ureq::get("https://api.abuseipdb.com/api/v2/check")
+        let resp = http_agent().get("https://api.abuseipdb.com/api/v2/check")
             .query("ipAddress", ip.to_string())
             .query("maxAgeInDays", "90")
             .header("Key", self.api_key.as_str())
@@ -177,7 +214,7 @@ impl ReputationProvider for CrowdSec {
 
     fn check(&self, ip: IpAddr) -> Result<u8, String> {
         let url = format!("{}/v1/decisions", self.base_url);
-        let resp = ureq::get(&url)
+        let resp = http_agent().get(&url)
             .query("ip", ip.to_string())
             .header("X-Api-Key", self.api_key.as_str())
             .header("Accept", "application/json")
@@ -235,7 +272,7 @@ impl ReputationProvider for GetIpIntel {
         );
         // Error messages must NOT include the full URL — it contains the
         // admin's contact email as a query parameter.
-        let resp = ureq::get(&url)
+        let resp = http_agent().get(&url)
             .call()
             .map_err(|_| format!("getipintel request failed for {ip}"))?;
 
@@ -299,6 +336,17 @@ impl TorExitList {
         set.contains(ip)
     }
 
+    /// Number of exit node IPs currently loaded. `0` both immediately
+    /// after construction (before the first fetch completes) and if every
+    /// fetch since then has come back empty and been rejected by
+    /// `apply_fetch_result` — callers that need to tell "never loaded" or
+    /// "stuck empty" apart from "this layer isn't active" should check
+    /// `IpReputationChecker::tor_list_len` instead, which wraps this in an
+    /// `Option`.
+    pub fn count(&self) -> usize {
+        self.ips.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     /// Fetch the latest exit node list from the Tor Project.
     /// Safe to call frequently — internally rate-limited to once per hour.
     pub fn refresh(&self) {
@@ -311,15 +359,41 @@ impl TorExitList {
                 }
         }
 
-        match Self::fetch_list() {
+        self.apply_fetch_result(Self::fetch_list());
+    }
+
+    /// Apply the outcome of a list fetch: install a non-empty result, but
+    /// keep whatever is already loaded on a zero-entry result. A 4xx/5xx
+    /// status is not what this guards against: `ureq` is left on its
+    /// default `http_status_as_error: true`, so an error status already
+    /// surfaces as `Err` and takes the arm below, never this one. What a
+    /// zero-entry `Ok` actually means is a *200* response whose body isn't
+    /// the expected `ExitAddress <ip> <date> <time>` format — e.g. the Tor
+    /// Project changes the export layout — which genuinely does parse to
+    /// zero entries and would look like a normal, successful refresh.
+    /// Installing that over a good list would silently disarm the layer.
+    /// Either way the rate-limit clock still resets: a broken URL is
+    /// retried on the normal hourly cadence, not hammered every tick.
+    ///
+    /// Split out from `refresh` so this decision is unit-testable without
+    /// a real network fetch.
+    fn apply_fetch_result(&self, result: Result<HashSet<IpAddr>, String>) {
+        match result {
+            Ok(ips) if ips.is_empty() => {
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                tracing::warn!(
+                    url = TOR_EXIT_LIST_URL,
+                    "tor exit list fetch returned zero entries — keeping the previous list, not overwriting it"
+                );
+            }
             Ok(ips) => {
                 let count = ips.len();
                 *self.ips.lock().unwrap_or_else(|e| e.into_inner()) = ips;
                 *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                eprintln!("[tor-exit-list] loaded {count} exit node IPs");
+                tracing::info!(count, "tor exit list loaded");
             }
             Err(e) => {
-                eprintln!("[tor-exit-list] fetch failed: {e}");
+                tracing::warn!(url = TOR_EXIT_LIST_URL, error = %e, "tor exit list fetch failed");
             }
         }
     }
@@ -327,7 +401,7 @@ impl TorExitList {
     /// Parse the Tor exit list format. Lines look like:
     /// `ExitAddress 185.220.101.34 2026-03-22 10:15:00`
     fn fetch_list() -> Result<HashSet<IpAddr>, String> {
-        let resp = ureq::get(TOR_EXIT_LIST_URL)
+        let resp = http_agent().get(TOR_EXIT_LIST_URL)
             .call()
             .map_err(|e| format!("tor list fetch failed: {e}"))?;
 
@@ -772,7 +846,7 @@ impl ReputationCache {
 // ── VPN list (X4BNet) ───────────────────────────────────────────────────────
 
 /// URL for the X4BNet VPN + datacenter IP list (IPv4 CIDR ranges).
-const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn-ipv4.txt";
+const VPN_LIST_URL: &str = "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt";
 
 /// In-memory set of known VPN/datacenter IP ranges, refreshed periodically.
 pub struct VpnList {
@@ -814,6 +888,14 @@ impl VpnList {
         (ip_u32 & mask) == (net & mask)
     }
 
+    /// Number of CIDR ranges currently loaded. Same "0 means never-loaded
+    /// or stuck-empty, not necessarily off" caveat as `TorExitList::count`
+    /// — see `IpReputationChecker::vpn_list_len` for the `Option`-wrapped
+    /// version that distinguishes those.
+    pub fn count(&self) -> usize {
+        self.ranges.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     /// Fetch the latest VPN list. Rate-limited to once per 6 hours.
     pub fn refresh(&self) {
         {
@@ -824,21 +906,49 @@ impl VpnList {
                 }
         }
 
-        match Self::fetch_list() {
+        self.apply_fetch_result(Self::fetch_list());
+    }
+
+    /// Apply the outcome of a list fetch: install a non-empty result, but
+    /// keep whatever is already loaded on a zero-entry result — same
+    /// rationale as `TorExitList::apply_fetch_result`. This is NOT what
+    /// hid the previous (dead, 404-ing) `VPN_LIST_URL`: `ureq` is left on
+    /// its default `http_status_as_error: true`, so the 404 already
+    /// surfaced as `Err` and took the arm below — every six hours, to
+    /// stderr, where nobody was looking — rather than reaching this arm.
+    /// What this guards against is a *200* response whose body isn't the
+    /// expected CIDR-list format — e.g. X4BNet reorganizes the export path
+    /// or line format again — which genuinely does parse to zero ranges
+    /// and would look like a normal, successful refresh. Installing that
+    /// over a good list would silently disarm the layer. The rate-limit
+    /// clock still resets either way, so a broken URL is retried on the
+    /// normal 6-hourly cadence, not hammered every tick.
+    ///
+    /// Split out from `refresh` so this decision is unit-testable without
+    /// a real network fetch.
+    fn apply_fetch_result(&self, result: Result<Vec<(u32, u32)>, String>) {
+        match result {
+            Ok(ranges) if ranges.is_empty() => {
+                *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                tracing::warn!(
+                    url = VPN_LIST_URL,
+                    "vpn list fetch returned zero entries — keeping the previous list, not overwriting it"
+                );
+            }
             Ok(ranges) => {
                 let count = ranges.len();
                 *self.ranges.lock().unwrap_or_else(|e| e.into_inner()) = ranges;
                 *self.last_fetch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                eprintln!("[vpn-list] loaded {count} VPN/datacenter CIDR ranges");
+                tracing::info!(count, "vpn list loaded");
             }
             Err(e) => {
-                eprintln!("[vpn-list] fetch failed: {e}");
+                tracing::warn!(url = VPN_LIST_URL, error = %e, "vpn list fetch failed");
             }
         }
     }
 
     fn fetch_list() -> Result<Vec<(u32, u32)>, String> {
-        let resp = ureq::get(VPN_LIST_URL)
+        let resp = http_agent().get(VPN_LIST_URL)
             .call()
             .map_err(|e| format!("vpn list fetch failed: {e}"))?;
 
@@ -1091,11 +1201,11 @@ impl IpReputationChecker {
                     if !config.geoip_allowed_countries.is_empty() {
                         db.set_allowed_countries(config.geoip_allowed_countries.clone());
                     }
-                    eprintln!("[geoip] loaded database from {path}");
+                    tracing::info!(path = %path, "geoip database loaded");
                     Some(db)
                 }
                 Err(e) => {
-                    eprintln!("[geoip] failed to load database: {e}");
+                    tracing::warn!(path = %path, error = %e, "geoip database failed to load");
                     None
                 }
             }
@@ -1149,7 +1259,16 @@ impl IpReputationChecker {
     /// Check if an IP is allowed. Returns `true` if allowed, `false` if blocked.
     ///
     /// Checks in order: private IP skip → Tor blocklist → reputation providers.
-    pub async fn is_allowed(&self, ip: IpAddr) -> bool {
+    ///
+    /// **Blocking.** On a reputation-cache miss this reaches out to a
+    /// provider over the network (`query`, below) — deliberately a plain,
+    /// synchronous call rather than an `async fn` with no real yield point
+    /// in its body. This crate has no tokio dependency and makes no
+    /// offloading decision of its own; a caller running on an async runtime
+    /// must run this method via `tokio::task::spawn_blocking` (or
+    /// equivalent) itself. The firewall's request-path caller
+    /// (`engine/src/api/mod.rs`) does this.
+    pub fn is_allowed(&self, ip: IpAddr) -> bool {
         // Skip private/loopback IPs
         if self.skip_private && is_private_ip(ip) {
             return true;
@@ -1193,7 +1312,7 @@ impl IpReputationChecker {
                 return true;
             }
             self.block_log.record_cache_miss();
-            if let Some(result) = self.query(ip).await {
+            if let Some(result) = self.query(ip) {
                     if result.blocked {
                         self.block_log.record_block_with_country(ip, BlockReason::Reputation {
                             score: result.score,
@@ -1211,7 +1330,10 @@ impl IpReputationChecker {
     }
 
     /// Query providers and return the result. Caches the result.
-    pub async fn query(&self, ip: IpAddr) -> Option<ReputationResult> {
+    ///
+    /// **Blocking** — see `is_allowed`'s doc comment for why this is a
+    /// plain synchronous method rather than `async fn`.
+    pub fn query(&self, ip: IpAddr) -> Option<ReputationResult> {
         if self.skip_private && is_private_ip(ip) {
             return Some(ReputationResult {
                 score: 0,
@@ -1229,12 +1351,13 @@ impl IpReputationChecker {
             });
         }
 
-        // Can't move &self into spawn_blocking, so extract what we need
-        // We'll try each provider and return the first successful result
+        // Try each provider in order and return the first successful
+        // result. `provider.check` makes a blocking `ureq` call (bounded by
+        // `http_agent`'s timeouts) — see the `query`/`is_allowed` doc
+        // comments for why offloading this is the caller's responsibility,
+        // not this crate's.
         for provider in &self.providers {
             let name = provider.name();
-            // ureq is blocking, so we check synchronously here.
-            // The caller should wrap in spawn_blocking if needed.
             match provider.check(ip) {
                 Ok(score) => {
                     self.cache.set(ip, score, name);
@@ -1245,7 +1368,7 @@ impl IpReputationChecker {
                     });
                 }
                 Err(e) => {
-                    eprintln!("[ip-reputation] {name} check failed for {ip}: {e}");
+                    tracing::warn!(provider = name, ip = %ip, error = %e, "reputation provider check failed");
                     continue;
                 }
             }
@@ -1269,9 +1392,26 @@ impl IpReputationChecker {
         self.block_tor
     }
 
+    /// Number of Tor exit IPs currently loaded. `None` when Tor blocking
+    /// is off (`tor_list` was never built); `Some(n)` when on — `Some(0)`
+    /// means the layer is active but the list hasn't loaded any entries
+    /// (first fetch still pending, or every fetch since has come back
+    /// empty and been rejected by `TorExitList::apply_fetch_result`),
+    /// which is a materially different state from "off" even though both
+    /// would otherwise render as the same "Blocking" toggle.
+    pub fn tor_list_len(&self) -> Option<usize> {
+        self.tor_list.as_ref().map(|list| list.count())
+    }
+
     /// Whether VPN blocking is enabled.
     pub fn vpn_enabled(&self) -> bool {
         self.block_vpn
+    }
+
+    /// Number of VPN/datacenter CIDR ranges currently loaded. Same
+    /// None/`Some(0)`/`Some(n)` distinction as `tor_list_len`.
+    pub fn vpn_list_len(&self) -> Option<usize> {
+        self.vpn_list.as_ref().map(|list| list.count())
     }
 
     /// Whether GeoIP blocking is active (database loaded).
@@ -1298,6 +1438,36 @@ fn is_private_ip(ip: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── Shared HTTP agent ──
+    //
+    // Can't prove the timeouts actually fire without a real (and therefore
+    // flaky/slow/network-dependent) outbound call, so this only proves what
+    // doesn't need one: the shared agent's `Config` genuinely carries the
+    // two timeouts `http_agent` sets, via `ureq`'s own public
+    // `Config::timeouts()` accessor. The five call sites all route through
+    // `http_agent()` (see the `ureq::get(` -> `http_agent().get(` edits
+    // throughout this file) and `ureq`'s `RequestBuilder` always inherits
+    // its originating `Agent`'s config, so a request built from this agent
+    // is bound by these same timeouts by construction — not re-proven here
+    // per call site.
+    #[test]
+    fn http_agent_has_bounded_connect_and_global_timeouts() {
+        let timeouts = http_agent().config().timeouts();
+        assert_eq!(timeouts.connect, Some(Duration::from_secs(5)),
+            "connect must be bounded so an unreachable/firewalled host fails fast");
+        assert_eq!(timeouts.global, Some(Duration::from_secs(5)),
+            "global must bound the whole call end-to-end, whichever phase stalls");
+    }
+
+    #[test]
+    fn http_agent_is_a_singleton() {
+        // Same underlying Agent (Arc-backed config) on repeated calls — not
+        // rebuilt (and not re-resolving timeouts) on every outbound request.
+        let a = http_agent() as *const ureq::Agent;
+        let b = http_agent() as *const ureq::Agent;
+        assert_eq!(a, b, "http_agent() must return the same static instance every call");
+    }
 
     // ── Config tests ──
 
@@ -1545,95 +1715,95 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn checker_allows_clean_ip() {
+    #[test]
+    fn checker_allows_clean_ip() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_blocks_bad_ip() {
+    #[test]
+    fn checker_blocks_bad_ip() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_blocks_at_exact_threshold() {
+    #[test]
+    fn checker_blocks_at_exact_threshold() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 80 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_allows_just_below_threshold() {
+    #[test]
+    fn checker_allows_just_below_threshold() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 79 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_skips_loopback() {
+    #[test]
+    fn checker_skips_loopback() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 100 })], 80);
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_skips_private() {
+    #[test]
+    fn checker_skips_private() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 100 })], 80);
         let ip: IpAddr = "192.168.1.1".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_caches_result() {
+    #[test]
+    fn checker_caches_result() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 50 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
 
         // First call — hits provider
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
         // Second call — should use cache (mock would give same result anyway)
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
         // Verify it's in cache
         assert!(checker.cache.get(&ip).is_some());
     }
 
-    #[tokio::test]
-    async fn checker_fail_open_when_provider_down() {
+    #[test]
+    fn checker_fail_open_when_provider_down() {
         let checker = make_checker(vec![Box::new(FailingProvider)], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
         // All providers fail → allow (fail-open)
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn checker_falls_through_to_second_provider() {
+    #[test]
+    fn checker_falls_through_to_second_provider() {
         let checker = make_checker(
             vec![Box::new(FailingProvider), Box::new(MockProvider { score: 95 })],
             80,
         );
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
         // First provider fails, second returns 95 → blocked
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn query_returns_result_with_metadata() {
+    #[test]
+    fn query_returns_result_with_metadata() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 42 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        let result = checker.query(ip).await.unwrap();
+        let result = checker.query(ip).unwrap();
         assert_eq!(result.score, 42);
         assert_eq!(result.provider, "mock");
         assert!(!result.blocked);
     }
 
-    #[tokio::test]
-    async fn query_private_ip_returns_zero() {
+    #[test]
+    fn query_private_ip_returns_zero() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 100 })], 80);
         let ip: IpAddr = "10.0.0.1".parse().unwrap();
-        let result = checker.query(ip).await.unwrap();
+        let result = checker.query(ip).unwrap();
         assert_eq!(result.score, 0);
         assert_eq!(result.provider, "local");
         assert!(!result.blocked);
@@ -1687,32 +1857,54 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(ips.len(), 1);
     }
 
+    // ── Tor list refresh: don't let an empty fetch wipe a good list ──
+
+    /// Regression coverage for the class of bug a dead/broken list URL
+    /// causes: a fetch that "succeeds" (200 OK) but parses to zero entries
+    /// must not silently empty out an already-populated list. Network-free
+    /// — exercises `apply_fetch_result` directly rather than `refresh`,
+    /// which would need a real fetch.
+    #[test]
+    fn tor_list_refresh_does_not_overwrite_existing_list_with_empty_result() {
+        let list = TorExitList::new();
+        {
+            let mut set = list.ips.lock().unwrap();
+            set.insert("185.220.101.34".parse().unwrap());
+        }
+
+        list.apply_fetch_result(Ok(HashSet::new()));
+
+        let set = list.ips.lock().unwrap();
+        assert_eq!(set.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+        assert!(set.contains(&"185.220.101.34".parse().unwrap()));
+    }
+
     // ── Tor blocking tests ──
 
-    #[tokio::test]
-    async fn tor_blocking_blocks_exit_node() {
+    #[test]
+    fn tor_blocking_blocks_exit_node() {
         let checker = make_checker_with_tor(&["185.220.101.34"]);
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn tor_blocking_allows_non_exit() {
+    #[test]
+    fn tor_blocking_allows_non_exit() {
         let checker = make_checker_with_tor(&["185.220.101.34"]);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn tor_blocking_skips_private() {
+    #[test]
+    fn tor_blocking_skips_private() {
         let checker = make_checker_with_tor(&["127.0.0.1"]);
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
         // Private IPs skip all checks, even if they're in the Tor list
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn tor_disabled_allows_exit_nodes() {
+    #[test]
+    fn tor_disabled_allows_exit_nodes() {
         // Same setup but block_tor = false
         let list = TorExitList::new();
         {
@@ -1732,7 +1924,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_log: Arc::new(BlockLog::new(200)),
         };
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
     // ── Carrying Tor/VPN lists across a rebuild ──
@@ -1841,6 +2033,83 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             "carry_state must hand over the SAME tor list allocation"
         );
         assert!(carried.vpn_list.is_none(), "vpn was never active on this checker, nothing to carry");
+    }
+
+    // ── List-length accessors (tor_list_len / vpn_list_len) ──
+    //
+    // The Dashboard's TOR/VPN cells used to read `tor_enabled`/`vpn_enabled`
+    // only — the toggle, not whether a list ever loaded — so a dead list
+    // URL (185 KB of ranges expected, zero actually loaded) rendered
+    // identically to a healthy one. These pin the three states the
+    // accessors must tell apart: off (`None`), on but never
+    // loaded/stuck-empty (`Some(0)`), and on with entries (`Some(n)`).
+
+    #[test]
+    fn tor_list_len_distinguishes_off_empty_and_loaded() {
+        let off = make_checker(vec![], 80);
+        assert_eq!(off.tor_list_len(), None, "off must read None, not Some(0)");
+
+        let on_but_empty = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: true,
+            block_vpn: false,
+            tor_list: Some(Arc::new(TorExitList::new())),
+            vpn_list: None,
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(
+            on_but_empty.tor_list_len(), Some(0),
+            "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
+        );
+
+        let loaded = make_checker_with_tor(&["185.220.101.34", "185.220.101.35"]);
+        assert_eq!(loaded.tor_list_len(), Some(2));
+    }
+
+    #[test]
+    fn vpn_list_len_distinguishes_off_empty_and_loaded() {
+        let off = make_checker(vec![], 80);
+        assert_eq!(off.vpn_list_len(), None, "off must read None, not Some(0)");
+
+        let on_but_empty = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(Arc::new(VpnList::new())),
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(
+            on_but_empty.vpn_list_len(), Some(0),
+            "an active layer with a never-loaded/stuck-empty list must read Some(0), not None"
+        );
+
+        let vpn = VpnList::new();
+        {
+            let mut ranges = vpn.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n198.51.100.0/24\n");
+        }
+        let loaded = IpReputationChecker {
+            providers: vec![],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: true,
+            tor_list: None,
+            vpn_list: Some(Arc::new(vpn)),
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        };
+        assert_eq!(loaded.vpn_list_len(), Some(2));
     }
 
     // ── Config with Tor/VPN flags ──
@@ -2272,11 +2541,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(drained[0].occurrences, u32::MAX, "must saturate at u32::MAX, not wrap or panic");
     }
 
-    #[tokio::test]
-    async fn checker_records_blocks_in_log() {
+    #[test]
+    fn checker_records_blocks_in_log() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
 
         let events = checker.block_log.recent_blocks();
         assert_eq!(events.len(), 1);
@@ -2287,22 +2556,22 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.reputation, 1);
     }
 
-    #[tokio::test]
-    async fn checker_records_allowed_in_log() {
+    #[test]
+    fn checker_records_allowed_in_log() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
 
         let c = checker.block_log.counters();
         assert_eq!(c.allowed, 1);
         assert_eq!(c.reputation, 0);
     }
 
-    #[tokio::test]
-    async fn checker_records_tor_block_in_log() {
+    #[test]
+    fn checker_records_tor_block_in_log() {
         let checker = make_checker_with_tor(&["185.220.101.34"]);
         let ip: IpAddr = "185.220.101.34".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
 
         let events = checker.block_log.recent_blocks();
         assert_eq!(events.len(), 1);
@@ -2312,19 +2581,19 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.tor, 1);
     }
 
-    #[tokio::test]
-    async fn checker_cache_hit_tracked_in_log() {
+    #[test]
+    fn checker_cache_hit_tracked_in_log() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
         let ip: IpAddr = "8.8.8.8".parse().unwrap();
 
         // First call — cache miss
-        checker.is_allowed(ip).await;
+        checker.is_allowed(ip);
         let c1 = checker.block_log.counters();
         assert_eq!(c1.cache_misses, 1);
         assert_eq!(c1.cache_hits, 0);
 
         // Second call — cache hit
-        checker.is_allowed(ip).await;
+        checker.is_allowed(ip);
         let c2 = checker.block_log.counters();
         assert_eq!(c2.cache_hits, 1);
         assert_eq!(c2.cache_misses, 1);
@@ -2362,8 +2631,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         }
     }
 
-    #[tokio::test]
-    async fn multi_provider_first_wins() {
+    #[test]
+    fn multi_provider_first_wins() {
         // AbuseIPDB says clean (10), CrowdSec says bad (95)
         // First provider wins — AbuseIPDB returns first, IP is allowed
         let checker = make_checker(vec![
@@ -2371,40 +2640,40 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             Box::new(MockCrowdSec { score: 95 }),
         ], 80);
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
     }
 
-    #[tokio::test]
-    async fn failing_provider_falls_through_to_next() {
+    #[test]
+    fn failing_provider_falls_through_to_next() {
         // First provider fails, second returns bad score
         let checker = make_checker(vec![
             Box::new(FailingProvider),
             Box::new(MockCrowdSec { score: 95 }),
         ], 80);
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
 
         let events = checker.block_log.recent_blocks();
         assert_eq!(events[0].provider, "crowdsec");
     }
 
-    #[tokio::test]
-    async fn all_providers_fail_allows_through() {
+    #[test]
+    fn all_providers_fail_allows_through() {
         // Fail-open: if all providers are down, allow the request
         let checker = make_checker(vec![
             Box::new(FailingProvider),
             Box::new(FailingProvider),
         ], 80);
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
-        assert!(checker.is_allowed(ip).await);
+        assert!(checker.is_allowed(ip));
 
         let c = checker.block_log.counters();
         assert_eq!(c.allowed, 1);
         assert_eq!(c.reputation, 0);
     }
 
-    #[tokio::test]
-    async fn tor_checked_before_reputation() {
+    #[test]
+    fn tor_checked_before_reputation() {
         // Tor exit node should be blocked even if reputation would allow
         let list = TorExitList::new();
         {
@@ -2424,7 +2693,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             block_log: Arc::new(BlockLog::new(200)),
         };
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
-        assert!(!checker.is_allowed(ip).await);
+        assert!(!checker.is_allowed(ip));
 
         // Should be recorded as Tor, not reputation
         let events = checker.block_log.recent_blocks();
@@ -2432,8 +2701,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(events[0].provider, "tor-list");
     }
 
-    #[tokio::test]
-    async fn mixed_traffic_scenario() {
+    #[test]
+    fn mixed_traffic_scenario() {
         // Simulate real traffic: clean IPs, bad IPs, Tor exits, private IPs
         let list = TorExitList::new();
         {
@@ -2461,19 +2730,19 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         };
 
         // Private IP — always allowed, skips everything
-        assert!(checker.is_allowed("127.0.0.1".parse().unwrap()).await);
-        assert!(checker.is_allowed("192.168.1.1".parse().unwrap()).await);
+        assert!(checker.is_allowed("127.0.0.1".parse().unwrap()));
+        assert!(checker.is_allowed("192.168.1.1".parse().unwrap()));
 
         // Clean public IPs — allowed
-        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
-        assert!(checker.is_allowed("1.1.1.1".parse().unwrap()).await);
+        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()));
+        assert!(checker.is_allowed("1.1.1.1".parse().unwrap()));
 
         // Bad reputation — blocked
-        assert!(!checker.is_allowed("91.132.147.89".parse().unwrap()).await);
-        assert!(!checker.is_allowed("45.155.205.11".parse().unwrap()).await);
+        assert!(!checker.is_allowed("91.132.147.89".parse().unwrap()));
+        assert!(!checker.is_allowed("45.155.205.11".parse().unwrap()));
 
         // Tor exit — blocked (before reputation check)
-        assert!(!checker.is_allowed("185.220.101.34".parse().unwrap()).await);
+        assert!(!checker.is_allowed("185.220.101.34".parse().unwrap()));
 
         // Verify counters
         let c = checker.block_log.counters();
@@ -2489,14 +2758,14 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(events[2].score, None); // Tor (no score)
     }
 
-    #[tokio::test]
-    async fn repeated_bad_ip_deduplicates_in_log() {
+    #[test]
+    fn repeated_bad_ip_deduplicates_in_log() {
         let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
         let ip: IpAddr = "1.2.3.4".parse().unwrap();
 
         // Same bad IP hits 5 times
         for _ in 0..5 {
-            assert!(!checker.is_allowed(ip).await);
+            assert!(!checker.is_allowed(ip));
         }
 
         // Only 1 event in log, but 5 hits
@@ -2509,30 +2778,30 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.reputation, 5);
     }
 
-    #[tokio::test]
-    async fn threshold_boundary_values() {
+    #[test]
+    fn threshold_boundary_values() {
         // Score exactly at threshold — should block (>=)
         let checker = make_checker(vec![Box::new(MockProvider { score: 80 })], 80);
-        assert!(!checker.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(!checker.is_allowed("1.2.3.4".parse().unwrap()));
 
         // Score one below threshold — should allow
         let checker2 = make_checker(vec![Box::new(MockProvider { score: 79 })], 80);
-        assert!(checker2.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(checker2.is_allowed("1.2.3.4".parse().unwrap()));
 
         // Threshold 0 — blocks everything (score 0 >= 0)
         let checker3 = make_checker(vec![Box::new(MockProvider { score: 0 })], 0);
-        assert!(!checker3.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(!checker3.is_allowed("1.2.3.4".parse().unwrap()));
 
         // Threshold 100 — only blocks score 100
         let checker4 = make_checker(vec![Box::new(MockProvider { score: 99 })], 100);
-        assert!(checker4.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(checker4.is_allowed("1.2.3.4".parse().unwrap()));
 
         let checker5 = make_checker(vec![Box::new(MockProvider { score: 100 })], 100);
-        assert!(!checker5.is_allowed("1.2.3.4".parse().unwrap()).await);
+        assert!(!checker5.is_allowed("1.2.3.4".parse().unwrap()));
     }
 
-    #[tokio::test]
-    async fn cache_prevents_repeated_provider_calls() {
+    #[test]
+    fn cache_prevents_repeated_provider_calls() {
         use std::sync::atomic::{AtomicU32, Ordering};
         use std::sync::Arc as StdArc;
 
@@ -2556,7 +2825,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
 
         // 10 checks for same IP
         for _ in 0..10 {
-            checker.is_allowed(ip).await;
+            checker.is_allowed(ip);
         }
 
         // Provider should only be called once — rest served from cache
@@ -2566,8 +2835,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.cache_hits, 9);
     }
 
-    #[tokio::test]
-    async fn no_providers_skips_reputation_check() {
+    #[test]
+    fn no_providers_skips_reputation_check() {
         // Firewall with no providers — only Tor/VPN blocking works
         let checker = IpReputationChecker {
             providers: vec![],
@@ -2583,8 +2852,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         };
 
         // Any public IP is allowed since no providers to check against
-        assert!(checker.is_allowed("1.2.3.4".parse().unwrap()).await);
-        assert!(checker.is_allowed("5.6.7.8".parse().unwrap()).await);
+        assert!(checker.is_allowed("1.2.3.4".parse().unwrap()));
+        assert!(checker.is_allowed("5.6.7.8".parse().unwrap()));
 
         let c = checker.block_log.counters();
         assert_eq!(c.allowed, 2);
@@ -2641,8 +2910,45 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert!(!list.contains(&"::1".parse().unwrap()));
     }
 
-    #[tokio::test]
-    async fn vpn_blocking_blocks_vpn_ip() {
+    /// `parse_vpn_list` is a strict filter: a line survives only if it
+    /// splits into an IPv4 address and a `0..=32` prefix. Arbitrary
+    /// non-CIDR text — such as an error page body — has no such lines and
+    /// yields nothing. This does NOT simulate a real HTTP 404: `ureq`'s
+    /// default `http_status_as_error: true` turns a 4xx/5xx status into
+    /// `Err` inside `fetch_list`, so this parser is never called with a
+    /// 404 body in production. See `VpnList::apply_fetch_result` for what
+    /// a zero-entry `Ok` actually means.
+    #[test]
+    fn parse_vpn_list_empty_when_no_lines_match() {
+        let ranges = parse_vpn_list("404: Not Found");
+        assert!(ranges.is_empty());
+    }
+
+    // ── VPN list refresh: don't let an empty fetch wipe a good list ──
+
+    /// Same regression class as `tor_list_refresh_does_not_overwrite_existing_list_with_empty_result`:
+    /// a fetch that "succeeds" but parses to zero ranges must not silently
+    /// empty out an already-populated list. Network-free — exercises
+    /// `apply_fetch_result` directly rather than `refresh`.
+    #[test]
+    fn vpn_list_refresh_does_not_overwrite_existing_list_with_empty_result() {
+        let list = VpnList::new();
+        {
+            let mut ranges = list.ranges.lock().unwrap();
+            *ranges = parse_vpn_list("45.85.106.0/24\n");
+        }
+
+        list.apply_fetch_result(Ok(Vec::new()));
+
+        {
+            let ranges = list.ranges.lock().unwrap();
+            assert_eq!(ranges.len(), 1, "a zero-entry fetch result must not clear a previously-populated list");
+        }
+        assert!(list.contains(&"45.85.106.10".parse().unwrap()));
+    }
+
+    #[test]
+    fn vpn_blocking_blocks_vpn_ip() {
         let vpn = VpnList::new();
         {
             let mut ranges = vpn.ranges.lock().unwrap();
@@ -2660,7 +2966,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
-        assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()).await);
+        assert!(!checker.is_allowed("45.85.106.10".parse().unwrap()));
 
         let events = checker.block_log.recent_blocks();
         assert_eq!(events[0].reason, BlockEventReason::Vpn);
@@ -2669,8 +2975,8 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         assert_eq!(c.vpn, 1);
     }
 
-    #[tokio::test]
-    async fn vpn_blocking_allows_non_vpn() {
+    #[test]
+    fn vpn_blocking_allows_non_vpn() {
         let vpn = VpnList::new();
         {
             let mut ranges = vpn.ranges.lock().unwrap();
@@ -2688,11 +2994,11 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
-        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()).await);
+        assert!(checker.is_allowed("8.8.8.8".parse().unwrap()));
     }
 
-    #[tokio::test]
-    async fn vpn_disabled_allows_vpn_ips() {
+    #[test]
+    fn vpn_disabled_allows_vpn_ips() {
         let vpn = VpnList::new();
         {
             let mut ranges = vpn.ranges.lock().unwrap();
@@ -2710,6 +3016,6 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             geoip: None,
             block_log: Arc::new(BlockLog::new(200)),
         };
-        assert!(checker.is_allowed("45.85.106.10".parse().unwrap()).await);
+        assert!(checker.is_allowed("45.85.106.10".parse().unwrap()));
     }
 }

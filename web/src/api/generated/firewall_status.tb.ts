@@ -158,7 +158,39 @@ export const FirewallStatus = Type.Object(
       minimum: 0,
     }),
     tor_enabled: Type.Boolean(),
+    tor_list_len: Type.Optional(
+      Type.Union([
+        Type.Number({
+          description:
+            'Tor exit IPs currently loaded. `None` when Tor blocking is off;\n`Some(0)` means the layer is on but the list hasn\'t loaded any\nentries — distinct from `None`, and worth surfacing separately\nfrom `tor_enabled` since a dead/broken list URL still reads as\n"enabled" while enforcing nothing.',
+          format: "uint",
+          minimum: 0,
+        }),
+        Type.Null({
+          description:
+            'Tor exit IPs currently loaded. `None` when Tor blocking is off;\n`Some(0)` means the layer is on but the list hasn\'t loaded any\nentries — distinct from `None`, and worth surfacing separately\nfrom `tor_enabled` since a dead/broken list URL still reads as\n"enabled" while enforcing nothing.',
+          format: "uint",
+          minimum: 0,
+        }),
+      ])
+    ),
     vpn_enabled: Type.Boolean(),
+    vpn_list_len: Type.Optional(
+      Type.Union([
+        Type.Number({
+          description:
+            "VPN/datacenter CIDR ranges currently loaded. Same `None`/`Some(0)`\ndistinction as `tor_list_len`.",
+          format: "uint",
+          minimum: 0,
+        }),
+        Type.Null({
+          description:
+            "VPN/datacenter CIDR ranges currently loaded. Same `None`/`Some(0)`\ndistinction as `tor_list_len`.",
+          format: "uint",
+          minimum: 0,
+        }),
+      ])
+    ),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",

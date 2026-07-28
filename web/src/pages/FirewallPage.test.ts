@@ -47,6 +47,10 @@ function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
     enabled: true, reputation_enabled: true, tor_enabled: true, vpn_enabled: false, geoip_enabled: false,
     threshold: 80, counters: { reputation: 0, tor: 0, geo: 0, vpn: 0, allowed: 0, cache_hits: 0, cache_misses: 0 },
     cache_hit_rate: 94, recent_blocks: [], hourly_blocks: [], last_block: null,
+    // Kept in step with DashboardTab.test.ts's fixture: an enabled layer
+    // reports a loaded list, so a test added here doesn't start out looking
+    // like the empty-list failure state.
+    tor_list_len: 1200, vpn_list_len: null,
     ...overrides,
   }
 }

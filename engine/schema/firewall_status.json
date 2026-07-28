@@ -58,8 +58,26 @@
     "tor_enabled": {
       "type": "boolean"
     },
+    "tor_list_len": {
+      "description": "Tor exit IPs currently loaded. `None` when Tor blocking is off;\n`Some(0)` means the layer is on but the list hasn't loaded any\nentries — distinct from `None`, and worth surfacing separately\nfrom `tor_enabled` since a dead/broken list URL still reads as\n\"enabled\" while enforcing nothing.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0
+    },
     "vpn_enabled": {
       "type": "boolean"
+    },
+    "vpn_list_len": {
+      "description": "VPN/datacenter CIDR ranges currently loaded. Same `None`/`Some(0)`\ndistinction as `tor_list_len`.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0
     }
   },
   "required": [
