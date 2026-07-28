@@ -280,17 +280,37 @@ async fn rate_limit_middleware(
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
-    // the lock and drop the guard before awaiting `is_allowed` — never hold
+    // the lock and drop the guard before running `is_allowed` — never hold
     // the read lock across a provider query.
+    //
+    // `is_allowed` is a plain blocking call (`sakka-security` has no tokio
+    // dependency and makes no offloading decision of its own — see its doc
+    // comment) — on a reputation-cache miss it reaches out to a provider
+    // over the network. This runs on every request from an IP not already
+    // cached, so it's the firewall's hot path: offload it to the blocking
+    // pool so a slow or hung provider can't stall this tokio worker thread.
+    // `checker` is an `Arc`, so it moves into the closure outright. A
+    // panicked check task fails OPEN (allows the request through), matching
+    // this checker's own documented policy of allowing when a verdict can't
+    // be produced (e.g. every provider erroring out) rather than blocking
+    // the entire site on an internal fault.
     let checker = state.ip_reputation.read().await.clone();
-    if let Some(ref checker) = checker
-        && !checker.is_allowed(ip).await {
+    if let Some(checker) = checker {
+        let allowed = match tokio::task::spawn_blocking(move || checker.is_allowed(ip)).await {
+            Ok(allowed) => allowed,
+            Err(e) => {
+                tracing::warn!("IP reputation check task panicked, allowing request through: {e}");
+                true
+            }
+        };
+        if !allowed {
             return (
                 StatusCode::FORBIDDEN,
                 serde_json::json!({ "error": "blocked by IP reputation" }).to_string(),
             )
                 .into_response();
         }
+    }
 
     next.run(req).await
 }
