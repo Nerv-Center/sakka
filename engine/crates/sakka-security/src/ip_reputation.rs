@@ -87,7 +87,113 @@ fn list_fetch_request(url: &str) -> ureq::RequestBuilder<ureq::typestate::Withou
         .build()
 }
 
+/// A GET to a reputation provider, with HTTP error statuses delivered as a
+/// normal response instead of an `Err`.
+///
+/// `ureq`'s default (`http_status_as_error: true`) collapses a 429 into
+/// `Error::StatusCode(429)` and drops the response with it — including the
+/// `Retry-After` header, which is precisely the information that tells a
+/// throttle apart from an outage and says how long to wait. Providers
+/// therefore opt out for their own requests and classify the status
+/// themselves via `classify_status`.
+///
+/// This override is per-request, so the two blocklist fetches are
+/// unaffected: `TorExitList`/`VpnList::apply_fetch_result` still rely on an
+/// error status arriving as `Err`, and still get it.
+fn provider_request(url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    http_agent()
+        .get(url)
+        .config()
+        .http_status_as_error(false)
+        .build()
+}
+
+/// Read a `Retry-After` header in its delta-seconds form.
+///
+/// The RFC also allows an HTTP-date, which this deliberately does not
+/// parse: the providers here send delta-seconds, and a date form would
+/// bring clock-skew handling along for no gain. An unparseable or absent
+/// header simply yields `None`, and the caller falls back to its default
+/// cooldown — a missing hint costs precision, never correctness.
+fn parse_retry_after(headers: &http::HeaderMap) -> Option<Duration> {
+    let raw = headers.get("retry-after")?.to_str().ok()?;
+    raw.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
+/// Classify a provider's HTTP status. `None` means the status was a success
+/// and the body should be read normally.
+///
+/// 429 is the explicit "you are over your limit" signal. 503 joins it
+/// because it means the same thing operationally — come back later, the
+/// service is deliberately not serving you right now — and treating it as a
+/// hard failure would burn the failure budget on a provider that told us
+/// when to return.
+fn classify_status(status: u16, headers: &http::HeaderMap) -> Option<ProviderErrorKind> {
+    match status {
+        200..=299 => None,
+        429 | 503 => Some(ProviderErrorKind::RateLimited { retry_after: parse_retry_after(headers) }),
+        _ => Some(ProviderErrorKind::Unavailable),
+    }
+}
+
 // ── Types ───────────────────────────────────────────────────────────────────
+
+/// Why a provider call produced no score.
+///
+/// The distinction is load-bearing rather than cosmetic: it decides how the
+/// circuit breaker reacts. Flattening every failure into one string — as
+/// this did before — forced the breaker to treat "you are asking too fast,
+/// wait 40 minutes" and "the host is unreachable" as the same event, so a
+/// routine throttle was answered with a guessed cooldown and two further
+/// calls against a quota that was already spent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderError {
+    kind: ProviderErrorKind,
+    /// Human-readable context for the log line. Never parsed.
+    detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderErrorKind {
+    /// The provider refused because the caller is over its rate or quota.
+    /// `retry_after` carries the provider's own hint, when it sent one.
+    RateLimited { retry_after: Option<Duration> },
+    /// The provider could not be reached, or failed on its own side.
+    Unavailable,
+    /// The provider answered, but not in a shape this code understands —
+    /// so someone needs to update the parser. Logged distinctly for that
+    /// reason, but treated like `Unavailable` by the breaker: backing off
+    /// from a provider whose answers are unusable is still correct.
+    Malformed,
+}
+
+impl ProviderError {
+    /// Test-only: in production a throttle is never constructed by hand,
+    /// it is always classified from a real response status by
+    /// `classify_status` and built through `from_kind`. Tests need to
+    /// produce one without a network round trip.
+    #[cfg(test)]
+    fn rate_limited(retry_after: Option<Duration>, detail: impl Into<String>) -> Self {
+        Self { kind: ProviderErrorKind::RateLimited { retry_after }, detail: detail.into() }
+    }
+    fn unavailable(detail: impl Into<String>) -> Self {
+        Self { kind: ProviderErrorKind::Unavailable, detail: detail.into() }
+    }
+    fn malformed(detail: impl Into<String>) -> Self {
+        Self { kind: ProviderErrorKind::Malformed, detail: detail.into() }
+    }
+    /// Build from a classified status, attaching the caller's context.
+    fn from_kind(kind: ProviderErrorKind, detail: impl Into<String>) -> Self {
+        Self { kind, detail: detail.into() }
+    }
+}
+
+impl std::fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
 
 /// Why an IP was blocked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -170,7 +276,11 @@ trait ReputationProvider: Send + Sync {
     fn name(&self) -> &'static str;
     /// Check an IP address. Returns a score 0–100.
     /// Called on a blocking thread — may do synchronous HTTP.
-    fn check(&self, ip: IpAddr) -> Result<u8, String>;
+    ///
+    /// The error's `kind` decides how the circuit breaker reacts, so
+    /// implementations must classify honestly: a refusal for being over
+    /// quota is `RateLimited`, not `Unavailable`.
+    fn check(&self, ip: IpAddr) -> Result<u8, ProviderError>;
 }
 
 // ── Circuit breaker ─────────────────────────────────────────────────────────
@@ -190,6 +300,20 @@ const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
 /// reports back) can't leave the provider skipped forever — which would be
 /// the same silent-disarm failure the list-fetch paths guard against.
 const BREAKER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bounds applied to a provider-supplied `Retry-After` before it becomes a
+/// cooldown. A daily quota legitimately resets up to a day out, so the
+/// ceiling has to be generous; the floor stops a `Retry-After: 0` from
+/// turning the breaker into a no-op and putting us straight back into the
+/// hammering this exists to prevent. A value outside the range is clamped
+/// rather than discarded — the provider is still telling us something
+/// useful, just imprecisely.
+///
+/// A long cooldown is not a trap: any settings change rebuilds the checker,
+/// which starts every breaker closed again, so an admin who fixes the cause
+/// (raises their plan, corrects a key) is never left waiting it out.
+const RETRY_AFTER_MIN: Duration = Duration::from_secs(1);
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BreakerPhase {
@@ -284,24 +408,50 @@ impl CircuitBreaker {
 
     /// The provider failed. Open the breaker once the run of consecutive
     /// failures reaches the threshold.
-    fn record_failure(&self, provider: &'static str, now: Instant) {
+    fn record_failure(&self, provider: &'static str, kind: ProviderErrorKind, now: Instant) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.consecutive_failures = s.consecutive_failures.saturating_add(1);
 
-        if s.consecutive_failures >= self.failure_threshold {
+        // A `RateLimited` refusal opens the breaker on the FIRST one, for
+        // as long as the provider asked. It is not a symptom needing
+        // confirmation by two more identical refusals: the provider said
+        // explicitly that we are over the line, and those two extra calls
+        // would land against the very quota that is already spent.
+        // Anything else could be a blip, so it still has to establish a
+        // run of `failure_threshold` consecutive failures first.
+        let cooldown = match kind {
+            ProviderErrorKind::RateLimited { retry_after } => Some(
+                retry_after
+                    .unwrap_or(self.cooldown)
+                    .clamp(RETRY_AFTER_MIN, RETRY_AFTER_MAX),
+            ),
+            _ if s.consecutive_failures >= self.failure_threshold => Some(self.cooldown),
+            _ => None,
+        };
+
+        if let Some(cooldown) = cooldown {
             let reopening = matches!(s.phase, BreakerPhase::Open { .. });
             // `checked_add` rather than `+`: an `Instant` overflow would
             // panic on the request path. Falling back to `now` just means
             // the cooldown is already spent, so the next caller probes.
-            let until = now.checked_add(self.cooldown).unwrap_or(now);
+            let until = now.checked_add(cooldown).unwrap_or(now);
             s.phase = BreakerPhase::Open { until };
             if !reopening {
-                tracing::warn!(
-                    provider,
-                    failures = s.consecutive_failures,
-                    cooldown_secs = self.cooldown.as_secs(),
-                    "reputation provider failing repeatedly — skipping it until the cooldown expires"
-                );
+                let cooldown_secs = cooldown.as_secs();
+                match kind {
+                    ProviderErrorKind::RateLimited { retry_after } => tracing::warn!(
+                        provider,
+                        cooldown_secs,
+                        hinted = retry_after.is_some(),
+                        "reputation provider rate-limited this instance — pausing it until the limit clears"
+                    ),
+                    _ => tracing::warn!(
+                        provider,
+                        failures = s.consecutive_failures,
+                        cooldown_secs,
+                        "reputation provider failing repeatedly — skipping it until the cooldown expires"
+                    ),
+                }
             }
         } else {
             // Still under the threshold, so the provider stays usable. Only
@@ -363,22 +513,31 @@ impl ReputationProvider for AbuseIpDb {
         "abuseipdb"
     }
 
-    fn check(&self, ip: IpAddr) -> Result<u8, String> {
-        let resp = http_agent().get("https://api.abuseipdb.com/api/v2/check")
+    fn check(&self, ip: IpAddr) -> Result<u8, ProviderError> {
+        let resp = provider_request("https://api.abuseipdb.com/api/v2/check")
             .query("ipAddress", ip.to_string())
             .query("maxAgeInDays", "90")
             .header("Key", self.api_key.as_str())
             .header("Accept", "application/json")
             .call()
-            .map_err(|e| format!("abuseipdb request failed: {e}"))?;
+            .map_err(|e| ProviderError::unavailable(format!("abuseipdb request failed: {e}")))?;
+
+        // A daily quota is what AbuseIPDB's free tier bounds, so this is
+        // the branch a busy site meets first — and the one whose
+        // `Retry-After` is worth honouring, since it points at the quota
+        // reset rather than at a guess.
+        let status = resp.status().as_u16();
+        if let Some(kind) = classify_status(status, resp.headers()) {
+            return Err(ProviderError::from_kind(kind, format!("abuseipdb returned HTTP {status}")));
+        }
 
         let text = resp
             .into_body()
             .read_to_string()
-            .map_err(|e| format!("abuseipdb read failed: {e}"))?;
+            .map_err(|e| ProviderError::unavailable(format!("abuseipdb read failed: {e}")))?;
 
-        let body: AbuseIpDbResponse =
-            serde_json::from_str(&text).map_err(|e| format!("abuseipdb parse failed: {e}"))?;
+        let body: AbuseIpDbResponse = serde_json::from_str(&text)
+            .map_err(|e| ProviderError::malformed(format!("abuseipdb parse failed: {e}")))?;
 
         Ok(body.data.abuse_confidence_score)
     }
@@ -409,27 +568,37 @@ impl ReputationProvider for CrowdSec {
         "crowdsec"
     }
 
-    fn check(&self, ip: IpAddr) -> Result<u8, String> {
+    fn check(&self, ip: IpAddr) -> Result<u8, ProviderError> {
         let url = format!("{}/v1/decisions", self.base_url);
-        let resp = http_agent().get(&url)
+        let resp = provider_request(&url)
             .query("ip", ip.to_string())
             .header("X-Api-Key", self.api_key.as_str())
             .header("Accept", "application/json")
             .call()
-            .map_err(|e| format!("crowdsec request failed: {e}"))?;
+            .map_err(|e| ProviderError::unavailable(format!("crowdsec request failed: {e}")))?;
+
+        // CrowdSec is self-hosted, so it has no quota to exceed and this
+        // classification will realistically only ever produce
+        // `Unavailable`. Classifying anyway costs nothing and keeps every
+        // provider reading the same way — and a CrowdSec behind someone
+        // else's reverse proxy can still be handed a 503.
+        let status = resp.status().as_u16();
+        if let Some(kind) = classify_status(status, resp.headers()) {
+            return Err(ProviderError::from_kind(kind, format!("crowdsec returned HTTP {status}")));
+        }
 
         // CrowdSec returns null/empty array if no decisions, or an array of decisions
         let text = resp
             .into_body()
             .read_to_string()
-            .map_err(|e| format!("crowdsec read failed: {e}"))?;
+            .map_err(|e| ProviderError::unavailable(format!("crowdsec read failed: {e}")))?;
 
         if text.trim() == "null" || text.trim() == "[]" || text.is_empty() {
             return Ok(0); // Clean IP
         }
 
-        let decisions: Vec<CrowdSecDecision> =
-            serde_json::from_str(&text).map_err(|e| format!("crowdsec parse failed: {e}"))?;
+        let decisions: Vec<CrowdSecDecision> = serde_json::from_str(&text)
+            .map_err(|e| ProviderError::malformed(format!("crowdsec parse failed: {e}")))?;
 
         if decisions.iter().any(|d| d.decision_type == "ban") {
             Ok(100) // Banned = max score
@@ -462,21 +631,30 @@ impl ReputationProvider for GetIpIntel {
         "getipintel"
     }
 
-    fn check(&self, ip: IpAddr) -> Result<u8, String> {
+    fn check(&self, ip: IpAddr) -> Result<u8, ProviderError> {
         let url = format!(
             "https://check.getipintel.net/check.php?ip={}&contact={}&format=json",
             ip, self.contact_email
         );
         // Error messages must NOT include the full URL — it contains the
         // admin's contact email as a query parameter.
-        let resp = http_agent().get(&url)
+        let resp = provider_request(&url)
             .call()
-            .map_err(|_| format!("getipintel request failed for {ip}"))?;
+            .map_err(|_| ProviderError::unavailable(format!("getipintel request failed for {ip}")))?;
+
+        // The 15 requests/minute free tier is low enough that ordinary
+        // traffic reaches it — sixteen first-time visitors inside one
+        // minute is a shared link, not an attack — so this is the branch
+        // that actually fires in production, not a corner case.
+        let status = resp.status().as_u16();
+        if let Some(kind) = classify_status(status, resp.headers()) {
+            return Err(ProviderError::from_kind(kind, format!("getipintel returned HTTP {status}")));
+        }
 
         let text = resp
             .into_body()
             .read_to_string()
-            .map_err(|e| format!("getipintel read failed: {e}"))?;
+            .map_err(|e| ProviderError::unavailable(format!("getipintel read failed: {e}")))?;
 
         #[derive(Deserialize)]
         struct GetIpIntelResponse {
@@ -484,19 +662,25 @@ impl ReputationProvider for GetIpIntel {
             status: String,
         }
 
-        let body: GetIpIntelResponse =
-            serde_json::from_str(&text).map_err(|e| format!("getipintel parse failed: {e}"))?;
+        let body: GetIpIntelResponse = serde_json::from_str(&text)
+            .map_err(|e| ProviderError::malformed(format!("getipintel parse failed: {e}")))?;
 
+        // getipintel also signals failures in-band, in a 200 body. Which
+        // of its documented negative result codes mean "throttled" is not
+        // pinned down here — treating them all as `Unavailable` keeps this
+        // honest rather than guessing a classification, and the HTTP 429
+        // above already covers the rate-limit path the free tier actually
+        // takes.
         if body.status != "success" {
-            return Err(format!("getipintel error: status={}", body.status));
+            return Err(ProviderError::unavailable(format!("getipintel error: status={}", body.status)));
         }
 
         // result is a probability 0.0–1.0, convert to 0–100 score
         let probability: f64 = body.result.parse()
-            .map_err(|e| format!("getipintel score parse failed: {e}"))?;
+            .map_err(|e| ProviderError::malformed(format!("getipintel score parse failed: {e}")))?;
 
         if probability < 0.0 {
-            return Err(format!("getipintel returned negative: {probability}"));
+            return Err(ProviderError::unavailable(format!("getipintel returned negative: {probability}")));
         }
 
         Ok((probability.min(1.0) * 100.0) as u8)
@@ -1647,8 +1831,23 @@ impl IpReputationChecker {
                     });
                 }
                 Err(e) => {
-                    slot.breaker.record_failure(name, Instant::now());
-                    tracing::warn!(provider = name, ip = %ip, error = %e, "reputation provider check failed");
+                    slot.breaker.record_failure(name, e.kind, Instant::now());
+                    match e.kind {
+                        // Distinct from the others on purpose: this one is
+                        // not an outage and not our load. It means the
+                        // provider changed its response shape and the
+                        // parser here needs updating — nothing recovers on
+                        // its own, so it must be greppable as its own
+                        // thing rather than buried in generic failures.
+                        ProviderErrorKind::Malformed => tracing::warn!(
+                            provider = name, ip = %ip, error = %e,
+                            "reputation provider answered in an unrecognised shape — the parser needs updating"
+                        ),
+                        _ => tracing::warn!(
+                            provider = name, ip = %ip, error = %e,
+                            "reputation provider check failed"
+                        ),
+                    }
                     continue;
                 }
             }
@@ -1967,15 +2166,37 @@ mod tests {
 
     impl ReputationProvider for MockProvider {
         fn name(&self) -> &'static str { "mock" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, String> { Ok(self.score) }
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> { Ok(self.score) }
     }
 
     struct FailingProvider;
 
     impl ReputationProvider for FailingProvider {
         fn name(&self) -> &'static str { "failing" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
-            Err("provider down".into())
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
+            Err(ProviderError::unavailable("provider down"))
+        }
+    }
+
+    /// Always refuses with the provider's own "you are over the limit"
+    /// signal, optionally carrying a `Retry-After` hint.
+    struct ThrottlingProvider {
+        retry_after: Option<Duration>,
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ThrottlingProvider {
+        fn new(retry_after: Option<Duration>) -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            (Self { retry_after, calls: calls.clone() }, calls)
+        }
+    }
+
+    impl ReputationProvider for ThrottlingProvider {
+        fn name(&self) -> &'static str { "throttling" }
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(ProviderError::rate_limited(self.retry_after, "HTTP 429"))
         }
     }
 
@@ -1984,19 +2205,19 @@ mod tests {
     /// failed", since both produce the same verdict.
     struct CountingProvider {
         calls: Arc<std::sync::atomic::AtomicUsize>,
-        result: Result<u8, String>,
+        result: Result<u8, ProviderError>,
     }
 
     impl CountingProvider {
         fn failing() -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            (Self { calls: calls.clone(), result: Err("provider down".into()) }, calls)
+            (Self { calls: calls.clone(), result: Err(ProviderError::unavailable("provider down")) }, calls)
         }
     }
 
     impl ReputationProvider for CountingProvider {
         fn name(&self) -> &'static str { "counting" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.result.clone()
         }
@@ -2240,10 +2461,10 @@ mod tests {
         let now = Instant::now();
 
         for _ in 0..2 {
-            breaker.record_failure("p", now);
+            breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
             assert!(breaker.allow_attempt(now), "under the threshold the provider stays in use");
         }
-        breaker.record_failure("p", now);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
         assert!(!breaker.allow_attempt(now), "the threshold'th failure opens the breaker");
     }
 
@@ -2254,11 +2475,11 @@ mod tests {
 
         // Two fail, one succeeds, two fail again: five failures overall but
         // never three in a row, so the provider is never taken out of use.
-        breaker.record_failure("p", now);
-        breaker.record_failure("p", now);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
         breaker.record_success("p");
-        breaker.record_failure("p", now);
-        breaker.record_failure("p", now);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, now);
 
         assert!(breaker.allow_attempt(now), "consecutive failures, not cumulative, open the breaker");
     }
@@ -2268,7 +2489,7 @@ mod tests {
         let cooldown = Duration::from_secs(60);
         let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
         let opened_at = Instant::now();
-        breaker.record_failure("p", opened_at);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, opened_at);
 
         let mid_cooldown = opened_at + Duration::from_secs(30);
         assert!(!breaker.allow_attempt(mid_cooldown), "still cooling down");
@@ -2287,12 +2508,12 @@ mod tests {
         let cooldown = Duration::from_secs(60);
         let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
         let t0 = Instant::now();
-        breaker.record_failure("p", t0);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, t0);
 
         // Probe #1 fails — back to skipping for another full cooldown.
         let t1 = t0 + cooldown + Duration::from_millis(1);
         assert!(breaker.allow_attempt(t1));
-        breaker.record_failure("p", t1);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, t1);
         assert!(!breaker.allow_attempt(t1 + Duration::from_secs(30)), "a failed probe restarts the cooldown");
 
         // Probe #2 succeeds — the provider is back in normal rotation.
@@ -2308,7 +2529,7 @@ mod tests {
         let probe_timeout = Duration::from_secs(30);
         let breaker = CircuitBreaker::new(1, Duration::from_secs(60), probe_timeout);
         let t0 = Instant::now();
-        breaker.record_failure("p", t0);
+        breaker.record_failure("p", ProviderErrorKind::Unavailable, t0);
 
         // Claim the probe, then never call record_success/record_failure.
         let probe_at = t0 + Duration::from_secs(61);
@@ -2322,6 +2543,114 @@ mod tests {
             breaker.allow_attempt(probe_at + probe_timeout + Duration::from_secs(1)),
             "an aged-out probe must be taken over — a lost one must not skip this provider forever"
         );
+    }
+
+    // ── Failure classification ──
+    //
+    // "You are asking too fast" and "you are broken" are different events
+    // and used to be the same string. These pin the behaviour that
+    // distinction buys.
+
+    #[test]
+    fn classify_status_separates_a_throttle_from_a_failure_from_a_success() {
+        let empty = http::HeaderMap::new();
+        assert_eq!(classify_status(200, &empty), None, "a success must not classify as an error at all");
+        assert_eq!(classify_status(204, &empty), None);
+        assert_eq!(
+            classify_status(429, &empty),
+            Some(ProviderErrorKind::RateLimited { retry_after: None }),
+            "429 is the explicit over-the-limit signal"
+        );
+        assert_eq!(
+            classify_status(503, &empty),
+            Some(ProviderErrorKind::RateLimited { retry_after: None }),
+            "503 means come back later too — spending the failure budget on it would be wrong"
+        );
+        assert_eq!(classify_status(500, &empty), Some(ProviderErrorKind::Unavailable));
+        assert_eq!(classify_status(403, &empty), Some(ProviderErrorKind::Unavailable), "a bad key is not a throttle");
+    }
+
+    #[test]
+    fn a_retry_after_hint_is_read_from_the_response_and_ignored_when_unusable() {
+        let mut headers = http::HeaderMap::new();
+        headers.insert("retry-after", "120".parse().unwrap());
+        assert_eq!(
+            classify_status(429, &headers),
+            Some(ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(120)) })
+        );
+
+        // The RFC's HTTP-date form is deliberately not parsed. Falling back
+        // to `None` costs precision, never correctness.
+        let mut dated = http::HeaderMap::new();
+        dated.insert("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap());
+        assert_eq!(parse_retry_after(&dated), None);
+        assert_eq!(parse_retry_after(&http::HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn one_throttle_opens_the_breaker_rather_than_spending_two_more_calls_confirming_it() {
+        let (provider, calls) = ThrottlingProvider::new(None);
+        let checker = make_checker(vec![Box::new(provider)], 80);
+
+        for i in 0..25u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(checker.check_provider(ip), "a throttled provider still fails open");
+        }
+
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst), 1,
+            "a 429 is the provider stating the limit, not a symptom needing two more identical \
+             refusals to confirm — and those two would land against the spent quota"
+        );
+    }
+
+    #[test]
+    fn a_throttle_honours_the_provider_retry_after_instead_of_the_default_cooldown() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let t0 = Instant::now();
+
+        // The provider asked for 10 minutes — far longer than the 60s the
+        // breaker would have guessed on its own.
+        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(600)) }, t0);
+
+        assert!(!breaker.allow_attempt(t0 + Duration::from_secs(61)), "the default cooldown must not cut the hint short");
+        assert!(!breaker.allow_attempt(t0 + Duration::from_secs(599)));
+        assert!(breaker.allow_attempt(t0 + Duration::from_secs(601)), "and it must end when the provider said it would");
+    }
+
+    #[test]
+    fn an_absurd_or_zero_retry_after_is_clamped_rather_than_obeyed() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let t0 = Instant::now();
+
+        // Zero would make the breaker a no-op and put us straight back
+        // into the hammering it exists to prevent.
+        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::ZERO) }, t0);
+        assert!(!breaker.allow_attempt(t0), "a zero hint must still hold the breaker open for the floor");
+        assert!(breaker.allow_attempt(t0 + RETRY_AFTER_MIN + Duration::from_millis(1)));
+
+        // A year would wedge the provider off for good.
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let t1 = Instant::now();
+        breaker.record_failure("p", ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(365 * 24 * 3600)) }, t1);
+        assert!(!breaker.allow_attempt(t1 + RETRY_AFTER_MAX - Duration::from_secs(1)));
+        assert!(breaker.allow_attempt(t1 + RETRY_AFTER_MAX + Duration::from_secs(1)), "the ceiling must cap an absurd hint");
+    }
+
+    #[test]
+    fn a_malformed_answer_still_needs_a_run_before_it_takes_the_provider_out() {
+        // Unlike a throttle, an unparseable answer is not the provider
+        // telling us to stop — it could be one bad response, so it goes
+        // through the same confirmation run as any other failure.
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let now = Instant::now();
+
+        breaker.record_failure("p", ProviderErrorKind::Malformed, now);
+        assert!(breaker.allow_attempt(now));
+        breaker.record_failure("p", ProviderErrorKind::Malformed, now);
+        assert!(breaker.allow_attempt(now));
+        breaker.record_failure("p", ProviderErrorKind::Malformed, now);
+        assert!(!breaker.allow_attempt(now), "a persistent parse failure must still back off eventually");
     }
 
     #[test]
@@ -3193,7 +3522,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     struct MockAbuseIpDb { threshold_score: u8 }
     impl ReputationProvider for MockAbuseIpDb {
         fn name(&self) -> &'static str { "abuseipdb" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(self.threshold_score)
         }
     }
@@ -3202,7 +3531,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     struct MockCrowdSec { score: u8 }
     impl ReputationProvider for MockCrowdSec {
         fn name(&self) -> &'static str { "crowdsec" }
-        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+        fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(self.score)
         }
     }
@@ -3214,7 +3543,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
     }
     impl ReputationProvider for IpAwareProvider {
         fn name(&self) -> &'static str { "ip-aware" }
-        fn check(&self, ip: IpAddr) -> Result<u8, String> {
+        fn check(&self, ip: IpAddr) -> Result<u8, ProviderError> {
             Ok(*self.scores.get(&ip).unwrap_or(&self.default_score))
         }
     }
@@ -3398,7 +3727,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         }
         impl ReputationProvider for CountingProvider {
             fn name(&self) -> &'static str { "counting" }
-            fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+            fn check(&self, _ip: IpAddr) -> Result<u8, ProviderError> {
                 self.call_count.fetch_add(1, Ordering::SeqCst);
                 Ok(10)
             }
