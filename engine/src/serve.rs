@@ -526,6 +526,14 @@ pub(crate) async fn build_ip_reputation_config(
         crowdsec_url:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_URL).await?,
         crowdsec_key:     load_setting(pool, s::IP_REPUTATION_CROWDSEC_KEY).await?,
         getipintel_email: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_EMAIL).await?,
+        // A malformed value reads as "unset", which lands on the
+        // provider's documented free tier — the same conservative fallback
+        // an empty field gets. Guessing a larger number from a typo is the
+        // one outcome that could get this instance refused.
+        abuseipdb_daily_quota: load_setting(pool, s::IP_REPUTATION_ABUSEIPDB_DAILY_QUOTA).await?
+            .and_then(|v| v.parse().ok()),
+        getipintel_minute_quota: load_setting(pool, s::IP_REPUTATION_GETIPINTEL_MINUTE_QUOTA).await?
+            .and_then(|v| v.parse().ok()),
         skip_private: true,
         block_tor: load_bool(pool, s::IP_REPUTATION_BLOCK_TOR).await?,
         block_vpn: load_bool(pool, s::IP_REPUTATION_BLOCK_VPN).await?,

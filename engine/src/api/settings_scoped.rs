@@ -488,7 +488,7 @@ pub async fn get_instance_settings(
 /// Changing any of these used to require a process restart even though the
 /// settings UI reported "Saved" — `patch_instance_settings` rebuilds the
 /// checker from the DB whenever a PATCH touches one of them, so none of the
-/// eleven carries `SettingFlag::RestartRequired` in the manifest (hot-apply
+/// thirteen carries `SettingFlag::RestartRequired` in the manifest (hot-apply
 /// supersedes that flag; see `reputation_keys_are_not_restart_required`).
 const REPUTATION_KEYS: &[&str] = &[
     "security.ip_reputation_enabled",
@@ -497,6 +497,8 @@ const REPUTATION_KEYS: &[&str] = &[
     "security.crowdsec_url",
     "security.crowdsec_key",
     "security.getipintel_email",
+    "security.abuseipdb_daily_quota",
+    "security.getipintel_minute_quota",
     "security.block_tor",
     "security.block_vpn",
     "geoip.mmdb_path",
@@ -2422,9 +2424,40 @@ mod http_tests {
         assert!(config.geoip_path.is_none(), "no MMDB fixture needed for this test");
     }
 
+    /// A provider call allowance is only useful if changing it takes effect
+    /// on the plan the admin is actually on — an operator who upgrades
+    /// their AbuseIPDB tier and then has to restart the server to stop
+    /// being throttled to the free rate would reasonably call that broken.
+    #[tokio::test]
+    async fn hot_apply_applies_provider_call_quotas() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_settings(&state, &[
+            ("security.ip_reputation_enabled", "true"),
+            ("security.abuseipdb_key", "test-key"),
+        ]).await;
+        *state.ip_reputation.write().await =
+            crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
+        let before = state.ip_reputation.read().await.clone().expect("checker built");
+
+        patch_instance(&state, &[
+            ("security.abuseipdb_daily_quota", serde_json::json!(50_000)),
+            ("security.getipintel_minute_quota", serde_json::json!(500)),
+        ]).await;
+
+        let after = state.ip_reputation.read().await.clone().expect("still enabled via the provider key");
+        assert!(!Arc::ptr_eq(&before, &after), "a quota change must trigger a rebuild");
+
+        let config = crate::serve::build_ip_reputation_config(&state.pool).await
+            .unwrap()
+            .expect("master switch is still on");
+        assert_eq!(config.abuseipdb_daily_quota, Some(50_000));
+        assert_eq!(config.getipintel_minute_quota, Some(500));
+    }
+
     /// Negative case: a PATCH that touches no `REPUTATION_KEYS` entry must
     /// not rebuild the checker at all — proving the trigger is scoped to
-    /// exactly the 11 keys, not "any instance PATCH".
+    /// exactly those keys, not "any instance PATCH".
     #[tokio::test]
     async fn patch_instance_settings_unrelated_key_does_not_touch_checker() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -2896,8 +2929,8 @@ mod parity_gates {
 
         let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
         assert_eq!(
-            total_keys, 89,
-            "round-trip coverage drifted from 89 keys (50 instance + 15 space + 24 user); \
+            total_keys, 91,
+            "round-trip coverage drifted from 91 keys (52 instance + 15 space + 24 user); \
              a manifest key was added or removed — update this pin once the new count is confirmed intentional",
         );
 

@@ -88,6 +88,12 @@ pub const IP_REPUTATION_CROWDSEC_KEY: &str = "security.crowdsec_key";
 pub const IP_REPUTATION_BLOCK_TOR: &str = "security.block_tor";
 pub const IP_REPUTATION_BLOCK_VPN: &str = "security.block_vpn";
 pub const IP_REPUTATION_GETIPINTEL_EMAIL: &str = "security.getipintel_email";
+/// Calls/day this instance may make to AbuseIPDB. Empty or 0 = the free
+/// tier's documented allowance. Raise it to match a paid plan.
+pub const IP_REPUTATION_ABUSEIPDB_DAILY_QUOTA: &str = "security.abuseipdb_daily_quota";
+/// Calls/minute this instance may make to GetIPIntel. Empty or 0 = the
+/// free tier's documented allowance.
+pub const IP_REPUTATION_GETIPINTEL_MINUTE_QUOTA: &str = "security.getipintel_minute_quota";
 pub const MAC_CONFIG: &str = "security.mac_config";
 
 // License display

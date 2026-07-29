@@ -430,6 +430,24 @@ pub static MANIFEST: &[SettingDef] = &[
         key: "security.getipintel_email", section: "integrations",
         flags: &[SettingFlag::Secret], legacy_field: Some("getipintel_email"), ..BASE
     },
+    // Per-provider call allowances. Declared rather than discovered: the
+    // shape differs per provider (AbuseIPDB bounds a day, GetIPIntel a
+    // minute) and a daily allowance can't be learned safely — spend it
+    // exploring in the morning and you're refused until midnight. `0`
+    // means "use the provider's documented free tier".
+    //
+    // AdminPrivate: the numbers say which plan this instance is on, which
+    // is operational detail an anonymous caller has no business reading.
+    SettingDef {
+        key: "security.abuseipdb_daily_quota", section: "integrations",
+        ty: SettingType::UInt { max: 10_000_000 },
+        flags: &[SettingFlag::AdminPrivate], ..BASE
+    },
+    SettingDef {
+        key: "security.getipintel_minute_quota", section: "integrations",
+        ty: SettingType::UInt { max: 100_000 },
+        flags: &[SettingFlag::AdminPrivate], ..BASE
+    },
     SettingDef { key: "geoip.mmdb_path", section: "integrations", legacy_field: Some("geoip_path"), ..BASE },
     SettingDef {
         key: "geoip.blocked_countries", section: "integrations",

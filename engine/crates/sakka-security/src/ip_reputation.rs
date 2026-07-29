@@ -240,6 +240,14 @@ pub struct IpReputationConfig {
     /// GetIPIntel contact email. If set, enables free ML-based proxy/VPN detection.
     /// See https://getipintel.net/ — 15 req/min free tier.
     pub getipintel_email: Option<String>,
+    /// AbuseIPDB checks allowed per day. `None` or `0` uses the free
+    /// tier's `ABUSEIPDB_DEFAULT_DAILY_QUOTA`; raise it to match a paid
+    /// plan. Set from the provider's own published figure — the point is
+    /// to stay inside the allowance rather than discover it via a 429.
+    pub abuseipdb_daily_quota: Option<u32>,
+    /// GetIPIntel checks allowed per minute. `None` or `0` uses the free
+    /// tier's `GETIPINTEL_DEFAULT_MINUTE_QUOTA`.
+    pub getipintel_minute_quota: Option<u32>,
     /// Skip reputation checks for loopback/private IPs. Default true.
     pub skip_private: bool,
     /// Block known Tor exit nodes. Independent of reputation providers.
@@ -465,15 +473,131 @@ impl CircuitBreaker {
     }
 }
 
+// ── Call budget ─────────────────────────────────────────────────────────────
+
+/// A provider's published call allowance: `calls` per `per`.
+///
+/// These limits are declared rather than discovered because their *shape*
+/// differs per provider and a daily allowance cannot be learned safely —
+/// spend it exploring in the morning and you are refused until midnight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallQuota {
+    pub calls: u32,
+    pub per: Duration,
+}
+
+/// AbuseIPDB's free tier. Paid plans are larger; see
+/// `IpReputationConfig::abuseipdb_daily_quota` for the override.
+const ABUSEIPDB_DEFAULT_DAILY_QUOTA: u32 = 1_000;
+
+/// GetIPIntel's free tier with a contact email, as its own docs state and
+/// as the `GetIpIntel` comment above records: 15 requests/minute.
+const GETIPINTEL_DEFAULT_MINUTE_QUOTA: u32 = 15;
+
+impl CallQuota {
+    fn per_day(calls: u32) -> Self {
+        Self { calls, per: Duration::from_secs(24 * 3600) }
+    }
+    fn per_minute(calls: u32) -> Self {
+        Self { calls, per: Duration::from_secs(60) }
+    }
+
+    /// Sustained refill rate, in calls per second.
+    fn refill_per_sec(&self) -> f64 {
+        let secs = self.per.as_secs_f64();
+        if secs <= 0.0 { return 0.0; }
+        f64::from(self.calls) / secs
+    }
+
+    /// How many calls may land back to back: one minute's worth of the
+    /// sustained rate, floored at 1 and capped at the whole allowance.
+    ///
+    /// For a per-minute allowance this is the provider's own window, so a
+    /// flurry of first-time visitors is served exactly as the provider
+    /// intends. For a per-DAY allowance it comes out at 1, and that is the
+    /// point: a bucket able to burst a full day's quota would let us spend
+    /// 1,000 calls at once and then another 1,000 as it refilled — up to
+    /// 2,000 inside the provider's own fixed 24-hour accounting window,
+    /// which is the refusal this whole mechanism exists to avoid.
+    fn burst_capacity(&self) -> u32 {
+        let per_minute = self.refill_per_sec() * 60.0;
+        (per_minute.floor() as u32).clamp(1, self.calls.max(1))
+    }
+}
+
+/// Keeps a provider's call rate inside the allowance it publishes, so the
+/// limit is something this instance observes rather than something it
+/// discovers by being refused.
+///
+/// Backed by the crate's existing `TokenBucket` (single-keyed): a burst up
+/// to `burst_capacity`, then the sustained rate. Being over budget is a
+/// designed, reportable state — see `is_exhausted`, which the firewall
+/// status surfaces — not a failure, so it never touches the circuit
+/// breaker.
+struct CallBudget {
+    quota: CallQuota,
+    bucket: crate::rate_limit::token::TokenBucket<()>,
+    /// Whether the most recent decision was a refusal. Only there so the
+    /// log fires on the transition into and out of being over budget,
+    /// instead of once per skipped request.
+    exhausted: std::sync::atomic::AtomicBool,
+}
+
+impl CallBudget {
+    fn new(quota: CallQuota) -> Self {
+        Self {
+            bucket: crate::rate_limit::token::TokenBucket::new(
+                quota.burst_capacity(),
+                quota.refill_per_sec(),
+            ),
+            quota,
+            exhausted: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Spend one call if the budget allows. Takes `now` so the refill maths
+    /// is testable without waiting out a real window.
+    fn allow_at(&self, provider: &'static str, now: Instant) -> bool {
+        use std::sync::atomic::Ordering;
+        let allowed = self.bucket.check_at((), now);
+        // `swap` rather than load-then-store: two threads arriving at the
+        // same edge must produce one log line, not two.
+        if self.exhausted.swap(!allowed, Ordering::AcqRel) != !allowed {
+            if allowed {
+                tracing::info!(provider, "reputation provider back inside its call budget");
+            } else {
+                tracing::warn!(
+                    provider,
+                    calls = self.quota.calls,
+                    per_secs = self.quota.per.as_secs(),
+                    "reputation provider call budget spent — skipping it rather than being refused"
+                );
+            }
+        }
+        allowed
+    }
+
+    /// Whether the budget is currently spent. Read by the firewall status
+    /// so an admin sees "quota spent" as a state instead of inferring it
+    /// from a quiet layer.
+    fn is_exhausted(&self) -> bool {
+        self.exhausted.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 /// A reputation provider together with the breaker that decides whether
-/// calling it right now is worth a blocking thread.
+/// calling it right now is worth a blocking thread, and the budget that
+/// keeps this instance inside the provider's published allowance.
 struct ProviderSlot {
     provider: Box<dyn ReputationProvider>,
     breaker: CircuitBreaker,
+    /// `None` for a provider with nothing to ration — CrowdSec is
+    /// self-hosted, so its only limit is the operator's own hardware.
+    budget: Option<CallBudget>,
 }
 
 impl ProviderSlot {
-    fn new(provider: Box<dyn ReputationProvider>) -> Self {
+    fn new(provider: Box<dyn ReputationProvider>, quota: Option<CallQuota>) -> Self {
         Self {
             provider,
             breaker: CircuitBreaker::new(
@@ -481,6 +605,7 @@ impl ProviderSlot {
                 BREAKER_COOLDOWN,
                 BREAKER_PROBE_TIMEOUT,
             ),
+            budget: quota.map(CallBudget::new),
         }
     }
 }
@@ -1545,20 +1670,32 @@ impl IpReputationChecker {
 
         let mut providers: Vec<ProviderSlot> = Vec::new();
 
+        // `0` reads as "unset" the same way `block_threshold` already does
+        // in this constructor — an admin clearing the field gets the
+        // documented default back, not a provider budgeted to zero calls.
+        let nonzero = |v: Option<u32>| v.filter(|n| *n > 0);
+
         if let Some(ref key) = config.abuseipdb_key
             && !key.is_empty() {
-                providers.push(ProviderSlot::new(Box::new(AbuseIpDb::new(key.clone()))));
+                let quota = CallQuota::per_day(
+                    nonzero(config.abuseipdb_daily_quota).unwrap_or(ABUSEIPDB_DEFAULT_DAILY_QUOTA),
+                );
+                providers.push(ProviderSlot::new(Box::new(AbuseIpDb::new(key.clone())), Some(quota)));
             }
 
         if let Some(ref url) = config.crowdsec_url
             && let Some(ref key) = config.crowdsec_key
                 && !url.is_empty() && !key.is_empty() {
-                    providers.push(ProviderSlot::new(Box::new(CrowdSec::new(url.clone(), key.clone()))));
+                    // Self-hosted: no published allowance to stay inside.
+                    providers.push(ProviderSlot::new(Box::new(CrowdSec::new(url.clone(), key.clone())), None));
                 }
 
         if let Some(ref email) = config.getipintel_email
             && !email.is_empty() {
-                providers.push(ProviderSlot::new(Box::new(GetIpIntel::new(email.clone()))));
+                let quota = CallQuota::per_minute(
+                    nonzero(config.getipintel_minute_quota).unwrap_or(GETIPINTEL_DEFAULT_MINUTE_QUOTA),
+                );
+                providers.push(ProviderSlot::new(Box::new(GetIpIntel::new(email.clone())), Some(quota)));
             }
 
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
@@ -1820,6 +1957,13 @@ impl IpReputationChecker {
             if !slot.breaker.allow_attempt(Instant::now()) {
                 continue;
             }
+            // Budget checked AFTER the breaker, deliberately: a token is
+            // spent by asking, so testing it first would let a provider
+            // that is already skipped eat the allowance anyway.
+            if let Some(ref budget) = slot.budget
+                && !budget.allow_at(name, Instant::now()) {
+                    continue;
+                }
             match slot.provider.check(ip) {
                 Ok(score) => {
                     slot.breaker.record_success(name);
@@ -2213,6 +2357,13 @@ mod tests {
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             (Self { calls: calls.clone(), result: Err(ProviderError::unavailable("provider down")) }, calls)
         }
+
+        /// A healthy provider, so the circuit breaker never opens and
+        /// whatever the test is measuring is the only thing limiting calls.
+        fn succeeding(score: u8) -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            (Self { calls: calls.clone(), result: Ok(score) }, calls)
+        }
     }
 
     impl ReputationProvider for CountingProvider {
@@ -2223,9 +2374,12 @@ mod tests {
         }
     }
 
+    /// Unbudgeted by default: these tests are about verdicts and breaker
+    /// behaviour, and a budget would silently cap how many calls they get
+    /// to make. `make_budgeted_checker` is the one that opts in.
     fn make_checker(providers: Vec<Box<dyn ReputationProvider>>, threshold: u8) -> IpReputationChecker {
         IpReputationChecker {
-            providers: providers.into_iter().map(ProviderSlot::new).collect(),
+            providers: providers.into_iter().map(|p| ProviderSlot::new(p, None)).collect(),
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold,
             skip_private: true,
@@ -2543,6 +2697,179 @@ mod tests {
             breaker.allow_attempt(probe_at + probe_timeout + Duration::from_secs(1)),
             "an aged-out probe must be taken over — a lost one must not skip this provider forever"
         );
+    }
+
+    // ── Call budget ──
+    //
+    // The bug these close: nothing counted outbound provider calls, so the
+    // instance learned a provider's allowance by being refused. GetIPIntel
+    // publishes 15 requests/MINUTE, which sixteen first-time visitors in
+    // one minute exceed — a shared link, not an attack. The budget makes
+    // the limit something observed rather than discovered.
+
+    fn make_budgeted_checker(
+        provider: Box<dyn ReputationProvider>,
+        quota: CallQuota,
+    ) -> IpReputationChecker {
+        IpReputationChecker {
+            providers: vec![ProviderSlot::new(provider, Some(quota))],
+            cache: ReputationCache::new(Duration::from_secs(60)),
+            threshold: 80,
+            skip_private: true,
+            block_tor: false,
+            block_vpn: false,
+            tor_list: None,
+            vpn_list: None,
+            geoip: None,
+            block_log: Arc::new(BlockLog::new(200)),
+        }
+    }
+
+    #[test]
+    fn a_per_minute_quota_bursts_its_whole_window_then_holds() {
+        let quota = CallQuota::per_minute(15);
+        assert_eq!(
+            quota.burst_capacity(), 15,
+            "a per-minute allowance should burst its own window — that is what the provider grants"
+        );
+
+        let budget = CallBudget::new(quota);
+        let t0 = Instant::now();
+        for i in 0..15 {
+            assert!(budget.allow_at("p", t0), "call {i} is inside the published allowance");
+        }
+        assert!(!budget.allow_at("p", t0), "the 16th in the same minute is over the line");
+        assert!(budget.is_exhausted());
+
+        // Four seconds buys one token back at 15/min.
+        assert!(budget.allow_at("p", t0 + Duration::from_secs(4)));
+        assert!(!budget.is_exhausted(), "and the exhausted flag clears once calls resume");
+    }
+
+    #[test]
+    fn a_daily_quota_refuses_to_burst_because_that_is_how_it_gets_refused() {
+        // A bucket able to spend a full day at once would then refill a
+        // second full day inside the provider's own fixed 24h accounting
+        // window — up to 2x the allowance, i.e. the 429 this prevents.
+        let quota = CallQuota::per_day(1_000);
+        assert_eq!(quota.burst_capacity(), 1, "a daily allowance must trickle, not burst");
+
+        let budget = CallBudget::new(quota);
+        let t0 = Instant::now();
+        assert!(budget.allow_at("p", t0));
+        assert!(!budget.allow_at("p", t0), "the second back-to-back call is over the sustained rate");
+
+        // 1000/day is one call per 86.4s.
+        assert!(!budget.allow_at("p", t0 + Duration::from_secs(80)));
+        assert!(budget.allow_at("p", t0 + Duration::from_secs(87)));
+    }
+
+    #[test]
+    fn a_spent_budget_skips_the_provider_instead_of_letting_it_refuse_us() {
+        // A HEALTHY provider, so the circuit breaker never opens and the
+        // budget is demonstrably the only thing limiting the call count.
+        // With a failing provider the breaker would cap the calls too and
+        // this would prove nothing about the budget.
+        let (provider, calls) = CountingProvider::succeeding(10);
+        // A deliberately tiny allowance so the test states the rule rather
+        // than simulating a whole minute of real traffic.
+        let checker = make_budgeted_checker(Box::new(provider), CallQuota::per_minute(2));
+
+        for i in 0..30u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(checker.check_provider(ip), "a clean score, and over budget still fails open");
+        }
+
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst), 2,
+            "the provider must be asked only as often as it allows — unbudgeted, all 30 uncached \
+             IPs are 30 separate calls and the provider is the one doing the refusing"
+        );
+    }
+
+    #[test]
+    fn an_open_breaker_does_not_eat_the_call_budget() {
+        // Order matters: a token is spent by asking, so testing the budget
+        // before the breaker would drain the allowance on calls that were
+        // never going to be made. The allowance here is deliberately just
+        // one more than the breaker's failure threshold, so "charged for
+        // every attempt" and "charged only for real calls" give different
+        // answers.
+        let allowance = BREAKER_FAILURE_THRESHOLD + 1;
+        let (provider, calls) = CountingProvider::failing();
+        let checker = make_budgeted_checker(Box::new(provider), CallQuota::per_minute(allowance));
+
+        for i in 0..40u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            checker.check_provider(ip);
+        }
+
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst), BREAKER_FAILURE_THRESHOLD as usize,
+            "the breaker should have stopped the calls after its threshold"
+        );
+        let budget = checker.providers[0].budget.as_ref().unwrap();
+        assert!(!budget.is_exhausted());
+        assert!(
+            budget.allow_at("counting", Instant::now()),
+            "only the {BREAKER_FAILURE_THRESHOLD} real calls may be charged — had the other 37 \
+             skipped attempts been billed, this last token would be long gone"
+        );
+    }
+
+    #[test]
+    fn crowdsec_is_unbudgeted_because_a_self_hosted_instance_publishes_no_limit() {
+        let config = IpReputationConfig {
+            enabled: true,
+            crowdsec_url: Some("http://localhost:8080".into()),
+            crowdsec_key: Some("k".into()),
+            abuseipdb_key: Some("a".into()),
+            getipintel_email: Some("me@example.com".into()),
+            ..Default::default()
+        };
+        let checker = IpReputationChecker::new(&config).expect("three providers configured");
+
+        let budgeted: Vec<(&str, bool)> = checker.providers.iter()
+            .map(|s| (s.provider.name(), s.budget.is_some()))
+            .collect();
+        assert_eq!(
+            budgeted,
+            vec![("abuseipdb", true), ("crowdsec", false), ("getipintel", true)],
+            "only the hosted services publish an allowance to stay inside"
+        );
+    }
+
+    #[test]
+    fn quota_overrides_are_honoured_and_zero_falls_back_to_the_documented_default() {
+        let with_override = IpReputationConfig {
+            enabled: true,
+            abuseipdb_key: Some("a".into()),
+            getipintel_email: Some("me@example.com".into()),
+            abuseipdb_daily_quota: Some(50_000),   // a paid plan
+            getipintel_minute_quota: Some(500),
+            ..Default::default()
+        };
+        let checker = IpReputationChecker::new(&with_override).unwrap();
+        let quotas: Vec<CallQuota> = checker.providers.iter()
+            .filter_map(|s| s.budget.as_ref().map(|b| b.quota))
+            .collect();
+        assert_eq!(quotas[0], CallQuota::per_day(50_000), "a paid plan must not be capped at the free tier");
+        assert_eq!(quotas[1], CallQuota::per_minute(500));
+
+        // Clearing the field must restore the default, not budget the
+        // provider to zero calls — same `0 means unset` rule the block
+        // threshold already follows in this constructor.
+        let cleared = IpReputationConfig {
+            abuseipdb_daily_quota: Some(0),
+            getipintel_minute_quota: Some(0),
+            ..with_override
+        };
+        let checker = IpReputationChecker::new(&cleared).unwrap();
+        let quotas: Vec<CallQuota> = checker.providers.iter()
+            .filter_map(|s| s.budget.as_ref().map(|b| b.quota))
+            .collect();
+        assert_eq!(quotas[0], CallQuota::per_day(ABUSEIPDB_DEFAULT_DAILY_QUOTA));
+        assert_eq!(quotas[1], CallQuota::per_minute(GETIPINTEL_DEFAULT_MINUTE_QUOTA));
     }
 
     // ── Failure classification ──
@@ -3598,7 +3925,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             set.insert("1.2.3.4".parse().unwrap());
         }
         let checker = IpReputationChecker {
-            providers: vec![ProviderSlot::new(Box::new(MockProvider { score: 0 }))], // clean
+            providers: vec![ProviderSlot::new(Box::new(MockProvider { score: 0 }), None)], // clean
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
@@ -3634,7 +3961,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         scores.insert("1.1.1.1".parse::<IpAddr>().unwrap(), 5u8);
 
         let checker = IpReputationChecker {
-            providers: vec![ProviderSlot::new(Box::new(IpAwareProvider { scores, default_score: 0 }))],
+            providers: vec![ProviderSlot::new(Box::new(IpAwareProvider { scores, default_score: 0 }), None)],
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
