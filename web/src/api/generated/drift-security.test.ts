@@ -26,6 +26,7 @@ describe('FirewallStatus (getFirewallStatus)', () => {
     vpn_enabled: false, vpn_list_len: null, geoip_enabled: true, threshold: 80,
     counters: { reputation: 12, tor: 3, geo: 0, vpn: 1, allowed: 40, cache_hits: 900, cache_misses: 15 },
     cache_hit_rate: 98.4,
+    providers: [{ name: 'abuseipdb', state: 'active' }, { name: 'getipintel', state: 'quota-spent' }],
     recent_blocks: [blockEvent],
     hourly_blocks: [hourlyBucket],
     last_block: blockEvent,
@@ -42,6 +43,9 @@ describe('FirewallStatus (getFirewallStatus)', () => {
   })
   it('rejects an out-of-enum reason value', () => {
     expect(Value.Check(FirewallStatus, { ...valid, recent_blocks: [{ ...blockEvent, reason: 'bogus' }] })).toBe(false)
+  })
+  it('rejects an out-of-enum provider state', () => {
+    expect(Value.Check(FirewallStatus, { ...valid, providers: [{ name: 'abuseipdb', state: 'sleepy' }] })).toBe(false)
   })
   it('accepts an additive backend field (forward-compatible)', () => {
     expect(Value.Check(FirewallStatus, { ...valid, new_backend_field: 42 })).toBe(true)

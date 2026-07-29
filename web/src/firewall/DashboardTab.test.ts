@@ -28,6 +28,10 @@ function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
     vpn_enabled: false, vpn_list_len: null, geoip_enabled: false,
     threshold: 80, counters: { reputation: 0, tor: 0, geo: 0, vpn: 0, allowed: 0, cache_hits: 0, cache_misses: 0 },
     cache_hit_rate: 94.4, recent_blocks: [], hourly_blocks: [], last_block: null,
+    // No live provider state by default, matching `makeInstance()`'s
+    // nothing-configured default. Tests that care about a provider being
+    // paused or over its allowance pass their own array.
+    providers: [],
     ...overrides,
   }
 }
@@ -244,6 +248,64 @@ describe('DashboardTab — layers grid', () => {
     expect(torCell.text()).not.toContain('Not configured') // nothing for the admin to configure here
     expect(torCell.text()).toContain('list unavailable')
     expect(wrapper.find('[data-testid="fw-layer-vpn"]').text()).toContain('Blocking')
+  })
+
+  it('reputation cell reads "Not blocking" when every configured provider is paused or over its allowance', async () => {
+    // `reputation_enabled` is true and both keys are set, so nothing in the
+    // configured-only view could see this — the cell read a confident
+    // "Blocking · Standard" while no visitor was being scored at all.
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      providers: [{ name: 'abuseipdb', state: 'quota-spent' }, { name: 'crowdsec', state: 'paused' }],
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({
+      'security.ip_reputation_enabled': 'true',
+      'security.crowdsec_url': 'https://crowdsec.example.com',
+    }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({
+      'security.abuseipdb_key': true, 'security.crowdsec_key': true,
+    }))
+
+    const wrapper = await mountTab()
+    const cell = wrapper.find('[data-testid="fw-layer-reputation"]')
+    expect(cell.text()).toContain('Not blocking')
+    expect(cell.text()).toContain('no provider answering')
+    expect(cell.text()).not.toContain('Not configured') // both providers ARE configured
+  })
+
+  it('the data-sources line names which provider is holding back and why', async () => {
+    // "Call allowance spent" and "Paused" ask different things of an admin
+    // — a bigger plan versus a look at the logs — so neither may read as
+    // the flat "Connected" this line used to show for anything set up.
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      providers: [
+        { name: 'abuseipdb', state: 'quota-spent' },
+        { name: 'crowdsec', state: 'paused' },
+        { name: 'getipintel', state: 'active' },
+      ],
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({
+      'security.crowdsec_url': 'https://crowdsec.example.com',
+    }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({
+      'security.abuseipdb_key': true, 'security.crowdsec_key': true, 'security.getipintel_email': true,
+    }))
+
+    const wrapper = await mountTab()
+    const sources = wrapper.find('[data-testid="fw-sources"]').text()
+    expect(sources).toContain('Call allowance spent')
+    expect(sources).toContain('Paused, retrying')
+    expect(sources).toContain('Connected')
+  })
+
+  it('an unknown live state still reads Connected, as it did before there was one', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ providers: [] }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings())
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
+
+    const wrapper = await mountTab()
+    const sources = wrapper.find('[data-testid="fw-sources"]').text()
+    expect(sources).toContain('Connected')
+    expect(sources).not.toContain('Paused')
   })
 
   it('manual cell shows the allow+block total and links to the Rules tab; automated cells link to Automated', async () => {

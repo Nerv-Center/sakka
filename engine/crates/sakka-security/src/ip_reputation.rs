@@ -376,6 +376,26 @@ impl CircuitBreaker {
         }
     }
 
+    /// Whether the breaker is currently holding this provider out of
+    /// rotation, WITHOUT claiming a probe or advancing any phase.
+    ///
+    /// Deliberately separate from `allow_attempt`, which is not a pure
+    /// query — it transitions a finished cooldown into `Probing` so exactly
+    /// one caller takes the probe. A status endpoint calling that would
+    /// silently consume the probe that a real request should have had.
+    fn is_paused(&self, now: Instant) -> bool {
+        let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match s.phase {
+            BreakerPhase::Closed => false,
+            BreakerPhase::Open { until } => now < until,
+            // Someone is mid-probe; the provider is not being called by
+            // anyone else, so from the outside it is still paused.
+            BreakerPhase::Probing { since } => {
+                now.saturating_duration_since(since) < self.probe_timeout
+            }
+        }
+    }
+
     /// Whether this provider should be called right now. Takes `now` rather
     /// than reading the clock itself so the phase transitions are testable
     /// without waiting out a real cooldown.
@@ -471,6 +491,36 @@ impl CircuitBreaker {
             s.phase = BreakerPhase::Closed;
         }
     }
+}
+
+// ── Provider status (for the admin dashboard) ───────────────────────────────
+
+/// Whether a configured provider is actually being consulted right now.
+///
+/// A provider can be fully configured and still contributing nothing —
+/// paused by its circuit breaker, or held back because this instance is at
+/// the provider's published call allowance. Both used to be invisible: the
+/// dashboard counted configured providers, so the reputation layer read
+/// the same whether all of them were answering or none were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProviderState {
+    /// Being called normally.
+    Active,
+    /// This instance is at the provider's call allowance, so calls are
+    /// being withheld on purpose. Not a fault — the budget working.
+    QuotaSpent,
+    /// The circuit breaker is holding it out of rotation: it was failing,
+    /// or it refused us for asking too fast.
+    Paused,
+}
+
+/// One configured provider's live state, for the admin dashboard.
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+pub struct ProviderStatus {
+    /// The provider's stable identifier ("abuseipdb", "crowdsec", "getipintel").
+    pub name: String,
+    pub state: ProviderState,
 }
 
 // ── Call budget ─────────────────────────────────────────────────────────────
@@ -2009,6 +2059,35 @@ impl IpReputationChecker {
     /// Whether any reputation providers are configured.
     pub fn providers_empty(&self) -> bool {
         self.providers.is_empty()
+    }
+
+    /// Live state of every configured provider, for the admin dashboard.
+    ///
+    /// "Configured" and "answering" are different things, and the dashboard
+    /// previously only knew the first: a provider paused by its breaker, or
+    /// one this instance has stopped calling because it is at the published
+    /// allowance, counted exactly the same as one answering every request.
+    /// Reads the breaker with `is_paused` rather than `allow_attempt`, so
+    /// polling this endpoint can never consume the half-open probe that a
+    /// real request should get.
+    pub fn provider_statuses(&self) -> Vec<ProviderStatus> {
+        let now = Instant::now();
+        self.providers
+            .iter()
+            .map(|slot| {
+                // Breaker first, matching the order `query` applies them:
+                // a paused provider isn't being called at all, so its
+                // budget position is not what an admin needs to see.
+                let state = if slot.breaker.is_paused(now) {
+                    ProviderState::Paused
+                } else if slot.budget.as_ref().is_some_and(CallBudget::is_exhausted) {
+                    ProviderState::QuotaSpent
+                } else {
+                    ProviderState::Active
+                };
+                ProviderStatus { name: slot.provider.name().to_string(), state }
+            })
+            .collect()
     }
 
     /// Whether Tor exit blocking is enabled.

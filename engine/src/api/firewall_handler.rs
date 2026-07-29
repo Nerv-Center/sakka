@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket};
+use sakka_security::ip_reputation::{BlockCounters, BlockEvent, HourlyBucket, ProviderStatus};
 use crate::api::pagination::{clamp_limit, clamp_page};
 use crate::api::responses::RemovedResponse;
 use crate::api::ApiError;
@@ -20,6 +20,13 @@ pub struct FirewallStatus {
     pub enabled: bool,
     /// Which layers are active
     pub reputation_enabled: bool,
+    /// Live state of each configured reputation provider. `reputation_enabled`
+    /// only says a provider is *configured*; an entry here can still be
+    /// `paused` (circuit breaker) or `quota-spent` (at the provider's
+    /// published call allowance), which is the difference between the layer
+    /// judging visitors and merely being switched on. Empty when no
+    /// provider is configured.
+    pub providers: Vec<ProviderStatus>,
     pub tor_enabled: bool,
     /// Tor exit IPs currently loaded. `None` when Tor blocking is off;
     /// `Some(0)` means the layer is on but the list hasn't loaded any
@@ -66,6 +73,7 @@ pub async fn get_status(
             Json(FirewallStatus {
                 enabled: true,
                 reputation_enabled: !checker.providers_empty(),
+                providers: checker.provider_statuses(),
                 tor_enabled: checker.tor_enabled(),
                 tor_list_len: checker.tor_list_len(),
                 vpn_enabled: checker.vpn_enabled(),
@@ -82,6 +90,7 @@ pub async fn get_status(
         None => Json(FirewallStatus {
             enabled: false,
             reputation_enabled: false,
+            providers: Vec::new(),
             tor_enabled: false,
             tor_list_len: None,
             vpn_enabled: false,

@@ -87,6 +87,36 @@ describe('reputationLayer', () => {
     const s = reputationLayer(true, 2, 'Standard', 94.4, t)
     expect(s).toEqual({ kind: 'blocking', label: 'Standard', sub: '2 providers · 94% cache' })
   })
+  // Configured is not the same as answering. A provider paused by its
+  // circuit breaker, or one this instance has stopped calling because it
+  // is at the provider's published allowance, used to count exactly like
+  // one answering every request.
+  it('unavailable when every configured provider is idle — nothing is being scored', () => {
+    const s = reputationLayer(true, 2, 'Standard', 94, t, ['paused', 'quota-spent'])
+    expect(s).toEqual({ kind: 'unavailable', sub: 'no provider answering, retrying' })
+  })
+  it('still blocking when only some providers are idle, and says how many', () => {
+    const s = reputationLayer(true, 3, 'Standard', 94, t, ['active', 'paused', 'quota-spent'])
+    expect(s).toEqual({ kind: 'blocking', label: 'Standard', sub: '3 providers · 2 not answering' })
+  })
+  it('no live states means no live information, not an alarm', () => {
+    // Status that has not loaded yet must not make a healthy layer look broken.
+    expect(reputationLayer(true, 2, 'Standard', 94, t, [])).toEqual({
+      kind: 'blocking', label: 'Standard', sub: '2 providers · 94% cache',
+    })
+    expect(reputationLayer(true, 2, 'Standard', 94, t)).toEqual({
+      kind: 'blocking', label: 'Standard', sub: '2 providers · 94% cache',
+    })
+  })
+  it('all-active reads exactly as it did before there were live states', () => {
+    expect(reputationLayer(true, 2, 'Standard', 94.4, t, ['active', 'active'])).toEqual({
+      kind: 'blocking', label: 'Standard', sub: '2 providers · 94% cache',
+    })
+  })
+  it('a setup gap still outranks live state — not-configured beats everything', () => {
+    expect(reputationLayer(true, 0, 'Standard', 94, t, ['paused']).kind).toBe('not-configured')
+  })
+
   it('singular provider count pluralizes correctly', () => {
     const s = reputationLayer(true, 1, 'Strict', 50, t)
     expect(s.kind).toBe('blocking')
