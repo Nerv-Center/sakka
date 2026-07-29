@@ -451,6 +451,30 @@
     }
   },
   {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "security.abuseipdb_daily_quota",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "uint",
+      "max": 10000000
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "security.getipintel_minute_quota",
+    "scope": "instance",
+    "section": "integrations",
+    "type": {
+      "kind": "uint",
+      "max": 100000
+    }
+  },
+  {
     "flags": [],
     "key": "geoip.mmdb_path",
     "legacy_field": "geoip_path",

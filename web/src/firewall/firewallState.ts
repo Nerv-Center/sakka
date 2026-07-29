@@ -16,7 +16,7 @@
  * three-state precedence logic that decides which count applies.
  */
 import type { TranslateFn } from '@/logs/adapters'
-import type { BlockEvent, HourlyBucket } from '@/api/types'
+import type { BlockEvent, HourlyBucket, ProviderState } from '@/api/types'
 
 // ── Hero state ───────────────────────────────────────────────────────────
 
@@ -84,6 +84,20 @@ export type LayerState =
  * provider is a setup gap that outranks the master switch's own on/off
  * state, because turning the master switch off doesn't change the fact that
  * this specific layer has nothing to enforce with anyway.
+ *
+ * `providers` counts what is CONFIGURED (from settings). `providerStates`
+ * is what those providers are actually doing right now
+ * (`FirewallStatus.providers`), and the two can disagree: a provider can be
+ * fully set up and still contributing nothing, because its circuit breaker
+ * paused it or this instance is at the provider's published call
+ * allowance. With every configured provider in that position the layer
+ * enforces nothing, so it reports `unavailable` — the same reading
+ * `binaryLayer` gives a switched-on blocklist that loaded no entries, and
+ * from there `heroState` picks it up.
+ *
+ * `providerStates` defaults to empty, which reads as "no live information"
+ * rather than "nothing is answering" — status that hasn't loaded yet must
+ * not raise a false alarm.
  */
 export function reputationLayer(
   masterOn: boolean,
@@ -91,6 +105,7 @@ export function reputationLayer(
   levelLabel: string,
   cachePct: number | null,
   t: TranslateFn,
+  providerStates: ProviderState[] = [],
 ): LayerState {
   if (providers === 0) {
     return { kind: 'not-configured', sub: t('pages.firewallPage.subNoProviders') }
@@ -98,6 +113,21 @@ export function reputationLayer(
   if (!masterOn) {
     return { kind: 'off' }
   }
+
+  const idle = providerStates.filter(s => s !== 'active').length
+  if (providerStates.length > 0 && idle === providerStates.length) {
+    // Every configured provider is paused or over its allowance, so no
+    // visitor is being scored — "Blocking" would be a lie.
+    return { kind: 'unavailable', sub: t('pages.firewallPage.subNoProviderAnswering') }
+  }
+  if (idle > 0) {
+    return {
+      kind: 'blocking',
+      label: levelLabel,
+      sub: t('pages.firewallPage.subProvidersSomeIdle', { n: providers, idle }),
+    }
+  }
+
   const sub = cachePct == null
     ? t('pages.firewallPage.subProviders', { n: providers })
     : t('pages.firewallPage.subProvidersCache', { n: providers, cache: Math.round(cachePct) })

@@ -17,6 +17,26 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type FirewallStatus = Static<typeof FirewallStatus>;
 export const FirewallStatus = Type.Object(
   {
@@ -105,6 +125,41 @@ export const FirewallStatus = Type.Object(
         ],
         { description: "The single most recently blocked occurrence" }
       )
+    ),
+    providers: Type.Array(
+      Type.Object(
+        {
+          name: Type.String({
+            description:
+              'The provider\'s stable identifier ("abuseipdb", "crowdsec", "getipintel").',
+          }),
+          state: OneOf(
+            [
+              Type.Literal("active", { description: "Being called normally." }),
+              Type.Literal("quota-spent", {
+                description:
+                  "This instance is at the provider's call allowance, so calls are\nbeing withheld on purpose. Not a fault — the budget working.",
+              }),
+              Type.Literal("paused", {
+                description:
+                  "The circuit breaker is holding it out of rotation: it was failing,\nor it refused us for asking too fast.",
+              }),
+            ],
+            {
+              description:
+                "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+            }
+          ),
+        },
+        {
+          description:
+            "One configured provider's live state, for the admin dashboard.",
+        }
+      ),
+      {
+        description:
+          "Live state of each configured reputation provider. `reputation_enabled`\nonly says a provider is *configured*; an entry here can still be\n`paused` (circuit breaker) or `quota-spent` (at the provider's\npublished call allowance), which is the difference between the layer\njudging visitors and merely being switched on. Empty when no\nprovider is configured.",
+      }
     ),
     recent_blocks: Type.Array(
       Type.Object(
@@ -262,6 +317,65 @@ export const FirewallStatus = Type.Object(
           vpn: { type: "integer", format: "uint64", minimum: 0 },
         },
         required: ["hour_start", "reputation", "tor", "vpn", "geo"],
+      },
+      ProviderState: {
+        description:
+          "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+        oneOf: [
+          {
+            description: "Being called normally.",
+            type: "string",
+            const: "active",
+          },
+          {
+            description:
+              "This instance is at the provider's call allowance, so calls are\nbeing withheld on purpose. Not a fault — the budget working.",
+            type: "string",
+            const: "quota-spent",
+          },
+          {
+            description:
+              "The circuit breaker is holding it out of rotation: it was failing,\nor it refused us for asking too fast.",
+            type: "string",
+            const: "paused",
+          },
+        ],
+      },
+      ProviderStatus: {
+        description:
+          "One configured provider's live state, for the admin dashboard.",
+        type: "object",
+        properties: {
+          name: {
+            description:
+              'The provider\'s stable identifier ("abuseipdb", "crowdsec", "getipintel").',
+            type: "string",
+          },
+          state: {
+            description:
+              "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+            oneOf: [
+              {
+                description: "Being called normally.",
+                type: "string",
+                const: "active",
+              },
+              {
+                description:
+                  "This instance is at the provider's call allowance, so calls are\nbeing withheld on purpose. Not a fault — the budget working.",
+                type: "string",
+                const: "quota-spent",
+              },
+              {
+                description:
+                  "The circuit breaker is holding it out of rotation: it was failing,\nor it refused us for asking too fast.",
+                type: "string",
+                const: "paused",
+              },
+            ],
+          },
+        },
+        required: ["name", "state"],
       },
     },
     $id: "FirewallStatus",

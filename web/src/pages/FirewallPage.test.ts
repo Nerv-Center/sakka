@@ -51,6 +51,7 @@ function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
     // reports a loaded list, so a test added here doesn't start out looking
     // like the empty-list failure state.
     tor_list_len: 1200, vpn_list_len: null,
+    providers: [],
     ...overrides,
   }
 }

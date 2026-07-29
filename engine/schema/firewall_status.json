@@ -37,6 +37,13 @@
         }
       ]
     },
+    "providers": {
+      "description": "Live state of each configured reputation provider. `reputation_enabled`\nonly says a provider is *configured*; an entry here can still be\n`paused` (circuit breaker) or `quota-spent` (at the provider's\npublished call allowance), which is the difference between the layer\njudging visitors and merely being switched on. Empty when no\nprovider is configured.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProviderStatus"
+      }
+    },
     "recent_blocks": {
       "description": "Recent block events, sorted by severity",
       "type": "array",
@@ -83,6 +90,7 @@
   "required": [
     "enabled",
     "reputation_enabled",
+    "providers",
     "tor_enabled",
     "vpn_enabled",
     "geoip_enabled",
@@ -234,6 +242,43 @@
         "tor",
         "vpn",
         "geo"
+      ]
+    },
+    "ProviderState": {
+      "description": "Whether a configured provider is actually being consulted right now.\n\nA provider can be fully configured and still contributing nothing —\npaused by its circuit breaker, or held back because this instance is at\nthe provider's published call allowance. Both used to be invisible: the\ndashboard counted configured providers, so the reputation layer read\nthe same whether all of them were answering or none were.",
+      "oneOf": [
+        {
+          "description": "Being called normally.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "This instance is at the provider's call allowance, so calls are\nbeing withheld on purpose. Not a fault — the budget working.",
+          "type": "string",
+          "const": "quota-spent"
+        },
+        {
+          "description": "The circuit breaker is holding it out of rotation: it was failing,\nor it refused us for asking too fast.",
+          "type": "string",
+          "const": "paused"
+        }
+      ]
+    },
+    "ProviderStatus": {
+      "description": "One configured provider's live state, for the admin dashboard.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The provider's stable identifier (\"abuseipdb\", \"crowdsec\", \"getipintel\").",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ProviderState"
+        }
+      },
+      "required": [
+        "name",
+        "state"
       ]
     }
   }

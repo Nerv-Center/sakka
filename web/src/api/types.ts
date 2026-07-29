@@ -405,6 +405,8 @@ import type {
 // Nested shapes with no standalone schema root, derived structurally from
 // their parent.
 export type BlockEvent = GenFirewallStatus['recent_blocks'][number]
+export type ProviderStatus = GenFirewallStatus['providers'][number]
+export type ProviderState = ProviderStatus['state']
 export type BlockCounters = GenFirewallStatus['counters']
 export type HourlyBucket = GenFirewallStatus['hourly_blocks'][number]
 export type ConnectionLogEntry = GenConnectionLog['entries'][number]
