@@ -20,7 +20,7 @@ import type { BlockEvent, HourlyBucket } from '@/api/types'
 
 // ── Hero state ───────────────────────────────────────────────────────────
 
-export type HeroState = 'protected' | 'off' | 'not-protecting'
+export type HeroState = 'protected' | 'off' | 'not-protecting' | 'degraded'
 
 /**
  * `masterOn` is the user's stored intent (the "Automated blocking" switch,
@@ -30,10 +30,41 @@ export type HeroState = 'protected' | 'off' | 'not-protecting'
  * configured, in which case the engine never builds a checker and
  * `statusEnabled` stays false. The hero must never claim PROTECTED while
  * nothing enforces, so that combination reads NOT PROTECTING instead.
+ *
+ * A live checker is not by itself proof that everything switched on is
+ * enforcing, which is why `layers` is read too. A layer can be on and
+ * still match nothing — a Tor or VPN blocklist whose fetch has not landed
+ * (`kind: 'unavailable'`, see `binaryLayer`). `statusEnabled` stays true
+ * throughout that, because the checker exists and the toggle is on, so
+ * without looking at the layers the hero would flatly claim PROTECTED
+ * while a layer the admin turned on enforced nothing — the same
+ * intent-vs-actuality gap this function exists to close, one level down.
+ *
+ * Hence four states rather than three:
+ *
+ * - Some layer can't enforce but others still do → DEGRADED. Calling that
+ *   NOT PROTECTING would be its own lie: the reputation and geo layers are
+ *   judging every visitor exactly as promised.
+ * - Every layer that could enforce is unavailable → NOT PROTECTING. The
+ *   checker is live and the toggle is on, yet in practice nothing matches.
+ *
+ * `layers` defaults to empty so a caller that has no layer states to hand
+ * gets the original three-state behaviour unchanged.
  */
-export function heroState(masterOn: boolean, statusEnabled: boolean): HeroState {
+export function heroState(
+  masterOn: boolean,
+  statusEnabled: boolean,
+  layers: LayerState[] = [],
+): HeroState {
   if (!masterOn) return 'off'
-  return statusEnabled ? 'protected' : 'not-protecting'
+  if (!statusEnabled) return 'not-protecting'
+  if (!layers.some(l => l.kind === 'unavailable')) return 'protected'
+  return layers.some(l => l.kind === 'blocking') ? 'degraded' : 'not-protecting'
+}
+
+/** How many layers are switched on but currently enforcing nothing. */
+export function unavailableLayerCount(layers: LayerState[]): number {
+  return layers.filter(l => l.kind === 'unavailable').length
 }
 
 // ── Layer state ──────────────────────────────────────────────────────────

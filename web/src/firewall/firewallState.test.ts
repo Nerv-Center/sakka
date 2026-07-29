@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import {
-  heroState, reputationLayer, geoLayer, binaryLayer, providerCount,
+  heroState, unavailableLayerCount, reputationLayer, geoLayer, binaryLayer, providerCount,
   LEVEL_PRESETS, levelForThreshold, sumHourly, graphBars, relativeTimeLabel,
   blockReasonLabel, parseCsv,
 } from './firewallState'
+import type { LayerState } from './firewallState'
 import type { BlockEvent, HourlyBucket } from '@/api/types'
 
 // Real EN messages, exactly like logs/adapters.test.ts: the sub/label
@@ -17,6 +18,11 @@ const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', mes
 const t = (key: string, named?: Record<string, unknown>) => (named ? i18n.global.t(key, named) : i18n.global.t(key))
 
 describe('heroState', () => {
+  const blocking: LayerState = { kind: 'blocking', label: '', sub: '3 today' }
+  const unavailable: LayerState = { kind: 'unavailable', sub: 'list unavailable, retrying' }
+  const off: LayerState = { kind: 'off' }
+  const notConfigured: LayerState = { kind: 'not-configured', sub: 'no providers' }
+
   it('master off wins regardless of status', () => {
     expect(heroState(false, false)).toBe('off')
     expect(heroState(false, true)).toBe('off')
@@ -26,6 +32,41 @@ describe('heroState', () => {
   })
   it('master on + status disabled -> not-protecting (intent vs actuality)', () => {
     expect(heroState(true, false)).toBe('not-protecting')
+  })
+  it('omitted layers keep the original three-state behaviour', () => {
+    expect(heroState(true, true, [])).toBe('protected')
+    expect(heroState(true, true)).toBe('protected')
+  })
+  it('every enforcing layer healthy -> protected; off and not-configured layers are not a fault', () => {
+    expect(heroState(true, true, [blocking, off, notConfigured])).toBe('protected')
+  })
+  it('degraded when a layer is on but enforcing nothing while others still block', () => {
+    // The gap `statusEnabled` alone cannot see: the checker is live and the
+    // toggle is on, so this used to read a flat PROTECTED while a layer the
+    // admin switched on matched nothing.
+    expect(heroState(true, true, [blocking, unavailable])).toBe('degraded')
+  })
+  it('not-protecting when every layer that could enforce is unavailable', () => {
+    // Nothing matches anything, so "partly protecting" would be its own lie.
+    expect(heroState(true, true, [unavailable, unavailable, off, notConfigured])).toBe('not-protecting')
+  })
+  it('a dead checker outranks the layers — never degraded when nothing runs at all', () => {
+    expect(heroState(true, false, [blocking, unavailable])).toBe('not-protecting')
+  })
+})
+
+describe('unavailableLayerCount', () => {
+  it('counts only the on-but-enforcing-nothing layers', () => {
+    expect(unavailableLayerCount([
+      { kind: 'blocking', label: '', sub: '' },
+      { kind: 'unavailable', sub: 'x' },
+      { kind: 'unavailable', sub: 'y' },
+      { kind: 'off' },
+      { kind: 'not-configured', sub: 'z' },
+    ])).toBe(2)
+  })
+  it('is zero for an empty list', () => {
+    expect(unavailableLayerCount([])).toBe(0)
   })
 })
 

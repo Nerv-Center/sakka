@@ -2292,11 +2292,14 @@
       "hero": {
         "protected": "Protected",
         "off": "Off",
-        "notProtecting": "Not protecting"
+        "notProtecting": "Not protecting",
+        "degraded": "Partly protecting"
       },
       "heroSubProtected": "Automated protection judging every visitor · enforced in-app",
       "heroSubOff": "Automated protection paused · your {n} rule remains enforced | Automated protection paused · your {n} rules remain enforced",
       "heroSubNotProtecting": "Automated blocking is on, but no list or provider is set up yet · your {n} rule remains enforced | Automated blocking is on, but no list or provider is set up yet · your {n} rules remain enforced",
+      "heroSubDegraded": "{n} layer is on but its list is empty, retrying · the rest still judge every visitor | {n} layers are on but their lists are empty, retrying · the rest still judge every visitor",
+      "heroSubListsUnavailable": "Automated blocking is on, but no list has loaded yet, retrying · your {n} rule remains enforced | Automated blocking is on, but no list has loaded yet, retrying · your {n} rules remain enforced",
       "masterTitle": "Automated blocking",
       "masterSwitchAriaLabel": "Automated blocking",
       "masterSwitchHint": "Judges each visitor by reputation score, Tor and VPN exit lists, and country. Manual rules are always enforced and unaffected by this switch.",

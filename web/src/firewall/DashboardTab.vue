@@ -26,7 +26,7 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 import type { TranslateFn } from '@/logs/adapters'
 import {
-  heroState, reputationLayer, geoLayer, binaryLayer, providerCount,
+  heroState, unavailableLayerCount, reputationLayer, geoLayer, binaryLayer, providerCount,
   levelForThreshold, sumHourly, graphBars, relativeTimeLabel,
   blockReasonLabel, parseCsv,
 } from './firewallState'
@@ -128,25 +128,7 @@ async function toggleMaster(next: boolean) {
   }
 }
 
-// ── Hero ──────────────────────────────────────────────────────────────────
-
 const manualTotal = computed(() => allowTotal.value + blockTotal.value)
-const hero = computed(() => heroState(masterOn.value, status.value?.enabled ?? false))
-
-const heroTitle = computed(() => {
-  if (hero.value === 'protected') return t('pages.firewallPage.hero.protected')
-  if (hero.value === 'off') return t('pages.firewallPage.hero.off')
-  return t('pages.firewallPage.hero.notProtecting')
-})
-const heroNameClass = computed(() => ({
-  'ck-name--off': hero.value === 'off',
-  'ck-name--not-protecting': hero.value === 'not-protecting',
-}))
-const heroSub = computed(() => {
-  if (hero.value === 'protected') return t('pages.firewallPage.heroSubProtected')
-  if (hero.value === 'off') return t('pages.firewallPage.heroSubOff', { n: manualTotal.value })
-  return t('pages.firewallPage.heroSubNotProtecting', { n: manualTotal.value })
-})
 
 // ── 24h graph + ticker ───────────────────────────────────────────────────
 
@@ -221,6 +203,44 @@ function layerValueText(state: LayerState): string {
 function layerSubText(state: LayerState): string {
   return state.sub ?? ''
 }
+
+// ── Hero ──────────────────────────────────────────────────────────────────
+//
+// Declared after the layers because it reads them: a live checker with the
+// switch on is not proof that everything switched on is enforcing, and the
+// hero is where that gap has to surface. See `heroState`.
+
+const layerStates = computed(() => layerCells.value.map(c => c.state))
+const hero = computed(() => heroState(masterOn.value, status.value?.enabled ?? false, layerStates.value))
+const unavailableLayers = computed(() => unavailableLayerCount(layerStates.value))
+
+const heroTitle = computed(() => {
+  if (hero.value === 'protected') return t('pages.firewallPage.hero.protected')
+  if (hero.value === 'off') return t('pages.firewallPage.hero.off')
+  if (hero.value === 'degraded') return t('pages.firewallPage.hero.degraded')
+  return t('pages.firewallPage.hero.notProtecting')
+})
+// DEGRADED shares NOT PROTECTING's warning colour deliberately. The two are
+// the same kind of news — something you switched on isn't doing its job —
+// and the words already tell them apart, in caps, right next to the light.
+// A third hue would make colour carry a distinction the label carries
+// better, which is the drift the indicator rules exist to prevent.
+const heroNameClass = computed(() => ({
+  'ck-name--off': hero.value === 'off',
+  'ck-name--not-protecting': hero.value === 'not-protecting' || hero.value === 'degraded',
+}))
+const heroSub = computed(() => {
+  if (hero.value === 'protected') return t('pages.firewallPage.heroSubProtected')
+  if (hero.value === 'off') return t('pages.firewallPage.heroSubOff', { n: manualTotal.value })
+  if (hero.value === 'degraded') return t('pages.firewallPage.heroSubDegraded', { n: unavailableLayers.value })
+  // Two ways to reach NOT PROTECTING, and they call for opposite actions.
+  // Nothing set up is the admin's move; lists that switched on but haven't
+  // loaded is the server's, and telling them to go configure something
+  // would send them hunting for a setting these lists don't have.
+  return unavailableLayers.value > 0
+    ? t('pages.firewallPage.heroSubListsUnavailable', { n: manualTotal.value })
+    : t('pages.firewallPage.heroSubNotProtecting', { n: manualTotal.value })
+})
 
 // ── Data sources footnote ───────────────────────────────────────────────
 
