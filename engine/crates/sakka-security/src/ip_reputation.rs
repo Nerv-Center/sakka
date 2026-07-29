@@ -41,6 +41,11 @@ use serde::{Deserialize, Serialize};
 /// `Agent::config_builder()`), not on a per-request builder — see
 /// `Config::timeouts()` for the full set this crate leaves at their
 /// defaults (`None`, meaning unbounded) versus the two set here.
+///
+/// The 5s global ceiling is calibrated for a *provider lookup*, which is
+/// one small JSON response on a request's hot path. The two blocklist
+/// downloads are neither — see `list_fetch_request`, which raises it for
+/// those requests only.
 fn http_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -50,6 +55,36 @@ fn http_agent() -> &'static ureq::Agent {
             .build();
         ureq::Agent::new_with_config(config)
     })
+}
+
+/// End-to-end timeout for the two periodic blocklist downloads.
+///
+/// The agent's 5s global ceiling is sized for a provider lookup on the
+/// request path. These downloads are a different job: hundreds of
+/// kilobytes (the Tor exit list runs to ~480 KB, the X4BNet VPN list to
+/// tens of thousands of CIDR ranges) fetched by a background refresh that
+/// nothing is waiting on. Under 5s a merely slow link doesn't produce a
+/// slow list, it produces *no* list — the fetch is cut off mid-body, the
+/// layer keeps enforcing nothing, and the only trace is a warning every
+/// refresh interval. That is the same shape as the dead-URL failure the
+/// `apply_fetch_result` comments describe, arrived at from the other side.
+///
+/// 30s leaves room for ~480 KB down to roughly 16 KB/s — far below any
+/// link that could serve the site anyway — while still bounding the
+/// background task rather than letting it hang.
+const LIST_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A GET for one of the periodic blocklist downloads: the shared agent,
+/// with its global timeout raised to `LIST_FETCH_TIMEOUT` for this request
+/// only. `timeout_connect` is left inherited, so an unreachable or
+/// firewalled host still fails fast at 5s — the extra headroom is for
+/// transferring a large body, not for waiting on a host that isn't there.
+fn list_fetch_request(url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    http_agent()
+        .get(url)
+        .config()
+        .timeout_global(Some(LIST_FETCH_TIMEOUT))
+        .build()
 }
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -563,7 +598,7 @@ impl TorExitList {
     /// Parse the Tor exit list format. Lines look like:
     /// `ExitAddress 185.220.101.34 2026-03-22 10:15:00`
     fn fetch_list() -> Result<HashSet<IpAddr>, String> {
-        let resp = http_agent().get(TOR_EXIT_LIST_URL)
+        let resp = list_fetch_request(TOR_EXIT_LIST_URL)
             .call()
             .map_err(|e| format!("tor list fetch failed: {e}"))?;
 
@@ -1110,7 +1145,7 @@ impl VpnList {
     }
 
     fn fetch_list() -> Result<Vec<(u32, u32)>, String> {
-        let resp = http_agent().get(VPN_LIST_URL)
+        let resp = list_fetch_request(VPN_LIST_URL)
             .call()
             .map_err(|e| format!("vpn list fetch failed: {e}"))?;
 
@@ -1704,6 +1739,26 @@ mod tests {
             "connect must be bounded so an unreachable/firewalled host fails fast");
         assert_eq!(timeouts.global, Some(Duration::from_secs(5)),
             "global must bound the whole call end-to-end, whichever phase stalls");
+    }
+
+    // `RequestLevelConfig` is `pub(crate)` inside ureq, so a built request's
+    // effective timeout can't be read back from here, and proving the
+    // override *fires* would need a real slow transfer. What this does pin
+    // is the relationship the override exists for: the blocklist downloads
+    // must not be bounded by a ceiling sized for a small provider lookup.
+    // Collapse the two values and this fails, which is the regression that
+    // matters — `list_fetch_request` is the single place either list is
+    // fetched, so there is nowhere else for the constant to be wired.
+    #[test]
+    fn blocklist_downloads_are_not_bound_by_the_provider_timeout() {
+        let provider_ceiling = http_agent().config().timeouts().global
+            .expect("the shared agent must keep a bounded global timeout");
+        assert!(
+            LIST_FETCH_TIMEOUT > provider_ceiling,
+            "a multi-hundred-KB list download must get more headroom than a single provider lookup \
+             ({LIST_FETCH_TIMEOUT:?} vs {provider_ceiling:?}) — under the provider ceiling a slow \
+             link yields no list at all, silently leaving the layer enforcing nothing"
+        );
     }
 
     #[test]
