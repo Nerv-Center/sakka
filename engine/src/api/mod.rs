@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use axum::RequestExt;
+use sakka_security::ip_reputation::LocalVerdict;
 use tower_governor::{
     governor::GovernorConfigBuilder,
     key_extractor::KeyExtractor,
@@ -280,42 +281,58 @@ async fn rate_limit_middleware(
     }
 
     // IP reputation check (if configured). Clone the checker out from behind
-    // the lock and drop the guard before running `is_allowed` — never hold
-    // the read lock across a provider query.
+    // the lock and drop the guard before checking — never hold the read lock
+    // across a provider query.
     //
-    // `is_allowed` is a plain blocking call (`sakka-security` has no tokio
-    // dependency and makes no offloading decision of its own — see its doc
-    // comment) — on a reputation-cache miss it reaches out to a provider
-    // over the network. This runs on every request from an IP not already
-    // cached, so it's the firewall's hot path: offload it to the blocking
-    // pool so a slow or hung provider can't stall this tokio worker thread.
-    // `checker` is an `Arc`, so it moves into the closure outright.
+    // The check is deliberately split in two, because its two halves have
+    // nothing in common but a return type. `check_local` answers from
+    // in-process state alone (Tor set, VPN ranges, GeoIP database, warm
+    // reputation cache) and cannot block, so it runs inline right here.
+    // `check_provider` is reached only when `check_local` says it can't
+    // settle the request — a reputation-cache miss with providers
+    // configured — and that one does reach the network, so it goes to the
+    // blocking pool where a slow or hung provider can't stall this tokio
+    // worker thread. `checker` is an `Arc`, so it moves into the closure.
     //
-    // Failing OPEN on `Err` here is a deliberate choice for this specific
+    // Offloading the whole check, as this used to, put every request
+    // through a `spawn_blocking` dispatch and briefly onto a blocking-pool
+    // thread — a pool shared with argon2id login hashing — to do work that
+    // never blocks. `benches/reputation_dispatch.rs` in `sakka-security`
+    // measures the difference between the two shapes.
+    //
+    // Failing OPEN on `Err` is a deliberate choice for this specific
     // defense-in-depth layer, not a reuse of "this checker's own
     // documented policy" — that policy (allow when every provider errors
     // out) is about a provider being unavailable, a different failure mode
-    // from the check itself crashing. Before this change a panic inside
-    // `is_allowed` unwound the middleware directly — there is no
-    // `CatchPanicLayer` anywhere in `engine/src` — which failed the whole
-    // request; running it via `spawn_blocking` and failing open on `Err`
-    // is a real behavior change (crash the request -> allow it through),
-    // made on purpose: auth is the primary access-control layer, and a bug
-    // in an optional reputation check should not be able to take the
-    // entire site down. `JoinError` also covers cancellation, not only
-    // panics, but nothing ever calls `.abort()` on this specific handle,
-    // so in practice this arm only ever fires on a real panic — and in a
-    // release build (`panic = "abort"` in the workspace `Cargo.toml`) that
-    // panic takes down the whole process before `spawn_blocking`'s
-    // unwind-catching machinery could turn it into this `Err` at all, so
-    // this arm is effectively debug-only.
+    // from the check itself crashing. A panic inside the *provider* half
+    // therefore allows the request rather than failing it: auth is the
+    // primary access-control layer, and a bug in an optional reputation
+    // check should not be able to take the entire site down. `JoinError`
+    // also covers cancellation, not only panics, but nothing ever calls
+    // `.abort()` on this handle, so in practice this arm only fires on a
+    // real panic — and in a release build (`panic = "abort"` in the
+    // workspace `Cargo.toml`) that panic takes down the whole process
+    // before `spawn_blocking`'s unwind-catching machinery could turn it
+    // into this `Err`, so the arm is effectively debug-only.
+    //
+    // A panic in the *local* half now unwinds this middleware directly —
+    // there is no `CatchPanicLayer` anywhere in `engine/src` — instead of
+    // being caught and failed open. That is a narrowing of the net, stated
+    // rather than glossed: it only ever caught anything in debug builds,
+    // for the same `panic = "abort"` reason, and the code it no longer
+    // covers is pure in-memory lookups with no I/O to go wrong.
     let checker = state.ip_reputation.read().await.clone();
     if let Some(checker) = checker {
-        let allowed = match tokio::task::spawn_blocking(move || checker.is_allowed(ip)).await {
-            Ok(allowed) => allowed,
-            Err(e) => {
-                tracing::warn!("IP reputation check task failed ({e}), allowing request through");
-                true
+        let allowed = match checker.check_local(ip) {
+            LocalVerdict::Decided(allowed) => allowed,
+            LocalVerdict::NeedsProvider => {
+                match tokio::task::spawn_blocking(move || checker.check_provider(ip)).await {
+                    Ok(allowed) => allowed,
+                    Err(e) => {
+                        tracing::warn!("IP reputation provider check failed ({e}), allowing request through");
+                        true
+                    }
+                }
             }
         };
         if !allowed {

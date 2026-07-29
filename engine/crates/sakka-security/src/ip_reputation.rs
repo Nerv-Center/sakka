@@ -1109,6 +1109,27 @@ pub struct IpReputationChecker {
     pub block_log: Arc<BlockLog>,
 }
 
+/// What the purely local half of a reputation check concluded — the half
+/// that consults only in-process state (the Tor/VPN sets, the GeoIP
+/// database, the reputation cache) and can never block on the network.
+///
+/// `is_allowed` is just `check_local` followed by `check_provider` when the
+/// verdict comes back `NeedsProvider`. The pair exists so an async caller
+/// can run the local half inline on its own thread and reach for
+/// `spawn_blocking` only on the rare request that genuinely blocks, instead
+/// of paying dispatch — and a blocking-pool thread slot — on every request.
+/// See `benches/reputation_dispatch.rs` for what that costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalVerdict {
+    /// Settled from local state alone: `true` allows, `false` blocks. The
+    /// block log has already been updated for this request.
+    Decided(bool),
+    /// Every local layer passed, but a reputation provider still has to be
+    /// consulted and this IP's answer isn't cached. Resolving it makes a
+    /// blocking network call — hand `check_provider` to a blocking thread.
+    NeedsProvider,
+}
+
 impl IpReputationChecker {
     /// Create a new checker from config. Returns `None` if no protection is active.
     pub fn new(config: &IpReputationConfig) -> Option<Self> {
@@ -1263,15 +1284,38 @@ impl IpReputationChecker {
     /// **Blocking.** On a reputation-cache miss this reaches out to a
     /// provider over the network (`query`, below) — deliberately a plain,
     /// synchronous call rather than an `async fn` with no real yield point
-    /// in its body. This crate has no tokio dependency and makes no
-    /// offloading decision of its own; a caller running on an async runtime
-    /// must run this method via `tokio::task::spawn_blocking` (or
-    /// equivalent) itself. The firewall's request-path caller
-    /// (`engine/src/api/mod.rs`) does this.
+    /// in its body. This crate's shipped code has no tokio dependency and
+    /// makes no offloading decision of its own; a caller running on an
+    /// async runtime must run this method via `tokio::task::spawn_blocking`
+    /// (or equivalent) itself.
+    ///
+    /// A caller that would rather not pay for that offload on requests
+    /// which never touch the network should call `check_local` and
+    /// `check_provider` separately instead — that split is precisely what
+    /// this method composes, and what the firewall's request-path caller
+    /// (`engine/src/api/mod.rs`) uses.
     pub fn is_allowed(&self, ip: IpAddr) -> bool {
+        match self.check_local(ip) {
+            LocalVerdict::Decided(allowed) => allowed,
+            LocalVerdict::NeedsProvider => self.check_provider(ip),
+        }
+    }
+
+    /// The non-blocking half of `is_allowed`: private-IP skip, Tor list, VPN
+    /// ranges, GeoIP country policy, and the reputation cache — every layer
+    /// that answers from in-process state.
+    ///
+    /// Never makes a network call, so an async caller can run this directly
+    /// on its own thread. `NeedsProvider` is the one outcome it can't
+    /// settle: pass that to `check_provider` on a blocking thread.
+    ///
+    /// Records into the block log exactly what `is_allowed` always did —
+    /// the block event on a `Decided(false)`, the allow on a
+    /// `Decided(true)`, and the cache hit/miss counter either way.
+    pub fn check_local(&self, ip: IpAddr) -> LocalVerdict {
         // Skip private/loopback IPs
         if self.skip_private && is_private_ip(ip) {
-            return true;
+            return LocalVerdict::Decided(true);
         }
 
         // GeoIP lookup for enriching block events (cheap local lookup)
@@ -1282,7 +1326,7 @@ impl IpReputationChecker {
             && let Some(ref list) = self.tor_list
                 && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::TorExit, country);
-                    return false;
+                    return LocalVerdict::Decided(false);
                 }
 
         // VPN/datacenter check (binary search on sorted CIDR ranges)
@@ -1290,43 +1334,70 @@ impl IpReputationChecker {
             && let Some(ref list) = self.vpn_list
                 && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::Vpn, country);
-                    return false;
+                    return LocalVerdict::Decided(false);
                 }
 
         // GeoIP country check (local MMDB lookup, no API call)
         if let Some(ref db) = self.geoip
             && let Some(blocked_country) = db.check_blocked(ip) {
                 self.block_log.record_block(ip, BlockReason::Geo { country: blocked_country });
-                return false;
+                return LocalVerdict::Decided(false);
             }
 
-        // Reputation providers (with cache)
-        if !self.providers.is_empty() {
-            if let Some((score, provider)) = self.cache.get(&ip) {
-                self.block_log.record_cache_hit();
-                if score >= self.threshold {
-                    self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
-                    return false;
-                }
-                self.block_log.record_allowed();
-                return true;
-            }
-            self.block_log.record_cache_miss();
-            if let Some(result) = self.query(ip) {
-                    if result.blocked {
-                        self.block_log.record_block_with_country(ip, BlockReason::Reputation {
-                            score: result.score,
-                            provider: result.provider,
-                        }, country);
-                    } else {
-                        self.block_log.record_allowed();
-                    }
-                    return !result.blocked;
-                }
+        // With no providers configured there is no reputation layer to
+        // consult at all — nothing here can ever need the network.
+        if self.providers.is_empty() {
+            self.block_log.record_allowed();
+            return LocalVerdict::Decided(true);
         }
 
-        self.block_log.record_allowed();
-        true // Default: allow
+        // Reputation providers — answerable locally only while the cache is warm.
+        if let Some((score, provider)) = self.cache.get(&ip) {
+            self.block_log.record_cache_hit();
+            if score >= self.threshold {
+                self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
+                return LocalVerdict::Decided(false);
+            }
+            self.block_log.record_allowed();
+            return LocalVerdict::Decided(true);
+        }
+
+        self.block_log.record_cache_miss();
+        LocalVerdict::NeedsProvider
+    }
+
+    /// The blocking half of `is_allowed`: consult the reputation providers
+    /// for an IP `check_local` couldn't settle. Returns `true` to allow.
+    ///
+    /// **Blocking** — makes a network call, bounded by `http_agent`'s
+    /// timeouts. Run it on a blocking thread.
+    ///
+    /// Only meaningful after `check_local` returned `NeedsProvider`; calling
+    /// it directly skips every local layer. Every provider failing allows
+    /// the request — the checker's documented fail-open — and counts as
+    /// allowed, exactly as it did before the split.
+    pub fn check_provider(&self, ip: IpAddr) -> bool {
+        match self.query(ip) {
+            Some(result) if result.blocked => {
+                // Second GeoIP lookup for this request: `check_local`
+                // resolved the country too, but that value belongs to a
+                // call frame that has already returned, and threading it
+                // through `LocalVerdict` would put a field on the common
+                // path to serve the rare one. This path is about to be
+                // dominated by a network round trip either way — an
+                // in-memory MMDB lookup does not register against it.
+                self.block_log.record_block_with_country(ip, BlockReason::Reputation {
+                    score: result.score,
+                    provider: result.provider,
+                }, self.lookup_country(ip));
+                false
+            }
+            // A clean score, or no provider able to answer at all.
+            _ => {
+                self.block_log.record_allowed();
+                true
+            }
+        }
     }
 
     /// Query providers and return the result. Caches the result.
@@ -1807,6 +1878,130 @@ mod tests {
         assert_eq!(result.score, 0);
         assert_eq!(result.provider, "local");
         assert!(!result.blocked);
+    }
+
+    // ── check_local / check_provider split ──
+    //
+    // The API middleware runs `check_local` inline on its tokio worker and
+    // only hands `check_provider` to the blocking pool, so the boundary
+    // between them is load-bearing: anything that can reach the network has
+    // to land on the `NeedsProvider` side. These pin both halves of that —
+    // which outcomes `check_local` may return, and that composing the two
+    // reproduces `is_allowed` exactly, block-log side effects included.
+
+    #[test]
+    fn check_local_settles_a_tor_hit_without_asking_a_provider() {
+        let checker = make_checker_with_tor(&["185.220.101.34"]);
+        let ip: IpAddr = "185.220.101.34".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(false));
+        assert_eq!(checker.block_log.counters().tor, 1, "the block must be logged by the local half");
+    }
+
+    #[test]
+    fn check_local_settles_everything_when_no_providers_are_configured() {
+        // No providers means no reputation layer at all, so no request can
+        // ever need the network — the middleware must never offload here.
+        let checker = make_checker(vec![], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+        assert_eq!(checker.block_log.counters().allowed, 1);
+        assert_eq!(
+            checker.block_log.counters().cache_misses, 0,
+            "with no providers there is no cache to miss — this must not be counted as one"
+        );
+    }
+
+    #[test]
+    fn check_local_defers_a_cache_miss_and_settles_the_hit_that_follows() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        // Cold: the only outcome that may reach the network.
+        assert_eq!(checker.check_local(ip), LocalVerdict::NeedsProvider);
+        assert_eq!(checker.block_log.counters().cache_misses, 1);
+        assert!(checker.check_provider(ip));
+
+        // Warm: answerable locally, so the middleware stays off the
+        // blocking pool for every subsequent request from this IP.
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+        assert_eq!(checker.block_log.counters().cache_hits, 1);
+        assert_eq!(checker.block_log.counters().cache_misses, 1, "a hit must not re-count as a miss");
+    }
+
+    #[test]
+    fn check_local_blocks_from_a_warm_cache_entry_over_threshold() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::NeedsProvider);
+        assert!(!checker.check_provider(ip));
+
+        assert_eq!(
+            checker.check_local(ip), LocalVerdict::Decided(false),
+            "a cached over-threshold score must block inline, without a second provider call"
+        );
+        assert_eq!(checker.block_log.counters().reputation, 2);
+    }
+
+    #[test]
+    fn check_local_settles_a_skipped_private_ip() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 100 })], 80);
+        let ip: IpAddr = "192.168.1.1".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+    }
+
+    #[test]
+    fn check_provider_fails_open_and_counts_it_as_allowed() {
+        let checker = make_checker(vec![Box::new(FailingProvider)], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert!(checker.check_provider(ip), "every provider failing allows — the documented fail-open");
+        assert_eq!(
+            checker.block_log.counters().allowed, 1,
+            "fail-open counted as allowed before the split; it still must"
+        );
+    }
+
+    #[test]
+    fn is_allowed_still_equals_check_local_then_check_provider() {
+        // One case per branch the split runs through, each verified against
+        // a second checker driven the way the middleware drives it. Both
+        // the verdict and the resulting counters have to match, so a future
+        // edit can't quietly move a block-log write across the boundary.
+        let cases: Vec<(&str, fn() -> IpReputationChecker, &str)> = vec![
+            ("clean score", || make_checker(vec![Box::new(MockProvider { score: 10 })], 80), "8.8.8.8"),
+            ("over threshold", || make_checker(vec![Box::new(MockProvider { score: 95 })], 80), "8.8.8.8"),
+            ("provider down", || make_checker(vec![Box::new(FailingProvider)], 80), "8.8.8.8"),
+            ("private skip", || make_checker(vec![Box::new(MockProvider { score: 100 })], 80), "10.0.0.1"),
+            ("no providers", || make_checker(vec![], 80), "8.8.8.8"),
+            ("tor hit", || make_checker_with_tor(&["185.220.101.34"]), "185.220.101.34"),
+            ("tor miss", || make_checker_with_tor(&["185.220.101.34"]), "8.8.8.8"),
+        ];
+
+        for (label, build, ip_str) in cases {
+            let ip: IpAddr = ip_str.parse().unwrap();
+
+            let whole = build();
+            let combined = whole.is_allowed(ip);
+
+            let split_checker = build();
+            let split = match split_checker.check_local(ip) {
+                LocalVerdict::Decided(allowed) => allowed,
+                LocalVerdict::NeedsProvider => split_checker.check_provider(ip),
+            };
+
+            assert_eq!(combined, split, "{label}: verdicts diverged");
+            let a = whole.block_log.counters();
+            let b = split_checker.block_log.counters();
+            assert_eq!(
+                (a.reputation, a.tor, a.vpn, a.geo, a.allowed, a.cache_hits, a.cache_misses),
+                (b.reputation, b.tor, b.vpn, b.geo, b.allowed, b.cache_hits, b.cache_misses),
+                "{label}: block-log side effects diverged"
+            );
+        }
     }
 
     // ── Tor exit list parsing tests ──
