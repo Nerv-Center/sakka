@@ -138,6 +138,168 @@ trait ReputationProvider: Send + Sync {
     fn check(&self, ip: IpAddr) -> Result<u8, String>;
 }
 
+// ── Circuit breaker ─────────────────────────────────────────────────────────
+
+/// Consecutive failures from one provider before its breaker opens.
+const BREAKER_FAILURE_THRESHOLD: u32 = 3;
+
+/// How long a provider stays skipped once its breaker opens. Long enough
+/// that a real outage costs a handful of calls per minute rather than one
+/// per uncached IP; short enough that recovery is noticed promptly.
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// How long a half-open probe may stay outstanding before another caller is
+/// allowed to take it over. Comfortably longer than `http_agent`'s 5s global
+/// timeout, so a probe that is merely slow is never displaced by a second
+/// one; short enough that a probe lost some other way (a caller that never
+/// reports back) can't leave the provider skipped forever — which would be
+/// the same silent-disarm failure the list-fetch paths guard against.
+const BREAKER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BreakerPhase {
+    /// Calls go through.
+    Closed,
+    /// Calls are skipped outright until `until`.
+    Open { until: Instant },
+    /// One caller is trying the provider again after a cooldown; every
+    /// other caller skips until it reports back. Without this phase, a
+    /// cooldown expiry would release the whole waiting population at the
+    /// provider at once and park every one of them for the full timeout.
+    Probing { since: Instant },
+}
+
+struct BreakerState {
+    phase: BreakerPhase,
+    consecutive_failures: u32,
+}
+
+/// Per-provider circuit breaker.
+///
+/// A reputation-provider outage is provider-wide, not IP-specific: with no
+/// breaker, *every* uncached IP gets its own doomed request, each parking a
+/// blocking-pool thread — shared with argon2id login hashing — for the full
+/// HTTP timeout. Caching failures per IP would not help, because the IPs are
+/// all different; what has to be remembered is that the *provider* is down.
+///
+/// So: `BREAKER_FAILURE_THRESHOLD` consecutive failures open the breaker,
+/// and while it's open `allow_attempt` returns false and the provider is
+/// skipped with no network call at all. After `cooldown`, exactly one caller
+/// is handed a probe; if it succeeds the breaker closes, if it fails the
+/// cooldown restarts.
+///
+/// State lives on the checker, so a settings-triggered rebuild starts every
+/// provider closed again. That is the wanted behaviour: a rebuild usually
+/// means an admin changed something (possibly the very credential that was
+/// failing), and the cost of being wrong is one probe.
+struct CircuitBreaker {
+    state: Mutex<BreakerState>,
+    failure_threshold: u32,
+    cooldown: Duration,
+    probe_timeout: Duration,
+}
+
+impl CircuitBreaker {
+    fn new(failure_threshold: u32, cooldown: Duration, probe_timeout: Duration) -> Self {
+        Self {
+            state: Mutex::new(BreakerState { phase: BreakerPhase::Closed, consecutive_failures: 0 }),
+            failure_threshold,
+            cooldown,
+            probe_timeout,
+        }
+    }
+
+    /// Whether this provider should be called right now. Takes `now` rather
+    /// than reading the clock itself so the phase transitions are testable
+    /// without waiting out a real cooldown.
+    ///
+    /// Not a pure query — the transition out of a finished cooldown happens
+    /// here, under the lock, so that exactly one caller claims the probe.
+    fn allow_attempt(&self, now: Instant) -> bool {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match s.phase {
+            BreakerPhase::Closed => true,
+            BreakerPhase::Open { until } if now < until => false,
+            // Cooldown finished — this caller takes the probe.
+            BreakerPhase::Open { .. } => {
+                s.phase = BreakerPhase::Probing { since: now };
+                true
+            }
+            // Someone else is already probing; skip rather than pile on.
+            BreakerPhase::Probing { since }
+                if now.saturating_duration_since(since) < self.probe_timeout => false,
+            // The outstanding probe aged out without reporting back — take it over.
+            BreakerPhase::Probing { .. } => {
+                s.phase = BreakerPhase::Probing { since: now };
+                true
+            }
+        }
+    }
+
+    /// The provider answered. Close the breaker and forget the failure run.
+    fn record_success(&self, provider: &'static str) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let was_degraded = s.phase != BreakerPhase::Closed || s.consecutive_failures > 0;
+        s.phase = BreakerPhase::Closed;
+        s.consecutive_failures = 0;
+        if was_degraded {
+            tracing::info!(provider, "reputation provider recovered — resuming checks");
+        }
+    }
+
+    /// The provider failed. Open the breaker once the run of consecutive
+    /// failures reaches the threshold.
+    fn record_failure(&self, provider: &'static str, now: Instant) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.consecutive_failures = s.consecutive_failures.saturating_add(1);
+
+        if s.consecutive_failures >= self.failure_threshold {
+            let reopening = matches!(s.phase, BreakerPhase::Open { .. });
+            // `checked_add` rather than `+`: an `Instant` overflow would
+            // panic on the request path. Falling back to `now` just means
+            // the cooldown is already spent, so the next caller probes.
+            let until = now.checked_add(self.cooldown).unwrap_or(now);
+            s.phase = BreakerPhase::Open { until };
+            if !reopening {
+                tracing::warn!(
+                    provider,
+                    failures = s.consecutive_failures,
+                    cooldown_secs = self.cooldown.as_secs(),
+                    "reputation provider failing repeatedly — skipping it until the cooldown expires"
+                );
+            }
+        } else {
+            // Still under the threshold, so the provider stays usable. Only
+            // reachable from `Closed` in practice — a probe is handed out
+            // only after the threshold has already been passed — but if a
+            // lower threshold ever made it reachable from `Probing`,
+            // releasing the probe is right: holding it would lock other
+            // callers out of a provider this code just judged healthy.
+            s.phase = BreakerPhase::Closed;
+        }
+    }
+}
+
+/// A reputation provider together with the breaker that decides whether
+/// calling it right now is worth a blocking thread.
+struct ProviderSlot {
+    provider: Box<dyn ReputationProvider>,
+    breaker: CircuitBreaker,
+}
+
+impl ProviderSlot {
+    fn new(provider: Box<dyn ReputationProvider>) -> Self {
+        Self {
+            provider,
+            breaker: CircuitBreaker::new(
+                BREAKER_FAILURE_THRESHOLD,
+                BREAKER_COOLDOWN,
+                BREAKER_PROBE_TIMEOUT,
+            ),
+        }
+    }
+}
+
 // ── AbuseIPDB provider ─────────────────────────────────────────────────────
 
 struct AbuseIpDb {
@@ -1097,7 +1259,7 @@ pub struct CarriedState {
 /// - **Tor blocking**: built-in exit node list from the Tor Project
 /// - **VPN blocking**: via providers that support VPN detection (future)
 pub struct IpReputationChecker {
-    providers: Vec<Box<dyn ReputationProvider>>,
+    providers: Vec<ProviderSlot>,
     cache: ReputationCache,
     threshold: u8,
     skip_private: bool,
@@ -1162,22 +1324,22 @@ impl IpReputationChecker {
             return None;
         }
 
-        let mut providers: Vec<Box<dyn ReputationProvider>> = Vec::new();
+        let mut providers: Vec<ProviderSlot> = Vec::new();
 
         if let Some(ref key) = config.abuseipdb_key
             && !key.is_empty() {
-                providers.push(Box::new(AbuseIpDb::new(key.clone())));
+                providers.push(ProviderSlot::new(Box::new(AbuseIpDb::new(key.clone()))));
             }
 
         if let Some(ref url) = config.crowdsec_url
             && let Some(ref key) = config.crowdsec_key
                 && !url.is_empty() && !key.is_empty() {
-                    providers.push(Box::new(CrowdSec::new(url.clone(), key.clone())));
+                    providers.push(ProviderSlot::new(Box::new(CrowdSec::new(url.clone(), key.clone()))));
                 }
 
         if let Some(ref email) = config.getipintel_email
             && !email.is_empty() {
-                providers.push(Box::new(GetIpIntel::new(email.clone())));
+                providers.push(ProviderSlot::new(Box::new(GetIpIntel::new(email.clone()))));
             }
 
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
@@ -1370,7 +1532,8 @@ impl IpReputationChecker {
     /// for an IP `check_local` couldn't settle. Returns `true` to allow.
     ///
     /// **Blocking** — makes a network call, bounded by `http_agent`'s
-    /// timeouts. Run it on a blocking thread.
+    /// timeouts and skipped entirely for any provider whose circuit breaker
+    /// is open. Run it on a blocking thread.
     ///
     /// Only meaningful after `check_local` returned `NeedsProvider`; calling
     /// it directly skips every local layer. Every provider failing allows
@@ -1427,10 +1590,20 @@ impl IpReputationChecker {
         // `http_agent`'s timeouts) — see the `query`/`is_allowed` doc
         // comments for why offloading this is the caller's responsibility,
         // not this crate's.
-        for provider in &self.providers {
-            let name = provider.name();
-            match provider.check(ip) {
+        //
+        // A provider whose breaker is open is skipped without a call at
+        // all. That is what keeps a provider outage from costing one parked
+        // blocking-pool thread per uncached IP: the outage is remembered on
+        // the provider, where it happened, instead of being rediscovered by
+        // every address that happens to arrive next. See `CircuitBreaker`.
+        for slot in &self.providers {
+            let name = slot.provider.name();
+            if !slot.breaker.allow_attempt(Instant::now()) {
+                continue;
+            }
+            match slot.provider.check(ip) {
                 Ok(score) => {
+                    slot.breaker.record_success(name);
                     self.cache.set(ip, score, name);
                     return Some(ReputationResult {
                         score,
@@ -1439,13 +1612,15 @@ impl IpReputationChecker {
                     });
                 }
                 Err(e) => {
+                    slot.breaker.record_failure(name, Instant::now());
                     tracing::warn!(provider = name, ip = %ip, error = %e, "reputation provider check failed");
                     continue;
                 }
             }
         }
 
-        None // All providers failed
+        // Every provider either failed or was skipped as known-down.
+        None
     }
 
     /// Get the configured threshold.
@@ -1749,9 +1924,32 @@ mod tests {
         }
     }
 
+    /// A provider that counts how many times it was actually reached — the
+    /// only way to tell "skipped without a call" apart from "called and
+    /// failed", since both produce the same verdict.
+    struct CountingProvider {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        result: Result<u8, String>,
+    }
+
+    impl CountingProvider {
+        fn failing() -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            (Self { calls: calls.clone(), result: Err("provider down".into()) }, calls)
+        }
+    }
+
+    impl ReputationProvider for CountingProvider {
+        fn name(&self) -> &'static str { "counting" }
+        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.result.clone()
+        }
+    }
+
     fn make_checker(providers: Vec<Box<dyn ReputationProvider>>, threshold: u8) -> IpReputationChecker {
         IpReputationChecker {
-            providers,
+            providers: providers.into_iter().map(ProviderSlot::new).collect(),
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold,
             skip_private: true,
@@ -1951,6 +2149,146 @@ mod tests {
         let ip: IpAddr = "192.168.1.1".parse().unwrap();
 
         assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+    }
+
+    // ── Provider circuit breaker ──
+    //
+    // The bottleneck these close: a provider outage is provider-wide, so
+    // without a breaker every uncached IP re-discovers it with its own
+    // doomed request — each one parking a blocking-pool thread (the pool
+    // argon2id login hashing shares) for the full HTTP timeout. A negative
+    // cache keyed by IP cannot help, because the IPs are all different.
+
+    #[test]
+    fn a_provider_outage_stops_costing_a_call_per_uncached_ip() {
+        let (provider, calls) = CountingProvider::failing();
+        let checker = make_checker(vec![Box::new(provider)], 80);
+
+        // 50 distinct addresses, i.e. 50 cache misses — the shape of any
+        // real traffic mix, and of a spray.
+        for i in 0..50u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(checker.check_provider(ip), "an outage must still fail open");
+        }
+
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst) as u32,
+            BREAKER_FAILURE_THRESHOLD,
+            "the outage must be learned once, from the first {BREAKER_FAILURE_THRESHOLD} calls — \
+             without the breaker this is 50, one parked blocking-pool thread per address"
+        );
+    }
+
+    #[test]
+    fn breaker_opens_only_after_consecutive_failures_reach_the_threshold() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let now = Instant::now();
+
+        for _ in 0..2 {
+            breaker.record_failure("p", now);
+            assert!(breaker.allow_attempt(now), "under the threshold the provider stays in use");
+        }
+        breaker.record_failure("p", now);
+        assert!(!breaker.allow_attempt(now), "the threshold'th failure opens the breaker");
+    }
+
+    #[test]
+    fn a_success_resets_the_failure_run_so_intermittent_errors_never_open_it() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let now = Instant::now();
+
+        // Two fail, one succeeds, two fail again: five failures overall but
+        // never three in a row, so the provider is never taken out of use.
+        breaker.record_failure("p", now);
+        breaker.record_failure("p", now);
+        breaker.record_success("p");
+        breaker.record_failure("p", now);
+        breaker.record_failure("p", now);
+
+        assert!(breaker.allow_attempt(now), "consecutive failures, not cumulative, open the breaker");
+    }
+
+    #[test]
+    fn a_finished_cooldown_hands_out_exactly_one_probe() {
+        let cooldown = Duration::from_secs(60);
+        let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
+        let opened_at = Instant::now();
+        breaker.record_failure("p", opened_at);
+
+        let mid_cooldown = opened_at + Duration::from_secs(30);
+        assert!(!breaker.allow_attempt(mid_cooldown), "still cooling down");
+
+        // Everyone arrives at once the instant the cooldown ends. Exactly
+        // one may go — releasing the whole waiting population at a provider
+        // that is probably still down is the stampede this phase prevents.
+        let after = opened_at + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(after), "the first caller past the cooldown probes");
+        assert!(!breaker.allow_attempt(after), "a second concurrent caller must not also probe");
+        assert!(!breaker.allow_attempt(after), "nor a third");
+    }
+
+    #[test]
+    fn a_failed_probe_restarts_the_cooldown_and_a_successful_one_reopens_the_provider() {
+        let cooldown = Duration::from_secs(60);
+        let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
+        let t0 = Instant::now();
+        breaker.record_failure("p", t0);
+
+        // Probe #1 fails — back to skipping for another full cooldown.
+        let t1 = t0 + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(t1));
+        breaker.record_failure("p", t1);
+        assert!(!breaker.allow_attempt(t1 + Duration::from_secs(30)), "a failed probe restarts the cooldown");
+
+        // Probe #2 succeeds — the provider is back in normal rotation.
+        let t2 = t1 + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(t2));
+        breaker.record_success("p");
+        assert!(breaker.allow_attempt(t2), "a recovered provider is called again immediately");
+        assert!(breaker.allow_attempt(t2), "and by every caller, not one probe at a time");
+    }
+
+    #[test]
+    fn a_probe_that_never_reports_back_cannot_disarm_the_provider_forever() {
+        let probe_timeout = Duration::from_secs(30);
+        let breaker = CircuitBreaker::new(1, Duration::from_secs(60), probe_timeout);
+        let t0 = Instant::now();
+        breaker.record_failure("p", t0);
+
+        // Claim the probe, then never call record_success/record_failure.
+        let probe_at = t0 + Duration::from_secs(61);
+        assert!(breaker.allow_attempt(probe_at));
+
+        assert!(
+            !breaker.allow_attempt(probe_at + probe_timeout - Duration::from_secs(1)),
+            "a probe still within its window keeps other callers out"
+        );
+        assert!(
+            breaker.allow_attempt(probe_at + probe_timeout + Duration::from_secs(1)),
+            "an aged-out probe must be taken over — a lost one must not skip this provider forever"
+        );
+    }
+
+    #[test]
+    fn an_open_breaker_does_not_take_a_healthy_provider_down_with_it() {
+        // Provider order is the fallthrough order, so a dead first provider
+        // must not stop the second from answering.
+        let (dead, dead_calls) = CountingProvider::failing();
+        let checker = make_checker(
+            vec![Box::new(dead), Box::new(MockProvider { score: 95 })],
+            80,
+        );
+
+        for i in 0..20u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(!checker.check_provider(ip), "the healthy provider still scores and blocks");
+        }
+
+        assert_eq!(
+            dead_calls.load(std::sync::atomic::Ordering::SeqCst) as u32,
+            BREAKER_FAILURE_THRESHOLD,
+            "the dead provider is skipped once learned, while the healthy one keeps serving"
+        );
     }
 
     #[test]
@@ -2876,7 +3214,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             set.insert("1.2.3.4".parse().unwrap());
         }
         let checker = IpReputationChecker {
-            providers: vec![Box::new(MockProvider { score: 0 })], // clean
+            providers: vec![ProviderSlot::new(Box::new(MockProvider { score: 0 }))], // clean
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
@@ -2912,7 +3250,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         scores.insert("1.1.1.1".parse::<IpAddr>().unwrap(), 5u8);
 
         let checker = IpReputationChecker {
-            providers: vec![Box::new(IpAwareProvider { scores, default_score: 0 })],
+            providers: vec![ProviderSlot::new(Box::new(IpAwareProvider { scores, default_score: 0 }))],
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
