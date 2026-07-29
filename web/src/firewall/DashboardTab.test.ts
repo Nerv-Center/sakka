@@ -117,6 +117,57 @@ describe('DashboardTab — hero states', () => {
     expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('no list or provider is set up yet')
   })
 
+  it('PARTLY PROTECTING: a layer is on but its list is empty while another layer still blocks', async () => {
+    // `enabled` is true and the toggle is on, so nothing in the old two-input
+    // hero could see this — it rendered a flat "Protected" while the Tor
+    // layer the admin switched on matched nothing.
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      enabled: true, tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 340,
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'true' }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
+
+    const wrapper = await mountTab()
+    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Partly protecting')
+    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('1 layer is on but its list is empty')
+    // Same warning treatment as NOT PROTECTING — the words carry the
+    // distinction, not a third colour.
+    expect(wrapper.find('[data-testid="fw-hero"]').classes()).toContain('ck-name--not-protecting')
+    expect(wrapper.find('.ck-dot').classes()).toContain('off')
+  })
+
+  it('PARTLY PROTECTING counts both empty lists when Tor and VPN are each on with nothing loaded', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      enabled: true, tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 0,
+      cache_hit_rate: 94.4,
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'true' }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance({ 'security.abuseipdb_key': true }))
+
+    const wrapper = await mountTab()
+    // Reputation is configured and blocking, so protection is genuinely partial.
+    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Partly protecting')
+    expect(wrapper.find('[data-testid="fw-hero-sub"]').text()).toContain('2 layers are on but their lists are empty')
+  })
+
+  it('NOT PROTECTING when every enabled layer has an empty list — and the copy does not send the admin hunting for a setting', async () => {
+    // Only Tor and VPN are on, both with nothing loaded, and no provider is
+    // configured. The checker is live, but in practice nothing matches.
+    vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({
+      enabled: true, tor_enabled: true, tor_list_len: 0, vpn_enabled: true, vpn_list_len: 0,
+    }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'true' }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+
+    const wrapper = await mountTab()
+    expect(wrapper.find('[data-testid="fw-hero"]').text()).toBe('Not protecting')
+    const sub = wrapper.find('[data-testid="fw-hero-sub"]').text()
+    expect(sub).toContain('no list has loaded yet, retrying')
+    // These lists have no setup step; telling the admin to configure one
+    // would send them looking for a setting that does not exist.
+    expect(sub).not.toContain('set up yet')
+  })
+
   it('off/not-protecting sub-copy pluralizes the manual rule count from allow+block totals', async () => {
     vi.mocked(client.getFirewallStatus).mockResolvedValue(makeStatus({ enabled: false }))
     vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))

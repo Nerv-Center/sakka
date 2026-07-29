@@ -41,6 +41,11 @@ use serde::{Deserialize, Serialize};
 /// `Agent::config_builder()`), not on a per-request builder — see
 /// `Config::timeouts()` for the full set this crate leaves at their
 /// defaults (`None`, meaning unbounded) versus the two set here.
+///
+/// The 5s global ceiling is calibrated for a *provider lookup*, which is
+/// one small JSON response on a request's hot path. The two blocklist
+/// downloads are neither — see `list_fetch_request`, which raises it for
+/// those requests only.
 fn http_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -50,6 +55,36 @@ fn http_agent() -> &'static ureq::Agent {
             .build();
         ureq::Agent::new_with_config(config)
     })
+}
+
+/// End-to-end timeout for the two periodic blocklist downloads.
+///
+/// The agent's 5s global ceiling is sized for a provider lookup on the
+/// request path. These downloads are a different job: hundreds of
+/// kilobytes (the Tor exit list runs to ~480 KB, the X4BNet VPN list to
+/// tens of thousands of CIDR ranges) fetched by a background refresh that
+/// nothing is waiting on. Under 5s a merely slow link doesn't produce a
+/// slow list, it produces *no* list — the fetch is cut off mid-body, the
+/// layer keeps enforcing nothing, and the only trace is a warning every
+/// refresh interval. That is the same shape as the dead-URL failure the
+/// `apply_fetch_result` comments describe, arrived at from the other side.
+///
+/// 30s leaves room for ~480 KB down to roughly 16 KB/s — far below any
+/// link that could serve the site anyway — while still bounding the
+/// background task rather than letting it hang.
+const LIST_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A GET for one of the periodic blocklist downloads: the shared agent,
+/// with its global timeout raised to `LIST_FETCH_TIMEOUT` for this request
+/// only. `timeout_connect` is left inherited, so an unreachable or
+/// firewalled host still fails fast at 5s — the extra headroom is for
+/// transferring a large body, not for waiting on a host that isn't there.
+fn list_fetch_request(url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    http_agent()
+        .get(url)
+        .config()
+        .timeout_global(Some(LIST_FETCH_TIMEOUT))
+        .build()
 }
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -136,6 +171,168 @@ trait ReputationProvider: Send + Sync {
     /// Check an IP address. Returns a score 0–100.
     /// Called on a blocking thread — may do synchronous HTTP.
     fn check(&self, ip: IpAddr) -> Result<u8, String>;
+}
+
+// ── Circuit breaker ─────────────────────────────────────────────────────────
+
+/// Consecutive failures from one provider before its breaker opens.
+const BREAKER_FAILURE_THRESHOLD: u32 = 3;
+
+/// How long a provider stays skipped once its breaker opens. Long enough
+/// that a real outage costs a handful of calls per minute rather than one
+/// per uncached IP; short enough that recovery is noticed promptly.
+const BREAKER_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// How long a half-open probe may stay outstanding before another caller is
+/// allowed to take it over. Comfortably longer than `http_agent`'s 5s global
+/// timeout, so a probe that is merely slow is never displaced by a second
+/// one; short enough that a probe lost some other way (a caller that never
+/// reports back) can't leave the provider skipped forever — which would be
+/// the same silent-disarm failure the list-fetch paths guard against.
+const BREAKER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BreakerPhase {
+    /// Calls go through.
+    Closed,
+    /// Calls are skipped outright until `until`.
+    Open { until: Instant },
+    /// One caller is trying the provider again after a cooldown; every
+    /// other caller skips until it reports back. Without this phase, a
+    /// cooldown expiry would release the whole waiting population at the
+    /// provider at once and park every one of them for the full timeout.
+    Probing { since: Instant },
+}
+
+struct BreakerState {
+    phase: BreakerPhase,
+    consecutive_failures: u32,
+}
+
+/// Per-provider circuit breaker.
+///
+/// A reputation-provider outage is provider-wide, not IP-specific: with no
+/// breaker, *every* uncached IP gets its own doomed request, each parking a
+/// blocking-pool thread — shared with argon2id login hashing — for the full
+/// HTTP timeout. Caching failures per IP would not help, because the IPs are
+/// all different; what has to be remembered is that the *provider* is down.
+///
+/// So: `BREAKER_FAILURE_THRESHOLD` consecutive failures open the breaker,
+/// and while it's open `allow_attempt` returns false and the provider is
+/// skipped with no network call at all. After `cooldown`, exactly one caller
+/// is handed a probe; if it succeeds the breaker closes, if it fails the
+/// cooldown restarts.
+///
+/// State lives on the checker, so a settings-triggered rebuild starts every
+/// provider closed again. That is the wanted behaviour: a rebuild usually
+/// means an admin changed something (possibly the very credential that was
+/// failing), and the cost of being wrong is one probe.
+struct CircuitBreaker {
+    state: Mutex<BreakerState>,
+    failure_threshold: u32,
+    cooldown: Duration,
+    probe_timeout: Duration,
+}
+
+impl CircuitBreaker {
+    fn new(failure_threshold: u32, cooldown: Duration, probe_timeout: Duration) -> Self {
+        Self {
+            state: Mutex::new(BreakerState { phase: BreakerPhase::Closed, consecutive_failures: 0 }),
+            failure_threshold,
+            cooldown,
+            probe_timeout,
+        }
+    }
+
+    /// Whether this provider should be called right now. Takes `now` rather
+    /// than reading the clock itself so the phase transitions are testable
+    /// without waiting out a real cooldown.
+    ///
+    /// Not a pure query — the transition out of a finished cooldown happens
+    /// here, under the lock, so that exactly one caller claims the probe.
+    fn allow_attempt(&self, now: Instant) -> bool {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match s.phase {
+            BreakerPhase::Closed => true,
+            BreakerPhase::Open { until } if now < until => false,
+            // Cooldown finished — this caller takes the probe.
+            BreakerPhase::Open { .. } => {
+                s.phase = BreakerPhase::Probing { since: now };
+                true
+            }
+            // Someone else is already probing; skip rather than pile on.
+            BreakerPhase::Probing { since }
+                if now.saturating_duration_since(since) < self.probe_timeout => false,
+            // The outstanding probe aged out without reporting back — take it over.
+            BreakerPhase::Probing { .. } => {
+                s.phase = BreakerPhase::Probing { since: now };
+                true
+            }
+        }
+    }
+
+    /// The provider answered. Close the breaker and forget the failure run.
+    fn record_success(&self, provider: &'static str) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let was_degraded = s.phase != BreakerPhase::Closed || s.consecutive_failures > 0;
+        s.phase = BreakerPhase::Closed;
+        s.consecutive_failures = 0;
+        if was_degraded {
+            tracing::info!(provider, "reputation provider recovered — resuming checks");
+        }
+    }
+
+    /// The provider failed. Open the breaker once the run of consecutive
+    /// failures reaches the threshold.
+    fn record_failure(&self, provider: &'static str, now: Instant) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.consecutive_failures = s.consecutive_failures.saturating_add(1);
+
+        if s.consecutive_failures >= self.failure_threshold {
+            let reopening = matches!(s.phase, BreakerPhase::Open { .. });
+            // `checked_add` rather than `+`: an `Instant` overflow would
+            // panic on the request path. Falling back to `now` just means
+            // the cooldown is already spent, so the next caller probes.
+            let until = now.checked_add(self.cooldown).unwrap_or(now);
+            s.phase = BreakerPhase::Open { until };
+            if !reopening {
+                tracing::warn!(
+                    provider,
+                    failures = s.consecutive_failures,
+                    cooldown_secs = self.cooldown.as_secs(),
+                    "reputation provider failing repeatedly — skipping it until the cooldown expires"
+                );
+            }
+        } else {
+            // Still under the threshold, so the provider stays usable. Only
+            // reachable from `Closed` in practice — a probe is handed out
+            // only after the threshold has already been passed — but if a
+            // lower threshold ever made it reachable from `Probing`,
+            // releasing the probe is right: holding it would lock other
+            // callers out of a provider this code just judged healthy.
+            s.phase = BreakerPhase::Closed;
+        }
+    }
+}
+
+/// A reputation provider together with the breaker that decides whether
+/// calling it right now is worth a blocking thread.
+struct ProviderSlot {
+    provider: Box<dyn ReputationProvider>,
+    breaker: CircuitBreaker,
+}
+
+impl ProviderSlot {
+    fn new(provider: Box<dyn ReputationProvider>) -> Self {
+        Self {
+            provider,
+            breaker: CircuitBreaker::new(
+                BREAKER_FAILURE_THRESHOLD,
+                BREAKER_COOLDOWN,
+                BREAKER_PROBE_TIMEOUT,
+            ),
+        }
+    }
 }
 
 // ── AbuseIPDB provider ─────────────────────────────────────────────────────
@@ -401,7 +598,7 @@ impl TorExitList {
     /// Parse the Tor exit list format. Lines look like:
     /// `ExitAddress 185.220.101.34 2026-03-22 10:15:00`
     fn fetch_list() -> Result<HashSet<IpAddr>, String> {
-        let resp = http_agent().get(TOR_EXIT_LIST_URL)
+        let resp = list_fetch_request(TOR_EXIT_LIST_URL)
             .call()
             .map_err(|e| format!("tor list fetch failed: {e}"))?;
 
@@ -948,7 +1145,7 @@ impl VpnList {
     }
 
     fn fetch_list() -> Result<Vec<(u32, u32)>, String> {
-        let resp = http_agent().get(VPN_LIST_URL)
+        let resp = list_fetch_request(VPN_LIST_URL)
             .call()
             .map_err(|e| format!("vpn list fetch failed: {e}"))?;
 
@@ -1097,7 +1294,7 @@ pub struct CarriedState {
 /// - **Tor blocking**: built-in exit node list from the Tor Project
 /// - **VPN blocking**: via providers that support VPN detection (future)
 pub struct IpReputationChecker {
-    providers: Vec<Box<dyn ReputationProvider>>,
+    providers: Vec<ProviderSlot>,
     cache: ReputationCache,
     threshold: u8,
     skip_private: bool,
@@ -1107,6 +1304,27 @@ pub struct IpReputationChecker {
     vpn_list: Option<Arc<VpnList>>,
     geoip: Option<GeoIpDb>,
     pub block_log: Arc<BlockLog>,
+}
+
+/// What the purely local half of a reputation check concluded — the half
+/// that consults only in-process state (the Tor/VPN sets, the GeoIP
+/// database, the reputation cache) and can never block on the network.
+///
+/// `is_allowed` is just `check_local` followed by `check_provider` when the
+/// verdict comes back `NeedsProvider`. The pair exists so an async caller
+/// can run the local half inline on its own thread and reach for
+/// `spawn_blocking` only on the rare request that genuinely blocks, instead
+/// of paying dispatch — and a blocking-pool thread slot — on every request.
+/// See `benches/reputation_dispatch.rs` for what that costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalVerdict {
+    /// Settled from local state alone: `true` allows, `false` blocks. The
+    /// block log has already been updated for this request.
+    Decided(bool),
+    /// Every local layer passed, but a reputation provider still has to be
+    /// consulted and this IP's answer isn't cached. Resolving it makes a
+    /// blocking network call — hand `check_provider` to a blocking thread.
+    NeedsProvider,
 }
 
 impl IpReputationChecker {
@@ -1141,22 +1359,22 @@ impl IpReputationChecker {
             return None;
         }
 
-        let mut providers: Vec<Box<dyn ReputationProvider>> = Vec::new();
+        let mut providers: Vec<ProviderSlot> = Vec::new();
 
         if let Some(ref key) = config.abuseipdb_key
             && !key.is_empty() {
-                providers.push(Box::new(AbuseIpDb::new(key.clone())));
+                providers.push(ProviderSlot::new(Box::new(AbuseIpDb::new(key.clone()))));
             }
 
         if let Some(ref url) = config.crowdsec_url
             && let Some(ref key) = config.crowdsec_key
                 && !url.is_empty() && !key.is_empty() {
-                    providers.push(Box::new(CrowdSec::new(url.clone(), key.clone())));
+                    providers.push(ProviderSlot::new(Box::new(CrowdSec::new(url.clone(), key.clone()))));
                 }
 
         if let Some(ref email) = config.getipintel_email
             && !email.is_empty() {
-                providers.push(Box::new(GetIpIntel::new(email.clone())));
+                providers.push(ProviderSlot::new(Box::new(GetIpIntel::new(email.clone()))));
             }
 
         let ttl = Duration::from_secs(config.cache_ttl_secs.max(60));
@@ -1263,15 +1481,38 @@ impl IpReputationChecker {
     /// **Blocking.** On a reputation-cache miss this reaches out to a
     /// provider over the network (`query`, below) — deliberately a plain,
     /// synchronous call rather than an `async fn` with no real yield point
-    /// in its body. This crate has no tokio dependency and makes no
-    /// offloading decision of its own; a caller running on an async runtime
-    /// must run this method via `tokio::task::spawn_blocking` (or
-    /// equivalent) itself. The firewall's request-path caller
-    /// (`engine/src/api/mod.rs`) does this.
+    /// in its body. This crate's shipped code has no tokio dependency and
+    /// makes no offloading decision of its own; a caller running on an
+    /// async runtime must run this method via `tokio::task::spawn_blocking`
+    /// (or equivalent) itself.
+    ///
+    /// A caller that would rather not pay for that offload on requests
+    /// which never touch the network should call `check_local` and
+    /// `check_provider` separately instead — that split is precisely what
+    /// this method composes, and what the firewall's request-path caller
+    /// (`engine/src/api/mod.rs`) uses.
     pub fn is_allowed(&self, ip: IpAddr) -> bool {
+        match self.check_local(ip) {
+            LocalVerdict::Decided(allowed) => allowed,
+            LocalVerdict::NeedsProvider => self.check_provider(ip),
+        }
+    }
+
+    /// The non-blocking half of `is_allowed`: private-IP skip, Tor list, VPN
+    /// ranges, GeoIP country policy, and the reputation cache — every layer
+    /// that answers from in-process state.
+    ///
+    /// Never makes a network call, so an async caller can run this directly
+    /// on its own thread. `NeedsProvider` is the one outcome it can't
+    /// settle: pass that to `check_provider` on a blocking thread.
+    ///
+    /// Records into the block log exactly what `is_allowed` always did —
+    /// the block event on a `Decided(false)`, the allow on a
+    /// `Decided(true)`, and the cache hit/miss counter either way.
+    pub fn check_local(&self, ip: IpAddr) -> LocalVerdict {
         // Skip private/loopback IPs
         if self.skip_private && is_private_ip(ip) {
-            return true;
+            return LocalVerdict::Decided(true);
         }
 
         // GeoIP lookup for enriching block events (cheap local lookup)
@@ -1282,7 +1523,7 @@ impl IpReputationChecker {
             && let Some(ref list) = self.tor_list
                 && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::TorExit, country);
-                    return false;
+                    return LocalVerdict::Decided(false);
                 }
 
         // VPN/datacenter check (binary search on sorted CIDR ranges)
@@ -1290,43 +1531,71 @@ impl IpReputationChecker {
             && let Some(ref list) = self.vpn_list
                 && list.contains(&ip) {
                     self.block_log.record_block_with_country(ip, BlockReason::Vpn, country);
-                    return false;
+                    return LocalVerdict::Decided(false);
                 }
 
         // GeoIP country check (local MMDB lookup, no API call)
         if let Some(ref db) = self.geoip
             && let Some(blocked_country) = db.check_blocked(ip) {
                 self.block_log.record_block(ip, BlockReason::Geo { country: blocked_country });
-                return false;
+                return LocalVerdict::Decided(false);
             }
 
-        // Reputation providers (with cache)
-        if !self.providers.is_empty() {
-            if let Some((score, provider)) = self.cache.get(&ip) {
-                self.block_log.record_cache_hit();
-                if score >= self.threshold {
-                    self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
-                    return false;
-                }
-                self.block_log.record_allowed();
-                return true;
-            }
-            self.block_log.record_cache_miss();
-            if let Some(result) = self.query(ip) {
-                    if result.blocked {
-                        self.block_log.record_block_with_country(ip, BlockReason::Reputation {
-                            score: result.score,
-                            provider: result.provider,
-                        }, country);
-                    } else {
-                        self.block_log.record_allowed();
-                    }
-                    return !result.blocked;
-                }
+        // With no providers configured there is no reputation layer to
+        // consult at all — nothing here can ever need the network.
+        if self.providers.is_empty() {
+            self.block_log.record_allowed();
+            return LocalVerdict::Decided(true);
         }
 
-        self.block_log.record_allowed();
-        true // Default: allow
+        // Reputation providers — answerable locally only while the cache is warm.
+        if let Some((score, provider)) = self.cache.get(&ip) {
+            self.block_log.record_cache_hit();
+            if score >= self.threshold {
+                self.block_log.record_block_with_country(ip, BlockReason::Reputation { score, provider }, country);
+                return LocalVerdict::Decided(false);
+            }
+            self.block_log.record_allowed();
+            return LocalVerdict::Decided(true);
+        }
+
+        self.block_log.record_cache_miss();
+        LocalVerdict::NeedsProvider
+    }
+
+    /// The blocking half of `is_allowed`: consult the reputation providers
+    /// for an IP `check_local` couldn't settle. Returns `true` to allow.
+    ///
+    /// **Blocking** — makes a network call, bounded by `http_agent`'s
+    /// timeouts and skipped entirely for any provider whose circuit breaker
+    /// is open. Run it on a blocking thread.
+    ///
+    /// Only meaningful after `check_local` returned `NeedsProvider`; calling
+    /// it directly skips every local layer. Every provider failing allows
+    /// the request — the checker's documented fail-open — and counts as
+    /// allowed, exactly as it did before the split.
+    pub fn check_provider(&self, ip: IpAddr) -> bool {
+        match self.query(ip) {
+            Some(result) if result.blocked => {
+                // Second GeoIP lookup for this request: `check_local`
+                // resolved the country too, but that value belongs to a
+                // call frame that has already returned, and threading it
+                // through `LocalVerdict` would put a field on the common
+                // path to serve the rare one. This path is about to be
+                // dominated by a network round trip either way — an
+                // in-memory MMDB lookup does not register against it.
+                self.block_log.record_block_with_country(ip, BlockReason::Reputation {
+                    score: result.score,
+                    provider: result.provider,
+                }, self.lookup_country(ip));
+                false
+            }
+            // A clean score, or no provider able to answer at all.
+            _ => {
+                self.block_log.record_allowed();
+                true
+            }
+        }
     }
 
     /// Query providers and return the result. Caches the result.
@@ -1356,10 +1625,20 @@ impl IpReputationChecker {
         // `http_agent`'s timeouts) — see the `query`/`is_allowed` doc
         // comments for why offloading this is the caller's responsibility,
         // not this crate's.
-        for provider in &self.providers {
-            let name = provider.name();
-            match provider.check(ip) {
+        //
+        // A provider whose breaker is open is skipped without a call at
+        // all. That is what keeps a provider outage from costing one parked
+        // blocking-pool thread per uncached IP: the outage is remembered on
+        // the provider, where it happened, instead of being rediscovered by
+        // every address that happens to arrive next. See `CircuitBreaker`.
+        for slot in &self.providers {
+            let name = slot.provider.name();
+            if !slot.breaker.allow_attempt(Instant::now()) {
+                continue;
+            }
+            match slot.provider.check(ip) {
                 Ok(score) => {
+                    slot.breaker.record_success(name);
                     self.cache.set(ip, score, name);
                     return Some(ReputationResult {
                         score,
@@ -1368,13 +1647,15 @@ impl IpReputationChecker {
                     });
                 }
                 Err(e) => {
+                    slot.breaker.record_failure(name, Instant::now());
                     tracing::warn!(provider = name, ip = %ip, error = %e, "reputation provider check failed");
                     continue;
                 }
             }
         }
 
-        None // All providers failed
+        // Every provider either failed or was skipped as known-down.
+        None
     }
 
     /// Get the configured threshold.
@@ -1458,6 +1739,26 @@ mod tests {
             "connect must be bounded so an unreachable/firewalled host fails fast");
         assert_eq!(timeouts.global, Some(Duration::from_secs(5)),
             "global must bound the whole call end-to-end, whichever phase stalls");
+    }
+
+    // `RequestLevelConfig` is `pub(crate)` inside ureq, so a built request's
+    // effective timeout can't be read back from here, and proving the
+    // override *fires* would need a real slow transfer. What this does pin
+    // is the relationship the override exists for: the blocklist downloads
+    // must not be bounded by a ceiling sized for a small provider lookup.
+    // Collapse the two values and this fails, which is the regression that
+    // matters — `list_fetch_request` is the single place either list is
+    // fetched, so there is nowhere else for the constant to be wired.
+    #[test]
+    fn blocklist_downloads_are_not_bound_by_the_provider_timeout() {
+        let provider_ceiling = http_agent().config().timeouts().global
+            .expect("the shared agent must keep a bounded global timeout");
+        assert!(
+            LIST_FETCH_TIMEOUT > provider_ceiling,
+            "a multi-hundred-KB list download must get more headroom than a single provider lookup \
+             ({LIST_FETCH_TIMEOUT:?} vs {provider_ceiling:?}) — under the provider ceiling a slow \
+             link yields no list at all, silently leaving the layer enforcing nothing"
+        );
     }
 
     #[test]
@@ -1678,9 +1979,32 @@ mod tests {
         }
     }
 
+    /// A provider that counts how many times it was actually reached — the
+    /// only way to tell "skipped without a call" apart from "called and
+    /// failed", since both produce the same verdict.
+    struct CountingProvider {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        result: Result<u8, String>,
+    }
+
+    impl CountingProvider {
+        fn failing() -> (Self, Arc<std::sync::atomic::AtomicUsize>) {
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            (Self { calls: calls.clone(), result: Err("provider down".into()) }, calls)
+        }
+    }
+
+    impl ReputationProvider for CountingProvider {
+        fn name(&self) -> &'static str { "counting" }
+        fn check(&self, _ip: IpAddr) -> Result<u8, String> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.result.clone()
+        }
+    }
+
     fn make_checker(providers: Vec<Box<dyn ReputationProvider>>, threshold: u8) -> IpReputationChecker {
         IpReputationChecker {
-            providers,
+            providers: providers.into_iter().map(ProviderSlot::new).collect(),
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold,
             skip_private: true,
@@ -1807,6 +2131,270 @@ mod tests {
         assert_eq!(result.score, 0);
         assert_eq!(result.provider, "local");
         assert!(!result.blocked);
+    }
+
+    // ── check_local / check_provider split ──
+    //
+    // The API middleware runs `check_local` inline on its tokio worker and
+    // only hands `check_provider` to the blocking pool, so the boundary
+    // between them is load-bearing: anything that can reach the network has
+    // to land on the `NeedsProvider` side. These pin both halves of that —
+    // which outcomes `check_local` may return, and that composing the two
+    // reproduces `is_allowed` exactly, block-log side effects included.
+
+    #[test]
+    fn check_local_settles_a_tor_hit_without_asking_a_provider() {
+        let checker = make_checker_with_tor(&["185.220.101.34"]);
+        let ip: IpAddr = "185.220.101.34".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(false));
+        assert_eq!(checker.block_log.counters().tor, 1, "the block must be logged by the local half");
+    }
+
+    #[test]
+    fn check_local_settles_everything_when_no_providers_are_configured() {
+        // No providers means no reputation layer at all, so no request can
+        // ever need the network — the middleware must never offload here.
+        let checker = make_checker(vec![], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+        assert_eq!(checker.block_log.counters().allowed, 1);
+        assert_eq!(
+            checker.block_log.counters().cache_misses, 0,
+            "with no providers there is no cache to miss — this must not be counted as one"
+        );
+    }
+
+    #[test]
+    fn check_local_defers_a_cache_miss_and_settles_the_hit_that_follows() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 10 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        // Cold: the only outcome that may reach the network.
+        assert_eq!(checker.check_local(ip), LocalVerdict::NeedsProvider);
+        assert_eq!(checker.block_log.counters().cache_misses, 1);
+        assert!(checker.check_provider(ip));
+
+        // Warm: answerable locally, so the middleware stays off the
+        // blocking pool for every subsequent request from this IP.
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+        assert_eq!(checker.block_log.counters().cache_hits, 1);
+        assert_eq!(checker.block_log.counters().cache_misses, 1, "a hit must not re-count as a miss");
+    }
+
+    #[test]
+    fn check_local_blocks_from_a_warm_cache_entry_over_threshold() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 95 })], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::NeedsProvider);
+        assert!(!checker.check_provider(ip));
+
+        assert_eq!(
+            checker.check_local(ip), LocalVerdict::Decided(false),
+            "a cached over-threshold score must block inline, without a second provider call"
+        );
+        assert_eq!(checker.block_log.counters().reputation, 2);
+    }
+
+    #[test]
+    fn check_local_settles_a_skipped_private_ip() {
+        let checker = make_checker(vec![Box::new(MockProvider { score: 100 })], 80);
+        let ip: IpAddr = "192.168.1.1".parse().unwrap();
+
+        assert_eq!(checker.check_local(ip), LocalVerdict::Decided(true));
+    }
+
+    // ── Provider circuit breaker ──
+    //
+    // The bottleneck these close: a provider outage is provider-wide, so
+    // without a breaker every uncached IP re-discovers it with its own
+    // doomed request — each one parking a blocking-pool thread (the pool
+    // argon2id login hashing shares) for the full HTTP timeout. A negative
+    // cache keyed by IP cannot help, because the IPs are all different.
+
+    #[test]
+    fn a_provider_outage_stops_costing_a_call_per_uncached_ip() {
+        let (provider, calls) = CountingProvider::failing();
+        let checker = make_checker(vec![Box::new(provider)], 80);
+
+        // 50 distinct addresses, i.e. 50 cache misses — the shape of any
+        // real traffic mix, and of a spray.
+        for i in 0..50u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(checker.check_provider(ip), "an outage must still fail open");
+        }
+
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst) as u32,
+            BREAKER_FAILURE_THRESHOLD,
+            "the outage must be learned once, from the first {BREAKER_FAILURE_THRESHOLD} calls — \
+             without the breaker this is 50, one parked blocking-pool thread per address"
+        );
+    }
+
+    #[test]
+    fn breaker_opens_only_after_consecutive_failures_reach_the_threshold() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let now = Instant::now();
+
+        for _ in 0..2 {
+            breaker.record_failure("p", now);
+            assert!(breaker.allow_attempt(now), "under the threshold the provider stays in use");
+        }
+        breaker.record_failure("p", now);
+        assert!(!breaker.allow_attempt(now), "the threshold'th failure opens the breaker");
+    }
+
+    #[test]
+    fn a_success_resets_the_failure_run_so_intermittent_errors_never_open_it() {
+        let breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(30));
+        let now = Instant::now();
+
+        // Two fail, one succeeds, two fail again: five failures overall but
+        // never three in a row, so the provider is never taken out of use.
+        breaker.record_failure("p", now);
+        breaker.record_failure("p", now);
+        breaker.record_success("p");
+        breaker.record_failure("p", now);
+        breaker.record_failure("p", now);
+
+        assert!(breaker.allow_attempt(now), "consecutive failures, not cumulative, open the breaker");
+    }
+
+    #[test]
+    fn a_finished_cooldown_hands_out_exactly_one_probe() {
+        let cooldown = Duration::from_secs(60);
+        let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
+        let opened_at = Instant::now();
+        breaker.record_failure("p", opened_at);
+
+        let mid_cooldown = opened_at + Duration::from_secs(30);
+        assert!(!breaker.allow_attempt(mid_cooldown), "still cooling down");
+
+        // Everyone arrives at once the instant the cooldown ends. Exactly
+        // one may go — releasing the whole waiting population at a provider
+        // that is probably still down is the stampede this phase prevents.
+        let after = opened_at + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(after), "the first caller past the cooldown probes");
+        assert!(!breaker.allow_attempt(after), "a second concurrent caller must not also probe");
+        assert!(!breaker.allow_attempt(after), "nor a third");
+    }
+
+    #[test]
+    fn a_failed_probe_restarts_the_cooldown_and_a_successful_one_reopens_the_provider() {
+        let cooldown = Duration::from_secs(60);
+        let breaker = CircuitBreaker::new(1, cooldown, Duration::from_secs(30));
+        let t0 = Instant::now();
+        breaker.record_failure("p", t0);
+
+        // Probe #1 fails — back to skipping for another full cooldown.
+        let t1 = t0 + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(t1));
+        breaker.record_failure("p", t1);
+        assert!(!breaker.allow_attempt(t1 + Duration::from_secs(30)), "a failed probe restarts the cooldown");
+
+        // Probe #2 succeeds — the provider is back in normal rotation.
+        let t2 = t1 + cooldown + Duration::from_millis(1);
+        assert!(breaker.allow_attempt(t2));
+        breaker.record_success("p");
+        assert!(breaker.allow_attempt(t2), "a recovered provider is called again immediately");
+        assert!(breaker.allow_attempt(t2), "and by every caller, not one probe at a time");
+    }
+
+    #[test]
+    fn a_probe_that_never_reports_back_cannot_disarm_the_provider_forever() {
+        let probe_timeout = Duration::from_secs(30);
+        let breaker = CircuitBreaker::new(1, Duration::from_secs(60), probe_timeout);
+        let t0 = Instant::now();
+        breaker.record_failure("p", t0);
+
+        // Claim the probe, then never call record_success/record_failure.
+        let probe_at = t0 + Duration::from_secs(61);
+        assert!(breaker.allow_attempt(probe_at));
+
+        assert!(
+            !breaker.allow_attempt(probe_at + probe_timeout - Duration::from_secs(1)),
+            "a probe still within its window keeps other callers out"
+        );
+        assert!(
+            breaker.allow_attempt(probe_at + probe_timeout + Duration::from_secs(1)),
+            "an aged-out probe must be taken over — a lost one must not skip this provider forever"
+        );
+    }
+
+    #[test]
+    fn an_open_breaker_does_not_take_a_healthy_provider_down_with_it() {
+        // Provider order is the fallthrough order, so a dead first provider
+        // must not stop the second from answering.
+        let (dead, dead_calls) = CountingProvider::failing();
+        let checker = make_checker(
+            vec![Box::new(dead), Box::new(MockProvider { score: 95 })],
+            80,
+        );
+
+        for i in 0..20u8 {
+            let ip: IpAddr = format!("203.0.113.{i}").parse().unwrap();
+            assert!(!checker.check_provider(ip), "the healthy provider still scores and blocks");
+        }
+
+        assert_eq!(
+            dead_calls.load(std::sync::atomic::Ordering::SeqCst) as u32,
+            BREAKER_FAILURE_THRESHOLD,
+            "the dead provider is skipped once learned, while the healthy one keeps serving"
+        );
+    }
+
+    #[test]
+    fn check_provider_fails_open_and_counts_it_as_allowed() {
+        let checker = make_checker(vec![Box::new(FailingProvider)], 80);
+        let ip: IpAddr = "8.8.8.8".parse().unwrap();
+
+        assert!(checker.check_provider(ip), "every provider failing allows — the documented fail-open");
+        assert_eq!(
+            checker.block_log.counters().allowed, 1,
+            "fail-open counted as allowed before the split; it still must"
+        );
+    }
+
+    #[test]
+    fn is_allowed_still_equals_check_local_then_check_provider() {
+        // One case per branch the split runs through, each verified against
+        // a second checker driven the way the middleware drives it. Both
+        // the verdict and the resulting counters have to match, so a future
+        // edit can't quietly move a block-log write across the boundary.
+        let cases: Vec<(&str, fn() -> IpReputationChecker, &str)> = vec![
+            ("clean score", || make_checker(vec![Box::new(MockProvider { score: 10 })], 80), "8.8.8.8"),
+            ("over threshold", || make_checker(vec![Box::new(MockProvider { score: 95 })], 80), "8.8.8.8"),
+            ("provider down", || make_checker(vec![Box::new(FailingProvider)], 80), "8.8.8.8"),
+            ("private skip", || make_checker(vec![Box::new(MockProvider { score: 100 })], 80), "10.0.0.1"),
+            ("no providers", || make_checker(vec![], 80), "8.8.8.8"),
+            ("tor hit", || make_checker_with_tor(&["185.220.101.34"]), "185.220.101.34"),
+            ("tor miss", || make_checker_with_tor(&["185.220.101.34"]), "8.8.8.8"),
+        ];
+
+        for (label, build, ip_str) in cases {
+            let ip: IpAddr = ip_str.parse().unwrap();
+
+            let whole = build();
+            let combined = whole.is_allowed(ip);
+
+            let split_checker = build();
+            let split = match split_checker.check_local(ip) {
+                LocalVerdict::Decided(allowed) => allowed,
+                LocalVerdict::NeedsProvider => split_checker.check_provider(ip),
+            };
+
+            assert_eq!(combined, split, "{label}: verdicts diverged");
+            let a = whole.block_log.counters();
+            let b = split_checker.block_log.counters();
+            assert_eq!(
+                (a.reputation, a.tor, a.vpn, a.geo, a.allowed, a.cache_hits, a.cache_misses),
+                (b.reputation, b.tor, b.vpn, b.geo, b.allowed, b.cache_hits, b.cache_misses),
+                "{label}: block-log side effects diverged"
+            );
+        }
     }
 
     // ── Tor exit list parsing tests ──
@@ -2681,7 +3269,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
             set.insert("1.2.3.4".parse().unwrap());
         }
         let checker = IpReputationChecker {
-            providers: vec![Box::new(MockProvider { score: 0 })], // clean
+            providers: vec![ProviderSlot::new(Box::new(MockProvider { score: 0 }))], // clean
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,
@@ -2717,7 +3305,7 @@ ExitAddress 91.132.147.89 2026-03-22 10:20:00
         scores.insert("1.1.1.1".parse::<IpAddr>().unwrap(), 5u8);
 
         let checker = IpReputationChecker {
-            providers: vec![Box::new(IpAwareProvider { scores, default_score: 0 })],
+            providers: vec![ProviderSlot::new(Box::new(IpAwareProvider { scores, default_score: 0 }))],
             cache: ReputationCache::new(Duration::from_secs(60)),
             threshold: 80,
             skip_private: true,

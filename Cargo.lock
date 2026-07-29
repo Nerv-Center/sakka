@@ -5554,6 +5554,7 @@ name = "sakka-security"
 version = "1.0.0-rc.13"
 dependencies = [
  "chrono",
+ "criterion",
  "hmac 0.13.0",
  "http",
  "maxminddb",
