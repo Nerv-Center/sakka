@@ -386,93 +386,28 @@ export interface CustomSnippet {
 }
 
 // --- Firewall ---
+// Derived from ./generated, same as the block at the top of this file.
+// These were hand-written copies sitting next to the TypeBox schemas that
+// `request()` already validates the same responses against, so the
+// compiler and the runtime were reading two independent descriptions of
+// one Rust struct — and only the runtime would ever have noticed them
+// drifting apart.
 
-export interface BlockEvent {
-  ip: string
-  reason: 'reputation' | 'tor' | 'vpn' | 'geo'
-  score?: number | null
-  provider: string
-  timestamp: number
-  hits: number
-  country?: string | null
-}
+export type {
+  FirewallStatus, ConnectionLogResponse,
+  AllowEntry, BlocklistEntry, AllowlistResponse, BlocklistResponse,
+} from './generated'
+import type {
+  FirewallStatus as GenFirewallStatus,
+  ConnectionLogResponse as GenConnectionLog,
+} from './generated'
 
-export interface ConnectionLogEntry {
-  id: number
-  ip: string
-  reason: string
-  score?: number | null
-  provider: string
-  country?: string | null
-  hits: number
-  first_seen: string
-  last_seen: string
-}
-
-export interface ConnectionLogResponse {
-  entries: ConnectionLogEntry[]
-  total: number
-  page: number
-  limit: number
-}
-
-export interface BlockCounters {
-  reputation: number
-  tor: number
-  geo: number
-  vpn: number
-  allowed: number
-  cache_hits: number
-  cache_misses: number
-}
-
-export interface HourlyBucket {
-  hour_start: number
-  reputation: number
-  tor: number
-  vpn: number
-  geo: number
-}
-
-export interface FirewallStatus {
-  enabled: boolean
-  reputation_enabled: boolean
-  tor_enabled: boolean
-  tor_list_len?: number | null
-  vpn_enabled: boolean
-  vpn_list_len?: number | null
-  geoip_enabled: boolean
-  threshold: number
-  counters: BlockCounters
-  cache_hit_rate: number
-  recent_blocks: BlockEvent[]
-  hourly_blocks: HourlyBucket[]
-  last_block?: BlockEvent | null
-}
-
-export interface AllowEntry {
-  id: number
-  ip: string
-  note: string
-  created_at: string
-}
-
-export interface BlocklistEntry {
-  id: number
-  ip: string
-  reason: string
-  created_at: string
-}
-
-export interface AllowlistResponse {
-  entries: AllowEntry[]
-  total: number
-}
-
-export interface BlocklistResponse {
-  entries: BlocklistEntry[]
-  total: number
-}
+// Nested shapes with no standalone schema root, derived structurally from
+// their parent.
+export type BlockEvent = GenFirewallStatus['recent_blocks'][number]
+export type BlockCounters = GenFirewallStatus['counters']
+export type HourlyBucket = GenFirewallStatus['hourly_blocks'][number]
+export type ConnectionLogEntry = GenConnectionLog['entries'][number]
 
 // --- Honeypot ---
 
