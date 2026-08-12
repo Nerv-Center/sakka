@@ -48,6 +48,14 @@ kill target="all":
 test scope="all":
     {{python}} scripts/_tests.py {{scope}}
 
+# Criterion micro-benchmarks: sakka-content (graph_cache), sakka-security
+# (reputation_dispatch). Args pass through to cargo, so selection and baselines
+# work as usual: `just bench --bench graph_cache`,
+# `just bench -- --save-baseline before`, then `just bench -- --baseline before`.
+# For HTTP capacity against an already-running server, use `loadtest` instead.
+bench *args:
+    cargo bench -p sakka-content -p sakka-security {{args}}
+
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 
 # Runs every check even if one fails, so you see all complaints at once.
