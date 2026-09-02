@@ -1440,33 +1440,15 @@
       "loadingSettings": "Loading settings...",
       "identity": {
         "title": "Site Identity",
-        "siteTitleLabel": "Site Title",
-        "baseUrlLabel": "Base URL",
-        "baseUrlHint": "Used for absolute links in feeds, sitemaps, and social cards",
         "baseUrlPlaceholder": "https://example.com",
-        "descriptionLabel": "Site Description",
-        "descriptionHint": "Recommended: under 160 characters. Used in RSS feeds and meta description.",
         "descriptionPlaceholder": "A short tagline or description for your site. Appears in feeds and meta tags."
       },
       "language": {
         "title": "Language",
-        "siteLanguageLabel": "Site Language",
-        "siteLanguageHint": "Sets the locale for dates, numbers, and formatting on the public site",
-        "autoPlaceholder": "Auto (browser default)",
-        "dateStyleLabel": "Date Style",
-        "dateStyleHint": "How dates appear on posts and in the archive"
+        "autoPlaceholder": "Auto (browser default)"
       },
       "registration": {
-        "title": "Registration",
-        "openLabel": "Open registration",
-        "openHint": "Allow anyone to create an account. When off, new users join by invitation only.",
-        "defaultRoleLabel": "Default Role",
-        "defaultRoleHint": "Role granted to newly registered users",
-        "roleAuthor": "Author",
-        "roleEditor": "Editor",
-        "roleAdmin": "Admin",
-        "inviteLifetimeLabel": "Invite Lifetime (hours)",
-        "inviteLifetimeHint": "How long invitation links stay valid"
+        "title": "Registration"
       },
       "exportImport": {
         "title": "Export & Import",
@@ -1607,32 +1589,15 @@
       "loadingSettings": "Loading media settings...",
       "imageConversion": {
         "title": "Image Conversion",
-        "hint": "Uploaded JPEG and PNG images are automatically converted to modern formats. Browsers receive the best format they support via content negotiation.",
-        "webpHint": "Universal support (97%+). Good all-rounder.",
-        "avifHint": "Best compression for photos. Requires avifenc CLI.",
-        "jxlHint": "No browser support. Future-proofing only.",
-        "qualityLabel": "Quality",
-        "qualityHint": "higher = larger files, better quality"
+        "hint": "Uploaded JPEG and PNG images are automatically converted to modern formats. Browsers receive the best format they support via content negotiation."
       },
       "videoProcessing": {
         "title": "Video Processing",
-        "hint": "Generate poster thumbnails for uploaded videos. Requires ffmpeg on the server.",
-        "thumbnailsLabel": "Video thumbnails",
-        "thumbnailsHint": "Extract a frame at 1 second as JPEG poster image."
+        "hint": "Generate poster thumbnails for uploaded videos. Requires ffmpeg on the server."
       },
       "videoTranscoding": {
         "title": "Video Transcoding",
-        "hint": "Settings for baitai worker video transcoding jobs. Requires ffmpeg on the worker.",
-        "normalizeLabel": "Normalize audio",
-        "normalizeHint": "Apply loudness normalization (EBU R128) to transcoded video.",
-        "optimizeLabel": "Optimize for streaming",
-        "optimizeHint": "Move moov atom to start of file for fast web playback.",
-        "av1Label": "AV1 codec (advanced)",
-        "av1Hint": "Use SVT-AV1 instead of H.264. Better compression, slower encoding.",
-        "crfLabel": "Quality (CRF)",
-        "crfHint": "lower = better quality, larger file",
-        "maxHeightLabel": "Max height (px)",
-        "maxHeightHint": "Downscale to this height at most. 0 = no downscale."
+        "hint": "Settings for baitai worker video transcoding jobs. Requires ffmpeg on the worker."
       },
       "backends": {
         "defaultLabel": "default",
@@ -1691,6 +1656,26 @@
       }
     },
     "railFoot": "{n} sections · from the settings manifest",
+    "row": {
+      "saved": "Saved",
+      "undo": "Undo",
+      "retry": "Retry",
+      "notSaved": "Not saved: {message}",
+      "saving": "Saving",
+      "couldNotSave": "the server did not answer",
+      "inherited": "Inherited",
+      "overridden": "Overridden",
+      "override": "Override",
+      "reset": "Reset to inherited",
+      "instanceDefault": "Instance default: {value}",
+      "restart": "restart",
+      "secretSet": "set",
+      "secretNotSet": "not set",
+      "set": "Set",
+      "rotate": "Replace",
+      "none": "Default",
+      "enterSaves": "Enter saves, Esc reverts"
+    },
     "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
     "scopeEditor": "Your editor settings",
@@ -1751,6 +1736,96 @@
         "add": "Add",
         "cancel": "Cancel",
         "addOverride": "Add override"
+      }
+    },
+    "fields": {
+      "site": {
+        "title": {
+          "label": "Site Title",
+          "description": "Shown in the header when no logo is set."
+        },
+        "description": {
+          "label": "Site Description",
+          "description": "Recommended: under 160 characters. Used in RSS feeds and meta description."
+        },
+        "locale": {
+          "label": "Site Language",
+          "description": "Sets the locale for dates, numbers, and formatting on the public site",
+          "options": {
+            "none": "Auto (browser default)"
+          }
+        },
+        "date_format": {
+          "label": "Date Style",
+          "description": "How dates appear on posts and in the archive"
+        }
+      },
+      "base_url": {
+        "label": "Base URL",
+        "description": "Used for absolute links in feeds, sitemaps, and social cards"
+      },
+      "registration_open": {
+        "label": "Open registration",
+        "description": "Allow anyone to create an account. When off, new users join by invitation only."
+      },
+      "default_role": {
+        "label": "Default Role",
+        "description": "Role granted to newly registered users",
+        "options": {
+          "author": "Author",
+          "editor": "Editor",
+          "admin": "Admin"
+        }
+      },
+      "invite_ttl_hours": {
+        "label": "Invite Lifetime (hours)",
+        "description": "How long invitation links stay valid"
+      },
+      "media": {
+        "convert": {
+          "webp": {
+            "description": "Universal support (97%+). Good all-rounder.",
+            "label": "WebP"
+          },
+          "avif": {
+            "description": "Best compression for photos. Requires avifenc CLI.",
+            "label": "AVIF"
+          },
+          "jxl": {
+            "description": "No browser support. Future-proofing only.",
+            "label": "JPEG XL"
+          },
+          "quality": {
+            "label": "Quality",
+            "description": "higher = larger files, better quality"
+          },
+          "video_thumbnails": {
+            "label": "Video thumbnails",
+            "description": "Extract a frame at 1 second as JPEG poster image."
+          },
+          "video": {
+            "normalize": {
+              "label": "Normalize audio",
+              "description": "Apply loudness normalization (EBU R128) to transcoded video."
+            },
+            "optimize": {
+              "label": "Optimize for streaming",
+              "description": "Move moov atom to start of file for fast web playback."
+            },
+            "av1": {
+              "label": "AV1 codec (advanced)",
+              "description": "Use SVT-AV1 instead of H.264. Better compression, slower encoding."
+            },
+            "crf": {
+              "label": "Quality (CRF)",
+              "description": "lower = better quality, larger file"
+            },
+            "max_height": {
+              "label": "Max height (px)",
+              "description": "Downscale to this height at most. 0 = no downscale."
+            }
+          }
+        }
       }
     }
   },

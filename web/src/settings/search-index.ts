@@ -119,14 +119,14 @@ const HUB_SECTION_LABELS: Record<string, string> = {
 function hubEntries(t: Translate): SettingsIndexEntry[] {
   return [
     // ── General (pages/settings/GeneralSettings.vue) ──────────────────
-    { id: 'site-title', sectionId: 'general', label: t('settings.generalSettings.identity.siteTitleLabel'), covers: ['site.title'] },
-    { id: 'base-url', sectionId: 'general', label: t('settings.generalSettings.identity.baseUrlLabel'), description: t('settings.generalSettings.identity.baseUrlHint'), covers: ['base_url'] },
-    { id: 'site-description', sectionId: 'general', label: t('settings.generalSettings.identity.descriptionLabel'), description: t('settings.generalSettings.identity.descriptionHint'), covers: ['site.description'] },
-    { id: 'site-language', sectionId: 'general', label: t('settings.generalSettings.language.siteLanguageLabel'), description: t('settings.generalSettings.language.siteLanguageHint'), covers: ['site.locale'] },
-    { id: 'date-style', sectionId: 'general', label: t('settings.generalSettings.language.dateStyleLabel'), description: t('settings.generalSettings.language.dateStyleHint'), covers: ['site.date_format'] },
-    { id: 'registration-open', sectionId: 'general', label: t('settings.generalSettings.registration.openLabel'), description: t('settings.generalSettings.registration.openHint'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
-    { id: 'default-role', sectionId: 'general', label: t('settings.generalSettings.registration.defaultRoleLabel'), description: t('settings.generalSettings.registration.defaultRoleHint'), typeChip: chipFor('default_role'), covers: ['default_role'] },
-    { id: 'invite-lifetime', sectionId: 'general', label: t('settings.generalSettings.registration.inviteLifetimeLabel'), description: t('settings.generalSettings.registration.inviteLifetimeHint'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
+    { id: 'site-title', sectionId: 'general', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
+    { id: 'base-url', sectionId: 'general', label: t('settings.fields.base_url.label'), description: t('settings.fields.base_url.description'), covers: ['base_url'] },
+    { id: 'site-description', sectionId: 'general', label: t('settings.fields.site.description.label'), description: t('settings.fields.site.description.description'), covers: ['site.description'] },
+    { id: 'site-language', sectionId: 'general', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
+    { id: 'date-style', sectionId: 'general', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
+    { id: 'registration-open', sectionId: 'general', label: t('settings.fields.registration_open.label'), description: t('settings.fields.registration_open.description'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
+    { id: 'default-role', sectionId: 'general', label: t('settings.fields.default_role.label'), description: t('settings.fields.default_role.description'), typeChip: chipFor('default_role'), covers: ['default_role'] },
+    { id: 'invite-lifetime', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), description: t('settings.fields.invite_ttl_hours.description'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
     { id: 'export-import', sectionId: 'general', label: t('settings.generalSettings.exportImport.title'), description: t('settings.generalSettings.exportImport.hint'), keywords: ['backup', 'restore', 'json'], covers: [] },
 
     // ── Content (pages/settings/ContentSettings.vue) ──────────────────
@@ -158,16 +158,16 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
     { id: 'git-backup', sectionId: 'git', label: t('settings.gitSettings.backup.title'), keywords: ['remote', 'push', 'sync'], covers: [] },
 
     // ── Media (pages/settings/MediaSettings.vue) ───────────────────────
-    { id: 'media-webp', sectionId: 'media', label: 'WebP', description: t('settings.mediaSettings.imageConversion.webpHint'), typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
-    { id: 'media-avif', sectionId: 'media', label: 'AVIF', description: t('settings.mediaSettings.imageConversion.avifHint'), typeChip: chipFor('media.convert.avif'), covers: ['media.convert.avif'] },
-    { id: 'media-jxl', sectionId: 'media', label: 'JPEG XL', description: t('settings.mediaSettings.imageConversion.jxlHint'), typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
-    { id: 'media-quality', sectionId: 'media', label: t('settings.mediaSettings.imageConversion.qualityLabel'), description: t('settings.mediaSettings.imageConversion.qualityHint'), typeChip: chipFor('media.convert.quality', { min: 50, max: 100, unit: '%' }), covers: ['media.convert.quality'] },
-    { id: 'video-thumbnails', sectionId: 'media', label: t('settings.mediaSettings.videoProcessing.thumbnailsLabel'), description: t('settings.mediaSettings.videoProcessing.thumbnailsHint'), typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
-    { id: 'video-normalize', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.normalizeLabel'), description: t('settings.mediaSettings.videoTranscoding.normalizeHint'), typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
-    { id: 'video-optimize', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.optimizeLabel'), description: t('settings.mediaSettings.videoTranscoding.optimizeHint'), typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
-    { id: 'video-av1', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.av1Label'), description: t('settings.mediaSettings.videoTranscoding.av1Hint'), typeChip: chipFor('media.convert.video.av1'), covers: ['media.convert.video.av1'] },
-    { id: 'video-crf', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.crfLabel'), description: t('settings.mediaSettings.videoTranscoding.crfHint'), keywords: ['compression'], typeChip: chipFor('media.convert.video.crf'), covers: ['media.convert.video.crf'] },
-    { id: 'video-max-height', sectionId: 'media', label: t('settings.mediaSettings.videoTranscoding.maxHeightLabel'), description: t('settings.mediaSettings.videoTranscoding.maxHeightHint'), typeChip: chipFor('media.convert.video.max_height', { min: 0, max: 4320, unit: 'px' }), covers: ['media.convert.video.max_height'] },
+    { id: 'media-webp', sectionId: 'media', label: 'WebP', description: t('settings.fields.media.convert.webp.description'), typeChip: chipFor('media.convert.webp'), covers: ['media.convert.webp'] },
+    { id: 'media-avif', sectionId: 'media', label: 'AVIF', description: t('settings.fields.media.convert.avif.description'), typeChip: chipFor('media.convert.avif'), covers: ['media.convert.avif'] },
+    { id: 'media-jxl', sectionId: 'media', label: 'JPEG XL', description: t('settings.fields.media.convert.jxl.description'), typeChip: chipFor('media.convert.jxl'), covers: ['media.convert.jxl'] },
+    { id: 'media-quality', sectionId: 'media', label: t('settings.fields.media.convert.quality.label'), description: t('settings.fields.media.convert.quality.description'), typeChip: chipFor('media.convert.quality', { min: 50, max: 100, unit: '%' }), covers: ['media.convert.quality'] },
+    { id: 'video-thumbnails', sectionId: 'media', label: t('settings.fields.media.convert.video_thumbnails.label'), description: t('settings.fields.media.convert.video_thumbnails.description'), typeChip: chipFor('media.convert.video_thumbnails'), covers: ['media.convert.video_thumbnails'] },
+    { id: 'video-normalize', sectionId: 'media', label: t('settings.fields.media.convert.video.normalize.label'), description: t('settings.fields.media.convert.video.normalize.description'), typeChip: chipFor('media.convert.video.normalize'), covers: ['media.convert.video.normalize'] },
+    { id: 'video-optimize', sectionId: 'media', label: t('settings.fields.media.convert.video.optimize.label'), description: t('settings.fields.media.convert.video.optimize.description'), typeChip: chipFor('media.convert.video.optimize'), covers: ['media.convert.video.optimize'] },
+    { id: 'video-av1', sectionId: 'media', label: t('settings.fields.media.convert.video.av1.label'), description: t('settings.fields.media.convert.video.av1.description'), typeChip: chipFor('media.convert.video.av1'), covers: ['media.convert.video.av1'] },
+    { id: 'video-crf', sectionId: 'media', label: t('settings.fields.media.convert.video.crf.label'), description: t('settings.fields.media.convert.video.crf.description'), keywords: ['compression'], typeChip: chipFor('media.convert.video.crf'), covers: ['media.convert.video.crf'] },
+    { id: 'video-max-height', sectionId: 'media', label: t('settings.fields.media.convert.video.max_height.label'), description: t('settings.fields.media.convert.video.max_height.description'), typeChip: chipFor('media.convert.video.max_height', { min: 0, max: 4320, unit: 'px' }), covers: ['media.convert.video.max_height'] },
 
     // ── Integrations (pages/settings/IntegrationsSettings.vue for the
     //    reputation providers' credentials and the GeoIP allow/block country
