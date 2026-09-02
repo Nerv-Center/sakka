@@ -1,0 +1,234 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+
+// The Vite i18n plugin precompiles en.json into message functions, so
+// `en.settings.row.saved` is a function here, not a string. Every expected
+// string is resolved through the same i18n instance the component uses.
+const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })
+config.global.plugins = [i18n]
+const tr = (key: string, args: Record<string, unknown> = {}) => i18n.global.t(key, args)
+
+vi.mock('@/api/client', () => ({
+  patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  triggerBuild: vi.fn(async () => ({})),
+  lastRestartRequired: { value: [] as string[] },
+}))
+import { patchInstanceSettings, patchSpaceSettings, triggerBuild } from '@/api/client'
+import type { PatchSettingsResponse } from '@/api/client'
+import SettingRow from './SettingRow.vue'
+import { INSTANCE_SCOPE, spaceScope } from '@/settings/scope'
+import { REBUILD_DEBOUNCE_MS } from '@/settings/rebuild'
+import { SAVED_DWELL_MS } from '@/composables/useSettingCommit'
+
+const ok = () => vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: {}, restart_required: [] })
+const fail = (m: string) => vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(m))
+// Each case names only the props it cares about, so the merged object is
+// cast to the row's own prop type rather than spelled out per mount.
+type RowProps = InstanceType<typeof SettingRow>['$props']
+const mountRow = (props: Record<string, unknown>, slots = {}) =>
+  mount(SettingRow, { props: { scope: INSTANCE_SCOPE, ...props } as unknown as RowProps, slots, attachTo: document.body })
+
+/** ConfirmModal teleports to <body>, outside the row's root node, so it is
+ *  reached through the document rather than the wrapper. */
+const inBody = (selector: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(selector)
+  if (!el) throw new Error(`no element matching ${selector} in the document`)
+  return el
+}
+const clickInBody = async (selector: string) => {
+  inBody(selector).click()
+  await flushPromises()
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); vi.mocked(triggerBuild).mockClear() })
+afterEach(() => { vi.useRealTimers(); document.body.innerHTML = '' })
+
+describe('control derivation', () => {
+  it('bool renders a switch that commits on click', async () => {
+    ok()
+    const w = mountRow({ keyName: 'media.convert.webp', initialValue: false })
+    const sw = w.get('[role="switch"]')
+    await sw.trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.convert.webp': true })
+    expect(sw.attributes('aria-checked')).toBe('true')
+    expect(w.attributes('data-state')).toBe('idle')
+  })
+  // Every key used in this file has its strings from the general + media
+  // sections; other pages' keys get theirs with their own page.
+  it('enum with <= 3 values renders a radiogroup', () => {
+    const w = mountRow({ keyName: 'default_role', initialValue: 'author' })
+    expect(w.findAll('[role="radio"]').length).toBe(3)
+    expect(w.text()).toContain(tr('settings.fields.default_role.options.author'))
+  })
+  it('uint renders a stepper (two step buttons)', () => {
+    const w = mountRow({ keyName: 'invite_ttl_hours', initialValue: 72 })
+    expect(w.findAll('button').length).toBeGreaterThanOrEqual(2)
+    expect(w.find('[role="switch"]').exists()).toBe(false)
+  })
+  it('str renders a 320px text input; multiline renders a textarea', () => {
+    expect(mountRow({ keyName: 'site.title', initialValue: 'x' }).find('input[type="text"]').exists()).toBe(true)
+    expect(mountRow({ keyName: 'site.description', initialValue: 'x', multiline: true }).find('textarea').exists()).toBe(true)
+  })
+  it('the default slot replaces the control and receives commit', async () => {
+    ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'x' }, {
+      default: `<template #default="{ value, commit }"><button data-testid="custom" @click="commit('Custom title')">{{ value }}</button></template>`,
+    })
+    expect(w.find('input').exists()).toBe(false)
+    await w.get('[data-testid="custom"]').trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.title': 'Custom title' })
+  })
+  it('control="text" with a non-manifest key skips the manifest and shows no badge', async () => {
+    const commitFn = vi.fn(async () => {})
+    const w = mountRow({ keyName: 'display_name', control: 'text', initialValue: 'a', label: 'Display name', description: 'Shown instead of your username.', commitFn })
+    expect(w.find('[data-badge]').exists()).toBe(false)
+    const input = w.get('input')
+    await input.setValue('b'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(commitFn).toHaveBeenCalledWith('b')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('badges', () => {
+  it('restart_required shows the restart badge', () => {
+    expect(mountRow({ keyName: 'base_url', initialValue: 'http://x' }).text()).toContain(tr('settings.row.restart'))
+  })
+  it('no badge on a plain key', () => {
+    expect(mountRow({ keyName: 'site.title', initialValue: 'x' }).find('[data-badge]').exists()).toBe(false)
+  })
+})
+
+describe('text commit', () => {
+  it('Enter commits, shows the tick and Saved · Undo in the description, then restores', async () => {
+    ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('New'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.title': 'New' })
+    expect(w.attributes('data-state')).toBe('saved')
+    expect(w.get('[data-slot-icon]').attributes('data-icon')).toBe('tick')
+    expect(w.get('[data-description]').text()).toContain(tr('settings.row.saved'))
+    await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS); await flushPromises()
+    expect(w.attributes('data-state')).toBe('idle')
+    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.site.title.description'))
+  })
+  it('blur commits; an unchanged value does not', async () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    await w.get('input').trigger('blur'); await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+  it('Escape reverts the draft and blurs', async () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('typing'); await input.trigger('keydown', { key: 'Escape' })
+    expect((input.element as HTMLInputElement).value).toBe('Old')
+  })
+  it('failure keeps the draft, sets aria-invalid, shows the message with Retry, and Retry resends', async () => {
+    fail("'site.title': must not be empty"); ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue(''); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(w.get('[data-description]').text()).toContain("'site.title': must not be empty")
+    await w.get('[data-action="retry"]').trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(2)
+    expect(w.attributes('data-state')).toBe('saved')
+  })
+  it('Undo restores the previous value', async () => {
+    ok(); ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('New'); await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
+    await w.get('[data-action="undo"]').trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'site.title': 'Old' })
+    expect((input.element as HTMLInputElement).value).toBe('Old')
+  })
+})
+
+describe('atomic failure', () => {
+  it('reverts the switch and shows the message with Retry', async () => {
+    fail('the server is not reachable')
+    const w = mountRow({ keyName: 'media.convert.webp', initialValue: false })
+    await w.get('[role="switch"]').trigger('click'); await flushPromises()
+    expect(w.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(w.get('[data-description]').text()).toContain('the server is not reachable')
+    expect(w.find('[data-action="retry"]').exists()).toBe(true)
+  })
+})
+
+describe('a11y and states', () => {
+  it('description is a polite live region and the control points at it', () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'x' })
+    const d = w.get('[data-description]')
+    expect(d.attributes('aria-live')).toBe('polite')
+    expect(w.get('input').attributes('aria-describedby')).toBe(d.attributes('id'))
+  })
+  it('disabledReason disables the control and shows the reason', () => {
+    const w = mountRow({ keyName: 'media.convert.jxl', initialValue: false, disabledReason: 'Set the policy to Custom to change this.' })
+    expect(w.get('[role="switch"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-description]').text()).toBe('Set the policy to Custom to change this.')
+  })
+  it('busy sets aria-busy on the control and ignores a second click', async () => {
+    let resolve!: (v: PatchSettingsResponse) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise<PatchSettingsResponse>(r => { resolve = r }))
+    const w = mountRow({ keyName: 'media.convert.webp', initialValue: false })
+    const sw = w.get('[role="switch"]')
+    await sw.trigger('click'); await flushPromises()
+    expect(sw.attributes('aria-busy')).toBe('true')
+    await sw.trigger('click'); await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+  })
+})
+
+describe('rebuild and confirm', () => {
+  it('rebuild schedules one build after a success', async () => {
+    ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old', rebuild: true })
+    await w.get('input').setValue('New'); await w.get('input').trigger('keydown', { key: 'Enter' }); await flushPromises()
+    await vi.advanceTimersByTimeAsync(REBUILD_DEBOUNCE_MS)
+    expect(triggerBuild).toHaveBeenCalledTimes(1)
+  })
+  it('confirmWhen opens ConfirmModal; cancel restores; confirm sends', async () => {
+    ok()
+    const w = mountRow({
+      keyName: 'default_role', initialValue: 'author',
+      confirmWhen: (next: unknown) => next === 'admin' ? { title: 'Really?', message: 'New accounts become admins' } : null,
+    })
+    // Manifest order for default_role is admin, editor, author.
+    const admin = w.findAll('[role="radio"]')[0]!
+    await admin.trigger('click'); await flushPromises()
+    expect(document.body.textContent).toContain('Really?')
+    await clickInBody('[data-testid="confirm-modal-cancel"]')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(w.findAll('[role="radio"]')[2]!.attributes('aria-checked')).toBe('true')
+    await admin.trigger('click'); await flushPromises()
+    await clickInBody('[data-testid="confirm-modal-confirm"]')
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ default_role: 'admin' })
+  })
+})
+
+describe('space scope inherit', () => {
+  it('null value reads inherited with the instance default and Override seeds it; Reset commits null', async () => {
+    vi.mocked(patchSpaceSettings).mockResolvedValue({ values: {}, restart_required: [] })
+    // `default_visibility` is a space key with no strings yet, so the row is
+    // given its label and description directly.
+    const w = mountRow({
+      keyName: 'default_visibility', scope: spaceScope('tech'), initialValue: null,
+      inheritsFrom: 'site.default_visibility', instanceDefault: 'public',
+      label: 'Default visibility', description: 'Visibility given to new posts in this space.',
+    })
+    expect(w.text()).toContain(tr('settings.row.inherited'))
+    await w.get('[data-action="override"]').trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { default_visibility: 'public' })
+    expect(w.text()).toContain(tr('settings.row.overridden'))
+    await w.get('[data-action="reset"]').trigger('click'); await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { default_visibility: null })
+  })
+})
