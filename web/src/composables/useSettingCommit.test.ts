@@ -164,3 +164,43 @@ describe('commitFn override', () => {
     expect(c.stored.value).toBe('b')
   })
 })
+
+describe('concurrent request guards', () => {
+  it('undo and retry are ignored while a confirm is pending', async () => {
+    const confirmWhen = (next: string, current: string) => next !== 'required' && current === 'required'
+      ? { title: 'Weaken?', message: 'm' } : null
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'x', initial: 'required', mode: 'atomic', confirmWhen })
+    await c.commit('optional')
+    expect(c.pendingConfirm.value?.title).toBe('Weaken?')
+    await c.retry()
+    await c.undo()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    c.confirmCancel()
+  })
+
+  it('confirmProceed is ignored while a request is in flight', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const confirmWhen = (next: string, current: string) => next !== 'required' && current === 'required'
+      ? { title: 'Weaken?', message: 'm' } : null
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'x', initial: 'optional', mode: 'atomic', confirmWhen })
+    const first = c.commit('required')
+    await c.confirmProceed()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+    await first
+  })
+})
+
+describe('onSuccess error handling', () => {
+  it('a throwing onSuccess does not undo a saved value', async () => {
+    ok()
+    const onSuccess = () => { throw new Error('hook') }
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic', onSuccess })
+    await expect(c.commit(true)).rejects.toThrow('hook')
+    expect(c.stored.value).toBe(true)
+    expect(c.value.value).toBe(true)
+    expect(c.state.value).toBe('idle')
+    expect(c.error.value).toBe('')
+  })
+})

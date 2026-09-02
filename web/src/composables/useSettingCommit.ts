@@ -93,6 +93,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     lastAttempt = next
     const before = stored.value
     if (opts.mode === 'atomic') value.value = next
+    let saved = false
     try {
       if (opts.commitFn) {
         await opts.commitFn(next)
@@ -103,7 +104,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       previous = before
       stored.value = next
       value.value = next
-      opts.onSuccess?.(next)
+      saved = true
       if (opts.mode === 'text') {
         state.value = 'saved'
         tick.value = true
@@ -117,6 +118,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       error.value = toErrorMessage(e, opts.fallbackError ?? 'Could not save')
       state.value = 'error'
     }
+    if (saved) opts.onSuccess?.(next)
   }
 
   async function commit(next: T): Promise<void> {
@@ -133,7 +135,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   }
 
   async function confirmProceed(): Promise<void> {
-    if (pendingNext === null || !pendingConfirm.value) return
+    if (busy.value || pendingNext === null || !pendingConfirm.value) return
     const next = pendingNext
     pendingNext = null
     pendingConfirm.value = null
@@ -147,12 +149,12 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   }
 
   async function undo(): Promise<void> {
-    if (busy.value) return
+    if (busy.value || pendingConfirm.value) return
     await send(previous)
   }
 
   async function retry(): Promise<void> {
-    if (busy.value) return
+    if (busy.value || pendingConfirm.value) return
     await send(lastAttempt)
   }
 
