@@ -84,6 +84,7 @@ function del(path) {
 for (const [oldPath, newPath] of Object.entries(mapping)) {
   const v = get(oldPath)
   if (typeof v === 'string') { set(newPath, v); del(oldPath) }
+  else if (get(newPath) === undefined) { console.warn(`migrate-settings-strings: '${oldPath}' not found and '${newPath}' absent`) }
 }
 for (const [path, v] of Object.entries(NEW_STRINGS[section] ?? {})) {
   if (get(path) === undefined) set(path, v)
