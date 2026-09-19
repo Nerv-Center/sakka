@@ -4,6 +4,7 @@ import { useId } from 'vue'
 defineProps<{
   label: string
   hint?: string
+  hideLabel?: boolean
 }>()
 
 // Programmatic label association. Non-breaking for the many existing
@@ -15,7 +16,7 @@ const id = useId()
 
 <template>
   <div>
-    <label :for="id" class="block text-xs text-admin-muted mb-1">
+    <label :for="id" :class="hideLabel ? 'sr-only' : 'block text-xs text-admin-muted mb-1'">
       {{ label }}
       <span v-if="$slots.labelSuffix" class="ml-1.5 inline-flex align-middle"><slot name="labelSuffix" /></span>
     </label>

@@ -1,147 +1,144 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { mount, flushPromises, enableAutoUnmount, config } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-
-config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 import type { SpaceInfo } from '@/api/types'
+import { getSettings, getSpaceScopedSettings, patchSpaceSettings } from '@/api/client'
+import SettingsSurface from './SettingsSurface.vue'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 
 vi.mock('@/api/client', () => ({
-  getSettings: vi.fn(),
-  updateSettings: vi.fn(),
-  updateSpaceSettings: vi.fn(),
-  getSpace: vi.fn(),
+  getSettings: vi.fn(), getSpaceScopedSettings: vi.fn(), patchSpaceSettings: vi.fn(),
+  patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), triggerBuild: vi.fn(async () => ({})),
+  lastRestartRequired: { value: [] },
 }))
 
-import SettingsSurface from './SettingsSurface.vue'
-import { getSettings, getSpace, updateSpaceSettings, updateSettings } from '@/api/client'
-
-enableAutoUnmount(afterEach)
-
-const SETTINGS = {
-  config: {
-    title: 'T', base_url: '', description: null,
-    default_theme: 'codex', posts_per_page: 10, locale: null, date_format: null,
-    default_license: 'cc-by', allow_custom_js: false,
-    show_license_footer: true, show_license_badge: true,
-  },
-  themes: ['codex', 'terminal'],
-  runtime_settings: {},
-}
-
-const SPACE: SpaceInfo = {
-  slug: 'alpha', name: 'Alpha', description: 'desc', theme: null, space_type: 'blog',
-  layout: null, cover: null, cover_remix_id: null,
-  visibility: 'public', default_visibility: null, default_license: null,
-  backend_name: null, git_remote: null,
-}
+const SPACE = {
+  slug: 'tech', name: 'Tech', description: null, theme: null, space_type: 'blog',
+  layout: null, cover: null, cover_remix_id: null, visibility: 'public',
+  default_visibility: null, default_license: null, backend_name: null, git_remote: null,
+} as SpaceInfo
+const VALUES = { name: 'Tech', description: 'Notes', visibility: 'public', theme: null, default_visibility: null, default_license: 'cc-by' }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(getSettings).mockResolvedValue(SETTINGS as never)
-  vi.mocked(getSpace).mockResolvedValue(SPACE as never)
+  vi.mocked(getSettings).mockResolvedValue({
+    config: { default_theme: 'dusk', default_visibility: 'public', default_license: 'cc0' },
+    themes: ['dusk', 'terminal'], runtime_settings: {},
+  } as never)
+  vi.mocked(getSpaceScopedSettings).mockResolvedValue({ values: VALUES })
+  vi.mocked(patchSpaceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
 })
 
-async function mountSurface(scope: SpaceInfo | null) {
-  const w = mount(SettingsSurface, {
-    props: { scope },
-    global: {
-      stubs: {
-        // Keep the test about WHICH rows render, not their internals.
-        InheritIndicator: { props: ['descriptor'], template: '<div class="indicator" :data-key="descriptor.key" />' },
-        SettingControl: { props: ['descriptor'], template: '<div class="control" :data-key="descriptor.key" />' },
-      },
-    },
-  })
+async function mountSurface(space = SPACE) {
+  const wrapper = mount(SettingsSurface, { props: { scope: space } })
   await flushPromises()
-  return w
+  return wrapper
 }
 
-describe('SettingsSurface — save payload correctness', () => {
-  it('space scope: Reset/clear sends empty string (not omitted) for inheritable fields', async () => {
-    vi.mocked(updateSpaceSettings).mockResolvedValue({} as never)
-    const w = await mountSurface(SPACE)
-
-    // Call setSpaceOverride to clear the three inheritable fields
-    // (simulates InheritIndicator emitting Reset for each).
-    const vm = w.vm as unknown as {
-      setSpaceOverride: (d: { key: string }, v: string) => void
-      save: () => Promise<void>
-    }
-    vm.setSpaceOverride({ key: 'theme' }, '')
-    vm.setSpaceOverride({ key: 'default_visibility' }, '')
-    vm.setSpaceOverride({ key: 'default_license' }, '')
-
-    // The header save button was removed in favor of a shared save-context
-    // footer (SettingsPanel.vue); save() is invoked directly here, same as
-    // the shared footer's @save handler would.
-    await vm.save()
-    await flushPromises()
-
-    expect(vi.mocked(updateSpaceSettings)).toHaveBeenCalledOnce()
-    const [, payload] = vi.mocked(updateSpaceSettings).mock.calls[0]!
-    // '' MUST be present — not undefined — so JSON.stringify serialises the field
-    // and the backend receives Some(""), which clears the DB override.
-    expect(payload.theme).toBe('')
-    expect(payload.default_visibility).toBe('')
-    expect(payload.default_license).toBe('')
-  })
-
-  it('instance scope: cleared value sends empty string (not omitted)', async () => {
-    vi.mocked(updateSettings).mockResolvedValue({} as never)
-    const w = await mountSurface(null)
-
-    // setInstanceValue is an internal function in script setup.
-    // Vue Test Utils exposes all setup bindings on w.vm directly.
-    const vm = w.vm as unknown as {
-      setInstanceValue: (d: { key: string }, v: string) => void
-      save: () => Promise<void>
-    }
-    // Clear default_license (simulates the user clearing the field and saving).
-    vm.setInstanceValue({ key: 'default_license' }, '')
-
-    // The header save button was removed in favor of a shared save-context
-    // footer (SettingsPanel.vue); save() is invoked directly here, same as
-    // the shared footer's @save handler would.
-    await vm.save()
-    await flushPromises()
-
-    expect(vi.mocked(updateSettings)).toHaveBeenCalledOnce()
-    const [payload] = vi.mocked(updateSettings).mock.calls[0]!
-    // '' MUST be present so the backend's `if let Some(v)` branch fires and
-    // stores "" (which is read back as None / cleared).
-    expect((payload as Record<string, unknown>).default_license).toBe('')
-  })
-})
-
 describe('SettingsSurface', () => {
-  it('instance scope (null): renders plain controls, no indicators, header reads INSTANCE', async () => {
-    const w = await mountSurface(null)
-    expect(w.get('[data-testid="settings-scope-badge"]').text()).toContain('INSTANCE')
-    expect(w.findAll('.indicator').length).toBe(0)
-    // The three inheritable rows render as plain controls at instance scope.
-    const keys = w.findAll('.control').map(c => c.attributes('data-key'))
-    expect(keys).toContain('theme')
-    expect(keys).toContain('default_visibility')
-    expect(keys).toContain('default_license')
-    // Space-only rows (name/description/visibility) must NOT appear at instance.
-    expect(keys).not.toContain('name')
-    expect(keys).not.toContain('visibility')
+  it('shows inherited values from public instance settings and persists override then reset', async () => {
+    const wrapper = await mountSurface()
+    const row = wrapper.get('[data-setting-id="theme"]')
+    expect(row.text()).toContain('Theme')
+    expect(row.text()).toContain('Inherited')
+    expect(row.text()).toContain('dusk')
+    await row.get('[data-action="override"]').trigger('click')
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { theme: 'dusk' })
+    expect(row.text()).toContain('Overridden')
+    await row.get('[data-action="reset"]').trigger('click')
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { theme: null })
+    expect(row.text()).toContain('Inherited')
   })
 
-  it('space scope: inheritable rows are indicators; identity rows are controls; header names the space', async () => {
-    const w = await mountSurface(SPACE)
-    expect(w.get('[data-testid="settings-scope-badge"]').text()).toContain('SPACE')
-    expect(w.get('[data-testid="settings-scope-badge"]').text()).toContain('Alpha')
-    const indKeys = w.findAll('.indicator').map(c => c.attributes('data-key'))
-    expect(indKeys).toEqual(expect.arrayContaining(['theme', 'default_visibility', 'default_license']))
-    const ctlKeys = w.findAll('.control').map(c => c.attributes('data-key'))
-    expect(ctlKeys).toContain('name')
-    expect(ctlKeys).toContain('description')
-    expect(ctlKeys).toContain('visibility')
-    // Infra + space_type are not space-admin-editable; they must not appear.
-    expect(ctlKeys).not.toContain('git_remote')
-    expect(ctlKeys).not.toContain('backend_name')
-    expect(ctlKeys).not.toContain('space_type')
+  it('commits identity text as a one-key patch', async () => {
+    const wrapper = await mountSurface()
+    const input = wrapper.get('[data-setting-id="name"] input')
+    await input.setValue('Engineering')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { name: 'Engineering' })
+  })
+
+  it('clears the optional description to null', async () => {
+    const wrapper = await mountSurface()
+    const input = wrapper.get('[data-setting-id="description"] textarea')
+    await input.setValue('')
+    await input.trigger('blur')
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { description: null })
+  })
+
+  it('rolls an atomic reset back to the persisted override after failure', async () => {
+    vi.mocked(getSpaceScopedSettings).mockResolvedValue({ values: { ...VALUES, theme: 'terminal' } })
+    vi.mocked(patchSpaceSettings).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountSurface()
+    const row = wrapper.get('[data-setting-id="theme"]')
+    await row.get('[data-action="reset"]').trigger('click')
+    await flushPromises()
+    expect(row.text()).toContain('Overridden')
+    expect(row.text()).toContain('offline')
+  })
+
+  it('reloads scoped values when the space changes', async () => {
+    const wrapper = await mountSurface()
+    vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({ values: { ...VALUES, name: 'Design' } })
+    await wrapper.setProps({ scope: { ...SPACE, slug: 'design', name: 'Design' } })
+    await flushPromises()
+    expect(getSpaceScopedSettings).toHaveBeenLastCalledWith('design')
+    expect((wrapper.get('[data-setting-id="name"] input').element as HTMLInputElement).value).toBe('Design')
+  })
+
+  it('remounts rows on a slug change so dirty and failed state cannot cross scopes', async () => {
+    const wrapper = await mountSurface()
+    const oldInput = wrapper.get('[data-setting-id="name"] input')
+    await oldInput.setValue('Uncommitted Tech Draft')
+
+    vi.mocked(patchSpaceSettings).mockRejectedValueOnce(new Error('tech offline'))
+    await wrapper.get('[data-setting-id="visibility"] [role="radio"][aria-checked="false"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-setting-id="visibility"]').text()).toContain('tech offline')
+
+    vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({ values: { ...VALUES, name: 'Design', visibility: 'unlisted' } })
+    await wrapper.setProps({ scope: { ...SPACE, slug: 'design', name: 'Design' } })
+    await flushPromises()
+
+    expect((wrapper.get('[data-setting-id="name"] input').element as HTMLInputElement).value).toBe('Design')
+    expect(wrapper.text()).not.toContain('tech offline')
+    await wrapper.get('[data-setting-id="name"] input').setValue('Design Team')
+    await wrapper.get('[data-setting-id="name"] input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenLastCalledWith('design', { name: 'Design Team' })
+  })
+
+  it('does not let an old pending commit overwrite rows mounted for a new slug', async () => {
+    let resolveOld!: (value: { values: typeof VALUES; restart_required: string[] }) => void
+    vi.mocked(patchSpaceSettings).mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    const wrapper = await mountSurface()
+    const oldInput = wrapper.get('[data-setting-id="name"] input')
+    await oldInput.setValue('Saved Tech')
+    await oldInput.trigger('keydown', { key: 'Enter' })
+
+    vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({ values: { ...VALUES, name: 'Design' } })
+    await wrapper.setProps({ scope: { ...SPACE, slug: 'design', name: 'Design' } })
+    await flushPromises()
+    resolveOld({ values: VALUES, restart_required: [] })
+    await flushPromises()
+
+    expect((wrapper.get('[data-setting-id="name"] input').element as HTMLInputElement).value).toBe('Design')
+    await wrapper.get('[data-setting-id="name"] input').setValue('Design Saved')
+    await wrapper.get('[data-setting-id="name"] input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(patchSpaceSettings).toHaveBeenLastCalledWith('design', { name: 'Design Saved' })
+  })
+
+  it('forwards inherited license row status to the focusable picker control', async () => {
+    const wrapper = await mountSurface()
+    const row = wrapper.get('[data-setting-id="default_license"]')
+    const picker = row.get('button.select-trigger')
+    expect(picker.attributes('aria-describedby')).toBe(row.get('[data-description]').attributes('id'))
   })
 })

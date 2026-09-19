@@ -1,7 +1,44 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Page } from './fixtures'
 import { apiFetch } from './_helpers'
 
 const MODULE_NAME = 'e2e-test-module'
+
+// Browse is a UI test, so keep its catalog deterministic. The production
+// /api/packages endpoint cold-loads packages.typst.org; relying on that here
+// makes an otherwise local E2E suite fail when the external registry is slow
+// or unavailable. Installation itself still uses the real /api/lib PUT and
+// subsequent list/delete endpoints.
+const CATALOG_BUNDLES = [
+  {
+    slug: 'note-me',
+    name: 'Note Me',
+    description: 'Deterministic admonition bundle fixture.',
+    package: 'note-me',
+    version: '0.6.0',
+    template: '// Note Me E2E fixture\n#let note(body) = [Note: #body]\n',
+    installed: false,
+    update_available: false,
+    frozen: false,
+  },
+  {
+    slug: 'datify',
+    name: 'Datify',
+    description: 'Deterministic date bundle fixture.',
+    package: 'datify',
+    version: '0.1.3',
+    template: '// Datify E2E fixture\n#let day-name(day) = [Day #day]\n',
+    installed: false,
+    update_available: false,
+    frozen: false,
+  },
+]
+
+async function routePackageCatalog(page: Page) {
+  await page.route('**/api/bundles', route => route.fulfill({ json: CATALOG_BUNDLES }))
+  await page.route('**/api/packages*', route => route.fulfill({
+    json: { packages: [], total: 0, page: 1, per_page: 24, categories: [] },
+  }))
+}
 
 test.describe('Library', () => {
   // Tests share the same module — must run serially to avoid overwrites
@@ -83,6 +120,7 @@ test.describe('Library', () => {
   // --- Bundles & Packages ---
 
   test('browse tab shows bundles and search input', async ({ page }) => {
+    await routePackageCatalog(page)
     await page.goto('/_kanri/library')
     await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
 
@@ -101,6 +139,7 @@ test.describe('Library', () => {
   })
 
   test('install bundle through Browse tab UI', async ({ page }) => {
+    await routePackageCatalog(page)
     // Ensure datify is not installed
     await page.request.delete(`/api/lib/datify`).catch(() => {})
 
@@ -118,8 +157,10 @@ test.describe('Library', () => {
     // Should show "Installed" after install
     await expect(datifyCard.getByText('Installed')).toBeVisible({ timeout: 5_000 })
 
-    // Switch to My Modules — datify should appear
+    // Switch to My Modules, then reload so the assertion reads the module
+    // back from the real worker server rather than the page's optimistic list.
     await page.getByRole('button', { name: 'My Modules' }).click()
+    await page.reload()
     await expect(page.getByText('datify.typ')).toBeVisible()
 
     // Cleanup

@@ -19,11 +19,12 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import {
   getFirewallStatus, getSettings, getInstanceSettings,
-  listAllowlist, listBlocklist, patchInstanceSettings,
+  listAllowlist, listBlocklist,
 } from '@/api/client'
 import type { FirewallStatus, ProviderState } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { toErrorMessage } from '@/utils/error'
+import { useSettingCommit } from '@/composables/useSettingCommit'
+import { INSTANCE_SCOPE } from '@/settings/scope'
 import type { TranslateFn } from '@/logs/adapters'
 import {
   heroState, unavailableLayerCount, reputationLayer, geoLayer, binaryLayer, providerCount,
@@ -38,11 +39,19 @@ const { t } = useI18n()
 // logs/adapters.ts.
 const tr: TranslateFn = (key, named) => (named ? t(key, named) : t(key))
 
+const master = useSettingCommit<boolean>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.ip_reputation_enabled',
+  initial: false,
+  mode: 'atomic',
+  fallbackError: 'Failed to update automated blocking',
+  onSuccess: () => { void refreshStatus() },
+})
+
 // ── Load ──────────────────────────────────────────────────────────────────
 
 const error = ref('')
 const status = ref<FirewallStatus | null>(null)
-const masterOn = ref(false)
 const threshold = ref(80)
 const crowdsecUrl = ref('')
 const geoipPath = ref('')
@@ -63,7 +72,9 @@ async function loadAll() {
   ])
   status.value = fw
   const rs = settings.runtime_settings ?? {}
-  masterOn.value = rs['security.ip_reputation_enabled'] === 'true'
+  const loadedMaster = rs['security.ip_reputation_enabled'] === 'true'
+  master.value.value = loadedMaster
+  master.stored.value = loadedMaster
   threshold.value = parseInt(rs['security.ip_reputation_threshold'] ?? '80', 10)
   crowdsecUrl.value = rs['security.crowdsec_url'] ?? ''
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
@@ -100,33 +111,6 @@ onUnmounted(() => {
 })
 
 // ── Master switch (instant apply, no SaveFooter) ────────────────────────
-
-const togglingMaster = ref(false)
-const toggleError = ref('')
-
-async function toggleMaster(next: boolean) {
-  if (togglingMaster.value) return
-  togglingMaster.value = true
-  toggleError.value = ''
-
-  // Optimistic mutation — the switch, hero, and layer cells (all derived
-  // from masterOn via computed()) move immediately; hero/layer-state
-  // reactivity does the rest. Same idiom as NavigatorPanel.vue's
-  // applyReparent: mutate before the await, revert on failure.
-  const previous = masterOn.value
-  masterOn.value = next
-
-  try {
-    await patchInstanceSettings({ 'security.ip_reputation_enabled': next })
-    await refreshStatus()
-  } catch (e: unknown) {
-    // Revert.
-    masterOn.value = previous
-    toggleError.value = toErrorMessage(e, 'Failed to update automated blocking')
-  } finally {
-    togglingMaster.value = false
-  }
-}
 
 const manualTotal = computed(() => allowTotal.value + blockTotal.value)
 
@@ -186,13 +170,13 @@ const providerStates = computed(() => {
 })
 
 const reputationState = computed(() => reputationLayer(
-  masterOn.value, providers.value, levelLabel.value,
+  master.value.value, providers.value, levelLabel.value,
   status.value ? status.value.cache_hit_rate : null, tr,
   status.value?.providers.map(p => p.state) ?? [],
 ))
-const torState = computed(() => binaryLayer(masterOn.value, status.value?.tor_enabled ?? false, status.value?.tor_list_len, hourlySums.value.tor, tr))
-const vpnState = computed(() => binaryLayer(masterOn.value, status.value?.vpn_enabled ?? false, status.value?.vpn_list_len, hourlySums.value.vpn, tr))
-const geoState = computed(() => geoLayer(masterOn.value, !!geoipPath.value, geoipBlocked.value, geoipAllowed.value, hourlySums.value.geo, tr))
+const torState = computed(() => binaryLayer(master.value.value, status.value?.tor_enabled ?? false, status.value?.tor_list_len, hourlySums.value.tor, tr))
+const vpnState = computed(() => binaryLayer(master.value.value, status.value?.vpn_enabled ?? false, status.value?.vpn_list_len, hourlySums.value.vpn, tr))
+const geoState = computed(() => geoLayer(master.value.value, !!geoipPath.value, geoipBlocked.value, geoipAllowed.value, hourlySums.value.geo, tr))
 
 interface LayerCell { id: string; nameKey: string; state: LayerState }
 const layerCells = computed<LayerCell[]>(() => [
@@ -221,7 +205,7 @@ function layerSubText(state: LayerState): string {
 // hero is where that gap has to surface. See `heroState`.
 
 const layerStates = computed(() => layerCells.value.map(c => c.state))
-const hero = computed(() => heroState(masterOn.value, status.value?.enabled ?? false, layerStates.value))
+const hero = computed(() => heroState(master.value.value, status.value?.enabled ?? false, layerStates.value))
 const unavailableLayers = computed(() => unavailableLayerCount(layerStates.value))
 
 const heroTitle = computed(() => {
@@ -288,7 +272,7 @@ const getipintelStatus = computed(() =>
   <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
   <div v-else class="space-y-6">
-    <ErrorBanner v-if="toggleError" data-testid="fw-action-error" :message="toggleError" @dismiss="toggleError = ''" />
+    <ErrorBanner v-if="master.error.value" data-testid="fw-action-error" :message="master.error.value" @dismiss="master.error.value = ''" />
 
     <!-- Cockpit -->
     <div class="cockpit-card">
@@ -304,10 +288,10 @@ const getipintelStatus = computed(() =>
           <ToggleSwitch
             data-testid="fw-hero-switch"
             color="emerald"
-            :model-value="masterOn"
-            :disabled="togglingMaster"
+            :model-value="master.value.value"
+            :disabled="master.busy.value"
             :aria-label="t('pages.firewallPage.masterSwitchAriaLabel')"
-            @update:model-value="toggleMaster"
+            @update:model-value="master.commit($event)"
           />
         </div>
 
@@ -389,7 +373,7 @@ const getipintelStatus = computed(() =>
               class="text-[13px] mt-0.5 tabular-nums"
               :class="cell.state.kind === 'blocking' ? 'font-semibold text-admin-fg' : 'font-medium text-admin-muted'"
             >{{ layerValueText(cell.state) }}</div>
-            <div class="text-[10px] text-admin-muted mt-0.5 tabular-nums">{{ layerSubText(cell.state) || ' ' }}</div>
+            <div class="text-[10px] text-admin-muted mt-0.5 tabular-nums">{{ layerSubText(cell.state) || ' ' }}</div>
           </RouterLink>
         </div>
       </div>

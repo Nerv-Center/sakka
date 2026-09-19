@@ -63,6 +63,14 @@ describe('atomic mode', () => {
     expect(lastRestartRequired.value).toEqual(['base_url'])
   })
 
+  it('merges restart-required keys with notices from earlier patches', async () => {
+    lastRestartRequired.value = ['base_url']
+    ok(['editor.tinymist_lsp', 'base_url'])
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'editor.tinymist_lsp', initial: false, mode: 'atomic' })
+    await c.commit(true)
+    expect(lastRestartRequired.value).toEqual(['base_url', 'editor.tinymist_lsp'])
+  })
+
   it('calls onSuccess after a successful commit only', async () => {
     const onSuccess = vi.fn()
     fail(); ok()
@@ -75,6 +83,21 @@ describe('atomic mode', () => {
 })
 
 describe('text mode', () => {
+  it('keeps text typed while an earlier draft is saving', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+
+    c.value.value = 'First draft'
+    const saving = c.commit('First draft')
+    c.value.value = 'Second draft'
+    resolve({ values: {}, restart_required: [] })
+    await saving
+
+    expect(c.stored.value).toBe('First draft')
+    expect(c.value.value).toBe('Second draft')
+  })
+
   it('keeps the draft on failure and exposes retry', async () => {
     fail()
     const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
@@ -152,6 +175,22 @@ describe('confirmWhen', () => {
     expect(c.pendingConfirm.value).toBeNull()
     expect(patchInstanceSettings).toHaveBeenCalled()
   })
+
+  it('can confirm and commit null', async () => {
+    ok()
+    const c = useSettingCommit<string | null>({
+      scope: INSTANCE_SCOPE,
+      key: 'x',
+      initial: 'override',
+      mode: 'atomic',
+      confirmWhen: next => next === null ? { title: 'Inherit?', message: 'Use the instance value' } : null,
+    })
+    await c.commit(null)
+    expect(c.pendingConfirm.value?.title).toBe('Inherit?')
+    await c.confirmProceed()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ x: null })
+    expect(c.stored.value).toBeNull()
+  })
 })
 
 describe('commitFn override', () => {
@@ -166,6 +205,23 @@ describe('commitFn override', () => {
 })
 
 describe('concurrent request guards', () => {
+  it('clear and revert cannot unlock a request in flight', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'x', initial: false, mode: 'atomic' })
+
+    const first = c.commit(true)
+    c.clear()
+    c.revert()
+    await c.commit(false)
+
+    expect(c.state.value).toBe('saving')
+    expect(c.value.value).toBe(true)
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+    await first
+  })
+
   it('undo and retry are ignored while a confirm is pending', async () => {
     const confirmWhen = (next: string, current: string) => next !== 'required' && current === 'required'
       ? { title: 'Weaken?', message: 'm' } : null

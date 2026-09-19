@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getSettings, updateSettings } from '@/api/client'
+import { getMediaConfig, upsertBackendConfig, deleteBackendConfig, migrateMedia, getInstanceSettings } from '@/api/client'
 import type { MediaConfigResponse } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { useFormSnapshot } from '@/composables/useFormSnapshot'
-import { useSettingsSave } from '@/composables/useSettingsSave'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { INSTANCE_SCOPE } from '@/settings/scope'
 import { toErrorMessage } from '@/utils/error'
+import SettingRow from '@/components/settings/SettingRow.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -15,7 +15,6 @@ import SectionCard from '@/components/ui/SectionCard.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
-import NumberStepper from '@/components/ui/NumberStepper.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 
 const { t } = useI18n()
@@ -24,60 +23,16 @@ const config = ref<MediaConfigResponse | null>(null)
 const error = ref('')
 const saving = ref(false)
 
-// --- Conversion settings ---
-const convertWebp = ref(true)
-const convertAvif = ref(false)
-const convertJxl = ref(false)
-const convertQuality = ref(80)
-const videoThumbnails = ref(true)
-
-// --- Video transcoding settings ---
-const videoNormalize = ref(true)
-const videoOptimize = ref(true)
-const videoCrf = ref(23)
+const values = ref<Record<string, unknown>>({})
+const qualityDraft = ref<number | null>(null)
+const crfDraft = ref<number | null>(null)
 const videoAv1 = ref(false)
-const videoMaxHeight = ref(0)
-
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  convertWebp.value, convertAvif.value, convertJxl.value,
-  convertQuality.value, videoThumbnails.value,
-  videoNormalize.value, videoOptimize.value, videoCrf.value,
-  videoAv1.value, videoMaxHeight.value,
-])
-
-async function saveConversion() {
-  await updateSettings({
-    media_convert_webp: convertWebp.value,
-    media_convert_avif: convertAvif.value,
-    media_convert_jxl: convertJxl.value,
-    media_convert_quality: convertQuality.value,
-    media_convert_video_thumbnails: videoThumbnails.value,
-    media_convert_video_normalize: videoNormalize.value,
-    media_convert_video_optimize: videoOptimize.value,
-    media_convert_video_crf: videoCrf.value,
-    media_convert_video_av1: videoAv1.value,
-    media_convert_video_max_height: videoMaxHeight.value,
-  })
-  takeSnapshot()
-}
 
 async function loadConversionSettings() {
-  const settings = await getSettings()
-  const rs = settings.runtime_settings
-  convertWebp.value = (rs['media.convert.webp'] ?? 'true') === 'true'
-  convertAvif.value = rs['media.convert.avif'] === 'true'
-  convertJxl.value = rs['media.convert.jxl'] === 'true'
-  convertQuality.value = parseInt(rs['media.convert.quality'] ?? '80', 10) || 80
-  videoThumbnails.value = (rs['media.convert.video_thumbnails'] ?? 'true') === 'true'
-  videoNormalize.value = (rs['media.convert.video.normalize'] ?? 'true') === 'true'
-  videoOptimize.value = (rs['media.convert.video.optimize'] ?? 'true') === 'true'
-  videoCrf.value = parseInt(rs['media.convert.video.crf'] ?? '23', 10) || 23
-  videoAv1.value = rs['media.convert.video.av1'] === 'true'
-  videoMaxHeight.value = parseInt(rs['media.convert.video.max_height'] ?? '0', 10) || 0
-  takeSnapshot()
+  const scope = await getInstanceSettings()
+  values.value = (scope.values ?? {}) as Record<string, unknown>
+  videoAv1.value = values.value['media.convert.video.av1'] === true
 }
-
-useSettingsSave(isDirty, saveConversion, loadConversionSettings)
 
 // Editing state for each backend
 const editing = ref<Record<string, {
@@ -272,102 +227,37 @@ async function runMigration() {
   <LoadingPlaceholder v-if="loading" :text="t('settings.mediaSettings.loadingSettings')" />
 
   <template v-else-if="config">
-    <div class="max-w-xl space-y-4">
+    <div class="max-w-3xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Image Conversion -->
       <SectionCard :title="t('settings.mediaSettings.imageConversion.title')" :description="t('settings.mediaSettings.imageConversion.hint')">
-        <div class="space-y-4">
-          <div class="flex items-center justify-between" data-setting-id="media-webp">
-            <div>
-              <div class="text-sm text-admin-fg">WebP</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.webpHint') }}</div>
-            </div>
-            <ToggleSwitch v-model="convertWebp" aria-label="WebP" />
-          </div>
-
-          <div class="flex items-center justify-between" data-setting-id="media-avif">
-            <div>
-              <div class="text-sm text-admin-fg">AVIF</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.avifHint') }}</div>
-            </div>
-            <ToggleSwitch v-model="convertAvif" aria-label="AVIF" />
-          </div>
-
-          <div class="flex items-center justify-between" data-setting-id="media-jxl">
-            <div>
-              <div class="text-sm text-admin-fg">JPEG XL</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.imageConversion.jxlHint') }}</div>
-            </div>
-            <ToggleSwitch v-model="convertJxl" aria-label="JPEG XL" />
-          </div>
-
-          <FormField data-setting-id="media-quality" :label="t('settings.mediaSettings.imageConversion.qualityLabel')" :hint="`${convertQuality}% — ${t('settings.mediaSettings.imageConversion.qualityHint')}`">
-            <RangeSlider v-model="convertQuality" :min="50" :max="100" :step="5" />
-          </FormField>
-        </div>
+        <SettingRow key-name="media.convert.webp" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.webp']" />
+        <SettingRow key-name="media.convert.avif" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.avif']" />
+        <SettingRow key-name="media.convert.jxl" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.jxl']" />
+        <SettingRow key-name="media.convert.quality" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.quality']" commit-mode="atomic" multiline>
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <RangeSlider :model-value="qualityDraft ?? Number(value ?? 80)" :min="50" :max="100" :step="5" unit="%" :disabled="disabled" class="w-full" v-bind="controlAttrs" @update:model-value="qualityDraft = $event" @change="commit($event); qualityDraft = null" />
+          </template>
+        </SettingRow>
       </SectionCard>
 
       <!-- Video -->
       <SectionCard :title="t('settings.mediaSettings.videoProcessing.title')" :description="t('settings.mediaSettings.videoProcessing.hint')">
-        <div class="flex items-center justify-between" data-setting-id="video-thumbnails">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoProcessing.thumbnailsLabel') }}</div>
-            <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoProcessing.thumbnailsHint') }}</div>
-          </div>
-          <ToggleSwitch v-model="videoThumbnails" :aria-label="t('settings.mediaSettings.videoProcessing.thumbnailsLabel')" />
-        </div>
+        <SettingRow key-name="media.convert.video_thumbnails" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video_thumbnails']" />
       </SectionCard>
 
       <!-- Video Transcoding -->
       <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')" :description="t('settings.mediaSettings.videoTranscoding.hint')">
-        <div class="space-y-4">
-          <div class="flex items-center justify-between" data-setting-id="video-normalize">
-            <div>
-              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.normalizeLabel') }}</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.normalizeHint') }}</div>
-            </div>
-            <ToggleSwitch v-model="videoNormalize" :aria-label="t('settings.mediaSettings.videoTranscoding.normalizeLabel')" />
-          </div>
-
-          <div class="flex items-center justify-between" data-setting-id="video-optimize">
-            <div>
-              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.optimizeLabel') }}</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.optimizeHint') }}</div>
-            </div>
-            <ToggleSwitch v-model="videoOptimize" :aria-label="t('settings.mediaSettings.videoTranscoding.optimizeLabel')" />
-          </div>
-
-          <div class="flex items-center justify-between" data-setting-id="video-av1">
-            <div>
-              <div class="text-sm text-admin-fg">{{ t('settings.mediaSettings.videoTranscoding.av1Label') }}</div>
-              <div class="text-xs text-admin-muted">{{ t('settings.mediaSettings.videoTranscoding.av1Hint') }}</div>
-            </div>
-            <ToggleSwitch v-model="videoAv1" :aria-label="t('settings.mediaSettings.videoTranscoding.av1Label')" />
-          </div>
-
-          <FormField data-setting-id="video-crf" :label="t('settings.mediaSettings.videoTranscoding.crfLabel')" :hint="`CRF ${videoCrf} — ${t('settings.mediaSettings.videoTranscoding.crfHint')}`">
-            <RangeSlider
-              v-model="videoCrf"
-              :min="0"
-              :max="videoAv1 ? 63 : 51"
-              :step="1"
-              :defaultValue="23"
-              :snaps="[18, 23, 28]"
-            />
-          </FormField>
-
-          <FormField data-setting-id="video-max-height" :label="t('settings.mediaSettings.videoTranscoding.maxHeightLabel')" :hint="t('settings.mediaSettings.videoTranscoding.maxHeightHint')">
-            <!-- 0 = no downscale, matching the old placeholder="0" hint semantics -->
-            <NumberStepper
-              :model-value="videoMaxHeight"
-              :min="0"
-              :max="4320"
-              :placeholder="0"
-              @update:model-value="videoMaxHeight = $event ?? 0"
-            />
-          </FormField>
-        </div>
+        <SettingRow key-name="media.convert.video.normalize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.normalize']" />
+        <SettingRow key-name="media.convert.video.optimize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.optimize']" />
+        <SettingRow key-name="media.convert.video.av1" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.av1']" @committed="videoAv1 = $event === true" />
+        <SettingRow key-name="media.convert.video.crf" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.crf']" commit-mode="atomic" multiline>
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <RangeSlider :model-value="crfDraft ?? Number(value ?? 23)" :min="0" :max="videoAv1 ? 63 : 51" :step="1" :default-value="23" :snaps="[18, 23, 28]" :disabled="disabled" class="w-full" v-bind="controlAttrs" @update:model-value="crfDraft = $event" @change="commit($event); crfDraft = null" />
+          </template>
+        </SettingRow>
+        <SettingRow key-name="media.convert.video.max_height" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.max_height']" :numeric-min="0" :numeric-max="4320" :numeric-step="120" />
       </SectionCard>
 
       <!-- Backend Cards -->

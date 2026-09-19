@@ -5,8 +5,17 @@ import { ChromePicker } from 'vue-color'
 import 'vue-color/style.css'
 import { colorToHex } from '@/utils/css-vars'
 
-const props = defineProps<{ modelValue: string }>()
-const emit = defineEmits<{ 'update:modelValue': [hex: string] }>()
+const props = withDefaults(defineProps<{
+  modelValue: string
+  disabled?: boolean
+  ariaDescribedby?: string
+  ariaBusy?: 'true' | 'false'
+  ariaInvalid?: 'true' | 'false'
+}>(), { disabled: false })
+const emit = defineEmits<{
+  'update:modelValue': [hex: string]
+  change: [hex: string]
+}>()
 const { t } = useI18n()
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
@@ -15,6 +24,7 @@ const textValue = ref(props.modelValue)
 watch(() => props.modelValue, (v) => { textValue.value = v })
 
 const open = ref(false)
+const pickerDirty = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
 const swatchRef = ref<HTMLButtonElement | null>(null)
 const popoverRef = ref<HTMLElement | null>(null)
@@ -51,7 +61,12 @@ function computePopoverPosition() {
 }
 
 async function togglePicker() {
-  open.value = !open.value
+  if (props.disabled) return
+  if (open.value) {
+    finishPicker()
+    return
+  }
+  open.value = true
   if (open.value) {
     await nextTick()
     computePopoverPosition()
@@ -59,18 +74,22 @@ async function togglePicker() {
 }
 
 function handlePickerChange(c: string | { hex?: string; hex8?: string }) {
+  if (props.disabled) return
   const raw = typeof c === 'string' ? c : (c.hex8?.slice(0, 7) ?? c.hex ?? '')
   if (!raw) return
   const hex = colorToHex(raw).toLowerCase()
   if (HEX_RE.test(hex)) {
     textValue.value = hex
+    pickerDirty.value = true
     emit('update:modelValue', hex)
   }
 }
 
 function handleTextBlur() {
   if (HEX_RE.test(textValue.value)) {
-    emit('update:modelValue', textValue.value.toLowerCase())
+    const value = textValue.value.toLowerCase()
+    emit('update:modelValue', value)
+    emit('change', value)
   } else {
     textValue.value = props.modelValue
   }
@@ -85,7 +104,14 @@ function onDocMouseDown(e: MouseEvent) {
   const target = e.target as Node
   if (rootRef.value?.contains(target)) return
   if (popoverRef.value?.contains(target)) return
+  finishPicker()
+}
+
+function finishPicker() {
+  if (!open.value) return
   open.value = false
+  if (pickerDirty.value) emit('change', textValue.value)
+  pickerDirty.value = false
 }
 
 function onWinChange() {
@@ -120,6 +146,10 @@ onBeforeUnmount(() => {
       :style="{ backgroundColor: modelValue }"
       :aria-label="t('admin.theme.seedSwatchLabel')"
       :aria-expanded="open"
+      :aria-describedby="ariaDescribedby"
+      :aria-busy="ariaBusy"
+      :aria-invalid="ariaInvalid"
+      :disabled="disabled"
       @click="togglePicker"
     ></button>
     <input
@@ -130,6 +160,10 @@ onBeforeUnmount(() => {
       maxlength="7"
       spellcheck="false"
       autocapitalize="off"
+      :aria-describedby="ariaDescribedby"
+      :aria-busy="ariaBusy"
+      :aria-invalid="ariaInvalid"
+      :disabled="disabled"
       @blur="handleTextBlur"
       @keydown.enter="handleTextEnter"
     />

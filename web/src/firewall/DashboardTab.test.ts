@@ -14,11 +14,13 @@ vi.mock('@/api/client', () => ({
   listAllowlist: vi.fn(),
   listBlocklist: vi.fn(),
   patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  lastRestartRequired: { value: [] },
 }))
 
 import DashboardTab from './DashboardTab.vue'
 import * as client from '@/api/client'
-import SaveFooter from '@/components/ui/SaveFooter.vue'
 import type { FirewallStatus, SettingsResponse } from '@/api/types'
 import type { ScopeSettings, PatchSettingsResponse } from '@/api/client'
 
@@ -472,6 +474,32 @@ describe('DashboardTab — master switch (instant apply)', () => {
     // the page-load error path replaces the whole view.
     expect(wrapper.find('[data-testid="fw-hero"]').exists()).toBe(true)
   })
+
+  it('keeps a successful toggle and releases its busy guard when the live status refresh later fails', async () => {
+    vi.mocked(client.getFirewallStatus).mockResolvedValueOnce(makeStatus({ enabled: false }))
+    vi.mocked(client.getSettings).mockResolvedValue(makeSettings({ 'security.ip_reputation_enabled': 'false' }))
+    vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
+    vi.mocked(client.patchInstanceSettings).mockResolvedValue({ values: {}, secrets_set: {}, restart_required: [] })
+
+    let rejectRefresh!: (reason: Error) => void
+    vi.mocked(client.getFirewallStatus).mockReturnValueOnce(
+      new Promise<FirewallStatus>((_resolve, reject) => { rejectRefresh = reject }),
+    )
+
+    const wrapper = await mountTab()
+    await wrapper.find('[data-testid="fw-hero-switch"]').trigger('click')
+    await flushPromises()
+
+    const toggle = wrapper.find('[data-testid="fw-hero-switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.attributes('disabled')).toBeUndefined()
+
+    rejectRefresh(new Error('status temporarily unavailable'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="fw-hero-switch"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-testid="fw-action-error"]').exists()).toBe(false)
+  })
 })
 
 describe('DashboardTab — no SaveFooter', () => {
@@ -481,6 +509,6 @@ describe('DashboardTab — no SaveFooter', () => {
     vi.mocked(client.getInstanceSettings).mockResolvedValue(makeInstance())
 
     const wrapper = await mountTab()
-    expect(wrapper.findComponent(SaveFooter).exists()).toBe(false)
+    expect(wrapper.findAll('button').some(button => /^(Save|Discard)$/.test(button.text()))).toBe(false)
   })
 })

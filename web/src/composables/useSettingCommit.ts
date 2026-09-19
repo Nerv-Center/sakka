@@ -63,7 +63,8 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
 
   let previous: T = opts.initial
   let lastAttempt: T = opts.initial
-  let pendingNext: T | null = null
+  let pendingNext!: T
+  let hasPendingNext = false
   let tickTimer: ReturnType<typeof setTimeout> | null = null
   let dwellTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -74,6 +75,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   if (getCurrentScope()) onScopeDispose(clearTimers)
 
   function clear() {
+    if (busy.value || pendingConfirm.value) return
     clearTimers()
     tick.value = false
     error.value = ''
@@ -81,6 +83,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   }
 
   function revert() {
+    if (busy.value || pendingConfirm.value) return
     value.value = stored.value
     clear()
   }
@@ -92,6 +95,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     state.value = 'saving'
     lastAttempt = next
     const before = stored.value
+    const visibleAtStart = value.value
     if (opts.mode === 'atomic') value.value = next
     let saved = false
     try {
@@ -99,11 +103,15 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
         await opts.commitFn(next)
       } else {
         const resp = await patchForScope(opts.scope, { [opts.key]: next })
-        if (resp.restart_required.length > 0) lastRestartRequired.value = resp.restart_required
+        if (resp.restart_required.length > 0) {
+          lastRestartRequired.value = [...new Set([...lastRestartRequired.value, ...resp.restart_required])]
+        }
       }
       previous = before
       stored.value = next
-      value.value = next
+      // A text field remains editable while its request is in flight. Do not
+      // replace a newer draft when the earlier request eventually completes.
+      if (opts.mode === 'atomic' || Object.is(value.value, visibleAtStart)) value.value = next
       saved = true
       if (opts.mode === 'text') {
         state.value = 'saved'
@@ -127,6 +135,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
     const request = opts.confirmWhen?.(next, stored.value) ?? null
     if (request) {
       pendingNext = next
+      hasPendingNext = true
       if (opts.mode === 'atomic') value.value = next
       pendingConfirm.value = request
       return
@@ -135,15 +144,15 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   }
 
   async function confirmProceed(): Promise<void> {
-    if (busy.value || pendingNext === null || !pendingConfirm.value) return
+    if (busy.value || !hasPendingNext || !pendingConfirm.value) return
     const next = pendingNext
-    pendingNext = null
+    hasPendingNext = false
     pendingConfirm.value = null
     await send(next)
   }
 
   function confirmCancel(): void {
-    pendingNext = null
+    hasPendingNext = false
     pendingConfirm.value = null
     value.value = stored.value
   }

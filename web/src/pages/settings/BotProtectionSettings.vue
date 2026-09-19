@@ -2,158 +2,33 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
-import { getSettings, updateSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '@/api/client'
-import { useFormSnapshot } from '@/composables/useFormSnapshot'
-import { useSettingsSave } from '@/composables/useSettingsSave'
+import { getInstanceSettings, patchInstanceSettings, listHoneypot, unblockHoneypot, getRobotsPreview, verifyCanary } from '@/api/client'
+import { INSTANCE_SCOPE } from '@/settings/scope'
+import SettingRow from '@/components/settings/SettingRow.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import type { HoneypotEntry } from '@/api/types'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import RadioCardGroup, { type RadioCardOption } from '@/components/ui/RadioCardGroup.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 
 const { t } = useI18n()
 
-// ── Tier definitions ──
-
 type TierName = 'open' | 'standard' | 'restrictive' | 'lockdown' | 'custom'
-
-interface TierDef {
-  label: string
-  desc: string
-  badge: string
-  badgeClass: string
-  details: { label: string; value: string; cls: string }[]
-}
-
-const PRESET_TIERS = computed<Record<Exclude<TierName, 'custom'>, TierDef>>(() => ({
-  open: {
-    label: t('settings.botProtectionSettings.tiers.open.label'),
-    desc: t('settings.botProtectionSettings.tiers.open.desc'),
-    badge: t('settings.botProtectionSettings.tiers.open.badge'),
-    badgeClass: 'bg-emerald-50 text-emerald-600',
-    details: [
-      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
-      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
-      { label: t('settings.botProtectionSettings.details.robotsTxt'), value: t('settings.botProtectionSettings.details.allowAll'), cls: 'text-admin-fg' },
-      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.none'), cls: 'text-admin-muted' },
-    ],
-  },
-  standard: {
-    label: t('settings.botProtectionSettings.tiers.standard.label'),
-    desc: t('settings.botProtectionSettings.tiers.standard.desc'),
-    badge: t('settings.botProtectionSettings.tiers.standard.badge'),
-    badgeClass: 'bg-amber-50 text-amber-600',
-    details: [
-      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowed'), cls: 'text-emerald-600' },
-      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.blockedRobots'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.robotsTxt'), value: t('settings.botProtectionSettings.details.disallow28'), cls: 'text-admin-fg' },
-      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.noaiNoimageai'), cls: 'text-admin-fg' },
-    ],
-  },
-  restrictive: {
-    label: t('settings.botProtectionSettings.tiers.restrictive.label'),
-    desc: t('settings.botProtectionSettings.tiers.restrictive.desc'),
-    badge: t('settings.botProtectionSettings.tiers.restrictive.badge'),
-    badgeClass: 'bg-orange-50 text-orange-600',
-    details: [
-      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.allowedRateLimited'), cls: 'text-emerald-600' },
-      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.forbidden403'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.honeypotTrap'), value: t('settings.botProtectionSettings.details.honeypotActive'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.xRobotsTag'), value: t('settings.botProtectionSettings.details.noaiNoimageai'), cls: 'text-admin-fg' },
-    ],
-  },
-  lockdown: {
-    label: t('settings.botProtectionSettings.tiers.lockdown.label'),
-    desc: t('settings.botProtectionSettings.tiers.lockdown.desc'),
-    badge: t('settings.botProtectionSettings.tiers.lockdown.badge'),
-    badgeClass: 'bg-red-50 text-red-600',
-    details: [
-      { label: t('settings.botProtectionSettings.details.searchEngines'), value: t('settings.botProtectionSettings.details.blocked403'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.aiScrapers'), value: t('settings.botProtectionSettings.details.blockedTarpitted'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.honeypotTrap'), value: t('settings.botProtectionSettings.details.honeypotActive'), cls: 'text-red-500' },
-      { label: t('settings.botProtectionSettings.details.tarpit'), value: t('settings.botProtectionSettings.details.tarpitDelay'), cls: 'text-red-500' },
-    ],
-  },
-}))
-
-const PRESET_ORDER: (Exclude<TierName, 'custom'>)[] = ['open', 'standard', 'restrictive', 'lockdown']
-
-// Exact Badge.vue variant for each tier's original badgeClass color.
-// 'custom' maps to 'indigo', which matches --admin-accent's own fallback
-// (#4f46e5 = Tailwind indigo-600), the token the hand-rolled custom badge
-// used directly.
-const TIER_BADGE_VARIANT: Record<TierName, string> = {
-  open: 'emerald',
-  standard: 'warning',
-  restrictive: 'orange',
-  lockdown: 'red',
-  custom: 'indigo',
-}
-
-// RadioCardOption[] for the tier picker — presets sourced from PRESET_TIERS,
-// custom appended with its own (non-PRESET_TIERS) copy, matching what the
-// hand-rolled custom card rendered. Standard's label carries a "— default"
-// suffix: it's the policy new instances start on, a distinct signal from
-// the amber "Recommended" badge next to it. RadioCardOption has no separate
-// slot for a label-adjacent annotation, so it's folded into the label
-// string itself.
-const tierOptions = computed<RadioCardOption[]>(() => [
-  ...PRESET_ORDER.map(tier => ({
-    value: tier,
-    label: tier === 'standard'
-      ? `${PRESET_TIERS.value[tier].label} — ${t('settings.botProtectionSettings.defaultLabel')}`
-      : PRESET_TIERS.value[tier].label,
-    desc: PRESET_TIERS.value[tier].desc,
-    badge: PRESET_TIERS.value[tier].badge,
-    badgeVariant: TIER_BADGE_VARIANT[tier],
-  })),
-  {
-    value: 'custom',
-    label: t('settings.botProtectionSettings.tiers.custom.label'),
-    desc: t('settings.botProtectionSettings.tiers.custom.desc'),
-    badge: t('settings.botProtectionSettings.tiers.custom.badge'),
-    badgeVariant: TIER_BADGE_VARIANT.custom,
-  },
-])
-
-// Detail-grid rows for a preset tier card (#detail slot). 'custom' has no
-// equivalent grid — its card carries only label/desc/badge — so this stays
-// guarded defensively; the #detail template branches around 'custom'
-// entirely and shows the live flag count for it instead.
-function tierDetails(value: string): TierDef['details'] {
-  if (value === 'custom') return []
-  return PRESET_TIERS.value[value as Exclude<TierName, 'custom'>].details
-}
-
-// ── Custom flag definitions ──
-
-type CustomFlagsValue = {
-  seoIndex: boolean
-  aiRobots: boolean
-  ai403: boolean
-  aiXRobots: boolean
-  honeypot: boolean
-  tarpit: boolean
-}
-
-interface FlagDef {
-  key: keyof CustomFlagsValue
-  label: string
-  desc: string
-  warnClass?: string
-  warnText?: string
-}
-
-const FLAG_DEFS = computed<FlagDef[]>(() => [
-  { key: 'seoIndex', label: t('settings.botProtectionSettings.flags.seoIndex.label'), desc: t('settings.botProtectionSettings.flags.seoIndex.desc') },
-  { key: 'aiRobots', label: t('settings.botProtectionSettings.flags.aiRobots.label'), desc: t('settings.botProtectionSettings.flags.aiRobots.desc') },
-  { key: 'ai403', label: t('settings.botProtectionSettings.flags.ai403.label'), desc: t('settings.botProtectionSettings.flags.ai403.desc') },
-  { key: 'aiXRobots', label: t('settings.botProtectionSettings.flags.aiXRobots.label'), desc: t('settings.botProtectionSettings.flags.aiXRobots.desc') },
-  { key: 'honeypot', label: t('settings.botProtectionSettings.flags.honeypot.label'), desc: t('settings.botProtectionSettings.flags.honeypot.desc'), warnClass: 'text-orange-600', warnText: t('settings.botProtectionSettings.flags.honeypot.warn') },
-  { key: 'tarpit', label: t('settings.botProtectionSettings.flags.tarpit.label'), desc: t('settings.botProtectionSettings.flags.tarpit.desc'), warnClass: 'text-red-500', warnText: t('settings.botProtectionSettings.flags.tarpit.warn') },
-])
+const tiers: TierName[] = ['open', 'standard', 'restrictive', 'lockdown', 'custom']
+const tierOptions = computed<RadioCardOption[]>(() => tiers.map(value => ({
+  value,
+  label: t('settings.botProtectionSettings.tiers.' + value + '.label'),
+  desc: t('settings.botProtectionSettings.tiers.' + value + '.desc'),
+  ...(value === 'standard' ? { badge: t('settings.botProtectionSettings.tiers.standard.badge'), badgeVariant: 'gray' } : {}),
+})))
+const FLAG_KEYS = {
+  seoIndex: 'crawler.seo_index', aiRobots: 'crawler.ai_robots', ai403: 'crawler.ai_403',
+  aiXRobots: 'crawler.ai_xrobots', honeypot: 'crawler.honeypot', tarpit: 'crawler.tarpit',
+} as const
+type CustomFlagsValue = Record<keyof typeof FLAG_KEYS, boolean>
+const flagsOpen = ref(true)
+const policyChanging = ref(false)
 
 // ── State ──
 
@@ -182,43 +57,33 @@ const canaryChecking = ref(false)
 const canaryResult = ref<{ found: boolean; verified?: boolean | null; fingerprint?: string | null } | null>(null)
 
 const error = ref('')
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  policy.value,
-  customFlags.value.seoIndex,
-  customFlags.value.aiRobots,
-  customFlags.value.ai403,
-  customFlags.value.aiXRobots,
-  customFlags.value.honeypot,
-  customFlags.value.tarpit,
-])
-
 async function loadSettings() {
-  const [settings] = await Promise.all([
-    getSettings(),
-    loadHoneypot(),
-    loadRobotsPreview(),
-  ])
-  const raw = settings.runtime_settings?.['crawler.policy'] || 'standard'
-  const allTiers: TierName[] = [...PRESET_ORDER, 'custom']
-  if (allTiers.includes(raw as TierName)) {
-    policy.value = raw as TierName
+  const [settings] = await Promise.all([getInstanceSettings(), loadHoneypot(), loadRobotsPreview()])
+  const values = (settings.values ?? {}) as Record<string, unknown>
+  const raw = String(values['crawler.policy'] ?? 'standard') as TierName
+  policy.value = tiers.includes(raw) ? raw : 'standard'
+  for (const [field, key] of Object.entries(FLAG_KEYS)) {
+    const value = values[key]
+    if (typeof value === 'boolean') customFlags.value[field as keyof CustomFlagsValue] = value
   }
-  if (raw === 'custom') {
-    customFlags.value = {
-      seoIndex: (settings.runtime_settings?.['crawler.seo_index'] ?? 'true') === 'true',
-      aiRobots: (settings.runtime_settings?.['crawler.ai_robots'] ?? 'true') === 'true',
-      ai403: (settings.runtime_settings?.['crawler.ai_403'] ?? 'false') === 'true',
-      aiXRobots: (settings.runtime_settings?.['crawler.ai_xrobots'] ?? 'true') === 'true',
-      honeypot: (settings.runtime_settings?.['crawler.honeypot'] ?? 'false') === 'true',
-      tarpit: (settings.runtime_settings?.['crawler.tarpit'] ?? 'false') === 'true',
-    }
-  }
-  takeSnapshot()
 }
+const { loading } = usePageLoad(loadSettings, error)
 
-useSettingsSave(isDirty, saveSettings, loadSettings)
-
-const { loading } = usePageLoad(loadSettings)
+async function commitPolicy(next: unknown) {
+  policyChanging.value = true
+  try { await patchInstanceSettings({ 'crawler.policy': next }) }
+  finally { policyChanging.value = false }
+}
+function policyCommitted(next: unknown) {
+  policy.value = next as TierName
+  void loadRobotsPreview()
+  void loadHoneypot()
+}
+function flagCommitted(field: keyof CustomFlagsValue, next: unknown) {
+  customFlags.value[field] = next === true
+  void loadRobotsPreview()
+  if (field === 'honeypot') void loadHoneypot()
+}
 
 async function loadHoneypot() {
   try {
@@ -258,33 +123,6 @@ const customFlagCount = computed(() => {
 
 // ── Handlers ──
 
-// Accepts `string` (not TierName) to match RadioCardGroup's generic
-// `update:modelValue` emit directly — same narrowing-at-the-boundary idiom
-// CardDimensions.vue's setDensity() uses for SegmentedControl. Safe: the
-// only values RadioCardGroup can ever emit here are tierOptions' own
-// values, which are exactly the TierName members.
-function selectTier(tier: string) {
-  policy.value = tier as TierName
-}
-
-async function saveSettings() {
-  if (policy.value === 'custom') {
-    await updateSettings({
-      crawler_policy: 'custom',
-      crawler_seo_index: customFlags.value.seoIndex,
-      crawler_ai_robots: customFlags.value.aiRobots,
-      crawler_ai_403: customFlags.value.ai403,
-      crawler_ai_xrobots: customFlags.value.aiXRobots,
-      crawler_honeypot: customFlags.value.honeypot,
-      crawler_tarpit: customFlags.value.tarpit,
-    })
-  } else {
-    await updateSettings({ crawler_policy: policy.value })
-  }
-  takeSnapshot()
-  loadRobotsPreview()
-}
-
 async function handleCanaryVerify() {
   if (!canaryText.value.trim()) return
   canaryChecking.value = true
@@ -319,63 +157,32 @@ function formatTime(ts: number) {
   <div v-if="loading" class="text-sm text-admin-muted py-12 text-center">{{ t('settings.botProtectionSettings.loadingSettings') }}</div>
 
   <template v-else>
-    <div class="max-w-2xl space-y-5">
+    <div class="max-w-3xl space-y-5">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <!-- Preset + custom tier cards -->
-      <div class="space-y-3">
-        <RadioCardGroup
-          data-setting-id="bot-protection-policy"
-          :model-value="policy"
-          :options="tierOptions"
-          :aria-label="t('settings.botProtectionSettings.tierAriaLabel')"
-          @update:model-value="selectTier"
-        >
-          <template #detail="{ option }">
-            <p v-if="option.value === 'custom'" class="text-xs text-admin-muted">
-              {{ customFlagCount }} {{ customFlagCount !== 1 ? t('settings.botProtectionSettings.protectionsActive.plural') : t('settings.botProtectionSettings.protectionsActive.singular') }}
-            </p>
-            <div v-else class="grid grid-cols-2 gap-3">
-              <div v-for="d in tierDetails(option.value)" :key="d.label" class="text-xs">
-                <div class="text-admin-muted mb-0.5">{{ d.label }}</div>
-                <div class="font-medium" :class="d.cls">{{ d.value }}</div>
-              </div>
-            </div>
-          </template>
-        </RadioCardGroup>
-
-        <!-- Custom flags panel -->
-        <div v-if="policy === 'custom'" data-setting-id="bot-protection-flags" class="bg-admin-surface rounded-lg px-5 py-4 -mt-1 ml-9">
-          <div class="space-y-3">
-            <div
-              v-for="flag in FLAG_DEFS"
-              :key="flag.key"
-              class="flex items-start gap-3"
-            >
-              <ToggleSwitch
-                :model-value="customFlags[flag.key]"
-                class="mt-0.5"
-                :aria-label="flag.label"
-                @update:model-value="customFlags[flag.key] = $event"
-              />
-              <div class="flex-1 min-w-0">
-                <span class="text-sm text-admin-fg">{{ flag.label }}</span>
-                <p class="text-xs text-admin-muted mt-0.5">{{ flag.desc }}</p>
-                <p v-if="flag.warnText && customFlags[flag.key]" class="text-[10px] mt-0.5" :class="flag.warnClass">
-                  {{ flag.warnText }}
-                </p>
-              </div>
-            </div>
-          </div>
+      <SettingRow key-name="crawler.policy" :scope="INSTANCE_SCOPE" :initial-value="policy" multiline :commit-fn="commitPolicy" @committed="policyCommitted">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <RadioCardGroup :model-value="String(value)" :options="tierOptions" :disabled="disabled" v-bind="controlAttrs" class="w-full" @update:model-value="commit($event)" />
+        </template>
+      </SettingRow>
+      <DisclosureSection v-model:open="flagsOpen" :title="t('settings.botProtectionSettings.individualProtections')" data-setting-id="bot-protection-flags">
+        <div class="px-4 pb-3">
+          <p v-if="policy !== 'custom'" class="text-xs text-admin-muted mb-3">{{ t('settings.fields.crawler.needsCustom') }}</p>
+          <SettingRow
+            v-for="(key, field) in FLAG_KEYS" :key="key" :key-name="key" :scope="INSTANCE_SCOPE"
+            :initial-value="customFlags[field]" :disabled="policyChanging || policy !== 'custom'"
+            @committed="flagCommitted(field, $event)"
+          />
+          <p v-if="policy === 'custom'" class="text-xs text-admin-muted mt-2">{{ customFlagCount }} {{ t('settings.botProtectionSettings.protectionsActive.plural') }}</p>
         </div>
-      </div>
+      </DisclosureSection>
 
       <!-- Lockdown warning -->
       <div
         v-if="showLockdownWarning"
         class="flex gap-3 items-start bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm"
       >
-        <span class="text-red-500 text-base shrink-0">&#9888;</span>
+        <span class="i-carbon-warning-alt text-admin-danger shrink-0" aria-hidden="true" />
         <div>
           <strong class="text-red-600">{{ t('settings.botProtectionSettings.lockdownWarning.title') }}</strong>
           <span class="text-admin-muted">
@@ -389,7 +196,7 @@ function formatTime(ts: number) {
         v-if="showSeoWarning"
         class="flex gap-3 items-start bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm"
       >
-        <span class="text-amber-500 text-base shrink-0">&#9888;</span>
+        <span class="i-carbon-warning-alt text-admin-warning shrink-0" aria-hidden="true" />
         <div>
           <strong class="text-amber-700">{{ t('settings.botProtectionSettings.seoWarning.title') }}</strong>
           <span class="text-admin-muted">
@@ -403,7 +210,7 @@ function formatTime(ts: number) {
         v-if="showHoneypot && honeypotEntries.length > 0"
         class="bg-admin-surface border border-admin-border rounded-lg px-4 py-3 flex items-center gap-3 text-sm"
       >
-        <span class="text-base">&#128375;</span>
+        <span class="i-carbon-warning-alt" aria-hidden="true" />
         <div class="flex items-center gap-4">
           <div>
             <span class="font-semibold text-orange-600">{{ honeypotEntries.length }}</span>

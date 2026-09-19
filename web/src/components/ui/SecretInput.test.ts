@@ -5,6 +5,14 @@ import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 import SecretInput from './SecretInput.vue'
 
+it('inline mode keeps an accessible name without duplicate labels or status', async () => {
+  const w = mount(SecretInput, { props: { label: 'API Key', isSet: true, inline: true } })
+  expect(w.find('label').classes()).toContain('sr-only')
+  expect(w.text()).not.toContain('Configured')
+  await w.get('[data-testid="secret-rotate"]').trigger('click')
+  expect(w.get('input').attributes('aria-label')).toBe('API Key')
+})
+
 describe('SecretInput — unset state', () => {
   it('shows the password input and no configured badge/rotate/clear', () => {
     const w = mount(SecretInput, { props: { label: 'API Key', isSet: false } })

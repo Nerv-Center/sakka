@@ -15,6 +15,30 @@ describe('NumberStepper', () => {
     expect(w.emitted('update:modelValue')?.[1]).toEqual([5])
   })
 
+  it('uses a fractional step for buttons and arrow keys', async () => {
+    const w = mount(NumberStepper, { props: { modelValue: 0.2, min: 0, max: 1, step: 0.1 } })
+    await w.find('[data-testid="stepper-inc"]').trigger('click')
+    expect(w.emitted('update:modelValue')?.[0]).toEqual([0.3])
+    await w.find('[data-testid="stepper-value"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(w.emitted('update:modelValue')?.[1]).toEqual([0.1])
+  })
+
+  it('puts row ARIA state on every actual control', () => {
+    const w = mount(NumberStepper, {
+      props: {
+        modelValue: 6,
+        ariaDescribedby: 'row-description',
+        ariaBusy: 'true',
+        ariaInvalid: 'true',
+      },
+    })
+    for (const selector of ['[data-testid="stepper-dec"]', '[data-testid="stepper-value"]', '[data-testid="stepper-inc"]']) {
+      expect(w.get(selector).attributes('aria-describedby')).toBe('row-description')
+      expect(w.get(selector).attributes('aria-busy')).toBe('true')
+    }
+    expect(w.get('[data-testid="stepper-value"]').attributes('aria-invalid')).toBe('true')
+  })
+
   it('disables the decrement at min and the increment at max', () => {
     const atMin = mount(NumberStepper, { props: { modelValue: 0, min: 0 } })
     expect(atMin.find('[data-testid="stepper-dec"]').attributes('disabled')).toBeDefined()

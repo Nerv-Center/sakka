@@ -20,6 +20,8 @@ vi.mock('@/api/client', () => ({
 import { patchInstanceSettings, patchSpaceSettings, triggerBuild } from '@/api/client'
 import type { PatchSettingsResponse } from '@/api/client'
 import SettingRow from './SettingRow.vue'
+import settingRowSource from './SettingRow.vue?raw'
+import NumberStepper from '@/components/ui/NumberStepper.vue'
 import { INSTANCE_SCOPE, spaceScope } from '@/settings/scope'
 import { REBUILD_DEBOUNCE_MS } from '@/settings/rebuild'
 import { SAVED_DWELL_MS } from '@/composables/useSettingCommit'
@@ -70,6 +72,17 @@ describe('control derivation', () => {
     expect(w.findAll('button').length).toBeGreaterThanOrEqual(2)
     expect(w.find('[role="switch"]').exists()).toBe(false)
   })
+  it('passes explicit numeric bounds and a fractional step to the stepper', () => {
+    const w = mountRow({
+      keyName: 'split-ratio', initialValue: 50,
+      label: 'Split ratio', description: 'Editor split.',
+      numericMin: 15, numericMax: 85, numericStep: 0.5,
+    })
+    const stepper = w.getComponent(NumberStepper)
+    expect(stepper.props('min')).toBe(15)
+    expect(stepper.props('max')).toBe(85)
+    expect(stepper.props('step')).toBe(0.5)
+  })
   it('str renders a 320px text input; multiline renders a textarea', () => {
     expect(mountRow({ keyName: 'site.title', initialValue: 'x' }).find('input[type="text"]').exists()).toBe(true)
     expect(mountRow({ keyName: 'site.description', initialValue: 'x', multiline: true }).find('textarea').exists()).toBe(true)
@@ -82,6 +95,18 @@ describe('control derivation', () => {
     expect(w.find('input').exists()).toBe(false)
     await w.get('[data-testid="custom"]').trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.title': 'Custom title' })
+  })
+  it('lets a string-backed slot opt into atomic commit semantics', async () => {
+    let reject!: (error: Error) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise((_resolve, rej) => { reject = rej }))
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old', commitMode: 'atomic' }, {
+      default: `<template #default="{ value, commit }"><button data-testid="custom" @click="commit('New')">{{ value }}</button></template>`,
+    })
+    await w.get('[data-testid="custom"]').trigger('click')
+    expect(w.get('[data-testid="custom"]').text()).toBe('New')
+    reject(new Error('rejected'))
+    await flushPromises()
+    expect(w.get('[data-testid="custom"]').text()).toBe('Old')
   })
   it('control="text" with a non-manifest key skips the manifest and shows no badge', async () => {
     const commitFn = vi.fn(async () => {})
@@ -100,6 +125,12 @@ describe('badges', () => {
   })
   it('no badge on a plain key', () => {
     expect(mountRow({ keyName: 'site.title', initialValue: 'x' }).find('[data-badge]').exists()).toBe(false)
+  })
+  it('uses secretSet rather than the write-only value for secret badges', async () => {
+    const w = mountRow({ keyName: 'security.abuseipdb_key', initialValue: '', secretSet: false })
+    expect(w.text()).toContain(tr('settings.row.secretNotSet'))
+    await w.setProps({ secretSet: true })
+    expect(w.text()).toContain(tr('settings.row.secretSet'))
   })
 })
 
@@ -127,6 +158,29 @@ describe('text commit', () => {
     const input = w.get('input')
     await input.setValue('typing'); await input.trigger('keydown', { key: 'Escape' })
     expect((input.element as HTMLInputElement).value).toBe('Old')
+  })
+  it('does not commit Enter while an IME composition is active', async () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('Composing')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('accepts an imported value while saved without replacing a newer draft', async () => {
+    ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    const input = w.get('input')
+    await input.setValue('Saved')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    await w.setProps({ initialValue: 'Imported' })
+    expect((input.element as HTMLInputElement).value).toBe('Imported')
+    await input.setValue('Newer draft')
+    await w.setProps({ initialValue: 'Another import' })
+    expect((input.element as HTMLInputElement).value).toBe('Newer draft')
   })
   it('failure keeps the draft, sets aria-invalid, shows the message with Retry, and Retry resends', async () => {
     fail("'site.title': must not be empty"); ok()
@@ -163,6 +217,14 @@ describe('atomic failure', () => {
 })
 
 describe('a11y and states', () => {
+  it('stacks the control when the row container cannot fit two columns', () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'x' })
+    expect(w.find('.setting-row__control').exists()).toBe(true)
+    expect(settingRowSource).toMatch(/container-type:\s*inline-size/)
+    expect(settingRowSource).toMatch(/@container setting-row \(max-width: 36rem\)[\s\S]*grid-column:\s*1 \/ -1/)
+    expect(settingRowSource).toMatch(/@container setting-row \(max-width: 36rem\)[\s\S]*\.setting-row__control\s*\{[^}]*width:\s*100%/)
+  })
+
   it('description is a polite live region and the control points at it', () => {
     const w = mountRow({ keyName: 'site.title', initialValue: 'x' })
     const d = w.get('[data-description]')
@@ -174,6 +236,11 @@ describe('a11y and states', () => {
     expect(w.get('[role="switch"]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-description]').text()).toBe('Set the policy to Custom to change this.')
   })
+  it('disabled disables a control without replacing its description', () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'x', disabled: true })
+    expect(w.get('input').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-description]').text()).toBe(tr('settings.fields.site.title.description'))
+  })
   it('busy sets aria-busy on the control and ignores a second click', async () => {
     let resolve!: (v: PatchSettingsResponse) => void
     vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise<PatchSettingsResponse>(r => { resolve = r }))
@@ -181,8 +248,22 @@ describe('a11y and states', () => {
     const sw = w.get('[role="switch"]')
     await sw.trigger('click'); await flushPromises()
     expect(sw.attributes('aria-busy')).toBe('true')
+    expect(sw.attributes('disabled')).toBeDefined()
     await sw.trigger('click'); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+  })
+  it('gives a slot the disabled state and ARIA attributes for its actual control', async () => {
+    let resolve!: (v: PatchSettingsResponse) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise<PatchSettingsResponse>(r => { resolve = r }))
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' }, {
+      default: `<template #default="{ commit, disabled, controlAttrs }"><button data-testid="custom" v-bind="controlAttrs" :disabled="disabled" @click="commit('New')">Save</button></template>`,
+    })
+    const button = w.get('[data-testid="custom"]')
+    expect(button.attributes('aria-describedby')).toBe(w.get('[data-description]').attributes('id'))
+    await button.trigger('click'); await flushPromises()
+    expect(button.attributes('aria-busy')).toBe('true')
+    expect(button.attributes('disabled')).toBeDefined()
     resolve({ values: {}, restart_required: [] })
   })
 })
@@ -215,20 +296,44 @@ describe('rebuild and confirm', () => {
 })
 
 describe('space scope inherit', () => {
-  it('null value reads inherited with the instance default and Override seeds it; Reset commits null', async () => {
+  it('derives inheritance from the manifest, displays the instance default, and stores null', async () => {
     vi.mocked(patchSpaceSettings).mockResolvedValue({ values: {}, restart_required: [] })
     // `default_visibility` is a space key with no strings yet, so the row is
     // given its label and description directly.
     const w = mountRow({
       keyName: 'default_visibility', scope: spaceScope('tech'), initialValue: null,
-      inheritsFrom: 'site.default_visibility', instanceDefault: 'public',
+      instanceDefault: 'public',
       label: 'Default visibility', description: 'Visibility given to new posts in this space.',
     })
     expect(w.text()).toContain(tr('settings.row.inherited'))
+    expect(w.findAll('[role="radio"]')[0]!.attributes('aria-checked')).toBe('true')
     await w.get('[data-action="override"]').trigger('click'); await flushPromises()
     expect(patchSpaceSettings).toHaveBeenCalledWith('tech', { default_visibility: 'public' })
     expect(w.text()).toContain(tr('settings.row.overridden'))
     await w.get('[data-action="reset"]').trigger('click'); await flushPromises()
     expect(patchSpaceSettings).toHaveBeenLastCalledWith('tech', { default_visibility: null })
+  })
+
+  it('treats an empty string as an explicit override', () => {
+    const w = mountRow({
+      keyName: 'default_license', scope: spaceScope('tech'), initialValue: '',
+      instanceDefault: 'MIT', label: 'Default license', description: 'License for new posts.',
+    })
+    expect(w.text()).toContain(tr('settings.row.overridden'))
+    expect(w.get('input').attributes('disabled')).toBeUndefined()
+    expect((w.get('input').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('keeps the inherit action available while text success is shown', async () => {
+    vi.mocked(patchSpaceSettings).mockResolvedValueOnce({ values: {}, restart_required: [] })
+    const w = mountRow({
+      keyName: 'default_license', scope: spaceScope('tech'), initialValue: 'MIT',
+      instanceDefault: 'MIT', label: 'Default license', description: 'License for new posts.',
+    })
+    await w.get('input').setValue('Apache-2.0')
+    await w.get('input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(w.attributes('data-state')).toBe('saved')
+    expect(w.find('[data-action="reset"]').exists()).toBe(true)
   })
 })

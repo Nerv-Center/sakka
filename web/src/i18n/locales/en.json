@@ -1229,13 +1229,10 @@
       "loadingSettings": "Loading settings...",
       "title": "Bot Protection",
       "subtitle": "Control how search engines and AI scrapers interact with your site.",
-      "defaultLabel": "default",
-      "tierAriaLabel": "Bot protection tier",
       "tiers": {
         "open": {
           "label": "Open",
-          "desc": "All crawlers welcome. No restrictions on indexing or scraping.",
-          "badge": "Unrestricted"
+          "desc": "All crawlers welcome. No restrictions on indexing or scraping."
         },
         "standard": {
           "label": "Standard",
@@ -1244,66 +1241,15 @@
         },
         "restrictive": {
           "label": "Restrictive",
-          "desc": "Search engines allowed with crawl-delay. AI scrapers actively rejected. Honeypot trap enabled.",
-          "badge": "Aggressive"
+          "desc": "Search engines allowed with crawl-delay. AI scrapers actively rejected. Honeypot trap enabled."
         },
         "lockdown": {
           "label": "Lockdown",
-          "desc": "Block all bots. Tarpit wastes their resources. Your site disappears from search engines.",
-          "badge": "Nuclear"
+          "desc": "Block search engines and known AI crawlers. Includes a honeypot and delayed responses."
         },
         "custom": {
           "label": "Custom",
-          "desc": "Mix and match protections. Be friendly to search engines but hostile to AI scrapers, or any combination you want.",
-          "badge": "Advanced"
-        }
-      },
-      "details": {
-        "searchEngines": "Search engines",
-        "aiScrapers": "AI scrapers",
-        "robotsTxt": "robots.txt",
-        "xRobotsTag": "X-Robots-Tag",
-        "honeypotTrap": "Honeypot trap",
-        "tarpit": "Tarpit",
-        "allowed": "Allowed",
-        "allowAll": "Allow all",
-        "none": "None",
-        "blockedRobots": "Blocked (robots.txt)",
-        "disallow28": "Disallow 28 known AI bots",
-        "noaiNoimageai": "noai, noimageai",
-        "allowedRateLimited": "Allowed (rate-limited)",
-        "forbidden403": "403 Forbidden",
-        "honeypotActive": "Active — auto-bans bad IPs",
-        "blocked403": "Blocked (403)",
-        "blockedTarpitted": "Blocked + tarpitted",
-        "tarpitDelay": "5–15s delay + garbage HTML maze"
-      },
-      "flags": {
-        "seoIndex": {
-          "label": "Search engine indexing",
-          "desc": "Allow Google, Bing, and other search crawlers to index your site"
-        },
-        "aiRobots": {
-          "label": "Block AI in robots.txt",
-          "desc": "Add Disallow rules for 28 known AI scrapers (GPTBot, CCBot, ClaudeBot, etc.)"
-        },
-        "ai403": {
-          "label": "Reject AI scrapers (403)",
-          "desc": "Return 403 Forbidden to known AI crawler User-Agents"
-        },
-        "aiXRobots": {
-          "label": "X-Robots-Tag: noai",
-          "desc": "Send noai, noimageai headers to signal content should not be used for AI training"
-        },
-        "honeypot": {
-          "label": "Honeypot trap",
-          "desc": "Invisible link that auto-bans any IP that follows it (only bots can see it)",
-          "warn": "May occasionally catch aggressive prefetching tools"
-        },
-        "tarpit": {
-          "label": "Tarpit",
-          "desc": "Slow-drip garbage HTML to waste blocked bots’ resources (5–15s delay per request)",
-          "warn": "Aggressive — holds connections open deliberately"
+          "desc": "Choose individual protections below."
         }
       },
       "protectionsActive": {
@@ -1349,17 +1295,14 @@
         "providePathHint": "Provide a page path to verify the exact source.",
         "notFound": "No canary token found",
         "notFoundDesc": "The pasted content does not contain a canary watermark from this site."
-      }
+      },
+      "individualProtections": "Custom protections"
     },
     "brandingSettings": {
       "loadingSettings": "Loading settings...",
       "identity": {
         "title": "Identity",
         "subtitle": "Shown on every public page.",
-        "logoUrlLabel": "Logo URL",
-        "logoUrlHint": "Shown in the header. Leave empty to show the site title as text.",
-        "logoPositionLabel": "Logo position",
-        "logoSizeLabel": "Logo size",
         "positionLeft": "Left",
         "positionRight": "Right",
         "positionDefault": "Default",
@@ -1367,22 +1310,16 @@
         "sizeMedium": "Medium",
         "sizeLarge": "Large",
         "sizeDefault": "Default",
-        "showTitleLabel": "Show site title text",
-        "footerTextLabel": "Footer text",
-        "footerTextHint": "Leave empty to show the default footer with your site title.",
-        "adminBarStyleLabel": "Admin bar style",
-        "adminBarStyleHint": "How the admin toolbar appears when you browse your own site.",
         "adminBarStyleFloating": "Floating",
         "adminBarStyleStrip": "Strip"
       },
       "siteTools": {
         "title": "Site tools",
-        "subtitle": "Structured editors keep their own pages — one home per field.",
         "navLinksLabel": "Navigation links",
-        "navLinksWhere": "Ordering and structure live in the Portal editor",
+        "navLinksWhere": "Edit navigation in the Portal editor.",
         "navLinksOpen": "Open Portal",
         "snippetsLabel": "Custom snippets",
-        "snippetsWhere": "Code editing lives in the Snippets editor",
+        "snippetsWhere": "Edit custom CSS and JavaScript.",
         "snippetsOpen": "Open Snippets"
       }
     },
@@ -1390,37 +1327,19 @@
       "loadingSettings": "Loading settings...",
       "themes": {
         "title": "Themes",
-        "siteThemeLabel": "Site Theme",
-        "siteThemeHint": "Default theme for content pages (posts, wikis, spaces).",
-        "homepageThemeLabel": "Homepage Theme",
-        "homepageThemeHint": "Theme for the homepage. Falls back to site theme if unset.",
         "defaultTheme": "Default",
         "sameAsSiteTheme": "Same as site theme"
       },
       "defaults": {
         "title": "Content Defaults",
-        "hint": "Default settings applied to new posts. Can be overridden per-post in the editor.",
-        "postsPerPageLabel": "Blog Posts Per Page",
-        "postsPerPageHint": "Posts shown per page on the public blog index",
-        "defaultLicenseLabel": "Default License",
-        "defaultLicenseHint": "Copyright license shown on posts unless overridden",
-        "defaultVisibilityLabel": "Default Visibility",
-        "defaultVisibilityHint": "New posts start with this visibility unless changed per-post. A space may override it."
+        "hint": "Default settings applied to new posts. Can be overridden per-post in the editor."
       },
       "visibility": {
         "public": "Public",
         "unlisted": "Unlisted"
       },
-      "license": {
-        "showFooterLabel": "Show license in post footer",
-        "showFooterHint": "Display the license name and link at the bottom of each post.",
-        "showBadgeLabel": "Show license badge",
-        "showBadgeHint": "Show the license icon (e.g. Creative Commons badge) alongside the text."
-      },
       "editor": {
         "title": "Editor",
-        "tinymistLabel": "Tinymist LSP",
-        "tinymistHint": "Real-time error diagnostics and smart autocomplete powered by the Tinymist language server. Requires the tinymist binary in PATH, or the SAKKA_TINYMIST_PATH env var set at server startup.",
         "detectedAt": "Detected at",
         "via": "via",
         "notDetectedLspOn": "Not detected — install tinymist on PATH, or set SAKKA_TINYMIST_PATH at server startup. The editor will return 503 for LSP requests until this resolves.",
@@ -1441,11 +1360,10 @@
       "identity": {
         "title": "Site Identity",
         "baseUrlPlaceholder": "https://example.com",
-        "descriptionPlaceholder": "A short tagline or description for your site. Appears in feeds and meta tags."
+        "descriptionPlaceholder": "A short description of your site."
       },
       "language": {
-        "title": "Language",
-        "autoPlaceholder": "Auto (browser default)"
+        "title": "Language"
       },
       "registration": {
         "title": "Registration"
@@ -1530,8 +1448,6 @@
       }
     },
     "integrationsSettings": {
-      "connected": "Connected",
-      "notConfigured": "Not configured",
       "clearConfirm": {
         "title": "Clear credential",
         "message": "This removes the stored {label}. The integration stops working until you set a new one.",
@@ -1539,38 +1455,25 @@
       },
       "abuseipdb": {
         "subtitle": "IP abuse confidence scoring. Used by the firewall for reputation-based blocking.",
-        "apiKeyLabel": "API Key",
-        "apiKeyHint": "Free tier: 1,000 checks/day.",
         "apiKeyPlaceholder": "Your AbuseIPDB API key",
         "getFreeKey": "Get a free API key"
       },
       "crowdsec": {
         "subtitle": "Community-driven threat intelligence. Used by the firewall for reputation-based blocking.",
-        "apiUrlLabel": "API URL",
-        "apiUrlHint": "Your CrowdSec Local API endpoint.",
         "apiUrlPlaceholder": "https://your-crowdsec.example.com/v1",
-        "bouncerKeyLabel": "Bouncer Key",
         "bouncerKeyPlaceholder": "Your CrowdSec bouncer key"
       },
       "geoip": {
         "subtitle": "Country-level IP geolocation. Used by the firewall for country-based filtering.",
-        "loaded": "Loaded",
-        "mmdbPathLabel": "MMDB File Path",
-        "mmdbPathHint": "Path to a MaxMind-format database file (e.g. DB-IP Lite).",
         "mmdbPathPlaceholder": "/path/to/dbip-country-lite.mmdb",
         "downloadLink": "Download DB-IP Lite",
         "downloadNote": "(free, CC-BY-4.0)",
-        "blockedCountriesLabel": "Blocked countries",
-        "blockedCountriesHint": "ISO 3166-1 alpha-2 codes, comma-separated. Visitors from these countries are refused.",
         "blockedCountriesPlaceholder": "RU, CN, KP",
-        "allowedCountriesLabel": "Allowed countries",
-        "allowedCountriesHint": "If set, only visitors from these countries are let through — every other country is blocked.",
-        "allowedCountriesPlaceholder": "US, CA, GB"
+        "allowedCountriesPlaceholder": "US, CA, GB",
+        "manageCountries": "Manage country filters in Firewall"
       },
       "getipintel": {
         "subtitle": "Free ML-based proxy/VPN detection. No API key needed, just a contact email.",
-        "emailLabel": "Contact Email",
-        "emailHint": "Required for rate limiting. Free tier: 15 requests/minute.",
         "emailPlaceholder": "admin{'@'}example.com",
         "description": "— returns probability (0-1) that an IP is a proxy/VPN"
       }
@@ -1661,7 +1564,6 @@
       "undo": "Undo",
       "retry": "Retry",
       "notSaved": "Not saved: {message}",
-      "saving": "Saving",
       "couldNotSave": "the server did not answer",
       "inherited": "Inherited",
       "overridden": "Overridden",
@@ -1671,12 +1573,8 @@
       "restart": "restart",
       "secretSet": "set",
       "secretNotSet": "not set",
-      "set": "Set",
-      "rotate": "Replace",
-      "none": "Default",
-      "enterSaves": "Enter saves, Esc reverts"
+      "none": "Default"
     },
-    "restartBadge": "restart",
     "restartNotice": "Saved. {keys} takes effect after a server restart.",
     "scopeEditor": "Your editor settings",
     "scopeInstance": "Instance",
@@ -1732,32 +1630,89 @@
         "hint": "Override role policies for specific users.",
         "remove": "Remove",
         "none": "No user overrides configured.",
-        "placeholder": "Username or user ID",
+        "placeholder": "User ID",
         "add": "Add",
         "cancel": "Cancel",
         "addOverride": "Add override"
-      }
+      },
+      "confirm": {
+        "title": "Reduce protection?",
+        "message": "This reduces protection for {role} in {zone}.",
+        "confirm": "Apply change"
+      },
+      "overrideConfirm": {
+        "title": "Change user override?",
+        "message": "This changes the effective access policy for user {userId} across all zones.",
+        "confirm": "Apply change"
+      },
+      "invalidUserId": "Enter a valid numeric user ID."
     },
     "fields": {
       "site": {
         "title": {
           "label": "Site Title",
-          "description": "Shown in the header when no logo is set."
+          "description": "Used in the header and browser tab."
         },
         "description": {
           "label": "Site Description",
-          "description": "Recommended: under 160 characters. Used in RSS feeds and meta description."
+          "description": "Used in feeds and search previews."
         },
         "locale": {
           "label": "Site Language",
-          "description": "Sets the locale for dates, numbers, and formatting on the public site",
+          "description": "Date and number formatting on the public site.",
           "options": {
             "none": "Auto (browser default)"
           }
         },
         "date_format": {
           "label": "Date Style",
-          "description": "How dates appear on posts and in the archive"
+          "description": "Date format for posts and archives."
+        },
+        "default_theme": {
+          "label": "Site Theme",
+          "description": "Default theme for content pages (posts, wikis, spaces)."
+        },
+        "homepage_theme": {
+          "label": "Homepage Theme",
+          "description": "Theme for the homepage. Falls back to site theme if unset."
+        },
+        "posts_per_page": {
+          "label": "Blog Posts Per Page",
+          "description": "Posts shown per page on the public blog index"
+        },
+        "default_license": {
+          "label": "Default License",
+          "description": "Copyright license shown on posts unless overridden"
+        },
+        "default_visibility": {
+          "label": "Default visibility",
+          "description": "New posts use this unless their space or author changes it.",
+          "options": {
+            "public": "Public",
+            "unlisted": "Unlisted",
+            "none": "Default"
+          }
+        },
+        "show_license_footer": {
+          "label": "Show license in post footer",
+          "description": "Display the license name and link at the bottom of each post."
+        },
+        "show_license_badge": {
+          "label": "Show license badge",
+          "description": "Show the license icon (e.g. Creative Commons badge) alongside the text.",
+          "needsFooter": "Turn on the license footer to show a badge."
+        },
+        "footer_text": {
+          "label": "Footer text",
+          "description": "Leave empty to show the default footer with your site title."
+        },
+        "admin_bar_style": {
+          "label": "Admin bar style",
+          "description": "Toolbar style while you browse your site.",
+          "options": {
+            "floating": "Floating",
+            "strip": "Strip"
+          }
         }
       },
       "base_url": {
@@ -1766,7 +1721,7 @@
       },
       "registration_open": {
         "label": "Open registration",
-        "description": "Allow anyone to create an account. When off, new users join by invitation only."
+        "description": "When off, new users join by invitation."
       },
       "default_role": {
         "label": "Default Role",
@@ -1784,20 +1739,20 @@
       "media": {
         "convert": {
           "webp": {
-            "description": "Universal support (97%+). Good all-rounder.",
+            "description": "Create WebP versions of uploaded images.",
             "label": "WebP"
           },
           "avif": {
-            "description": "Best compression for photos. Requires avifenc CLI.",
+            "description": "Create AVIF versions. Requires avifenc on the server.",
             "label": "AVIF"
           },
           "jxl": {
-            "description": "No browser support. Future-proofing only.",
+            "description": "Create JPEG XL versions of uploaded images.",
             "label": "JPEG XL"
           },
           "quality": {
             "label": "Quality",
-            "description": "higher = larger files, better quality"
+            "description": "Higher values improve quality and increase file size."
           },
           "video_thumbnails": {
             "label": "Video thumbnails",
@@ -1810,7 +1765,7 @@
             },
             "optimize": {
               "label": "Optimize for streaming",
-              "description": "Move moov atom to start of file for fast web playback."
+              "description": "Let playback start before the entire video downloads."
             },
             "av1": {
               "label": "AV1 codec (advanced)",
@@ -1818,7 +1773,7 @@
             },
             "crf": {
               "label": "Quality (CRF)",
-              "description": "lower = better quality, larger file"
+              "description": "Lower values improve quality and increase file size."
             },
             "max_height": {
               "label": "Max height (px)",
@@ -1826,6 +1781,261 @@
             }
           }
         }
+      },
+      "editor": {
+        "tinymist_lsp": {
+          "label": "Tinymist LSP",
+          "description": "Live diagnostics and autocomplete. Requires Tinymist on the server."
+        }
+      },
+      "header": {
+        "logo_url": {
+          "label": "Logo URL",
+          "description": "Shown in the header. Leave empty to show the site title as text."
+        },
+        "logo_position": {
+          "label": "Logo position",
+          "description": "",
+          "options": {
+            "left": "Left",
+            "right": "Right",
+            "none": "Default"
+          }
+        },
+        "logo_size": {
+          "label": "Logo size",
+          "description": "",
+          "options": {
+            "small": "Small",
+            "medium": "Medium",
+            "large": "Large",
+            "none": "Default"
+          }
+        },
+        "show_title": {
+          "label": "Show site title text"
+        }
+      },
+      "security": {
+        "abuseipdb_key": {
+          "label": "API Key",
+          "description": "Free tier: 1,000 checks/day."
+        },
+        "crowdsec_url": {
+          "label": "API URL",
+          "description": "Your CrowdSec Local API endpoint."
+        },
+        "crowdsec_key": {
+          "label": "Bouncer Key"
+        },
+        "getipintel_email": {
+          "label": "Contact Email",
+          "description": "Required for rate limiting. Free tier: 15 requests/minute."
+        },
+        "ip_reputation_enabled": {
+          "label": "Automated blocking"
+        },
+        "ip_reputation_threshold": {
+          "label": "Reputation threshold"
+        },
+        "block_tor": {
+          "label": "Block Tor"
+        },
+        "block_vpn": {
+          "label": "Block VPNs"
+        },
+        "abuseipdb_daily_quota": {
+          "label": "Daily check limit",
+          "description": "Maximum AbuseIPDB checks per day."
+        },
+        "getipintel_minute_quota": {
+          "label": "Checks per minute",
+          "description": "Maximum GetIPIntel checks per minute."
+        }
+      },
+      "geoip": {
+        "mmdb_path": {
+          "label": "MMDB File Path",
+          "description": "Path to a MaxMind-format database file (e.g. DB-IP Lite)."
+        },
+        "blocked_countries": {
+          "label": "Blocked countries",
+          "description": "ISO 3166-1 alpha-2 codes, comma-separated. Visitors from these countries are refused."
+        },
+        "allowed_countries": {
+          "label": "Allowed countries",
+          "description": "If set, only visitors from these countries are let through — every other country is blocked."
+        }
+      },
+      "crawler": {
+        "seo_index": {
+          "label": "Search engine indexing",
+          "description": "Allow Google, Bing, and other search crawlers to index your site"
+        },
+        "ai_robots": {
+          "label": "Block AI in robots.txt",
+          "description": "Ask known AI crawlers not to scrape via robots.txt."
+        },
+        "ai_403": {
+          "label": "Reject AI scrapers (403)",
+          "description": "Reject requests from known AI crawler user agents."
+        },
+        "ai_xrobots": {
+          "label": "X-Robots-Tag: noai",
+          "description": "Send headers requesting no AI training use."
+        },
+        "honeypot": {
+          "label": "Honeypot trap",
+          "description": "Block visitors that follow a hidden trap link. Prefetching tools may trigger it."
+        },
+        "tarpit": {
+          "label": "Tarpit",
+          "description": "Delay responses to blocked bots. Uses additional server connections."
+        },
+        "policy": {
+          "label": "Policy",
+          "description": "",
+          "options": {
+            "open": "Open",
+            "standard": "Standard",
+            "restrictive": "Restrictive",
+            "lockdown": "Lockdown",
+            "custom": "Custom"
+          }
+        },
+        "needsCustom": "Choose Custom to change individual protections."
+      },
+      "name": {
+        "label": "Name"
+      },
+      "description": {
+        "label": "Description",
+        "description": "A short tagline for this space."
+      },
+      "visibility": {
+        "label": "Space visibility",
+        "description": "Controls who can find and read this space.",
+        "options": {
+          "public": "Public",
+          "unlisted": "Unlisted",
+          "private": "Private"
+        }
+      },
+      "theme": {
+        "label": "Theme"
+      },
+      "default_visibility": {
+        "label": "Default post visibility",
+        "description": "New posts use this unless their author changes it.",
+        "options": {
+          "public": "Public",
+          "unlisted": "Unlisted"
+        }
+      },
+      "default_license": {
+        "label": "Default license",
+        "description": "Used on posts without their own license."
+      },
+      "layout": {
+        "label": "Layout"
+      },
+      "cover": {
+        "label": "Cover image"
+      },
+      "cover_remix_id": {
+        "label": "Focal point remix"
+      },
+      "cover_video": {
+        "label": "Cover video",
+        "description": "The cover image is used as its poster.",
+        "needsVideo": "Choose Video as the card source."
+      },
+      "card_label": {
+        "label": "Kicker label",
+        "description": "Leave empty to hide the kicker."
+      },
+      "accent_color": {
+        "label": "Accent color",
+        "description": "Leave empty to use the theme accent."
+      },
+      "card_source": {
+        "label": "Card source"
+      },
+      "card_animation": {
+        "label": "Animation",
+        "needsAnimation": "Choose Animation as the card source."
+      },
+      "sidebar-side": {
+        "label": "Outline position"
+      },
+      "sidebar-mode": {
+        "label": "Outline placement"
+      },
+      "split-locked": {
+        "label": "Lock split"
+      },
+      "split-ratio": {
+        "label": "Split ratio"
+      },
+      "preview-layout": {
+        "label": "Preview layout"
+      },
+      "word-wrap": {
+        "label": "Word wrap"
+      },
+      "font-size": {
+        "label": "Font size"
+      },
+      "line-numbers": {
+        "label": "Line numbers"
+      },
+      "tab-size": {
+        "label": "Tab size"
+      },
+      "show-whitespace": {
+        "label": "Show whitespace"
+      },
+      "vim-mode": {
+        "label": "Vim mode"
+      },
+      "spell-check": {
+        "label": "Spell check"
+      },
+      "autosave-interval": {
+        "label": "Autosave interval"
+      },
+      "tab-moves-focus": {
+        "label": "Tab moves focus"
+      },
+      "admin-contrast": {
+        "label": "Contrast"
+      },
+      "admin-focus-ring": {
+        "label": "Focus ring"
+      },
+      "admin-reduce-motion": {
+        "label": "Reduce motion"
+      },
+      "admin-theme-seed": {
+        "label": "Color palette"
+      },
+      "admin-theme-mode": {
+        "label": "Theme mode"
+      },
+      "admin-rail-style": {
+        "label": "Sidebar style"
+      },
+      "admin-font-display": {
+        "label": "Heading font"
+      },
+      "admin-bg-preset": {
+        "label": "Background"
+      },
+      "editor-theme-override": {
+        "label": "Editor theme"
+      },
+      "editor_fab_visible": {
+        "label": "Editor shortcut"
       }
     }
   },
@@ -3048,14 +3258,6 @@
     },
     "rangeSlider": {
       "resetToDefault": "Reset to default"
-    },
-    "saveFooter": {
-      "saved": "Saved",
-      "unsavedChanges": "Unsaved changes",
-      "saveFailed": "Save failed",
-      "discard": "Discard",
-      "saving": "Saving...",
-      "save": "Save"
     },
     "searchSelect": {
       "clear": "Clear",

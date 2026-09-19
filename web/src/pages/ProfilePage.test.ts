@@ -12,7 +12,7 @@ const deletePasskey = vi.fn()
 const getTotpStatus = vi.fn()
 const deleteTotp = vi.fn()
 const getUserPreferences = vi.fn()
-const updateUserPreferences = vi.fn()
+const patchUserSettings = vi.fn()
 const patchProfilePublicContributions = vi.fn()
 const patchProfileDisplayName = vi.fn()
 const changePassword = vi.fn()
@@ -30,7 +30,7 @@ vi.mock('@/api/client', () => ({
   getTotpStatus: (...a: unknown[]) => getTotpStatus(...a),
   deleteTotp: (...a: unknown[]) => deleteTotp(...a),
   getUserPreferences: (...a: unknown[]) => getUserPreferences(...a),
-  updateUserPreferences: (...a: unknown[]) => updateUserPreferences(...a),
+  patchUserSettings: (...a: unknown[]) => patchUserSettings(...a),
   patchProfilePublicContributions: (...a: unknown[]) => patchProfilePublicContributions(...a),
   patchProfileDisplayName: (...a: unknown[]) => patchProfileDisplayName(...a),
   changePassword: (...a: unknown[]) => changePassword(...a),
@@ -72,7 +72,7 @@ beforeEach(() => {
   getTotpStatus.mockReset().mockResolvedValue({ enabled: false, enrolled_at: null })
   deleteTotp.mockReset().mockResolvedValue(undefined)
   getUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
-  updateUserPreferences.mockReset().mockResolvedValue({ preferences: {} })
+  patchUserSettings.mockReset().mockResolvedValue({ values: {}, restart_required: [] })
   patchProfilePublicContributions.mockReset().mockResolvedValue(undefined)
   patchProfileDisplayName.mockReset().mockResolvedValue({ display_name: 'Flynn' })
   changePassword.mockReset().mockResolvedValue(undefined)
@@ -109,7 +109,7 @@ describe('ProfilePage — structure', () => {
     expect(w.text()).toContain('flynn')
     expect(w.text()).toContain('admin')
     expect(w.text()).toContain('Signed in')
-    const input = w.find<HTMLInputElement>('[data-testid="profile-display-name-input"]')
+    const input = w.find<HTMLInputElement>('[data-setting-id="display_name"] input')
     expect(input.exists()).toBe(true)
     expect(input.element.value).toBe('Flynn')
   })
@@ -207,18 +207,11 @@ describe('ProfilePage — passkeys', () => {
 })
 
 describe('ProfilePage — display name', () => {
-  function displayNameForm(w: ReturnType<typeof mountProfile>) {
-    return w.findAll('form').find(f => f.find('[data-testid="profile-display-name-input"]').exists())!
-  }
-
-  it('seeds the input from the current user and disables Save until it changes', async () => {
+  it('seeds the row input from the current user', async () => {
     const w = mountProfile()
     await flushPromises()
-    const submit = w.find('[data-testid="profile-display-name-submit"]')
-    expect(submit.attributes('disabled')).toBeDefined()
-
-    await w.find('[data-testid="profile-display-name-input"]').setValue('Flynn Rider')
-    expect(submit.attributes('disabled')).toBeUndefined()
+    const input = w.find<HTMLInputElement>('[data-setting-id="display_name"] input')
+    expect(input.element.value).toBe('Flynn')
   })
 
   it('editing and saving calls the API with the trimmed value', async () => {
@@ -226,12 +219,12 @@ describe('ProfilePage — display name', () => {
     const w = mountProfile()
     await flushPromises()
 
-    await w.find('[data-testid="profile-display-name-input"]').setValue('  Flynn Rider  ')
-    await displayNameForm(w).trigger('submit.prevent')
+    const input = w.find('[data-setting-id="display_name"] input')
+    await input.setValue('  Flynn Rider  ')
+    await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
     expect(patchProfileDisplayName).toHaveBeenCalledWith('Flynn Rider')
-    const input = w.find('[data-testid="profile-display-name-input"]')
     expect((input.element as HTMLInputElement).value).toBe('Flynn Rider')
     expect(w.text()).toContain('Saved')
   })
@@ -241,12 +234,12 @@ describe('ProfilePage — display name', () => {
     const w = mountProfile()
     await flushPromises()
 
-    await w.find('[data-testid="profile-display-name-input"]').setValue('')
-    await displayNameForm(w).trigger('submit.prevent')
+    const input = w.find('[data-setting-id="display_name"] input')
+    await input.setValue('')
+    await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
     expect(patchProfileDisplayName).toHaveBeenCalledWith('')
-    const input = w.find('[data-testid="profile-display-name-input"]')
     expect((input.element as HTMLInputElement).value).toBe('')
   })
 
@@ -255,12 +248,12 @@ describe('ProfilePage — display name', () => {
     const w = mountProfile()
     await flushPromises()
 
-    await w.find('[data-testid="profile-display-name-input"]').setValue('Bad Name')
-    await displayNameForm(w).trigger('submit.prevent')
+    const input = w.find('[data-setting-id="display_name"] input')
+    await input.setValue('Bad Name')
+    await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
     expect(w.text()).toContain('server exploded')
-    const input = w.find('[data-testid="profile-display-name-input"]')
     expect((input.element as HTMLInputElement).value).toBe('Bad Name')
   })
 
@@ -273,8 +266,9 @@ describe('ProfilePage — display name', () => {
     const w = mountProfile()
     await flushPromises()
 
-    await w.find('[data-testid="profile-display-name-input"]').setValue('a'.repeat(65))
-    await displayNameForm(w).trigger('submit.prevent')
+    const input = w.find('[data-setting-id="display_name"] input')
+    await input.setValue('a'.repeat(65))
+    await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
     expect(w.text()).toContain('Display name must be 64 characters or fewer')
@@ -283,10 +277,10 @@ describe('ProfilePage — display name', () => {
 })
 
 describe('ProfilePage — public contributions (behavior unchanged)', () => {
-  it('the optimistic toggle keeps its testid and calls the API', async () => {
+  it('the optimistic row toggle calls the API', async () => {
     const w = mountProfile()
     await flushPromises()
-    const toggle = w.find('[data-testid="profile-public-contributions-toggle"]')
+    const toggle = w.find('[data-setting-id="public_contributions"] [role="switch"]')
     expect(toggle.exists()).toBe(true)
 
     await toggle.trigger('click')
@@ -375,5 +369,28 @@ describe('ProfilePage — preferences', () => {
     const switches = w.findAll('[role="switch"]')
     const fabSwitch = switches[switches.length - 1]!
     expect(fabSwitch.attributes('aria-label')).toBeTruthy()
+  })
+
+  it('keeps the FAB row busy through the debounce and backend save', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = mountProfile()
+      await flushPromises()
+      const row = w.get('[data-setting-id="editor_fab_visible"]')
+      const toggle = row.get('[role="switch"]')
+
+      await toggle.trigger('click')
+      expect(toggle.attributes('disabled')).toBeDefined()
+      await vi.advanceTimersByTimeAsync(499)
+      expect(patchUserSettings).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await flushPromises()
+
+      expect(patchUserSettings).toHaveBeenCalledWith({ editor_fab_visible: 'false' })
+      expect(toggle.attributes('disabled')).toBeUndefined()
+    } finally {
+      await vi.runOnlyPendingTimersAsync()
+      vi.useRealTimers()
+    }
   })
 })

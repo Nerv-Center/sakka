@@ -14,7 +14,7 @@ import AppearanceSettings from '@/components/editor/AppearanceSettings.vue'
 // useAdminTheme.test.ts / useEditorTheme.test.ts's own setup.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 function makeLocalStorageMock(): Storage {
@@ -72,13 +72,8 @@ describe('editor settings section anchors (pins every buildEditorIndex entry to 
     expectAnchors(wrapper, 'accessibility', 'AccessibilitySection')
   })
 
-  it('AppearanceSettings covers every "appearance" entry (Advanced disclosure open)', async () => {
+  it('AppearanceSettings covers every "appearance" entry', () => {
     const wrapper = mount(AppearanceSettings, { global: { plugins: [i18n] } })
-    // rail-style/editor-theme live inside the collapsed "Advanced" disclosure
-    // (closed by default) — open it so every anchor is actually in the DOM,
-    // mirroring how the instance hub's BotProtectionSettings case seeds
-    // 'crawler.policy': 'custom' to reveal its own conditional anchors.
-    await wrapper.find('.advanced-toggle').trigger('click')
     expectAnchors(wrapper, 'appearance', 'AppearanceSettings')
   })
 })

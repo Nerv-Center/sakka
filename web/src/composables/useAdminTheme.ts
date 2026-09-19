@@ -1,5 +1,5 @@
 // web/src/composables/useAdminTheme.ts
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, type Ref } from 'vue'
 import {
   ADMIN_TOKEN_NAMES,
   DEFAULT_SEED,
@@ -20,7 +20,14 @@ import {
 } from '@/utils/admin-tokens'
 import { generateAdminPalette } from '@/utils/admin-palette'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { getUserPreferences } from '@/api/client'
+import {
+  markUserPreferenceEdited,
+  PreferenceWriteSupersededError,
+  hasPendingUserPreferences,
+  queueUserPreferencePatch,
+  userPreferenceRevision,
+} from '@/settings/userPreferenceWriter'
 
 // --- Module-level singleton state (same pattern as useEditorState) ---
 
@@ -35,6 +42,19 @@ export type AdminReduceMotion = 'auto' | 'on' | 'off'
 const reduceMotionPref = ref<AdminReduceMotion>(loadReduceMotion())
 const contrast = ref<AdminContrast>(loadContrast())
 const focusRing = ref<AdminFocusRing>(loadFocusRing())
+
+interface ConfirmedPreference { value: unknown; stored: string | null }
+const confirmedByKey = new Map<string, ConfirmedPreference>()
+const ADMIN_PREF_KEYS = [
+  STORAGE_KEYS.ADMIN_THEME_SEED,
+  STORAGE_KEYS.ADMIN_THEME_MODE,
+  STORAGE_KEYS.ADMIN_RAIL_STYLE,
+  STORAGE_KEYS.ADMIN_FONT_DISPLAY,
+  STORAGE_KEYS.ADMIN_BG_PRESET,
+  STORAGE_KEYS.ADMIN_REDUCE_MOTION,
+  STORAGE_KEYS.ADMIN_CONTRAST,
+  STORAGE_KEYS.ADMIN_FOCUS_RING,
+] as const
 
 const osPrefersDark = ref<boolean>(detectOSPrefersDark())
 
@@ -214,57 +234,34 @@ function applyPalette() {
 // Re-apply whenever inputs change; flush:sync so DOM updates are immediate
 watch([seed, mode, railStyle, osPrefersDark, fontDisplay, bgPreset, reduceMotionPref, osPrefersReduceMotion, contrast, focusRing], applyPalette, { immediate: true, flush: 'sync' })
 
-// --- Backend persistence ---
-//
-// localStorage stays the source of truth at first paint (sync, no flash).
-// On app boot we fire-and-forget syncAdminThemeFromApi() which reads the
-// user_preferences API and updates the refs/localStorage if the server
-// has values (e.g. user set them on another device). On every user
-// change, queueApiSave debounces a write-through of the whole theme
-// pref bundle so other devices pick it up next time they sync.
-//
-// API key set is identical to the localStorage keys for this composable
-// (no rename needed — keys are already short and clear).
-const API_KEY_MAP: Record<string, string> = {
-  [STORAGE_KEYS.ADMIN_THEME_SEED]:   STORAGE_KEYS.ADMIN_THEME_SEED,
-  [STORAGE_KEYS.ADMIN_THEME_MODE]:   STORAGE_KEYS.ADMIN_THEME_MODE,
-  [STORAGE_KEYS.ADMIN_RAIL_STYLE]:   STORAGE_KEYS.ADMIN_RAIL_STYLE,
-  [STORAGE_KEYS.ADMIN_FONT_DISPLAY]: STORAGE_KEYS.ADMIN_FONT_DISPLAY,
-  [STORAGE_KEYS.ADMIN_BG_PRESET]:    STORAGE_KEYS.ADMIN_BG_PRESET,
-  [STORAGE_KEYS.ADMIN_REDUCE_MOTION]: STORAGE_KEYS.ADMIN_REDUCE_MOTION,
-  [STORAGE_KEYS.ADMIN_CONTRAST]: STORAGE_KEYS.ADMIN_CONTRAST,
-  [STORAGE_KEYS.ADMIN_FOCUS_RING]: STORAGE_KEYS.ADMIN_FOCUS_RING,
-}
-
-let apiSaveTimer: ReturnType<typeof setTimeout> | null = null
-let suppressApiSave = false
-
-function queueApiSave() {
-  if (suppressApiSave) return
-  if (typeof localStorage === 'undefined') return
-  if (apiSaveTimer) clearTimeout(apiSaveTimer)
-  apiSaveTimer = setTimeout(() => {
-    const prefs: Record<string, string> = {}
-    for (const [lsKey, apiKey] of Object.entries(API_KEY_MAP)) {
-      const val = localStorage.getItem(lsKey)
-      if (val !== null) prefs[apiKey] = val
-    }
-    updateUserPreferences(prefs).catch((e) => {
-      // 401 (no user / expired session), network, etc. — localStorage
-      // values stand and we'll retry on the next change.
-      console.warn('[useAdminTheme] failed to save preferences:', e)
+function persist<T>(target: Ref<T>, key: string, next: T, value: string): Promise<void> {
+  if (!confirmedByKey.has(key)) {
+    confirmedByKey.set(key, {
+      value: target.value,
+      stored: typeof localStorage === 'undefined' ? null : localStorage.getItem(key),
     })
-  }, 500)
-}
+  }
+  target.value = next
+  if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
 
-// Watcher fires on every user-driven change. flush:'sync' so it runs
-// while suppressApiSave is still true during syncAdminThemeFromApi —
-// otherwise the default 'pre' flush defers the callback past the
-// function's suppression window and we'd re-write the values we just
-// fetched right back to the API.
-watch([seed, mode, railStyle, fontDisplay, bgPreset, reduceMotionPref, contrast, focusRing], () => {
-  queueApiSave()
-}, { flush: 'sync' })
+  const result = queueUserPreferencePatch(key, value)
+  void result.then(
+    () => { confirmedByKey.set(key, { value: next, stored: value }) },
+    (error: unknown) => {
+      if (!Object.is(target.value, next)) return
+      const confirmed = confirmedByKey.get(key)!
+      target.value = confirmed.value as T
+      if (typeof localStorage !== 'undefined') {
+        if (confirmed.stored === null) localStorage.removeItem(key)
+        else localStorage.setItem(key, confirmed.stored)
+      }
+      if (!(error instanceof PreferenceWriteSupersededError)) {
+        console.warn('[useAdminTheme] failed to save preference:', error)
+      }
+    },
+  )
+  return result
+}
 
 /**
  * Pull the saved theme prefs from the backend and apply any newer values
@@ -272,6 +269,19 @@ watch([seed, mode, railStyle, fontDisplay, bgPreset, reduceMotionPref, contrast,
  * the user is not logged in (401) we keep using localStorage values.
  */
 export async function syncAdminThemeFromApi(): Promise<void> {
+  const hydration = new Map(ADMIN_PREF_KEYS.map(key => [key, {
+    revision: userPreferenceRevision(key),
+    pending: hasPendingUserPreferences([key]),
+  }]))
+  const canHydrate = (key: string) => {
+    const start = hydration.get(key as typeof ADMIN_PREF_KEYS[number])!
+    return !start.pending && userPreferenceRevision(key) === start.revision
+  }
+  const hydrate = <T>(key: string, target: Ref<T>, value: T) => {
+    target.value = value
+    localStorage.setItem(key, String(value))
+    confirmedByKey.set(key, { value, stored: String(value) })
+  }
   let payload: { preferences: Record<string, string> }
   try {
     payload = await getUserPreferences()
@@ -286,50 +296,39 @@ export async function syncAdminThemeFromApi(): Promise<void> {
   // need a manual equality check. The localStorage.setItem is
   // idempotent and ensures the local cache always reflects the API
   // for keys the server returned.
-  suppressApiSave = true
-  try {
+  {
     const seedHex = prefs[STORAGE_KEYS.ADMIN_THEME_SEED]
-    if (seedHex && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(seedHex)) {
-      seed.value = seedHex
-      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_SEED, seedHex)
+    if (canHydrate(STORAGE_KEYS.ADMIN_THEME_SEED) && seedHex && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(seedHex)) {
+      hydrate(STORAGE_KEYS.ADMIN_THEME_SEED, seed, seedHex)
     }
     const apiMode = prefs[STORAGE_KEYS.ADMIN_THEME_MODE]
-    if (apiMode === 'auto' || apiMode === 'light' || apiMode === 'dark') {
-      mode.value = apiMode
-      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_MODE, apiMode)
+    if (canHydrate(STORAGE_KEYS.ADMIN_THEME_MODE) && (apiMode === 'auto' || apiMode === 'light' || apiMode === 'dark')) {
+      hydrate(STORAGE_KEYS.ADMIN_THEME_MODE, mode, apiMode)
     }
     const apiRail = prefs[STORAGE_KEYS.ADMIN_RAIL_STYLE]
-    if (apiRail === 'dark' || apiRail === 'follow') {
-      railStyle.value = apiRail
-      localStorage.setItem(STORAGE_KEYS.ADMIN_RAIL_STYLE, apiRail)
+    if (canHydrate(STORAGE_KEYS.ADMIN_RAIL_STYLE) && (apiRail === 'dark' || apiRail === 'follow')) {
+      hydrate(STORAGE_KEYS.ADMIN_RAIL_STYLE, railStyle, apiRail)
     }
     const apiFont = prefs[STORAGE_KEYS.ADMIN_FONT_DISPLAY]
-    if (apiFont === 'serif' || apiFont === 'sans') {
-      fontDisplay.value = apiFont
-      localStorage.setItem(STORAGE_KEYS.ADMIN_FONT_DISPLAY, apiFont)
+    if (canHydrate(STORAGE_KEYS.ADMIN_FONT_DISPLAY) && (apiFont === 'serif' || apiFont === 'sans')) {
+      hydrate(STORAGE_KEYS.ADMIN_FONT_DISPLAY, fontDisplay, apiFont)
     }
     const apiBg = prefs[STORAGE_KEYS.ADMIN_BG_PRESET]
-    if (apiBg === 'auto' || apiBg === 'paper' || apiBg === 'slate' || apiBg === 'white' || apiBg === 'sepia') {
-      bgPreset.value = apiBg
-      localStorage.setItem(STORAGE_KEYS.ADMIN_BG_PRESET, apiBg)
+    if (canHydrate(STORAGE_KEYS.ADMIN_BG_PRESET) && (apiBg === 'auto' || apiBg === 'paper' || apiBg === 'slate' || apiBg === 'white' || apiBg === 'sepia')) {
+      hydrate(STORAGE_KEYS.ADMIN_BG_PRESET, bgPreset, apiBg)
     }
     const apiReduceMotion = prefs[STORAGE_KEYS.ADMIN_REDUCE_MOTION]
-    if (apiReduceMotion === 'auto' || apiReduceMotion === 'on' || apiReduceMotion === 'off') {
-      reduceMotionPref.value = apiReduceMotion
-      localStorage.setItem(STORAGE_KEYS.ADMIN_REDUCE_MOTION, apiReduceMotion)
+    if (canHydrate(STORAGE_KEYS.ADMIN_REDUCE_MOTION) && (apiReduceMotion === 'auto' || apiReduceMotion === 'on' || apiReduceMotion === 'off')) {
+      hydrate(STORAGE_KEYS.ADMIN_REDUCE_MOTION, reduceMotionPref, apiReduceMotion)
     }
     const apiContrast = prefs[STORAGE_KEYS.ADMIN_CONTRAST]
-    if (apiContrast === 'normal' || apiContrast === 'high') {
-      contrast.value = apiContrast
-      localStorage.setItem(STORAGE_KEYS.ADMIN_CONTRAST, apiContrast)
+    if (canHydrate(STORAGE_KEYS.ADMIN_CONTRAST) && (apiContrast === 'normal' || apiContrast === 'high')) {
+      hydrate(STORAGE_KEYS.ADMIN_CONTRAST, contrast, apiContrast)
     }
     const apiFocusRing = prefs[STORAGE_KEYS.ADMIN_FOCUS_RING]
-    if (apiFocusRing === 'default' || apiFocusRing === 'strong') {
-      focusRing.value = apiFocusRing
-      localStorage.setItem(STORAGE_KEYS.ADMIN_FOCUS_RING, apiFocusRing)
+    if (canHydrate(STORAGE_KEYS.ADMIN_FOCUS_RING) && (apiFocusRing === 'default' || apiFocusRing === 'strong')) {
+      hydrate(STORAGE_KEYS.ADMIN_FOCUS_RING, focusRing, apiFocusRing)
     }
-  } finally {
-    suppressApiSave = false
   }
 }
 
@@ -341,81 +340,69 @@ export function useAdminTheme() {
   // subscribeMatchMedia prevents duplicate listeners.
   subscribeMatchMedia()
 
+  function previewSeed(hex: string) {
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) {
+      markUserPreferenceEdited(STORAGE_KEYS.ADMIN_THEME_SEED)
+      seed.value = hex
+    }
+  }
+
   function setSeed(hex: string) {
     if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)) {
       console.warn(`[useAdminTheme] invalid hex "${hex}", ignoring`)
-      return
+      return undefined
     }
-    seed.value = hex
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_SEED, hex)
-    }
+    return persist(seed, STORAGE_KEYS.ADMIN_THEME_SEED, hex, hex)
   }
 
   function setMode(m: AdminThemeMode) {
-    mode.value = m
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_THEME_MODE, m)
-    }
+    return persist(mode, STORAGE_KEYS.ADMIN_THEME_MODE, m, m)
   }
 
   function setRailStyle(s: AdminRailStyle) {
-    railStyle.value = s
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_RAIL_STYLE, s)
-    }
+    return persist(railStyle, STORAGE_KEYS.ADMIN_RAIL_STYLE, s, s)
   }
 
   function setFontDisplay(f: AdminFontDisplay) {
-    fontDisplay.value = f
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_FONT_DISPLAY, f)
-    }
+    return persist(fontDisplay, STORAGE_KEYS.ADMIN_FONT_DISPLAY, f, f)
   }
 
   function setBgPreset(p: AdminBgPreset) {
-    bgPreset.value = p
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_BG_PRESET, p)
-    }
+    return persist(bgPreset, STORAGE_KEYS.ADMIN_BG_PRESET, p, p)
   }
 
   function setReduceMotion(p: AdminReduceMotion) {
-    reduceMotionPref.value = p
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_REDUCE_MOTION, p)
-    }
+    return persist(reduceMotionPref, STORAGE_KEYS.ADMIN_REDUCE_MOTION, p, p)
   }
 
   function setContrast(c: AdminContrast) {
-    contrast.value = c
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_CONTRAST, c)
-    }
+    return persist(contrast, STORAGE_KEYS.ADMIN_CONTRAST, c, c)
   }
 
   function setFocusRing(f: AdminFocusRing) {
-    focusRing.value = f
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.ADMIN_FOCUS_RING, f)
-    }
+    return persist(focusRing, STORAGE_KEYS.ADMIN_FOCUS_RING, f, f)
   }
 
   function resetToDefaults() {
-    setSeed(DEFAULT_SEED)
-    setMode('auto')
-    setRailStyle('dark')
-    setFontDisplay(DEFAULT_FONT_DISPLAY)
-    setBgPreset(DEFAULT_BG_PRESET)
-    setReduceMotion('auto')
-    setContrast(DEFAULT_CONTRAST)
-    setFocusRing(DEFAULT_FOCUS_RING)
+    const result = Promise.all([
+      setSeed(DEFAULT_SEED),
+      setMode('auto'),
+      setRailStyle('dark'),
+      setFontDisplay(DEFAULT_FONT_DISPLAY),
+      setBgPreset(DEFAULT_BG_PRESET),
+      setReduceMotion('auto'),
+      setContrast(DEFAULT_CONTRAST),
+      setFocusRing(DEFAULT_FOCUS_RING),
+    ]).then(() => undefined)
+    // Legacy callers use reset as a fire-and-forget action.
+    void result.catch(() => {})
+    return result
   }
 
   return {
     seed, mode, resolvedMode, railStyle, fontDisplay, bgPreset,
     reduceMotion: reduceMotionPref, contrast, focusRing,
-    setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset,
+    previewSeed, setSeed, setMode, setRailStyle, setFontDisplay, setBgPreset,
     setReduceMotion, setContrast, setFocusRing, resetToDefaults,
   }
 }

@@ -22,15 +22,8 @@ function lookup(tree: Tree, path: string[]): unknown {
 const fields = (en as Tree).settings as Tree
 const fieldsTree = (fields.fields ?? {}) as Tree
 
-/**
- * Pages convert one at a time, so this test grows with a per-task allowlist
- * of sections whose keys must be covered. Task 17 replaces the allowlist
- * with "every row key".
- */
-const COVERED_SECTIONS = ['general', 'registration', 'media']
-
 describe('settings.fields coverage', () => {
-  const keys = SETTINGS_MANIFEST.filter(e => isRowKey(e) && COVERED_SECTIONS.includes(e.section))
+  const keys = SETTINGS_MANIFEST.filter(isRowKey)
   it('has at least one key to check', () => expect(keys.length).toBeGreaterThan(0))
   for (const entry of keys) {
     it(`${entry.key} has a label`, () => {

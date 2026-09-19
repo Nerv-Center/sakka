@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useAttrs } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+defineOptions({ inheritAttrs: false })
+const controlAttrs = useAttrs()
 
 export interface ReferencePoint {
   label: string
@@ -47,6 +49,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: number]
+  'change': [value: number]
 }>()
 
 // --- Reset logic ---
@@ -57,6 +60,7 @@ const isChanged = computed(() =>
 function reset() {
   if (props.defaultValue !== undefined) {
     emit('update:modelValue', props.defaultValue)
+    emit('change', props.defaultValue)
   }
 }
 
@@ -72,18 +76,24 @@ function onSliderInput(e: Event) {
   emit('update:modelValue', +(e.target as HTMLInputElement).value)
 }
 
+function onSliderChange(e: Event) {
+  emit('change', Number((e.target as HTMLInputElement).value))
+}
+
 function onNumberInput(e: Event) {
   const raw = (e.target as HTMLInputElement).value
   const num = parseFloat(raw)
   if (!isNaN(num)) {
     // Number input bypasses snapping for precise entry
     emit('update:modelValue', Math.min(props.max, Math.max(props.min, num)))
+    emit('change', Math.min(props.max, Math.max(props.min, num)))
   }
 }
 
 function jumpToSnap(snap: number) {
   if (!props.disabled) {
     emit('update:modelValue', snap)
+    emit('change', snap)
   }
 }
 
@@ -126,6 +136,7 @@ const refBars = computed(() => {
           :max="max"
           :step="step"
           :disabled="disabled"
+          v-bind="controlAttrs"
           @change="onNumberInput"
         />
         <span v-if="unit" class="rs-unit">{{ unit }}</span>
@@ -150,7 +161,9 @@ const refBars = computed(() => {
         :max="max"
         :step="step"
         :disabled="disabled"
+        v-bind="controlAttrs"
         @input="onSliderInput"
+        @change="onSliderChange"
       />
       <!-- Snap mark indicators on the track -->
       <div v-if="snaps.length > 0" class="rs-marks">

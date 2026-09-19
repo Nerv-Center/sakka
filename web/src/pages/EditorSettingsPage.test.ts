@@ -6,13 +6,12 @@ import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { buildEditorIndex } from '@/settings/search-index'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
-import SaveFooter from '@/components/ui/SaveFooter.vue'
 
 // useEditorPrefs / useAdminTheme / useEditorTheme all read this on mount
 // and on every setter call.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 import EditorSettingsPage from './EditorSettingsPage.vue'
@@ -69,7 +68,7 @@ afterEach(() => {
 })
 
 describe('EditorSettingsPage — shell rail', () => {
-  it('renders a rail item for every section, with the editor scope + foot labels', async () => {
+  it('renders a rail item for every section with the editor scope', async () => {
     const { wrapper } = await mountPage()
 
     for (const id of ['layout', 'editor', 'appearance', 'accessibility']) {
@@ -77,30 +76,26 @@ describe('EditorSettingsPage — shell rail', () => {
     }
     const shell = wrapper.findComponent(SettingsShell)
     expect(shell.props('scopeLabel')).toBe(t('settings.scopeEditor'))
-    expect(shell.props('footLabel')).toBe(t('settings.editorRailFoot'))
+    expect(shell.props('footLabel')).toBeUndefined()
   })
 
   it('defaults to the Layout section', async () => {
     const { wrapper } = await mountPage()
-    expect(wrapper.find('[data-setting-id="outline-position"]').exists()).toBe(true)
+    expect(wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
   })
 
-  it('shows the content header (eyebrow, H2, lede) for the active section', async () => {
+  it('shows one content heading for the active section', async () => {
     const { wrapper } = await mountPage()
-    expect(wrapper.text()).toContain(`${t('settings.editorEyebrow')} · ${t('editor.editorSettingsDialog.catLayout')}`)
+    expect(wrapper.find('.eyebrow').exists()).toBe(false)
     expect(wrapper.find('h2.content-h2').text()).toBe(t('editor.editorSettingsDialog.catLayout'))
-    expect(wrapper.text()).toContain(t('settings.editorLedes.layout'))
+    expect(wrapper.find('.lede').exists()).toBe(false)
   })
 
-  it('shows the auto-save chip', async () => {
+  it('does not repeat save behavior in a status chip', async () => {
     const { wrapper } = await mountPage()
-    expect(wrapper.text()).toContain(t('settings.editorAutosaveChip'))
+    expect(wrapper.text()).not.toContain(t('settings.editorAutosaveChip'))
   })
 
-  it('renders no SaveFooter (auto-save doctrine, not explicit-save)', async () => {
-    const { wrapper } = await mountPage()
-    expect(wrapper.findComponent(SaveFooter).exists()).toBe(false)
-  })
 })
 
 describe('EditorSettingsPage — section switching', () => {
@@ -112,13 +107,13 @@ describe('EditorSettingsPage — section switching', () => {
     expect(wrapper.find('h2.content-h2').text()).toBe(t('editor.editorSettingsDialog.catEditor'))
 
     await wrapper.find('[data-testid="shell-rail-item-appearance"]').trigger('click')
-    expect(wrapper.find('[data-setting-id="theme-mode"]').exists()).toBe(true)
+    expect(wrapper.find('[data-setting-id="admin-theme-mode"]').exists()).toBe(true)
 
     await wrapper.find('[data-testid="shell-rail-item-accessibility"]').trigger('click')
     expect(wrapper.find('[data-setting-id="tab-moves-focus"]').exists()).toBe(true)
 
     await wrapper.find('[data-testid="shell-rail-item-layout"]').trigger('click')
-    expect(wrapper.find('[data-setting-id="outline-position"]').exists()).toBe(true)
+    expect(wrapper.find('[data-setting-id="sidebar-side"]').exists()).toBe(true)
   })
 })
 
@@ -126,15 +121,14 @@ describe('EditorSettingsPage — search drives the provided settingsSearchContex
   it('a query matching only an appearance entry auto-switches to Appearance and hides non-matching rows', async () => {
     const { wrapper } = await mountPage()
 
-    // "Seed color" is the 'seed' entry's exact label — matches nothing else.
-    await wrapper.find('[data-testid="settings-search-input"]').setValue('Seed color')
+    await wrapper.find('[data-testid="settings-search-input"]').setValue('Color palette')
     await flushPromises()
 
-    const seedRow = wrapper.find('[data-setting-id="seed"]')
+    const seedRow = wrapper.find('[data-setting-id="admin-theme-seed"]')
     expect(seedRow.exists()).toBe(true)
     expect((seedRow.element as HTMLElement).style.display).not.toBe('none')
 
-    const themeModeRow = wrapper.find('[data-setting-id="theme-mode"]')
+    const themeModeRow = wrapper.find('[data-setting-id="admin-theme-mode"]')
     expect(themeModeRow.exists()).toBe(true)
     expect((themeModeRow.element as HTMLElement).style.display).toBe('none')
   })
@@ -143,12 +137,12 @@ describe('EditorSettingsPage — search drives the provided settingsSearchContex
     const { wrapper } = await mountPage()
     const input = wrapper.find('[data-testid="settings-search-input"]')
 
-    await input.setValue('Seed color')
+    await input.setValue('Color palette')
     await flushPromises()
     await input.setValue('')
     await flushPromises()
 
-    const themeModeRow = wrapper.find('[data-setting-id="theme-mode"]')
+    const themeModeRow = wrapper.find('[data-setting-id="admin-theme-mode"]')
     expect((themeModeRow.element as HTMLElement).style.display).not.toBe('none')
   })
 })
@@ -200,7 +194,7 @@ describe('EditorSettingsPage — jump', () => {
     // rail-style renders inside AppearanceSettings' Advanced disclosure,
     // which is closed by default — its anchor is not in the DOM until the
     // jump handler pops the disclosure via the exposed expandAdvanced().
-    const jumpEntry = buildEditorIndex(t).find(e => e.id === 'rail-style')!
+    const jumpEntry = buildEditorIndex(t).find(e => e.id === 'admin-rail-style')!
     const { wrapper } = await mountPage({ attachTo: document.body })
 
     await wrapper.find('[data-testid="settings-search-input"]').setValue(jumpEntry.label)
@@ -208,7 +202,7 @@ describe('EditorSettingsPage — jump', () => {
     await wrapper.find(`[data-testid="search-hit-${jumpEntry.id}"]`).trigger('click')
     await flushPromises()
 
-    const target = document.querySelector('[data-setting-id="rail-style"]')
+    const target = document.querySelector('[data-setting-id="admin-rail-style"]')
     expect(target).not.toBeNull()
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
     expect(target?.classList.contains('setting-highlight')).toBe(true)

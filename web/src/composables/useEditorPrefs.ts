@@ -13,8 +13,15 @@
  * from their own onMounted so reopening any of them re-syncs against the
  * latest state instead of relying on a single app-boot-time fetch.
  */
-import { ref } from 'vue'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { ref, type Ref } from 'vue'
+import { getUserPreferences } from '@/api/client'
+import {
+  PreferenceWriteSupersededError,
+  hasPendingUserPreferences,
+  markUserPreferenceEdited,
+  queueUserPreferencePatch,
+  userPreferenceRevision,
+} from '@/settings/userPreferenceWriter'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
 
 export type OutlineSide = 'left' | 'right'
@@ -56,21 +63,54 @@ const PREF_KEYS = {
   [STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL]: 'autosave-interval',
 } as const
 
-function loadFromMap(prefs: Record<string, string>) {
-  outlineSide.value = (prefs['sidebar-side'] as OutlineSide) || 'right'
-  outlinePlacement.value = (prefs['sidebar-mode'] === 'floating' || prefs['sidebar-mode'] === 'pinned' ? prefs['sidebar-mode'] : 'inline') as OutlinePlacement
-  splitLocked.value = prefs['split-locked'] === '1'
-  splitRatio.value = parseFloat(prefs['split-ratio'] ?? '50')
-  previewLayout.value = (prefs['preview-layout'] as PreviewLayoutMode) || 'split'
-  wordWrap.value = prefs['word-wrap'] === '1'
-  fontSize.value = parseInt(prefs['font-size'] ?? '13', 10)
-  lineNumbersOn.value = prefs['line-numbers'] !== '0' // default on
-  tabSize.value = parseInt(prefs['tab-size'] ?? '4', 10)
-  showWhitespace.value = prefs['show-whitespace'] === '1'
-  tabMovesFocus.value = prefs['tab-moves-focus'] === '1'
-  vimModeOn.value = prefs['vim-mode'] === '1'
-  spellCheckOn.value = prefs['spell-check'] === '1'
-  autosaveInterval.value = parseInt(prefs['autosave-interval'] ?? '2000', 10)
+interface PreferenceBinding {
+  storageKey: keyof typeof PREF_KEYS
+  prefKey: string
+  target: Ref<unknown>
+  parse: (prefs: Record<string, string>) => unknown
+}
+
+const bindings: PreferenceBinding[] = [
+  { storageKey: STORAGE_KEYS.SIDEBAR_SIDE, prefKey: 'sidebar-side', target: outlineSide as Ref<unknown>, parse: prefs => (prefs['sidebar-side'] as OutlineSide) || 'right' },
+  { storageKey: STORAGE_KEYS.SIDEBAR_MODE, prefKey: 'sidebar-mode', target: outlinePlacement as Ref<unknown>, parse: prefs => (prefs['sidebar-mode'] === 'floating' || prefs['sidebar-mode'] === 'pinned' ? prefs['sidebar-mode'] : 'inline') as OutlinePlacement },
+  { storageKey: STORAGE_KEYS.EDITOR_SPLIT_LOCKED, prefKey: 'split-locked', target: splitLocked as Ref<unknown>, parse: prefs => prefs['split-locked'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_SPLIT, prefKey: 'split-ratio', target: splitRatio as Ref<unknown>, parse: prefs => parseFloat(prefs['split-ratio'] ?? '50') },
+  { storageKey: STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, prefKey: 'preview-layout', target: previewLayout as Ref<unknown>, parse: prefs => (prefs['preview-layout'] as PreviewLayoutMode) || 'split' },
+  { storageKey: STORAGE_KEYS.EDITOR_WORDWRAP, prefKey: 'word-wrap', target: wordWrap as Ref<unknown>, parse: prefs => prefs['word-wrap'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_FONTSIZE, prefKey: 'font-size', target: fontSize as Ref<unknown>, parse: prefs => parseInt(prefs['font-size'] ?? '13', 10) },
+  { storageKey: STORAGE_KEYS.EDITOR_LINE_NUMBERS, prefKey: 'line-numbers', target: lineNumbersOn as Ref<unknown>, parse: prefs => prefs['line-numbers'] !== '0' },
+  { storageKey: STORAGE_KEYS.EDITOR_TAB_SIZE, prefKey: 'tab-size', target: tabSize as Ref<unknown>, parse: prefs => parseInt(prefs['tab-size'] ?? '4', 10) },
+  { storageKey: STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, prefKey: 'show-whitespace', target: showWhitespace as Ref<unknown>, parse: prefs => prefs['show-whitespace'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, prefKey: 'tab-moves-focus', target: tabMovesFocus as Ref<unknown>, parse: prefs => prefs['tab-moves-focus'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_VIM_MODE, prefKey: 'vim-mode', target: vimModeOn as Ref<unknown>, parse: prefs => prefs['vim-mode'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_SPELL_CHECK, prefKey: 'spell-check', target: spellCheckOn as Ref<unknown>, parse: prefs => prefs['spell-check'] === '1' },
+  { storageKey: STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, prefKey: 'autosave-interval', target: autosaveInterval as Ref<unknown>, parse: prefs => parseInt(prefs['autosave-interval'] ?? '2000', 10) },
+]
+
+interface ConfirmedPreference { value: unknown; stored: string | null }
+const confirmedByKey = new Map<keyof typeof PREF_KEYS, ConfirmedPreference>()
+
+function applyPreferences(
+  prefs: Record<string, string>,
+  shouldApply: (binding: PreferenceBinding) => boolean = () => true,
+  syncStorage = false,
+) {
+  let changed = false
+  for (const binding of bindings) {
+    if (!shouldApply(binding)) continue
+    binding.target.value = binding.parse(prefs)
+    const raw = prefs[binding.prefKey] ?? null
+    if (syncStorage) {
+      if (raw === null) localStorage.removeItem(binding.storageKey)
+      else localStorage.setItem(binding.storageKey, raw)
+    }
+    confirmedByKey.set(binding.storageKey, {
+      value: binding.target.value,
+      stored: syncStorage ? raw : localStorage.getItem(binding.storageKey),
+    })
+    changed = true
+  }
+  return changed
 }
 
 function loadFromLocalStorageSync() {
@@ -80,7 +120,7 @@ function loadFromLocalStorageSync() {
     const val = localStorage.getItem(lsKey)
     if (val) local[prefKey] = val
   }
-  loadFromMap(local)
+  applyPreferences(local, binding => !hasPendingUserPreferences([binding.prefKey]))
 }
 // Seed immediately at module load — fast, synchronous, no flash. Mirrors
 // useAdminTheme's ref<T>(loadX()) pattern.
@@ -105,27 +145,31 @@ function onChange(cb: () => void): () => void {
   return () => changeListeners.delete(cb)
 }
 
-// --- Debounced API persistence (verbatim from the dialog's set/saveToApi) ---
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-
-function set(key: string, value: string) {
-  // Write to localStorage immediately (fast local cache)
-  localStorage.setItem(key, value)
+function persist<T>(target: Ref<T>, storageKey: keyof typeof PREF_KEYS, next: T, value: string): Promise<void> {
+  if (!confirmedByKey.has(storageKey)) {
+    confirmedByKey.set(storageKey, { value: target.value, stored: localStorage.getItem(storageKey) })
+  }
+  target.value = next
+  localStorage.setItem(storageKey, value)
   notifyChange()
 
-  // Debounce API save (batch rapid changes like slider drags)
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveToApi, 500)
-}
-
-function saveToApi() {
-  saveTimer = null
-  const prefs: Record<string, string> = {}
-  for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
-    const val = localStorage.getItem(lsKey)
-    if (val) prefs[prefKey] = val
-  }
-  updateUserPreferences(prefs).catch((e) => { console.warn('Failed to save preferences:', e) })
+  const result = queueUserPreferencePatch(PREF_KEYS[storageKey], value)
+  void result.then(
+    () => { confirmedByKey.set(storageKey, { value: next, stored: value }) },
+    (error: unknown) => {
+      // A later edit owns the current state and will settle independently.
+      if (!Object.is(target.value, next)) return
+      const confirmed = confirmedByKey.get(storageKey)!
+      target.value = confirmed.value as T
+      if (confirmed.stored === null) localStorage.removeItem(storageKey)
+      else localStorage.setItem(storageKey, confirmed.stored)
+      notifyChange()
+      if (!(error instanceof PreferenceWriteSupersededError)) {
+        console.warn('Failed to save preference:', error)
+      }
+    },
+  )
+  return result
 }
 
 /**
@@ -137,54 +181,66 @@ function saveToApi() {
  */
 async function load(): Promise<void> {
   loadFromLocalStorageSync()
+  const hydration = new Map(bindings.map(binding => [binding.prefKey, {
+    revision: userPreferenceRevision(binding.prefKey),
+    pending: hasPendingUserPreferences([binding.prefKey]),
+  }]))
   try {
     const { preferences } = await getUserPreferences()
-    if (saveTimer) {
-      // A set() call still has a debounced write in flight (e.g. the
-      // popover closed and reopened inside the 500ms window) — this
-      // response reflects pre-edit server state. Applying it now would
-      // both stomp the reactive refs and, worse, overwrite localStorage
-      // with the stale value moments before saveToApi() reads localStorage
-      // to build its PATCH body, silently discarding the user's own
-      // pending edit. Local state is newer, so leave it alone; the
-      // already-scheduled saveToApi() will flush it on its own.
-      return
-    }
     if (Object.keys(preferences).length > 0) {
-      loadFromMap(preferences)
-      // Sync API values back to localStorage
-      for (const [lsKey, prefKey] of Object.entries(PREF_KEYS)) {
-        if (preferences[prefKey]) localStorage.setItem(lsKey, preferences[prefKey])
-      }
-      notifyChange()
+      const changed = applyPreferences(preferences, (binding) => {
+        const start = hydration.get(binding.prefKey)!
+        return !start.pending && userPreferenceRevision(binding.prefKey) === start.revision
+      }, true)
+      if (changed) notifyChange()
     }
   } catch {
     // API unavailable — localStorage values are fine
   }
 }
 
-function setOutlineSide(side: OutlineSide) { outlineSide.value = side; set(STORAGE_KEYS.SIDEBAR_SIDE, side) }
-function setOutlinePlacement(p: OutlinePlacement) { outlinePlacement.value = p; set(STORAGE_KEYS.SIDEBAR_MODE, p) }
-function setSplitLocked(locked: boolean) { splitLocked.value = locked; set(STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked ? '1' : '0') }
-function setSplitRatio(ratio: number) { splitRatio.value = Math.max(15, Math.min(85, ratio)); set(STORAGE_KEYS.EDITOR_SPLIT, String(splitRatio.value)) }
-function setPreviewLayout(layout: PreviewLayoutMode) { previewLayout.value = layout; set(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout) }
-function setWordWrap(wrap: boolean) { wordWrap.value = wrap; set(STORAGE_KEYS.EDITOR_WORDWRAP, wrap ? '1' : '0') }
-function setFontSize(size: number) { fontSize.value = Math.max(10, Math.min(24, size)); set(STORAGE_KEYS.EDITOR_FONTSIZE, String(fontSize.value)) }
-function setLineNumbersOn(on: boolean) { lineNumbersOn.value = on; set(STORAGE_KEYS.EDITOR_LINE_NUMBERS, on ? '1' : '0') }
-function setTabSize(n: number) { tabSize.value = n; set(STORAGE_KEYS.EDITOR_TAB_SIZE, String(n)) }
-function setShowWhitespace(on: boolean) { showWhitespace.value = on; set(STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on ? '1' : '0') }
-function setTabMovesFocus(on: boolean) { tabMovesFocus.value = on; set(STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on ? '1' : '0') }
-function setVimMode(on: boolean) { vimModeOn.value = on; set(STORAGE_KEYS.EDITOR_VIM_MODE, on ? '1' : '0') }
-function setSpellCheck(on: boolean) { spellCheckOn.value = on; set(STORAGE_KEYS.EDITOR_SPELL_CHECK, on ? '1' : '0') }
-function setAutosaveInterval(ms: number) { autosaveInterval.value = ms; set(STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, String(ms)) }
+function setOutlineSide(side: OutlineSide) { return persist(outlineSide, STORAGE_KEYS.SIDEBAR_SIDE, side, side) }
+function setOutlinePlacement(p: OutlinePlacement) { return persist(outlinePlacement, STORAGE_KEYS.SIDEBAR_MODE, p, p) }
+function setSplitLocked(locked: boolean) { return persist(splitLocked, STORAGE_KEYS.EDITOR_SPLIT_LOCKED, locked, locked ? '1' : '0') }
+function previewSplitRatio(ratio: number) {
+  const next = Math.max(15, Math.min(85, ratio))
+  markUserPreferenceEdited(PREF_KEYS[STORAGE_KEYS.EDITOR_SPLIT])
+  splitRatio.value = next
+  localStorage.setItem(STORAGE_KEYS.EDITOR_SPLIT, String(next))
+  notifyChange()
+}
+function setSplitRatio(ratio: number) {
+  const next = Math.max(15, Math.min(85, ratio))
+  return persist(splitRatio, STORAGE_KEYS.EDITOR_SPLIT, next, String(next))
+}
+function setPreviewLayout(layout: PreviewLayoutMode) { return persist(previewLayout, STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT, layout, layout) }
+function setWordWrap(wrap: boolean) { return persist(wordWrap, STORAGE_KEYS.EDITOR_WORDWRAP, wrap, wrap ? '1' : '0') }
+function previewFontSize(size: number) {
+  const next = Math.max(10, Math.min(24, size))
+  markUserPreferenceEdited(PREF_KEYS[STORAGE_KEYS.EDITOR_FONTSIZE])
+  fontSize.value = next
+  localStorage.setItem(STORAGE_KEYS.EDITOR_FONTSIZE, String(next))
+  notifyChange()
+}
+function setFontSize(size: number) {
+  const next = Math.max(10, Math.min(24, size))
+  return persist(fontSize, STORAGE_KEYS.EDITOR_FONTSIZE, next, String(next))
+}
+function setLineNumbersOn(on: boolean) { return persist(lineNumbersOn, STORAGE_KEYS.EDITOR_LINE_NUMBERS, on, on ? '1' : '0') }
+function setTabSize(n: number) { return persist(tabSize, STORAGE_KEYS.EDITOR_TAB_SIZE, n, String(n)) }
+function setShowWhitespace(on: boolean) { return persist(showWhitespace, STORAGE_KEYS.EDITOR_SHOW_WHITESPACE, on, on ? '1' : '0') }
+function setTabMovesFocus(on: boolean) { return persist(tabMovesFocus, STORAGE_KEYS.EDITOR_TAB_MOVES_FOCUS, on, on ? '1' : '0') }
+function setVimMode(on: boolean) { return persist(vimModeOn, STORAGE_KEYS.EDITOR_VIM_MODE, on, on ? '1' : '0') }
+function setSpellCheck(on: boolean) { return persist(spellCheckOn, STORAGE_KEYS.EDITOR_SPELL_CHECK, on, on ? '1' : '0') }
+function setAutosaveInterval(ms: number) { return persist(autosaveInterval, STORAGE_KEYS.EDITOR_AUTOSAVE_INTERVAL, ms, String(ms)) }
 
 export function useEditorPrefs() {
   return {
     outlineSide, outlinePlacement, splitLocked, splitRatio, previewLayout,
     wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus,
     vimModeOn, spellCheckOn, autosaveInterval,
-    setOutlineSide, setOutlinePlacement, setSplitLocked, setSplitRatio, setPreviewLayout,
-    setWordWrap, setFontSize, setLineNumbersOn, setTabSize, setShowWhitespace,
+    setOutlineSide, setOutlinePlacement, setSplitLocked, previewSplitRatio, setSplitRatio, setPreviewLayout,
+    setWordWrap, previewFontSize, setFontSize, setLineNumbersOn, setTabSize, setShowWhitespace,
     setTabMovesFocus, setVimMode, setSpellCheck, setAutosaveInterval,
     load, onChange,
   }

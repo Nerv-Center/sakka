@@ -5,12 +5,13 @@
  * behavior + the preview cache clear action). Every data-setting-id matches
  * buildEditorIndex()'s 'editor' entries (web/src/settings/search-index.ts).
  */
-import { inject, ref, computed, type Ref } from 'vue'
+import { inject, ref, computed, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import SettingRow from '@/components/settings/SettingRow.vue'
+import { USER_SCOPE } from '@/settings/scope'
 import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { clearAllPreviewCaches } from '@/composables/useEditorPreview'
 
@@ -20,7 +21,7 @@ const {
   wordWrap, lineNumbersOn, tabSize, showWhitespace, vimModeOn, spellCheckOn,
   autosaveInterval, fontSize,
   setWordWrap, setLineNumbersOn, setTabSize, setShowWhitespace, setVimMode,
-  setSpellCheck, setAutosaveInterval, setFontSize,
+  setSpellCheck, setAutosaveInterval, previewFontSize: previewFontSizePreference, setFontSize,
 } = useEditorPrefs()
 
 interface SettingsSearchContext {
@@ -42,6 +43,34 @@ const autosaveOptions = computed(() => [
   { value: '5000', label: t('editor.editorSettingsDialog.autosaveRelaxed') },
 ])
 
+const fontCommitted = ref(fontSize.value)
+const fontPreview = ref(fontSize.value)
+const fontEditing = ref(false)
+watch(fontSize, (value) => {
+  if (!fontEditing.value) {
+    fontCommitted.value = value
+    fontPreview.value = value
+  }
+})
+
+async function commitFontSize(next: unknown) {
+  const value = Number(next)
+  fontSize.value = fontCommitted.value
+  try {
+    await setFontSize(value)
+    fontCommitted.value = value
+  } finally {
+    fontEditing.value = false
+    fontPreview.value = fontSize.value
+  }
+}
+
+function previewFontSize(value: number) {
+  fontEditing.value = true
+  fontPreview.value = value
+  previewFontSizePreference(value)
+}
+
 // No live editor/compiler is mounted here (this is a standalone settings
 // page, not the editor itself), so unlike EditorSettingsDialog's
 // @clear-cache -> clearAllPreviewCaches(); compilePreview() there is
@@ -61,82 +90,42 @@ function handleClearAll() {
   <div class="space-y-5">
     <SectionCard :title="t('editor.editorSettingsDialog.sectionCodeEditor')">
       <div class="space-y-4">
-        <div class="flex items-center justify-between" data-setting-id="word-wrap" v-show="isSettingVisible('word-wrap')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.wordWrap.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.wordWrap.desc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="wordWrap" :aria-label="t('editor.editorSettingsDialog.si.wordWrap.label')" @update:model-value="setWordWrap" />
-        </div>
+        <SettingRow v-show="isSettingVisible('word-wrap')" key-name="word-wrap" :scope="USER_SCOPE" :initial-value="wordWrap" :commit-fn="next => setWordWrap(Boolean(next))" />
 
-        <div class="flex items-center justify-between" data-setting-id="line-numbers" v-show="isSettingVisible('line-numbers')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.lineNumbers.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.lineNumbers.desc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="lineNumbersOn" :aria-label="t('editor.editorSettingsDialog.si.lineNumbers.label')" @update:model-value="setLineNumbersOn" />
-        </div>
+        <SettingRow v-show="isSettingVisible('line-numbers')" key-name="line-numbers" :scope="USER_SCOPE" :initial-value="lineNumbersOn" :commit-fn="next => setLineNumbersOn(Boolean(next))" />
 
-        <div class="flex items-center justify-between gap-3" data-setting-id="tab-size" v-show="isSettingVisible('tab-size')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.tabSize.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.tabSize.desc') }}</div>
-          </div>
-          <SegmentedControl
-            :model-value="String(tabSize)"
-            :options="tabSizeOptions"
-            :aria-label="t('editor.editorSettingsDialog.si.tabSize.label')"
-            @update:model-value="setTabSize(Number($event))"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('tab-size')" key-name="tab-size" :scope="USER_SCOPE" :initial-value="tabSize" commit-mode="atomic" :commit-fn="next => setTabSize(Number(next))">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <SegmentedControl :model-value="String(value)" :options="tabSizeOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="value => commit(Number(value))" />
+          </template>
+        </SettingRow>
 
-        <div class="flex items-center justify-between" data-setting-id="show-whitespace" v-show="isSettingVisible('show-whitespace')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.showWhitespace.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.showWhitespace.desc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="showWhitespace" :aria-label="t('editor.editorSettingsDialog.si.showWhitespace.label')" @update:model-value="setShowWhitespace" />
-        </div>
+        <SettingRow v-show="isSettingVisible('show-whitespace')" key-name="show-whitespace" :scope="USER_SCOPE" :initial-value="showWhitespace" :commit-fn="next => setShowWhitespace(Boolean(next))" />
 
-        <div class="flex items-center justify-between" data-setting-id="vim-mode" v-show="isSettingVisible('vim-mode')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.vimMode.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.vimModeDesc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="vimModeOn" :aria-label="t('editor.editorSettingsDialog.si.vimMode.label')" @update:model-value="setVimMode" />
-        </div>
+        <SettingRow v-show="isSettingVisible('vim-mode')" key-name="vim-mode" :scope="USER_SCOPE" :initial-value="vimModeOn" :commit-fn="next => setVimMode(Boolean(next))" />
 
-        <div class="flex items-center justify-between" data-setting-id="spell-check" v-show="isSettingVisible('spell-check')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.spellCheck.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.spellCheckDesc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="spellCheckOn" :aria-label="t('editor.editorSettingsDialog.si.spellCheck.label')" @update:model-value="setSpellCheck" />
-        </div>
+        <SettingRow v-show="isSettingVisible('spell-check')" key-name="spell-check" :scope="USER_SCOPE" :initial-value="spellCheckOn" :commit-fn="next => setSpellCheck(Boolean(next))" />
 
-        <div class="flex items-center justify-between gap-3" data-setting-id="autosave-interval" v-show="isSettingVisible('autosave-interval')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.autosaveInterval.label') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.autosaveDesc') }}</div>
-          </div>
-          <SegmentedControl
-            :model-value="String(autosaveInterval)"
-            :options="autosaveOptions"
-            :aria-label="t('editor.editorSettingsDialog.si.autosaveInterval.label')"
-            @update:model-value="setAutosaveInterval(Number($event))"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('autosave-interval')" key-name="autosave-interval" :scope="USER_SCOPE" :initial-value="autosaveInterval" commit-mode="atomic" :commit-fn="next => setAutosaveInterval(Number(next))">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <SegmentedControl :model-value="String(value)" :options="autosaveOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="value => commit(Number(value))" />
+          </template>
+        </SettingRow>
 
-        <div data-setting-id="font-size" v-show="isSettingVisible('font-size')">
-          <RangeSlider
-            :model-value="fontSize"
-            :min="10" :max="24" :step="1"
-            :label="t('editor.editorSettingsDialog.si.fontSize.label')" unit="px"
-            :default-value="13"
-            :snaps="[10, 13, 16, 20, 24]"
-            @update:model-value="setFontSize($event)"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('font-size')" key-name="font-size" :scope="USER_SCOPE" :initial-value="fontCommitted" commit-mode="atomic" :commit-fn="commitFontSize">
+          <template #default="{ commit, disabled, controlAttrs }">
+            <RangeSlider
+              :model-value="fontPreview"
+              :min="10" :max="24" :step="1" unit="px"
+              :default-value="13"
+              :snaps="[10, 13, 16, 20, 24]"
+              :disabled="disabled"
+              v-bind="controlAttrs"
+              @update:model-value="previewFontSize"
+              @change="commit"
+            />
+          </template>
+        </SettingRow>
       </div>
     </SectionCard>
 

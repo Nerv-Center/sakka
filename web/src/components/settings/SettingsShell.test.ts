@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SettingsShell, { type ShellSection } from './SettingsShell.vue'
+import settingsShellSource from './SettingsShell.vue?raw'
 import type { SettingsSearchEntry } from './SettingsSearch.vue'
 
 const sections: ShellSection[] = [
@@ -10,6 +11,13 @@ const sections: ShellSection[] = [
 ]
 
 describe('SettingsShell', () => {
+  it('keeps section navigation in a named, horizontally scrollable narrow-screen strip', () => {
+    const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings' } })
+    expect(w.get('.rail-items').attributes('aria-label')).toBe('Instance settings')
+    expect(settingsShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.rail-items\s*\{[^}]*overflow-x:\s*auto/)
+    expect(settingsShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.rail-item\s*\{[^}]*flex:\s*0 0 auto/)
+  })
+
   it('renders every section label as a rail item', () => {
     const w = mount(SettingsShell, { props: { sections, activeId: 'general', scopeLabel: 'Instance settings' } })
     for (const s of sections) {

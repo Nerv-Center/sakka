@@ -27,6 +27,10 @@ const props = withDefaults(defineProps<{
   pinned?: string | string[]
   /** Multi-select display: 'inline' = tag chips + input, 'dropdown' = trigger button with checkmarks */
   multiDisplay?: 'inline' | 'dropdown'
+  ariaLabel?: string
+  ariaDescribedby?: string
+  ariaBusy?: 'true' | 'false'
+  ariaInvalid?: 'true' | 'false'
 }>(), {
   labelKey: 'name',
   valueKey: 'slug',
@@ -331,6 +335,10 @@ const sz = computed(() => {
           open ? 'ring-admin-accent' : '',
         ]"
         :disabled="disabled"
+        :aria-label="ariaLabel"
+        :aria-describedby="ariaDescribedby"
+        :aria-busy="ariaBusy"
+        :aria-invalid="ariaInvalid"
         @click="toggle"
       >
         <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
@@ -438,6 +446,10 @@ const sz = computed(() => {
             type="text"
             name="search"
             :placeholder="placeholder"
+            :aria-label="ariaLabel"
+            :aria-describedby="ariaDescribedby"
+            :aria-busy="ariaBusy"
+            :aria-invalid="ariaInvalid"
             class="border-none outline-none bg-transparent text-sm text-admin-fg placeholder-admin-muted w-28 py-0.5"
             @input="handleInput"
             @keydown="handleKeydown"

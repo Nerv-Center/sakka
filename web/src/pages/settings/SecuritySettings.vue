@@ -1,38 +1,23 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings } from '@/api/client'
+import { getSettings, patchInstanceSettings } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { useFormSnapshot } from '@/composables/useFormSnapshot'
-import { useSettingsSave } from '@/composables/useSettingsSave'
+import { useSettingCommit } from '@/composables/useSettingCommit'
+import { INSTANCE_SCOPE } from '@/settings/scope'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import DisclosureSection from '@/components/ui/DisclosureSection.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import {
+  buildMacConfig, lowersProtection, normalizeUserId, parseMacConfig,
+  type MacConfig, type MfaMode, type UserOverride, type ZonePolicies, type ZonePolicy,
+} from './security-policy'
 
 const { t } = useI18n()
-
-// ── Types ──
-
-type MfaMode = 'optional' | 'required' | 'exempt'
-
-interface ZonePolicy {
-  allowed: boolean
-  mfa: MfaMode
-}
-
-interface ZonePolicies {
-  local: ZonePolicy
-  lan: ZonePolicy
-  wan: ZonePolicy
-}
-
-interface MacConfig {
-  roles: Record<string, ZonePolicies>
-  users: Record<string, ZonePolicies>
-}
 
 type ZoneName = 'local' | 'lan' | 'wan'
 
@@ -78,14 +63,6 @@ function defaultZonePolicies(): ZonePolicies {
   }
 }
 
-function cloneZonePolicies(src: ZonePolicies): ZonePolicies {
-  return {
-    local: { ...src.local },
-    lan:   { ...src.lan },
-    wan:   { ...src.wan },
-  }
-}
-
 function zoneStatusText(policies: ZonePolicies): string {
   const allowed = ZONES.filter(z => policies[z.key].allowed).length
   const required = ZONES.filter(z => policies[z.key].allowed && policies[z.key].mfa === 'required').length
@@ -101,13 +78,32 @@ const error = ref('')
 const rolePolicies = reactive<Record<string, ZonePolicies>>({})
 const expandedRoles = reactive<Record<string, boolean>>({})
 
-interface UserOverride {
-  userId: string
-  policies: ZonePolicies
-}
 const userOverrides = ref<UserOverride[]>([])
 const addingUser = ref(false)
 const newUserId = ref('')
+const newUserError = ref('')
+const blob = useSettingCommit<string>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.mac_config',
+  initial: '',
+  mode: 'atomic',
+  commitFn: async json => { await patchInstanceSettings({ 'security.mac_config': json }) },
+  fallbackError: t('settings.row.couldNotSave'),
+})
+
+interface PolicyChange {
+  before: MacConfig
+  after: MacConfig
+  role: string
+  zone: string
+}
+
+type ConfirmationKind = 'lowering' | 'override'
+interface PendingChange { change: PolicyChange; kind: ConfirmationKind }
+
+const pendingChange = ref<PendingChange | null>(null)
+const failedChange = ref<PolicyChange | null>(null)
+const pageBusy = computed(() => blob.busy.value || pendingChange.value !== null)
 
 // Initialize role policies with role-specific defaults
 for (const role of ROLES) {
@@ -115,29 +111,7 @@ for (const role of ROLES) {
   expandedRoles[role] = false
 }
 
-// ── Form snapshot for dirty tracking ──
-
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  JSON.stringify(rolePolicies),
-  JSON.stringify(userOverrides.value),
-])
-
 // ── Load ──
-
-function parseMacConfig(raw: string | undefined): MacConfig {
-  if (!raw) return { roles: {}, users: {} }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed === 'object' && parsed !== null) {
-      const obj = parsed as Record<string, unknown>
-      return {
-        roles: (typeof obj.roles === 'object' && obj.roles !== null ? obj.roles : {}) as Record<string, ZonePolicies>,
-        users: (typeof obj.users === 'object' && obj.users !== null ? obj.users : {}) as Record<string, ZonePolicies>,
-      }
-    }
-  } catch { /* ignore parse errors, use defaults */ }
-  return { roles: {}, users: {} }
-}
 
 function applyZonePolicies(target: ZonePolicies, source: Partial<ZonePolicies> | undefined): void {
   if (!source) return
@@ -152,11 +126,7 @@ function applyZonePolicies(target: ZonePolicies, source: Partial<ZonePolicies> |
   }
 }
 
-async function loadSettings() {
-  const settings = await getSettings()
-  const raw = settings.runtime_settings['security.mac_config']
-  const config = parseMacConfig(raw)
-
+function applyMacConfig(config: MacConfig): void {
   // Apply role policies from config, falling back to role-specific defaults
   for (const role of ROLES) {
     rolePolicies[role] = defaultPoliciesForRole(role)
@@ -171,50 +141,125 @@ async function loadSettings() {
     overrides.push({ userId, policies: zp })
   }
   userOverrides.value = overrides
+}
+
+async function loadSettings() {
+  const settings = await getSettings()
+  applyMacConfig(parseMacConfig(settings.runtime_settings['security.mac_config']))
 
   addingUser.value = false
   newUserId.value = ''
-  takeSnapshot()
+  const loaded = JSON.stringify(buildMacConfig(rolePolicies, userOverrides.value))
+  blob.value.value = loaded
+  blob.stored.value = loaded
 }
 
-useSettingsSave(isDirty, saveSettings, loadSettings)
 const { loading } = usePageLoad(loadSettings, error)
 
-// ── Save ──
-
-function buildMacConfig(): MacConfig {
-  const roles: Record<string, ZonePolicies> = {}
-  for (const role of ROLES) {
-    roles[role] = cloneZonePolicies(rolePolicies[role]!)
-  }
-  const users: Record<string, ZonePolicies> = {}
-  for (const override of userOverrides.value) {
-    if (override.userId.trim()) {
-      users[override.userId.trim()] = cloneZonePolicies(override.policies)
-    }
-  }
-  return { roles, users }
+function snapshot(): MacConfig {
+  return buildMacConfig(rolePolicies, userOverrides.value)
 }
 
-async function saveSettings() {
-  const config = buildMacConfig()
-  await updateSettings({ mac_config: JSON.stringify(config) })
-  takeSnapshot()
+async function commitChange(change: PolicyChange): Promise<void> {
+  applyMacConfig(change.after)
+  failedChange.value = change
+  await blob.commit(JSON.stringify(change.after))
+  if (blob.state.value === 'error') {
+    applyMacConfig(change.before)
+  } else {
+    failedChange.value = null
+  }
+}
+
+function submitChange(
+  change: PolicyChange,
+  beforePolicy?: ZonePolicy,
+  afterPolicy?: ZonePolicy,
+  forceConfirm = false,
+): void {
+  if (pageBusy.value) return
+  if (forceConfirm || (beforePolicy && afterPolicy && lowersProtection(beforePolicy, afterPolicy))) {
+    pendingChange.value = { change, kind: forceConfirm ? 'override' : 'lowering' }
+    return
+  }
+  void commitChange(change)
+}
+
+function changeRoleZone(role: string, zone: ZoneName, patch: Partial<ZonePolicy>): void {
+  if (pageBusy.value) return
+  const before = snapshot()
+  const after = snapshot()
+  const beforePolicy = before.roles[role]![zone]
+  const afterPolicy = { ...beforePolicy, ...patch }
+  after.roles[role]![zone] = afterPolicy
+  submitChange({ before, after, role, zone }, beforePolicy, afterPolicy)
+}
+
+function changeUserZone(userId: string, zone: ZoneName, patch: Partial<ZonePolicy>): void {
+  if (pageBusy.value) return
+  const before = snapshot()
+  const after = snapshot()
+  const beforePolicy = before.users[userId]![zone]
+  const afterPolicy = { ...beforePolicy, ...patch }
+  after.users[userId]![zone] = afterPolicy
+  submitChange({ before, after, role: userId, zone }, beforePolicy, afterPolicy)
+}
+
+function cancelPendingChange(): void {
+  pendingChange.value = null
+}
+
+function confirmPendingChange(): void {
+  const pending = pendingChange.value
+  if (!pending) return
+  pendingChange.value = null
+  void commitChange(pending.change)
+}
+
+async function retryFailedChange(): Promise<void> {
+  const change = failedChange.value
+  if (!change || blob.busy.value) return
+  applyMacConfig(change.after)
+  await blob.retry()
+  if (blob.state.value === 'error') {
+    applyMacConfig(change.before)
+  } else {
+    failedChange.value = null
+  }
+}
+
+function dismissPolicyError(): void {
+  failedChange.value = null
+  blob.clear()
 }
 
 // ── User override actions ──
 
 function addUserOverride() {
-  const id = newUserId.value.trim()
-  if (!id) return
+  if (pageBusy.value) return
+  const id = normalizeUserId(newUserId.value)
+  if (!id) {
+    newUserError.value = t('settings.securitySettings.invalidUserId')
+    return
+  }
   if (userOverrides.value.some(o => o.userId === id)) return
-  userOverrides.value.push({ userId: id, policies: defaultZonePolicies() })
+  const before = snapshot()
+  const after = snapshot()
+  after.users[id] = defaultZonePolicies()
   newUserId.value = ''
+  newUserError.value = ''
   addingUser.value = false
+  submitChange({ before, after, role: id, zone: 'all zones' }, undefined, undefined, true)
 }
 
 function removeUserOverride(index: number) {
-  userOverrides.value.splice(index, 1)
+  if (pageBusy.value) return
+  const before = snapshot()
+  const after = snapshot()
+  const userId = userOverrides.value[index]?.userId
+  if (!userId) return
+  delete after.users[userId]
+  submitChange({ before, after, role: userId, zone: 'all zones' }, undefined, undefined, true)
 }
 
 // ── Warnings ──
@@ -238,6 +283,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
   } else if (event.key === 'Escape') {
     addingUser.value = false
     newUserId.value = ''
+    newUserError.value = ''
   }
 }
 </script>
@@ -251,6 +297,19 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
 
       <!-- Role Policies -->
       <SectionCard data-setting-id="mac-config" :title="t('settings.securitySettings.acp.title')" :description="t('settings.securitySettings.acp.hint')">
+        <div v-if="blob.error.value" data-testid="security-policy-error">
+          <ErrorBanner :message="blob.error.value" @dismiss="dismissPolicyError" />
+          <button
+            type="button"
+            class="btn-secondary text-xs -mt-2 mb-4"
+            data-testid="security-policy-retry"
+            :disabled="blob.busy.value"
+            @click="retryFailedChange"
+          >
+            {{ t('settings.row.retry') }}
+          </button>
+        </div>
+
         <!-- WAN without MFA warning -->
         <div
           v-if="wanMfaWarnings.length > 0"
@@ -291,6 +350,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
               <div
                 v-for="zone in ZONES"
                 :key="zone.key"
+                :data-role="role"
+                :data-zone="zone.key"
                 class="rounded-lg p-3 transition-colors"
                 :class="rolePolicies[role]![zone.key]!.allowed
                   ? 'bg-admin-surface border border-admin-border'
@@ -304,7 +365,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   <ToggleSwitch
                     :model-value="rolePolicies[role]![zone.key]!.allowed"
                     :aria-label="zone.label"
-                    @update:model-value="rolePolicies[role]![zone.key]!.allowed = $event"
+                    :disabled="pageBusy"
+                    @update:model-value="changeRoleZone(role, zone.key, { allowed: $event })"
                   />
                 </div>
                 <div class="text-[10px] text-admin-muted mb-3">{{ zone.desc }}</div>
@@ -318,7 +380,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                     :model-value="rolePolicies[role]![zone.key]!.mfa"
                     :options="MFA_OPTIONS"
                     :aria-label="t('settings.securitySettings.mfaAriaLabel')"
-                    @update:model-value="rolePolicies[role]![zone.key]!.mfa = $event as MfaMode"
+                    :disabled="pageBusy"
+                    @update:model-value="changeRoleZone(role, zone.key, { mfa: $event as MfaMode })"
                   />
                 </div>
 
@@ -335,12 +398,15 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
           <div
             v-for="(override, idx) in userOverrides"
             :key="override.userId"
+            :data-user-id="override.userId"
             class="border border-admin-border rounded-lg p-3"
           >
             <div class="flex items-center justify-between mb-3">
               <span class="text-sm font-medium text-admin-fg">{{ override.userId }}</span>
               <button
                 class="text-[10px] text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer px-2 py-0.5 rounded hover:bg-red-50 transition-colors"
+                data-testid="security-remove-override"
+                :disabled="pageBusy"
                 @click="removeUserOverride(idx)"
               >
                 {{ t('settings.securitySettings.userOverrides.remove') }}
@@ -351,6 +417,7 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
               <div
                 v-for="zone in ZONES"
                 :key="zone.key"
+                :data-zone="zone.key"
                 class="rounded-md p-2.5 transition-colors"
                 :class="override.policies[zone.key].allowed
                   ? 'bg-admin-surface/50 border border-admin-border'
@@ -364,7 +431,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                   <ToggleSwitch
                     :model-value="override.policies[zone.key].allowed"
                     :aria-label="zone.label"
-                    @update:model-value="override.policies[zone.key].allowed = $event"
+                    :disabled="pageBusy"
+                    @update:model-value="changeUserZone(override.userId, zone.key, { allowed: $event })"
                   />
                 </div>
 
@@ -377,7 +445,8 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
                     :model-value="override.policies[zone.key].mfa"
                     :options="MFA_OPTIONS"
                     :aria-label="t('settings.securitySettings.mfaAriaLabel')"
-                    @update:model-value="override.policies[zone.key].mfa = $event as MfaMode"
+                    :disabled="pageBusy"
+                    @update:model-value="changeUserZone(override.userId, zone.key, { mfa: $event as MfaMode })"
                   />
                 </div>
 
@@ -390,22 +459,43 @@ function _handleAddUserKeydown(event: KeyboardEvent) {
         <div v-else class="text-xs text-admin-muted mb-4">{{ t('settings.securitySettings.userOverrides.none') }}</div>
 
         <!-- Add override form -->
-        <div v-if="addingUser" class="flex items-center gap-2">
-          <input
-            v-model="newUserId"
-            type="text"
-            :placeholder="t('settings.securitySettings.userOverrides.placeholder')"
-            class="input-base flex-1"
-            @keydown="_handleAddUserKeydown"
-          >
-          <button class="btn-primary text-xs" @click="addUserOverride">{{ t('settings.securitySettings.userOverrides.add') }}</button>
-          <button class="btn-secondary text-xs" @click="addingUser = false; newUserId = ''">{{ t('settings.securitySettings.userOverrides.cancel') }}</button>
+        <div v-if="addingUser">
+          <div class="flex items-center gap-2">
+            <input
+              v-model="newUserId"
+              type="text"
+              inputmode="numeric"
+              data-testid="security-new-user-id"
+              :placeholder="t('settings.securitySettings.userOverrides.placeholder')"
+              class="input-base flex-1"
+              :disabled="pageBusy"
+              :aria-invalid="newUserError ? 'true' : undefined"
+              :aria-describedby="newUserError ? 'security-user-id-error' : undefined"
+              @input="newUserError = ''"
+              @keydown="_handleAddUserKeydown"
+            >
+            <button class="btn-primary text-xs" data-testid="security-confirm-add-override" :disabled="pageBusy" @click="addUserOverride">{{ t('settings.securitySettings.userOverrides.add') }}</button>
+            <button class="btn-secondary text-xs" :disabled="pageBusy" @click="addingUser = false; newUserId = ''; newUserError = ''">{{ t('settings.securitySettings.userOverrides.cancel') }}</button>
+          </div>
+          <p v-if="newUserError" id="security-user-id-error" role="alert" data-testid="security-user-id-error" class="text-xs text-admin-danger mt-1.5">{{ newUserError }}</p>
         </div>
-        <button v-else class="btn-secondary text-xs" @click="addingUser = true">
+        <button v-else class="btn-secondary text-xs" data-testid="security-add-override" :disabled="pageBusy" @click="addingUser = true; newUserError = ''">
           <div class="i-carbon-add inline-block mr-1 text-sm align-text-bottom" />
           {{ t('settings.securitySettings.userOverrides.addOverride') }}
         </button>
       </SectionCard>
     </div>
+
+    <ConfirmModal
+      v-if="pendingChange"
+      :title="pendingChange.kind === 'override' ? t('settings.securitySettings.overrideConfirm.title') : t('settings.securitySettings.confirm.title')"
+      :message="pendingChange.kind === 'override'
+        ? t('settings.securitySettings.overrideConfirm.message', { userId: pendingChange.change.role })
+        : t('settings.securitySettings.confirm.message', { role: pendingChange.change.role, zone: pendingChange.change.zone.toUpperCase() })"
+      :confirm-label="pendingChange.kind === 'override' ? t('settings.securitySettings.overrideConfirm.confirm') : t('settings.securitySettings.confirm.confirm')"
+      variant="danger"
+      @confirm="confirmPendingChange"
+      @cancel="cancelPendingChange"
+    />
   </template>
 </template>

@@ -6,15 +6,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // the real network in tests.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 import { useAdminTheme, syncAdminThemeFromApi } from './useAdminTheme'
 import { DEFAULT_SEED } from '@/utils/admin-tokens'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
-const updateUserPreferencesMock = vi.mocked(updateUserPreferences)
+const patchUserSettingsMock = vi.mocked(patchUserSettings)
 
 // Mock matchMedia for jsdom/happy-dom
 const mockMatchMedia = (matches: boolean) => {
@@ -42,7 +42,7 @@ function makeLocalStorageMock(): Storage {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   document.documentElement.removeAttribute('data-admin-theme')
@@ -54,16 +54,16 @@ beforeEach(() => {
   // tests. Reset to defaults before each test so previous state can't
   // leak.
   mockMatchMedia(false)
-  useAdminTheme().resetToDefaults()
-  // resetToDefaults' setters trigger the API-save watcher, which queues
-  // a setTimeout. Drop it so it doesn't fire when a test later advances
-  // timers and pollute updateUserPreferencesMock.
-  vi.clearAllTimers()
   getUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
-  updateUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
+  patchUserSettingsMock.mockReset().mockResolvedValue({ values: {}, restart_required: [] })
+  const reset = useAdminTheme().resetToDefaults()
+  await vi.advanceTimersByTimeAsync(500)
+  await reset
+  patchUserSettingsMock.mockClear()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await vi.runOnlyPendingTimersAsync()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -149,16 +149,34 @@ describe('useAdminTheme', () => {
 })
 
 describe('useAdminTheme — backend persistence', () => {
+  it('persists one complete reset batch and waits for it', async () => {
+    const reset = useAdminTheme().resetToDefaults()
+    await vi.advanceTimersByTimeAsync(500)
+    await reset
+
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock).toHaveBeenCalledWith({
+      'admin-theme-seed': DEFAULT_SEED,
+      'admin-theme-mode': 'auto',
+      'admin-rail-style': 'dark',
+      'admin-font-display': 'serif',
+      'admin-bg-preset': 'auto',
+      'admin-reduce-motion': 'auto',
+      'admin-contrast': 'normal',
+      'admin-focus-ring': 'default',
+    })
+  })
+
   it('queues a debounced API save when the user changes a preference', () => {
     mockMatchMedia(false)
     const { setSeed } = useAdminTheme()
     setSeed('#a04848')
 
     // Before the debounce timer fires, nothing has been sent.
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    expect(updateUserPreferencesMock.mock.calls[0]![0]).toMatchObject({
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock.mock.calls[0]![0]).toEqual({
       'admin-theme-seed': '#a04848',
     })
   })
@@ -171,12 +189,41 @@ describe('useAdminTheme — backend persistence', () => {
     setSeed('#888888')
 
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    const payload = updateUserPreferencesMock.mock.calls[0]![0]
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    const payload = patchUserSettingsMock.mock.calls[0]![0]
     // The batch reads from localStorage at write time, so the latest
     // value of each key wins.
     expect(payload['admin-theme-seed']).toBe('#888888')
     expect(payload['admin-theme-mode']).toBe('dark')
+  })
+
+  it('rolls back an immediate theme change when its PATCH fails', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const { mode, setMode } = useAdminTheme()
+    const saved = setMode('dark')
+    const rejection = expect(saved).rejects.toThrow('offline')
+    expect(mode.value).toBe('dark')
+    expect(document.documentElement.getAttribute('data-admin-theme')).toBe('dark')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await rejection
+    expect(mode.value).toBe('auto')
+    expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
+  })
+
+  it('rolls a failed rapid same-key batch back to the confirmed theme', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const { mode, setMode } = useAdminTheme()
+    const first = setMode('dark')
+    const second = setMode('light')
+    const firstResult = expect(first).rejects.toThrow('offline')
+    const secondResult = expect(second).rejects.toThrow('offline')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await firstResult
+    await secondResult
+    expect(mode.value).toBe('auto')
+    expect(localStorage.getItem('admin-theme-mode')).toBe('auto')
   })
 
   it('syncAdminThemeFromApi applies remote values to state + localStorage', async () => {
@@ -206,7 +253,58 @@ describe('useAdminTheme — backend persistence', () => {
     useAdminTheme()
     await syncAdminThemeFromApi()
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a newer pending theme edit with a stale sync response', async () => {
+    getUserPreferencesMock.mockResolvedValueOnce({
+      preferences: { 'admin-theme-mode': 'light' },
+    })
+    const { mode, setMode } = useAdminTheme()
+    const saved = setMode('dark')
+
+    await syncAdminThemeFromApi()
+    expect(mode.value).toBe('dark')
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+  })
+
+  it('does not apply a stale theme GET after the newer write has completed', async () => {
+    let resolveGet!: (value: { preferences: Record<string, string> }) => void
+    getUserPreferencesMock.mockReturnValueOnce(new Promise(r => { resolveGet = r }))
+    const { mode, setMode } = useAdminTheme()
+    const loading = syncAdminThemeFromApi()
+    const saved = setMode('dark')
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+
+    resolveGet({ preferences: { 'admin-theme-mode': 'light', 'admin-bg-preset': 'paper' } })
+    await loading
+    expect(mode.value).toBe('dark')
+    expect(useAdminTheme().bgPreset.value).toBe('paper')
+    expect(localStorage.getItem('admin-theme-mode')).toBe('dark')
+  })
+
+  it('keeps a live seed preview when a stale GET resolves and saves only on release', async () => {
+    let resolveGet!: (value: { preferences: Record<string, string> }) => void
+    getUserPreferencesMock.mockReturnValueOnce(new Promise(r => { resolveGet = r }))
+    const { seed, previewSeed, setSeed } = useAdminTheme()
+    const loading = syncAdminThemeFromApi()
+
+    previewSeed('#123456')
+    expect(seed.value).toBe('#123456')
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+
+    resolveGet({ preferences: { 'admin-theme-seed': '#cc6600' } })
+    await loading
+    expect(seed.value).toBe('#123456')
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+
+    const saved = setSeed('#123456')!
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock).toHaveBeenCalledWith({ 'admin-theme-seed': '#123456' })
   })
 
   it('syncAdminThemeFromApi silently no-ops when the API call rejects (no user / 401)', async () => {

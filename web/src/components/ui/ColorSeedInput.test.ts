@@ -73,6 +73,18 @@ describe('ColorSeedInput', () => {
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual(['#00ff00'])
   })
 
+  it('previews picker updates but emits one terminal change when the popover closes', async () => {
+    const w = makeWrapper()
+    await w.find('button.swatch').trigger('click')
+    const cm = document.body.querySelector('[data-testid="chrome-picker"]') as HTMLElement
+    cm.click()
+    await w.vm.$nextTick()
+    expect(w.emitted('change')).toBeUndefined()
+
+    await w.find('button.swatch').trigger('click')
+    expect(w.emitted('change')).toEqual([['#00ff00']])
+  })
+
   it('emits update:modelValue when text input changes to a valid hex', async () => {
     const w = makeWrapper()
     const text = w.find('input[type="text"]')
@@ -87,5 +99,15 @@ describe('ColorSeedInput', () => {
     await text.setValue('not-hex')
     await text.trigger('blur')
     expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('forwards disabled and row status attributes to both focus targets', () => {
+    const w = makeWrapper({ disabled: true, ariaDescribedby: 'row-help', ariaBusy: 'true', ariaInvalid: 'true' })
+    for (const control of [w.get('button.swatch'), w.get('input[type="text"]')]) {
+      expect(control.attributes('disabled')).toBeDefined()
+      expect(control.attributes('aria-describedby')).toBe('row-help')
+      expect(control.attributes('aria-busy')).toBe('true')
+      expect(control.attributes('aria-invalid')).toBe('true')
+    }
   })
 })

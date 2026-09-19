@@ -6,12 +6,14 @@
  * large), not useEditorPrefs — same split the dialog always had. Every
  * data-setting-id matches buildEditorIndex()'s 'accessibility' entries.
  */
-import { inject, ref, computed, type Ref } from 'vue'
+import { inject, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SectionCard from '@/components/ui/SectionCard.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import SettingRow from '@/components/settings/SettingRow.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { useAdminTheme } from '@/composables/useAdminTheme'
+import { USER_SCOPE } from '@/settings/scope'
 
 const { t } = useI18n()
 
@@ -34,110 +36,47 @@ const searchCtx = inject<SettingsSearchContext>('settingsSearchContext', {
 })
 const isSettingVisible = searchCtx.isSettingVisible
 
-const reduceMotionOptions = computed(() => [
-  { value: 'auto' as const, label: t('editor.editorSettingsDialog.reduceMotion.matchOs'),   desc: t('editor.editorSettingsDialog.reduceMotion.matchOsDesc') },
-  { value: 'on'   as const, label: t('editor.editorSettingsDialog.reduceMotion.alwaysOn'),  desc: t('editor.editorSettingsDialog.reduceMotion.alwaysOnDesc') },
-  { value: 'off'  as const, label: t('editor.editorSettingsDialog.reduceMotion.alwaysOff'), desc: t('editor.editorSettingsDialog.reduceMotion.alwaysOffDesc') },
-])
-const contrastOptions = computed(() => [
-  { value: 'normal' as const, label: t('editor.editorSettingsDialog.contrast.normal'), desc: t('editor.editorSettingsDialog.contrast.normalDesc') },
-  { value: 'high'   as const, label: t('editor.editorSettingsDialog.contrast.high'),   desc: t('editor.editorSettingsDialog.contrast.highDesc') },
-])
-const focusRingOptions = computed(() => [
-  { value: 'default' as const, label: t('editor.editorSettingsDialog.focusRing.default'), desc: t('editor.editorSettingsDialog.focusRing.defaultDesc') },
-  { value: 'strong'  as const, label: t('editor.editorSettingsDialog.focusRing.strong'),  desc: t('editor.editorSettingsDialog.focusRing.strongDesc') },
-])
+const contrastOptions = [
+  { value: 'normal', label: t('editor.editorSettingsDialog.contrast.normal') },
+  { value: 'high', label: t('editor.editorSettingsDialog.contrast.high') },
+]
+const focusRingOptions = [
+  { value: 'default', label: t('editor.editorSettingsDialog.focusRing.default') },
+  { value: 'strong', label: t('editor.editorSettingsDialog.focusRing.strong') },
+]
+const reduceMotionOptions = [
+  { value: 'auto', label: t('editor.editorSettingsDialog.reduceMotion.matchOs') },
+  { value: 'on', label: t('editor.editorSettingsDialog.reduceMotion.alwaysOn') },
+  { value: 'off', label: t('editor.editorSettingsDialog.reduceMotion.alwaysOff') },
+]
+
 </script>
 
 <template>
   <div class="space-y-5">
     <SectionCard :title="t('editor.editorSettingsDialog.sectionVision')">
-      <div class="space-y-3" data-setting-id="contrast" v-show="isSettingVisible('contrast') || isSettingVisible('focus-ring')">
-        <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.contrast.label') }}</div>
-        <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.contrast.label')">
-          <label
-            v-for="opt in contrastOptions"
-            :key="opt.value"
-            class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
-            :class="{ 'border-admin-accent bg-admin-accent-soft': contrast === opt.value }"
-          >
-            <input
-              type="radio"
-              class="mt-0.5"
-              :checked="contrast === opt.value"
-              :value="opt.value"
-              name="editor-page-admin-contrast"
-              @change="setContrast(opt.value)"
-            />
-            <div>
-              <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': contrast === opt.value }">{{ opt.label }}</div>
-              <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
-            </div>
-          </label>
-        </div>
-
-        <div class="text-sm text-admin-fg pt-2" data-setting-id="focus-ring">{{ t('editor.editorSettingsDialog.si.focusRing.label') }}</div>
-        <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.focusRing.label')">
-          <label
-            v-for="opt in focusRingOptions"
-            :key="opt.value"
-            class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
-            :class="{ 'border-admin-accent bg-admin-accent-soft': focusRing === opt.value }"
-          >
-            <input
-              type="radio"
-              class="mt-0.5"
-              :checked="focusRing === opt.value"
-              :value="opt.value"
-              name="editor-page-admin-focus-ring"
-              @change="setFocusRing(opt.value)"
-            />
-            <div>
-              <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': focusRing === opt.value }">{{ opt.label }}</div>
-              <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
-            </div>
-          </label>
-        </div>
-      </div>
+      <SettingRow v-show="isSettingVisible('admin-contrast')" key-name="admin-contrast" :scope="USER_SCOPE" :initial-value="contrast" commit-mode="atomic" :commit-fn="next => setContrast(next as 'normal' | 'high')">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <SegmentedControl :model-value="String(value)" :options="contrastOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+        </template>
+      </SettingRow>
+      <SettingRow v-show="isSettingVisible('admin-focus-ring')" key-name="admin-focus-ring" :scope="USER_SCOPE" :initial-value="focusRing" commit-mode="atomic" :commit-fn="next => setFocusRing(next as 'default' | 'strong')">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <SegmentedControl :model-value="String(value)" :options="focusRingOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+        </template>
+      </SettingRow>
     </SectionCard>
 
-    <SectionCard :title="t('editor.editorSettingsDialog.sectionMotion')" data-setting-id="reduce-motion" v-show="isSettingVisible('reduce-motion')">
-      <div class="space-y-3">
-        <div class="text-xs text-admin-muted">
-          {{ t('editor.editorSettingsDialog.motionHint') }}
-        </div>
-        <div class="space-y-2" role="radiogroup" :aria-label="t('editor.editorSettingsDialog.si.reduceMotion.label')">
-          <label
-            v-for="opt in reduceMotionOptions"
-            :key="opt.value"
-            class="flex items-start gap-2.5 px-3 py-2 rounded-md border border-admin-border cursor-pointer transition-colors hover:border-admin-accent hover:bg-admin-accent-soft"
-            :class="{ 'border-admin-accent bg-admin-accent-soft': reduceMotion === opt.value }"
-          >
-            <input
-              type="radio"
-              class="mt-0.5"
-              :checked="reduceMotion === opt.value"
-              :value="opt.value"
-              name="editor-page-admin-reduce-motion"
-              @change="setReduceMotion(opt.value)"
-            />
-            <div>
-              <div class="text-sm text-admin-fg" :class="{ 'text-admin-accent font-medium': reduceMotion === opt.value }">{{ opt.label }}</div>
-              <div class="text-xs text-admin-muted mt-0.5">{{ opt.desc }}</div>
-            </div>
-          </label>
-        </div>
-      </div>
+    <SectionCard :title="t('editor.editorSettingsDialog.sectionMotion')" v-show="isSettingVisible('admin-reduce-motion')">
+      <SettingRow key-name="admin-reduce-motion" :scope="USER_SCOPE" :initial-value="reduceMotion" commit-mode="atomic" :commit-fn="next => setReduceMotion(next as 'auto' | 'on' | 'off')">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <SegmentedControl :model-value="String(value)" :options="reduceMotionOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+        </template>
+      </SettingRow>
     </SectionCard>
 
     <SectionCard :title="t('editor.editorSettingsDialog.sectionKeyboard')">
-      <div class="flex items-center justify-between gap-3" data-setting-id="tab-moves-focus" v-show="isSettingVisible('tab-moves-focus')">
-        <div>
-          <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.si.tabMovesFocus.label') }}</div>
-          <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.tabMovesFocusDesc') }}</div>
-        </div>
-        <ToggleSwitch :model-value="tabMovesFocus" :aria-label="t('editor.editorSettingsDialog.si.tabMovesFocus.label')" @update:model-value="setTabMovesFocus" />
-      </div>
+      <SettingRow v-show="isSettingVisible('tab-moves-focus')" key-name="tab-moves-focus" :scope="USER_SCOPE" :initial-value="tabMovesFocus" :commit-fn="next => setTabMovesFocus(Boolean(next))" />
     </SectionCard>
   </div>
 </template>

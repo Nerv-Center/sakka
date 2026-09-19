@@ -53,12 +53,12 @@ describe('ConfirmModal', () => {
     expect(w.emitted('close')).toBeFalsy()
   })
 
-  it('disables both buttons and shows the deleting label while loading', () => {
+  it('disables both buttons and shows a generic progress label while loading', () => {
     const w = mountModal({ loading: true })
     expect(w.get('[data-testid="confirm-modal-cancel"]').attributes('disabled')).toBeDefined()
     const confirmBtn = w.get('[data-testid="confirm-modal-confirm"]')
     expect(confirmBtn.attributes('disabled')).toBeDefined()
-    expect(confirmBtn.text()).toBe('Deleting...')
+    expect(confirmBtn.text()).toBe('Loading...')
   })
 
   it('confirmLabel overrides the default confirm text', () => {

@@ -198,7 +198,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             </template>
           </div>
 
-          <button class="kanri-jump" data-testid="kanri-jump" @click="openLauncher">
+          <button
+            class="kanri-jump"
+            data-testid="kanri-jump"
+            :aria-label="t('kanri.shell.hybridShell.jumpLabel')"
+            :title="t('kanri.shell.hybridShell.jumpLabel')"
+            @click="openLauncher"
+          >
             <span class="i-carbon-search"></span>
             <span class="kanri-jump-label">{{ t('kanri.shell.hybridShell.jumpLabel') }}</span>
             <kbd class="kanri-kbd">Ctrl K</kbd>
@@ -430,4 +436,62 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left;
 }
 .kanri-acct-item:hover { background: var(--admin-accent-soft); }
+
+/* The permanent 66px scope rail remains the stable way to switch contexts.
+   Below tablet width the two secondary navigation bands flow above the
+   routed surface instead of consuming another fixed 208px column. */
+@media (max-width: 760px) {
+  .kanri-head { padding-inline: 12px; }
+  .kanri-head-top { gap: 8px; }
+  .kanri-ctx { gap: 9px; }
+  .kanri-ctx-title { font-size: 17px; }
+  .kanri-ctx-sub { font-size: 12px; }
+
+  .kanri-jump {
+    width: 34px;
+    height: 34px;
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+  }
+  .kanri-jump-label,
+  .kanri-jump .kanri-kbd { display: none; }
+
+  .kanri-tabs {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+  }
+  .kanri-tab { flex: 0 0 auto; }
+
+  .kanri-body {
+    flex-direction: column;
+    min-width: 0;
+  }
+  .kanri-subnav {
+    width: auto;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    border-right: 0;
+    border-bottom: 1px solid var(--admin-border);
+  }
+  .kanri-subnav-sec {
+    flex: 0 0 auto;
+    margin: 0 4px 0 8px;
+  }
+  .kanri-subnav-sec:first-child { margin-top: 0; }
+  .kanri-subnav-item {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+  .kanri-surface { min-width: 0; }
+}
 </style>

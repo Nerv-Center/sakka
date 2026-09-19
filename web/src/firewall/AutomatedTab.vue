@@ -4,11 +4,9 @@
  * switch (the SAME setting as the Dashboard hero's kill switch — see
  * DashboardTab.vue's own doc comment on why the two stay in sync without a
  * shared component), the reputation blocking level, and the Tor/VPN/
- * Countries block-categories group. Every control here follows the same
- * optimistic mutate-before-await/revert-in-catch idiom as DashboardTab.vue's
- * toggleMaster: update the local ref first, PATCH the scoped instance
- * settings, and roll back + surface fw-action-error on failure. No
- * SaveFooter — everything commits on interaction.
+ * Countries block-categories group. Every control commits through
+ * useSettingCommit, which owns optimistic updates, per-control busy guards,
+ * rollback, and errors. No SaveFooter — everything commits on interaction.
  *
  * This tab deliberately does NOT share a load composable with
  * DashboardTab.vue. It reads a strict subset of the same runtime settings
@@ -17,7 +15,7 @@
  * smaller analog of DashboardTab's own load function, not a shared
  * abstraction. See the task report for the reasoning.
  */
-import { ref, computed, type Ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -26,35 +24,87 @@ import NumberStepper from '@/components/ui/NumberStepper.vue'
 import CountriesSheet from './CountriesSheet.vue'
 import { getSettings, getInstanceSettings, patchInstanceSettings } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { toErrorMessage } from '@/utils/error'
+import { useSettingCommit } from '@/composables/useSettingCommit'
+import { INSTANCE_SCOPE } from '@/settings/scope'
 import { LEVEL_PRESETS, levelForThreshold, providerCount, parseCsv } from './firewallState'
 
 const { t } = useI18n()
 
+const master = useSettingCommit<boolean>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.ip_reputation_enabled',
+  initial: false,
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorMaster'),
+})
+const threshold = useSettingCommit<number>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.ip_reputation_threshold',
+  initial: 80,
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorLevel'),
+})
+const blockTor = useSettingCommit<boolean>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.block_tor',
+  initial: false,
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorTor'),
+})
+const blockVpn = useSettingCommit<boolean>({
+  scope: INSTANCE_SCOPE,
+  key: 'security.block_vpn',
+  initial: false,
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorVpn'),
+})
+const blockedCountries = useSettingCommit<string[]>({
+  scope: INSTANCE_SCOPE,
+  key: 'geoip.blocked_countries',
+  initial: [],
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorBlockedCountries'),
+  commitFn: async next => { await patchInstanceSettings({ 'geoip.blocked_countries': next.join(',') }) },
+})
+const allowedCountries = useSettingCommit<string[]>({
+  scope: INSTANCE_SCOPE,
+  key: 'geoip.allowed_countries',
+  initial: [],
+  mode: 'atomic',
+  fallbackError: t('pages.firewallPage.actionErrorAllowedCountries'),
+  commitFn: async next => { await patchInstanceSettings({ 'geoip.allowed_countries': next.join(',') }) },
+})
+
 // ── Load ──────────────────────────────────────────────────────────────────
 
 const error = ref('')
-const masterOn = ref(false)
-const threshold = ref(80)
 const crowdsecUrl = ref('')
-const torOn = ref(false)
-const vpnOn = ref(false)
 const geoipPath = ref('')
-const geoipBlocked = ref<string[]>([])
-const geoipAllowed = ref<string[]>([])
 const secretsSet = ref<Record<string, boolean>>({})
 
 async function loadAll() {
   const [settings, instance] = await Promise.all([getSettings(), getInstanceSettings()])
   const rs = settings.runtime_settings ?? {}
-  masterOn.value = rs['security.ip_reputation_enabled'] === 'true'
-  threshold.value = parseInt(rs['security.ip_reputation_threshold'] ?? '80', 10)
+  const loadedMaster = rs['security.ip_reputation_enabled'] === 'true'
+  master.value.value = loadedMaster
+  master.stored.value = loadedMaster
+  const loadedThreshold = parseInt(rs['security.ip_reputation_threshold'] ?? '80', 10)
+  threshold.value.value = loadedThreshold
+  threshold.stored.value = loadedThreshold
   crowdsecUrl.value = rs['security.crowdsec_url'] ?? ''
-  torOn.value = rs['security.block_tor'] === 'true'
-  vpnOn.value = rs['security.block_vpn'] === 'true'
+  const loadedTor = rs['security.block_tor'] === 'true'
+  blockTor.value.value = loadedTor
+  blockTor.stored.value = loadedTor
+  const loadedVpn = rs['security.block_vpn'] === 'true'
+  blockVpn.value.value = loadedVpn
+  blockVpn.stored.value = loadedVpn
   geoipPath.value = rs['geoip.mmdb_path'] ?? ''
-  geoipBlocked.value = parseCsv(rs['geoip.blocked_countries'] ?? '')
-  geoipAllowed.value = parseCsv(rs['geoip.allowed_countries'] ?? '')
+  const loadedBlocked = parseCsv(rs['geoip.blocked_countries'] ?? '')
+  blockedCountries.value.value = loadedBlocked
+  blockedCountries.stored.value = loadedBlocked
+  const loadedAllowed = parseCsv(rs['geoip.allowed_countries'] ?? '')
+  allowedCountries.value.value = loadedAllowed
+  allowedCountries.stored.value = loadedAllowed
   secretsSet.value = instance.secrets_set ?? {}
 }
 
@@ -73,49 +123,13 @@ const hasProviders = computed(() => providers.value > 0)
 // fixed full-viewport overlay would otherwise cover this banner, making a
 // PATCH failure invisible until the sheet closes. ─────────────────────────
 
-const actionError = ref('')
-function dismissActionError() { actionError.value = '' }
-
-/**
- * The optimistic mutate-before-await/revert-in-catch idiom, shared by every
- * control on this tab (master, level, Tor, VPN, both country lists — five
- * near-identical call sites without this, the same shape DashboardTab.vue's
- * toggleMaster uses standalone). `guard` re-entrancy-blocks a second commit
- * for THIS control while one is already in flight (mirrored per control,
- * never a shared/global guard — a Tor commit must never block a VPN one).
- * `buildPatch` maps the new value to the one instance-settings key this
- * control owns; kept local to this component rather than promoted to
- * firewallState.ts since nothing outside AutomatedTab.vue calls it yet.
- */
-async function commitSetting<T>(
-  target: Ref<T>,
-  guard: Ref<boolean>,
-  buildPatch: (value: T) => Record<string, unknown>,
-  next: T,
-  fallbackErrorKey: string,
-): Promise<void> {
-  if (guard.value) return
-  guard.value = true
-  actionError.value = ''
-  const previous = target.value
-  target.value = next
-  try {
-    await patchInstanceSettings(buildPatch(next))
-  } catch (e) {
-    target.value = previous
-    actionError.value = toErrorMessage(e, t(fallbackErrorKey))
-  } finally {
-    guard.value = false
-  }
+const commits = [master, threshold, blockTor, blockVpn, blockedCountries, allowedCountries]
+const actionError = computed(() => commits.map(commit => commit.error.value).find(Boolean) ?? '')
+function dismissActionError() {
+  for (const commit of commits) commit.error.value = ''
 }
 
 // ── Master switch ────────────────────────────────────────────────────────
-
-const togglingMaster = ref(false)
-
-function toggleMaster(next: boolean) {
-  void commitSetting(masterOn, togglingMaster, v => ({ 'security.ip_reputation_enabled': v }), next, 'pages.firewallPage.actionErrorMaster')
-}
 
 // ── Reputation level ─────────────────────────────────────────────────────
 
@@ -139,17 +153,11 @@ const LEVEL_HINTS: Record<'relaxed' | 'standard' | 'strict' | 'custom', string> 
  */
 const explicitCustom = ref(false)
 
-const selectedLevel = computed(() => (explicitCustom.value ? 'custom' : levelForThreshold(threshold.value)))
-
-const patchingThreshold = ref(false)
-
-function commitThreshold(next: number) {
-  return commitSetting(threshold, patchingThreshold, v => ({ 'security.ip_reputation_threshold': v }), next, 'pages.firewallPage.actionErrorLevel')
-}
+const selectedLevel = computed(() => (explicitCustom.value ? 'custom' : levelForThreshold(threshold.value.value)))
 
 function selectPreset(presetThreshold: number) {
   explicitCustom.value = false
-  void commitThreshold(presetThreshold)
+  void threshold.commit(presetThreshold)
 }
 
 function selectCustom() {
@@ -160,22 +168,15 @@ function selectCustom() {
 
 function onCustomThresholdInput(next: number | null) {
   if (next === null) return // unreachable with show-reset disabled below
-  void commitThreshold(next)
+  void threshold.commit(next)
 }
 
 // ── Tor / VPN ─────────────────────────────────────────────────────────────
 
-const togglingTor = ref(false)
-function toggleTor(next: boolean) {
-  void commitSetting(torOn, togglingTor, v => ({ 'security.block_tor': v }), next, 'pages.firewallPage.actionErrorTor')
-}
-
-const togglingVpn = ref(false)
-function toggleVpn(next: boolean) {
-  void commitSetting(vpnOn, togglingVpn, v => ({ 'security.block_vpn': v }), next, 'pages.firewallPage.actionErrorVpn')
-}
-
 // ── Countries ─────────────────────────────────────────────────────────────
+
+const geoipBlocked = blockedCountries.value
+const geoipAllowed = allowedCountries.value
 
 const countriesSummary = computed(() => {
   if (!geoipPath.value) return t('pages.firewallPage.countriesNotConfigured')
@@ -197,14 +198,12 @@ function closeCountriesSheet() {
   countriesSheetOpen.value = false
 }
 
-const patchingBlockedCountries = ref(false)
 function commitBlockedCountries(next: string[]) {
-  void commitSetting(geoipBlocked, patchingBlockedCountries, v => ({ 'geoip.blocked_countries': v.join(',') }), next, 'pages.firewallPage.actionErrorBlockedCountries')
+  void blockedCountries.commit(next)
 }
 
-const patchingAllowedCountries = ref(false)
 function commitAllowedCountries(next: string[]) {
-  void commitSetting(geoipAllowed, patchingAllowedCountries, v => ({ 'geoip.allowed_countries': v.join(',') }), next, 'pages.firewallPage.actionErrorAllowedCountries')
+  void allowedCountries.commit(next)
 }
 </script>
 
@@ -229,10 +228,10 @@ function commitAllowedCountries(next: string[]) {
         </div>
         <ToggleSwitch
           data-testid="fw-master-switch"
-          :model-value="masterOn"
-          :disabled="togglingMaster"
+          :model-value="master.value.value"
+          :disabled="master.busy.value"
           :aria-label="t('pages.firewallPage.masterSwitchAriaLabel')"
-          @update:model-value="toggleMaster"
+          @update:model-value="master.commit($event)"
         />
       </div>
     </div>
@@ -240,7 +239,7 @@ function commitAllowedCountries(next: string[]) {
     <!-- Reputation blocking level -->
     <div
       class="level-section" data-testid="fw-level-group"
-      :class="{ 'opacity-50 pointer-events-none': !masterOn }"
+      :class="{ 'opacity-50 pointer-events-none': !master.value.value }"
     >
       <div class="group-label">{{ t('pages.firewallPage.levelGroupLabel') }}</div>
 
@@ -254,7 +253,7 @@ function commitAllowedCountries(next: string[]) {
                 class="sr-only-radio"
                 :data-testid="`fw-level-${preset.key}`"
                 :checked="selectedLevel === preset.key"
-                :disabled="patchingThreshold"
+                :disabled="threshold.busy.value"
                 @change="selectPreset(preset.threshold)"
               >
               <span class="radio-dot" aria-hidden="true" />
@@ -274,7 +273,7 @@ function commitAllowedCountries(next: string[]) {
                 class="sr-only-radio"
                 data-testid="fw-level-custom"
                 :checked="selectedLevel === 'custom'"
-                :disabled="patchingThreshold"
+                :disabled="threshold.busy.value"
                 @change="selectCustom"
               >
               <span class="radio-dot" aria-hidden="true" />
@@ -286,11 +285,11 @@ function commitAllowedCountries(next: string[]) {
             <NumberStepper
               v-if="selectedLevel === 'custom'"
               data-testid="fw-custom-threshold"
-              :model-value="threshold"
+              :model-value="threshold.value.value"
               :min="0"
               :max="100"
               :show-reset="false"
-              :disabled="patchingThreshold"
+              :disabled="threshold.busy.value"
               @update:model-value="onCustomThresholdInput"
             />
             <span v-else class="r-value mono">{{ t('pages.firewallPage.levelScoreValuePlaceholder') }}</span>
@@ -308,7 +307,7 @@ function commitAllowedCountries(next: string[]) {
     <!-- Block categories -->
     <div
       class="categories-section" data-testid="fw-categories-group"
-      :class="{ 'opacity-50 pointer-events-none': !masterOn }"
+      :class="{ 'opacity-50 pointer-events-none': !master.value.value }"
     >
       <div class="group-label">{{ t('pages.firewallPage.categoriesGroupLabel') }}</div>
       <div class="group">
@@ -319,10 +318,10 @@ function commitAllowedCountries(next: string[]) {
           </div>
           <ToggleSwitch
             data-testid="fw-tor-toggle"
-            :model-value="torOn"
-            :disabled="togglingTor"
+            :model-value="blockTor.value.value"
+            :disabled="blockTor.busy.value"
             :aria-label="t('pages.firewallPage.torTitle')"
-            @update:model-value="toggleTor"
+            @update:model-value="blockTor.commit($event)"
           />
         </div>
         <div class="row">
@@ -332,10 +331,10 @@ function commitAllowedCountries(next: string[]) {
           </div>
           <ToggleSwitch
             data-testid="fw-vpn-toggle"
-            :model-value="vpnOn"
-            :disabled="togglingVpn"
+            :model-value="blockVpn.value.value"
+            :disabled="blockVpn.busy.value"
             :aria-label="t('pages.firewallPage.vpnTitle')"
-            @update:model-value="toggleVpn"
+            @update:model-value="blockVpn.commit($event)"
           />
         </div>
 
@@ -373,8 +372,8 @@ function commitAllowedCountries(next: string[]) {
       v-if="countriesSheetOpen"
       :blocked="geoipBlocked"
       :allowed="geoipAllowed"
-      :blocked-pending="patchingBlockedCountries"
-      :allowed-pending="patchingAllowedCountries"
+      :blocked-pending="blockedCountries.busy.value"
+      :allowed-pending="allowedCountries.busy.value"
       :error-message="actionError"
       @update:blocked="commitBlockedCountries"
       @update:allowed="commitAllowedCountries"

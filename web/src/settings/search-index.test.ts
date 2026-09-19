@@ -213,10 +213,11 @@ describe('cross-route jump entries', () => {
     'ip-reputation-threshold': '/admin/firewall/automated',
     'block-tor': '/admin/firewall/automated',
     'block-vpn': '/admin/firewall/automated',
-    'editor-fab-visible': '/profile',
+    'geoip-countries': '/admin/firewall/automated',
+    'editor_fab_visible': '/profile',
   }
 
-  it('only the five known cross-shell entries carry a route, each pointing at its real page', () => {
+  it('cross-shell entries point to the page that owns each control', () => {
     const allEntries = [...buildInstanceIndex(t), ...buildEditorIndex(t)]
     const allIds = new Set(allEntries.map(e => e.id))
     for (const id of Object.keys(EXPECTED_ROUTES)) {

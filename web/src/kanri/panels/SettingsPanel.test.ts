@@ -72,4 +72,9 @@ describe('SettingsPanel', () => {
     const w = mountPanel(true)
     expect(w.find('[data-testid="space-console-link"]').exists()).toBe(false)
   })
+
+  it('does not mount a page-level save footer', () => {
+    const w = mountPanel(true)
+    expect(w.findAll('button').some(button => /^(Save|Discard)$/.test(button.text()))).toBe(false)
+  })
 })

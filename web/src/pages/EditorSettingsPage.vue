@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * /settings/editor — the editor settings dialog graduates to a full page on
- * the shared SettingsShell (see mockups/settings-shell-ia.html state 2).
- * User scope, so the save doctrine is auto-save: every change persists via
- * useEditorPrefs()'s own debounced write, no SaveFooter / provideSettingsSave
- * here (contrast with SettingsPage.vue, the instance hub, which is
- * explicit-save).
- *
- * Sections swap locally (activeId), not via child routes — this page has no
- * URL-per-section the way /admin/settings/:id does; a single hand-declared
- * route (router/index.ts) covers the whole surface, matching how
- * EditorSettingsDialog.vue always switched tabs client-side.
- */
+/** User-scoped editor preferences grouped in the shared settings shell. */
 import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -137,21 +125,13 @@ async function onJump(entry: SettingsSearchEntry) {
         :sections="sections"
         :active-id="activeId"
         :scope-label="t('settings.scopeEditor')"
-        :foot-label="t('settings.editorRailFoot')"
         :search-index="searchIndex"
         @navigate="onNavigate"
         @jump="onJump"
         @query-change="onQueryChange"
       >
-        <div class="autosave-chip absolute right-[30px] top-[30px] flex items-center gap-1.5 text-[11.5px] text-admin-muted">
-          <span class="w-1.5 h-1.5 rounded-full bg-admin-success"></span>
-          {{ t('settings.editorAutosaveChip') }}
-        </div>
-
         <template v-if="activeSection">
-          <div class="eyebrow">{{ t('settings.editorEyebrow') }} · {{ activeSection.label }}</div>
           <h2 class="content-h2">{{ activeSection.label }}</h2>
-          <p class="lede">{{ t(`settings.editorLedes.${activeSection.id}`) }}</p>
         </template>
 
         <LayoutSection v-if="activeId === 'layout'" />
@@ -164,29 +144,12 @@ async function onJump(entry: SettingsSearchEntry) {
 </template>
 
 <style scoped>
-/* Content-header trio (eyebrow / H2 / lede) — identical rules to
-   SettingsPage.vue's, matching the approved mockup's typography. Duplicated
-   rather than shared: three CSS rules don't justify a new component, and
-   the task's own instruction is to match SettingsPage's pattern directly. */
-.eyebrow {
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--admin-muted);
-  margin-bottom: 6px;
-}
 .content-h2 {
   font-family: var(--admin-font-display);
   font-weight: 600;
   font-size: 26px;
   line-height: 1.2;
-  margin-bottom: 4px;
-  color: var(--admin-fg);
-}
-.lede {
-  color: var(--admin-muted);
-  font-size: 13.5px;
   margin-bottom: 22px;
-  max-width: 60ch;
+  color: var(--admin-fg);
 }
 </style>
