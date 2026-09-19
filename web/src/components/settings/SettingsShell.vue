@@ -8,7 +8,7 @@
  *
  * Dependency-light by design: no router coupling (emits `navigate` /
  * `jump`, the page decides what to do with them) and no save-context
- * coupling (pages keep owning their own SaveFooter).
+ * coupling; each surface owns its controls and persistence.
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import SettingsSearch, { type SettingsSearchEntry } from './SettingsSearch.vue'
@@ -93,19 +93,21 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
         @query-change="emit('query-change', $event)"
       />
 
-      <button
-        v-for="section in sections"
-        :key="section.id"
-        type="button"
-        class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors"
-        :class="section.id === activeId ? 'on bg-admin-rail-accent-soft' : 'hover:bg-white/5'"
-        :aria-current="section.id === activeId ? 'page' : undefined"
-        :data-testid="`shell-rail-item-${section.id}`"
-        @click="emit('navigate', section.id)"
-      >
-        <span v-if="section.icon" :class="section.icon" class="glyph w-[15px] text-[13px] text-center opacity-60 shrink-0"></span>
-        <span class="truncate">{{ section.label }}</span>
-      </button>
+      <nav class="rail-items" :aria-label="scopeLabel">
+        <button
+          v-for="section in sections"
+          :key="section.id"
+          type="button"
+          class="rail-item flex items-center gap-[9px] text-left py-[7px] px-2.5 rounded-[7px] text-[13.5px] text-admin-rail-fg cursor-pointer transition-colors"
+          :class="section.id === activeId ? 'on bg-admin-rail-accent-soft' : 'hover:bg-white/5'"
+          :aria-current="section.id === activeId ? 'page' : undefined"
+          :data-testid="`shell-rail-item-${section.id}`"
+          @click="emit('navigate', section.id)"
+        >
+          <span v-if="section.icon" :class="section.icon" class="glyph w-[15px] text-[13px] text-center opacity-60 shrink-0"></span>
+          <span class="truncate">{{ section.label }}</span>
+        </button>
+      </nav>
 
       <div v-if="footLabel" class="rail-foot mt-auto p-2.5 text-[11px] text-[#cdd6f473]">{{ footLabel }}</div>
     </aside>
@@ -117,6 +119,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
+.rail-items { display: flex; flex-direction: column; gap: 2px; }
+
 /* Grid template + collapse breakpoint only — every other visual is a
    UnoCSS utility. 760px matches the approved mockup's media query
    exactly; it doesn't line up with any default Tailwind/UnoCSS
@@ -124,8 +128,31 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
    an arbitrary-variant selector (mirrors web/src/pages/AddonsPage.vue's
    .layout / @media pattern for the same kind of one-off breakpoint). */
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
-  .shell-rail { flex-direction: row; flex-wrap: wrap; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .shell-rail {
+    min-width: 0;
+    position: sticky;
+    z-index: 2;
+    padding: 10px 8px 8px;
+    border-radius: 10px 10px 0 0;
+  }
+  .shell-scope { padding-bottom: 6px; }
+  .rail-items {
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+  }
+  .rail-item {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .shell-content {
+    padding: 18px 14px 70px;
+    border-radius: 0 0 10px 10px;
+  }
   .rail-foot { display: none; }
 }
 </style>

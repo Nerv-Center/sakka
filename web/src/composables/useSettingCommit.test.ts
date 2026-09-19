@@ -1,0 +1,262 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+vi.mock('@/api/client', () => ({
+  patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  lastRestartRequired: { value: [] as string[] },
+}))
+import { patchInstanceSettings, lastRestartRequired } from '@/api/client'
+import { useSettingCommit, TICK_MS, SAVED_DWELL_MS } from './useSettingCommit'
+import { INSTANCE_SCOPE } from '@/settings/scope'
+
+const ok = (restart: string[] = []) => vi.mocked(patchInstanceSettings).mockResolvedValueOnce({ values: {}, restart_required: restart })
+const fail = (msg = "'site.title': must not be empty") => vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error(msg))
+
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockReset(); lastRestartRequired.value = [] })
+afterEach(() => { vi.useRealTimers() })
+
+describe('atomic mode', () => {
+  it('sets the value optimistically, patches one key, stays silent on success', async () => {
+    ok()
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
+    const p = c.commit(true)
+    expect(c.value.value).toBe(true)
+    expect(c.state.value).toBe('saving')
+    await p
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ 'media.convert.webp': true })
+    expect(c.state.value).toBe('idle')
+    expect(c.stored.value).toBe(true)
+  })
+
+  it('reverts and exposes the server message on failure', async () => {
+    fail('the server is not reachable')
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
+    await c.commit(true)
+    expect(c.value.value).toBe(false)
+    expect(c.state.value).toBe('error')
+    expect(c.error.value).toBe('the server is not reachable')
+  })
+
+  it('ignores a second action while busy', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })
+    const first = c.commit(true)
+    await c.commit(false)
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    expect(c.value.value).toBe(true)
+    resolve({ values: {}, restart_required: [] })
+    await first
+  })
+
+  it('an unchanged value is a no-op', async () => {
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: true, mode: 'atomic' })
+    await c.commit(true)
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('publishes restart_required from the response', async () => {
+    ok(['base_url'])
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'base_url', initial: 'a', mode: 'atomic' })
+    await c.commit('b')
+    expect(lastRestartRequired.value).toEqual(['base_url'])
+  })
+
+  it('merges restart-required keys with notices from earlier patches', async () => {
+    lastRestartRequired.value = ['base_url']
+    ok(['editor.tinymist_lsp', 'base_url'])
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'editor.tinymist_lsp', initial: false, mode: 'atomic' })
+    await c.commit(true)
+    expect(lastRestartRequired.value).toEqual(['base_url', 'editor.tinymist_lsp'])
+  })
+
+  it('calls onSuccess after a successful commit only', async () => {
+    const onSuccess = vi.fn()
+    fail(); ok()
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic', onSuccess })
+    await c.commit(true)
+    expect(onSuccess).not.toHaveBeenCalled()
+    await c.commit(true)
+    expect(onSuccess).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('text mode', () => {
+  it('keeps text typed while an earlier draft is saving', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+
+    c.value.value = 'First draft'
+    const saving = c.commit('First draft')
+    c.value.value = 'Second draft'
+    resolve({ values: {}, restart_required: [] })
+    await saving
+
+    expect(c.stored.value).toBe('First draft')
+    expect(c.value.value).toBe('Second draft')
+  })
+
+  it('keeps the draft on failure and exposes retry', async () => {
+    fail()
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+    c.value.value = ''
+    await c.commit('')
+    expect(c.value.value).toBe('')
+    expect(c.stored.value).toBe('Old')
+    expect(c.state.value).toBe('error')
+    expect(c.error.value).toBe("'site.title': must not be empty")
+    ok()
+    await c.retry()
+    expect(c.state.value).toBe('saved')
+    expect(c.stored.value).toBe('')
+  })
+
+  it('shows the tick for TICK_MS and saved for SAVED_DWELL_MS, then idles', async () => {
+    ok()
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+    await c.commit('New')
+    expect(c.state.value).toBe('saved')
+    expect(c.tick.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(TICK_MS)
+    expect(c.tick.value).toBe(false)
+    expect(c.state.value).toBe('saved')
+    await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS - TICK_MS)
+    expect(c.state.value).toBe('idle')
+  })
+
+  it('undo commits the previous value through the same path', async () => {
+    ok(); ok()
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+    await c.commit('New')
+    await c.undo()
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'site.title': 'Old' })
+    expect(c.stored.value).toBe('Old')
+    expect(c.value.value).toBe('Old')
+  })
+
+  it('revert restores the draft to stored and idles', async () => {
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'site.title', initial: 'Old', mode: 'text' })
+    c.value.value = 'typing'
+    c.revert()
+    expect(c.value.value).toBe('Old')
+    expect(c.state.value).toBe('idle')
+  })
+})
+
+describe('confirmWhen', () => {
+  const opts = () => ({
+    scope: INSTANCE_SCOPE, key: 'x', initial: 'required', mode: 'atomic' as const,
+    confirmWhen: (next: string, current: string) => next !== 'required' && current === 'required'
+      ? { title: 'Weaken?', message: 'm' } : null,
+  })
+  it('holds the commit and exposes the request; cancel restores without a request', async () => {
+    const c = useSettingCommit<string>(opts())
+    await c.commit('optional')
+    expect(c.pendingConfirm.value?.title).toBe('Weaken?')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    c.confirmCancel()
+    expect(c.pendingConfirm.value).toBeNull()
+    expect(c.value.value).toBe('required')
+  })
+  it('proceed sends the request', async () => {
+    ok()
+    const c = useSettingCommit<string>(opts())
+    await c.commit('optional')
+    await c.confirmProceed()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ x: 'optional' })
+    expect(c.stored.value).toBe('optional')
+  })
+  it('does not fire on the way up', async () => {
+    ok()
+    const c = useSettingCommit<string>({ ...opts(), initial: 'optional' })
+    await c.commit('required')
+    expect(c.pendingConfirm.value).toBeNull()
+    expect(patchInstanceSettings).toHaveBeenCalled()
+  })
+
+  it('can confirm and commit null', async () => {
+    ok()
+    const c = useSettingCommit<string | null>({
+      scope: INSTANCE_SCOPE,
+      key: 'x',
+      initial: 'override',
+      mode: 'atomic',
+      confirmWhen: next => next === null ? { title: 'Inherit?', message: 'Use the instance value' } : null,
+    })
+    await c.commit(null)
+    expect(c.pendingConfirm.value?.title).toBe('Inherit?')
+    await c.confirmProceed()
+    expect(patchInstanceSettings).toHaveBeenCalledWith({ x: null })
+    expect(c.stored.value).toBeNull()
+  })
+})
+
+describe('commitFn override', () => {
+  it('uses commitFn instead of the scope PATCH', async () => {
+    const commitFn = vi.fn(async () => {})
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'display_name', initial: 'a', mode: 'text', commitFn })
+    await c.commit('b')
+    expect(commitFn).toHaveBeenCalledWith('b')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(c.stored.value).toBe('b')
+  })
+})
+
+describe('concurrent request guards', () => {
+  it('clear and revert cannot unlock a request in flight', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'x', initial: false, mode: 'atomic' })
+
+    const first = c.commit(true)
+    c.clear()
+    c.revert()
+    await c.commit(false)
+
+    expect(c.state.value).toBe('saving')
+    expect(c.value.value).toBe(true)
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+    await first
+  })
+
+  it('undo and retry are ignored while a confirm is pending', async () => {
+    const confirmWhen = (next: string, current: string) => next !== 'required' && current === 'required'
+      ? { title: 'Weaken?', message: 'm' } : null
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'x', initial: 'required', mode: 'atomic', confirmWhen })
+    await c.commit('optional')
+    expect(c.pendingConfirm.value?.title).toBe('Weaken?')
+    await c.retry()
+    await c.undo()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    c.confirmCancel()
+  })
+
+  it('confirmProceed is ignored while a request is in flight', async () => {
+    let resolve!: (v: { values: Record<string, unknown>; restart_required: string[] }) => void
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(new Promise(r => { resolve = r }))
+    const confirmWhen = (next: string, current: string) => next !== 'required' && current === 'required'
+      ? { title: 'Weaken?', message: 'm' } : null
+    const c = useSettingCommit<string>({ scope: INSTANCE_SCOPE, key: 'x', initial: 'optional', mode: 'atomic', confirmWhen })
+    const first = c.commit('required')
+    await c.confirmProceed()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    resolve({ values: {}, restart_required: [] })
+    await first
+  })
+})
+
+describe('onSuccess error handling', () => {
+  it('a throwing onSuccess does not undo a saved value', async () => {
+    ok()
+    const onSuccess = () => { throw new Error('hook') }
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic', onSuccess })
+    await expect(c.commit(true)).rejects.toThrow('hook')
+    expect(c.stored.value).toBe(true)
+    expect(c.value.value).toBe(true)
+    expect(c.state.value).toBe('idle')
+    expect(c.error.value).toBe('')
+  })
+})

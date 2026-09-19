@@ -19,6 +19,8 @@ import RangeSlider from '@/components/ui/RangeSlider.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { useEditorPrefs, type PreviewLayoutMode } from '@/composables/useEditorPrefs'
+import { PreferenceWriteSupersededError } from '@/settings/userPreferenceWriter'
+import { toErrorMessage } from '@/utils/error'
 
 const props = defineProps<{
   /** Anchor point in viewport px — the trigger button's bounding rect
@@ -31,9 +33,25 @@ const { t } = useI18n()
 
 const {
   previewLayout, splitRatio, fontSize, wordWrap, vimModeOn, autosaveInterval,
-  setPreviewLayout, setSplitRatio, setFontSize, setWordWrap, setVimMode, setAutosaveInterval,
+  setPreviewLayout, previewSplitRatio, setSplitRatio, setFontSize, setWordWrap, setVimMode, setAutosaveInterval,
   load,
 } = useEditorPrefs()
+
+const saveError = ref('')
+let saveGeneration = 0
+function savePreference(request: Promise<void>) {
+  const generation = ++saveGeneration
+  saveError.value = ''
+  void request.then(
+    () => { if (generation === saveGeneration) saveError.value = '' },
+    (error: unknown) => {
+      if (error instanceof PreferenceWriteSupersededError) return
+      if (generation === saveGeneration) {
+        saveError.value = toErrorMessage(error, t('settings.row.couldNotSave'))
+      }
+    },
+  )
+}
 
 // Mount-time load: localStorage first, then API-authoritative override —
 // same call every useEditorPrefs consumer makes from its own onMounted
@@ -106,6 +124,7 @@ onBeforeUnmount(() => {
       :aria-label="t('editor.quickSettings.heading')"
     >
       <h4 class="text-[10.5px] font-semibold tracking-[0.14em] uppercase text-admin-muted mb-2.5">{{ t('editor.quickSettings.heading') }}</h4>
+      <p v-if="saveError" class="text-xs text-admin-danger mb-2" role="alert">{{ saveError }}</p>
 
       <div class="flex items-center justify-between gap-2.5 py-1.5 text-[13px] text-admin-fg">
         <span>{{ t('editor.editorSettingsDialog.si.previewLayout.label') }}</span>
@@ -113,7 +132,7 @@ onBeforeUnmount(() => {
           :model-value="previewLayout"
           :options="previewLayoutOptions"
           :aria-label="t('editor.editorSettingsDialog.si.previewLayout.label')"
-          @update:model-value="setPreviewLayout($event as PreviewLayoutMode)"
+          @update:model-value="savePreference(setPreviewLayout($event as PreviewLayoutMode))"
         />
       </div>
 
@@ -123,7 +142,8 @@ onBeforeUnmount(() => {
           :min="15" :max="85" :step="1"
           :label="t('editor.quickSettings.splitRatio')" unit="%"
           compact
-          @update:model-value="setSplitRatio($event)"
+          @update:model-value="previewSplitRatio"
+          @change="savePreference(setSplitRatio($event))"
         />
       </div>
 
@@ -133,7 +153,7 @@ onBeforeUnmount(() => {
           :model-value="fontSize"
           :min="10" :max="24"
           :show-reset="false"
-          @update:model-value="setFontSize($event ?? 13)"
+          @update:model-value="savePreference(setFontSize($event ?? 13))"
         />
       </div>
 
@@ -142,7 +162,7 @@ onBeforeUnmount(() => {
         <ToggleSwitch
           :model-value="wordWrap"
           :aria-label="t('editor.editorSettingsDialog.si.wordWrap.label')"
-          @update:model-value="setWordWrap"
+          @update:model-value="savePreference(setWordWrap($event))"
         />
       </div>
 
@@ -151,7 +171,7 @@ onBeforeUnmount(() => {
         <ToggleSwitch
           :model-value="vimModeOn"
           :aria-label="t('editor.editorSettingsDialog.si.vimMode.label')"
-          @update:model-value="setVimMode"
+          @update:model-value="savePreference(setVimMode($event))"
         />
       </div>
 
@@ -161,7 +181,7 @@ onBeforeUnmount(() => {
           :model-value="String(autosaveInterval)"
           :options="autosaveOptions"
           :aria-label="t('editor.quickSettings.autosave')"
-          @update:model-value="setAutosaveInterval(Number($event))"
+          @update:model-value="savePreference(setAutosaveInterval(Number($event)))"
         />
       </div>
 

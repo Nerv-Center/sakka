@@ -21,6 +21,8 @@ const props = withDefaults(defineProps<{
   modelValue: number | null
   min?: number
   max?: number
+  /** Amount added or subtracted by the buttons and arrow keys. */
+  step?: number
   /** The field's default, shown muted while the value is unset (= inherit). */
   placeholder?: number
   /** Hide the reset-to-inherit (×) button even when a value is set. For
@@ -40,9 +42,14 @@ const props = withDefaults(defineProps<{
    *  silently drops the resulting update — the shown value would then
    *  visibly diverge from whatever actually got committed. */
   disabled?: boolean
+  ariaLabel?: string
+  ariaDescribedby?: string
+  ariaBusy?: 'true' | 'false'
+  ariaInvalid?: 'true' | 'false'
 }>(), {
   min: 0,
   max: 999,
+  step: 1,
   placeholder: undefined,
   showReset: true,
   disabled: false,
@@ -77,9 +84,9 @@ function clamp(n: number) {
   return Math.min(props.max, Math.max(props.min, n))
 }
 
-function step(delta: number) {
+function stepBy(delta: number) {
   if (props.disabled) return
-  const next = clamp(effective.value + delta)
+  const next = clamp(Number((effective.value + delta * props.step).toFixed(12)))
   draft.value = String(next)
   dirty.value = false
   emit('update:modelValue', next)
@@ -108,10 +115,10 @@ function onKeydown(event: KeyboardEvent) {
   if (props.disabled) return
   if (event.key === 'ArrowUp') {
     event.preventDefault()
-    step(1)
+    stepBy(1)
   } else if (event.key === 'ArrowDown') {
     event.preventDefault()
-    step(-1)
+    stepBy(-1)
   }
 }
 
@@ -137,7 +144,9 @@ function onBlur() {
         data-testid="stepper-dec"
         :disabled="disabled || effective <= min"
         :aria-label="t('ui.numberStepper.decrease')"
-        @click="step(-1)"
+        :aria-describedby="ariaDescribedby"
+        :aria-busy="ariaBusy"
+        @click="stepBy(-1)"
       >
         <div class="i-carbon-subtract"></div>
       </button>
@@ -149,7 +158,10 @@ function onBlur() {
         data-testid="stepper-value"
         :value="draft"
         :disabled="disabled"
-        :aria-label="t('ui.numberStepper.value')"
+        :aria-label="ariaLabel || t('ui.numberStepper.value')"
+        :aria-describedby="ariaDescribedby"
+        :aria-busy="ariaBusy"
+        :aria-invalid="ariaInvalid"
         @input="onInput"
         @focus="onFocus"
         @blur="onBlur"
@@ -160,7 +172,9 @@ function onBlur() {
         data-testid="stepper-inc"
         :disabled="disabled || effective >= max"
         :aria-label="t('ui.numberStepper.increase')"
-        @click="step(1)"
+        :aria-describedby="ariaDescribedby"
+        :aria-busy="ariaBusy"
+        @click="stepBy(1)"
       >
         <div class="i-carbon-add"></div>
       </button>
@@ -173,6 +187,8 @@ function onBlur() {
       :disabled="disabled"
       :title="t('ui.numberStepper.reset')"
       :aria-label="t('ui.numberStepper.reset')"
+      :aria-describedby="ariaDescribedby"
+      :aria-busy="ariaBusy"
       @click="reset"
     >
       <div class="i-carbon-close"></div>

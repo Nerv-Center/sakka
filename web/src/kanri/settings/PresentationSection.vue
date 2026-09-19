@@ -1,34 +1,31 @@
 <script setup lang="ts">
-/**
- * Space presentation settings — this space's CARD identity (its FACE): cover
- * image, card source (auto / og:card / video / animation), kicker label,
- * accent color, focal-point remix. The card STYLE is the container's choice,
- * rendered through the universal CardSpec partial — not a per-space setting.
- * Page layout (the landing-page sections) lives in the space's Portal tab —
- * one owner per concern.
- *
- * Lives in the space Settings tab next to the registry-driven SettingsSurface;
- * presentation is a cohesive group with pickers and conditional controls, so it
- * is a dedicated section rather than registry scalars. Saves through the narrow
- * space-admin endpoint (updateSpaceSettings) — these fields shape only this
- * space's own look, never infrastructure.
- */
-import { ref, watch, onMounted, computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getSpace, updateSpaceSettings, listRemixesForFile } from '@/api/client'
+import { getSpaceScopedSettings, listRemixesForFile, patchSpaceSettings } from '@/api/client'
 import type { SpaceInfo } from '@/api/types'
+import { spaceScope } from '@/settings/scope'
 import { toErrorMessage } from '@/utils/error'
+import SettingRow from '@/components/settings/SettingRow.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
-import { useFormSnapshot } from '@/composables/useFormSnapshot'
-import { useSettingsSave } from '@/composables/useSettingsSave'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
+const props = defineProps<{ space: SpaceInfo }>()
 const { t } = useI18n()
-
-// Keep in sync with CARD_ANIMATIONS in engine/crates/sakka-content/src/content/space.rs
+const loading = ref(true)
+const error = ref('')
+const values = ref<Record<string, unknown>>({})
+const cardSource = ref('')
+const cover = ref('')
+const cardLabelDraft = ref('')
+const accentDraft = ref<string | null>(null)
+const coverRemixes = ref<{ id: number; label: string }[]>([])
+const showCoverPicker = ref(false)
+const showVideoPicker = ref(false)
+const scopeRef = computed(() => spaceScope(props.space.slug))
 const cardAnimations = computed(() => [
   { id: 'drift', label: t('kanri.settings.presentationSection.animDrift') },
   { id: 'aurora', label: t('kanri.settings.presentationSection.animAurora') },
@@ -36,221 +33,179 @@ const cardAnimations = computed(() => [
   { id: 'mesh', label: t('kanri.settings.presentationSection.animMesh') },
 ])
 
-const props = defineProps<{ space: SpaceInfo }>()
-
-const cover = ref('')
-const cardSource = ref('')
-const cardAnimation = ref('')
-const coverRemixId = ref<number | null>(null)
-const coverVideo = ref('')
-const cardLabel = ref('')
-const accentColor = ref('')
-
-const coverRemixes = ref<{ id: number; label: string }[]>([])
-const showCoverPicker = ref(false)
-const showVideoPicker = ref(false)
-const error = ref('')
-
-// Projects the 7 editable fields from a SpaceInfo row onto the working copy.
-// Shared by the prop-prefill and the fetch-derived result below so there is
-// one place that knows the field mapping.
-function applyFields(sp: SpaceInfo) {
-  cover.value = sp.cover ?? ''
-  cardSource.value = sp.card_source ?? ''
-  cardAnimation.value = sp.card_animation ?? ''
-  coverRemixId.value = sp.cover_remix_id ?? null
-  coverVideo.value = sp.cover_video ?? ''
-  cardLabel.value = sp.card_label ?? ''
-  accentColor.value = sp.accent_color ?? ''
-}
-
-// Re-fetches the authoritative space row via getSpace() — the same call
-// SettingsSurface.load() makes — rather than trusting props.space, which
-// SpaceView fetches once and never refreshes after a save (see SpaceView.vue's
-// :key comment). Used as the mount-time loader AND, passed to useSettingsSave
-// below, as the discard function: Discard must undo edits back to the
-// last-saved server state, not just whatever was on screen at mount time.
-// props.space is applied first as a synchronous prefill (avoids a blank
-// flash while the fetch is in flight) and then overwritten by the fetch
-// result; takeSnapshot() only runs on that authoritative value, so the
-// dirty-tracking baseline is never the stale prop alone.
+let loadVersion = 0
+let remixLoadVersion = 0
 async function load() {
-  applyFields(props.space)
+  const version = ++loadVersion
+  loading.value = true
   error.value = ''
   try {
-    const sp = await getSpace(props.space.slug)
-    applyFields(sp)
-    takeSnapshot()
-  } catch (e) {
-    error.value = toErrorMessage(e, t('kanri.settings.presentationSection.loadError'))
+    const scoped = await getSpaceScopedSettings(props.space.slug)
+    if (version !== loadVersion) return
+    const raw = (scoped.values ?? {}) as Record<string, unknown>
+    values.value = {
+      ...raw,
+      cover: raw.cover ?? null,
+      cover_remix_id: raw.cover_remix_id ?? null,
+      cover_video: raw.cover_video ?? null,
+      card_label: raw.card_label ?? null,
+      accent_color: raw.accent_color ?? null,
+      card_source: raw.card_source ?? null,
+      card_animation: raw.card_animation ?? null,
+    }
+    cover.value = String(raw.cover ?? '')
+    cardSource.value = String(raw.card_source ?? '')
+    cardLabelDraft.value = String(raw.card_label ?? '')
+  } catch (cause) {
+    if (version === loadVersion) error.value = toErrorMessage(cause, t('kanri.settings.presentationSection.loadError'))
+  } finally {
+    if (version === loadVersion) loading.value = false
   }
 }
-onMounted(load)
+watch(() => props.space.slug, load, { immediate: true })
 
 watch(cover, async (file) => {
-  if (!file) { coverRemixes.value = []; coverRemixId.value = null; return }
+  const version = ++remixLoadVersion
+  if (!file) { coverRemixes.value = []; return }
   try {
-    const r = await listRemixesForFile(file)
-    coverRemixes.value = r.map(rx => ({ id: rx.id, label: rx.label || t('kanri.settings.presentationSection.untitled') }))
-  } catch { coverRemixes.value = [] }
+    const remixes = await listRemixesForFile(file)
+    if (version !== remixLoadVersion) return
+    coverRemixes.value = remixes.map(remix => ({
+      id: remix.id,
+      label: remix.label || t('kanri.settings.presentationSection.untitled'),
+    }))
+  } catch {
+    if (version === remixLoadVersion) coverRemixes.value = []
+  }
 }, { immediate: true })
 
-// Dirty tracking over exactly the editable values save() reads below.
-const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-  cover.value, cardSource.value, cardAnimation.value,
-  coverRemixId.value, coverVideo.value, cardLabel.value, accentColor.value,
-])
-
-async function save() {
-  error.value = ''
-  try {
-    // layout is deliberately absent: the Portal tab owns page layout, and
-    // resending it here would clobber a preset cleared by a sections save.
-    await updateSpaceSettings(props.space.slug, {
-      cover: cover.value,
-      card_source: cardSource.value,
-      card_animation: cardSource.value === 'animation' ? cardAnimation.value : '',
-      cover_remix_id: coverRemixId.value ?? 0,
-      cover_video: cardSource.value === 'video' ? coverVideo.value : '',
-      card_label: cardLabel.value,
-      accent_color: accentColor.value,
-    })
-    takeSnapshot()
-  } catch (e) {
-    error.value = toErrorMessage(e, t('kanri.settings.presentationSection.saveError'))
-    throw e
-  }
+function filename(url: string) {
+  return url.split('/').pop() ?? url
 }
 
-useSettingsSave(isDirty, save, load)
+async function commitCardLabel(next: unknown) {
+  const value = String(next)
+  await patchSpaceSettings(props.space.slug, { card_label: value === '' ? null : value })
+}
+
+async function commitCover(next: unknown) {
+  await patchSpaceSettings(props.space.slug, {
+    cover: next == null ? null : String(next),
+    cover_remix_id: null,
+  })
+}
+
+function coverCommitted(next: unknown) {
+  cover.value = String(next ?? '')
+  values.value = { ...values.value, cover_remix_id: null }
+}
 </script>
 
 <template>
   <div class="presentation" data-testid="kanri-presentation-section">
-    <SectionCard>
-      <h3 class="text-xs font-semibold text-admin-muted uppercase tracking-wider mb-3">{{ t('kanri.settings.presentationSection.heading') }}</h3>
-      <div class="space-y-3">
-        <div>
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.coverImage') }}</label>
-          <div v-if="cover" class="space-y-2">
-            <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
-              <img :src="`/media/${cover}`" :alt="cover" class="w-full h-32 object-cover" />
+    <LoadingPlaceholder v-if="loading" :text="t('kanri.settings.settingsSurface.loading')" />
+    <template v-else>
+      <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+      <SectionCard :title="t('kanri.settings.presentationSection.heading')">
+        <SettingRow key-name="cover" :scope="scopeRef" :initial-value="values.cover" commit-mode="atomic" :commit-fn="commitCover" @committed="coverCommitted">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="media-control w-80 max-w-full" v-bind="controlAttrs">
+              <div v-if="value" class="space-y-2 mb-2">
+                <div class="rounded-md overflow-hidden border border-admin-border bg-admin-surface">
+                  <img :src="`/media/${String(value)}`" :alt="String(value)" class="w-full h-24 object-cover" />
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs text-admin-muted truncate">{{ value }}</span>
+                  <button type="button" class="link-danger" :disabled="disabled" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="commit(null)">{{ t('kanri.settings.presentationSection.remove') }}</button>
+                </div>
+              </div>
+              <button type="button" class="picker-button" :disabled="disabled" data-action="choose-cover" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showCoverPicker = true">
+                {{ value ? t('kanri.settings.presentationSection.changeCover') : t('kanri.settings.presentationSection.chooseCover') }}
+              </button>
+              <MediaPickerModal v-if="showCoverPicker" @select="(url: string) => { commit(filename(url)); showCoverPicker = false }" @close="showCoverPicker = false" />
             </div>
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-admin-muted truncate">{{ cover }}</span>
-              <button
-                class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0"
-                @click="cover = ''"
-              >{{ t('kanri.settings.presentationSection.remove') }}</button>
-            </div>
-          </div>
-          <button
-            class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
-            @click="showCoverPicker = true"
-          >
-            {{ cover ? t('kanri.settings.presentationSection.changeCover') : t('kanri.settings.presentationSection.chooseCover') }}
-          </button>
-        </div>
+          </template>
+        </SettingRow>
 
-        <div>
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.source') }}</label>
-          <select
-            v-model="cardSource"
-            class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
-            data-testid="presentation-card-source"
-          >
-            <option value="">{{ t('kanri.settings.presentationSection.sourceAuto') }}</option>
-            <option value="og">{{ t('kanri.settings.presentationSection.sourceOg') }}</option>
-            <option value="video">{{ t('kanri.settings.presentationSection.sourceVideo') }}</option>
-            <option value="animation">{{ t('kanri.settings.presentationSection.sourceAnimation') }}</option>
-          </select>
-        </div>
-        <div v-if="cardSource === 'animation'" class="fx-gallery" data-testid="presentation-animation-gallery">
-          <button
-            v-for="fx in cardAnimations" :key="fx.id" type="button"
-            class="fx-tile feature-anim" :class="['fx-' + fx.id, { 'is-selected': cardAnimation === fx.id }]"
-            :data-fx="fx.id"
-            :aria-pressed="cardAnimation === fx.id"
-            @click="cardAnimation = fx.id"
-          ><span class="fx-tile-label">{{ fx.label }}</span></button>
-        </div>
-        <div v-if="cardSource === 'video'">
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.coverVideoLabel') }}</label>
-          <div v-if="coverVideo" class="flex items-center justify-between mb-1.5">
-            <span class="text-xs text-admin-muted truncate">{{ coverVideo }}</span>
-            <button class="text-xs text-red-500 hover:text-red-700 bg-transparent border-none cursor-pointer p-0" @click="coverVideo = ''">{{ t('kanri.settings.presentationSection.remove') }}</button>
-          </div>
-          <button
-            class="w-full text-xs px-3 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg hover:bg-admin-accent-soft cursor-pointer"
-            @click="showVideoPicker = true"
-          >
-            {{ coverVideo ? t('kanri.settings.presentationSection.changeVideo') : t('kanri.settings.presentationSection.chooseVideo') }}
-          </button>
-        </div>
-
-        <div>
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.kickerLabel') }}</label>
-          <input
-            v-model="cardLabel"
-            type="text"
-            maxlength="40"
-            :placeholder="t('kanri.settings.presentationSection.kickerPlaceholder')"
-            class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
-            data-testid="presentation-card-label"
-          >
-        </div>
-        <div>
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.accentColor') }}</label>
-          <ColorSeedInput v-model="accentColor" data-testid="presentation-accent" />
-          <p class="text-[10px] text-admin-muted mt-1">{{ t('kanri.settings.presentationSection.accentHint') }}</p>
-        </div>
-
-        <div v-if="cover">
-          <label class="text-xs text-admin-muted block mb-1">{{ t('kanri.settings.presentationSection.focalPoint') }}</label>
-          <div class="flex items-center gap-2">
-            <select
-              v-model.number="coverRemixId"
-              class="flex-1 text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface"
-            >
-              <option :value="null">{{ t('kanri.settings.presentationSection.remixNone') }}</option>
-              <option v-for="r in coverRemixes" :key="r.id" :value="r.id">{{ r.label }}</option>
+        <SettingRow key-name="card_source" :scope="scopeRef" :initial-value="values.card_source" commit-mode="atomic" @committed="cardSource = String($event ?? '')">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <select :value="String(value ?? '')" :disabled="disabled" class="input-select w-80 max-w-full" data-testid="presentation-card-source" v-bind="controlAttrs" @change="commit(($event.target as HTMLSelectElement).value || null)">
+              <option value="">{{ t('kanri.settings.presentationSection.sourceAuto') }}</option>
+              <option value="og">{{ t('kanri.settings.presentationSection.sourceOg') }}</option>
+              <option value="video">{{ t('kanri.settings.presentationSection.sourceVideo') }}</option>
+              <option value="animation">{{ t('kanri.settings.presentationSection.sourceAnimation') }}</option>
             </select>
-            <router-link
-              :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
-              class="text-xs text-admin-accent hover:text-admin-accent whitespace-nowrap"
-            >{{ t('kanri.settings.presentationSection.edit') }}</router-link>
-          </div>
-          <p v-if="coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
-            {{ t('kanri.settings.presentationSection.noRemixes') }}
-            <router-link
-              :to="`/admin/media/remix/${encodeURIComponent(cover)}`"
-              class="text-admin-accent hover:text-admin-accent"
-            >{{ t('kanri.settings.presentationSection.createOne') }}</router-link>
-          </p>
-        </div>
+          </template>
+        </SettingRow>
 
-        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
-      </div>
-    </SectionCard>
+        <SettingRow key-name="card_animation" :scope="scopeRef" :initial-value="values.card_animation" commit-mode="atomic" :disabled="cardSource !== 'animation'" :disabled-reason="cardSource !== 'animation' ? t('settings.fields.card_animation.needsAnimation') : undefined">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="fx-gallery w-80 max-w-full" v-bind="controlAttrs">
+              <button v-for="fx in cardAnimations" :key="fx.id" type="button" class="fx-tile feature-anim" :class="['fx-' + fx.id, { 'is-selected': value === fx.id }]" :data-fx="fx.id" :aria-pressed="value === fx.id" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" :disabled="disabled" @click="commit(fx.id)"><span class="fx-tile-label">{{ fx.label }}</span></button>
+            </div>
+          </template>
+        </SettingRow>
 
-    <MediaPickerModal
-      v-if="showCoverPicker"
-      @select="(url: string) => { cover = url.split('/').pop()!; showCoverPicker = false }"
-      @close="showCoverPicker = false"
-    />
-    <MediaPickerModal
-      v-if="showVideoPicker"
-      @select="(url: string) => { coverVideo = url.split('/').pop()!; showVideoPicker = false }"
-      @close="showVideoPicker = false"
-    />
+        <SettingRow key-name="cover_video" :scope="scopeRef" :initial-value="values.cover_video" commit-mode="atomic" :disabled="cardSource !== 'video'" :disabled-reason="cardSource !== 'video' ? t('settings.fields.cover_video.needsVideo') : undefined">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="media-control w-80 max-w-full" v-bind="controlAttrs">
+              <div v-if="value" class="flex items-center justify-between gap-2 mb-2">
+                <span class="text-xs text-admin-muted truncate">{{ value }}</span>
+                <button type="button" class="link-danger" :disabled="disabled" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="commit(null)">{{ t('kanri.settings.presentationSection.remove') }}</button>
+              </div>
+              <button type="button" class="picker-button" :disabled="disabled" data-action="choose-video" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="showVideoPicker = true">
+                {{ value ? t('kanri.settings.presentationSection.changeVideo') : t('kanri.settings.presentationSection.chooseVideo') }}
+              </button>
+              <MediaPickerModal v-if="showVideoPicker" @select="(url: string) => { commit(filename(url)); showVideoPicker = false }" @close="showVideoPicker = false" />
+            </div>
+          </template>
+        </SettingRow>
+
+        <SettingRow key-name="card_label" :scope="scopeRef" :initial-value="values.card_label" :commit-fn="commitCardLabel" @committed="cardLabelDraft = String($event ?? '')">
+          <template #default="{ commit, disabled, controlAttrs }">
+            <input v-model="cardLabelDraft" type="text" maxlength="40" :placeholder="t('kanri.settings.presentationSection.kickerPlaceholder')" :disabled="disabled" class="input-base w-80 max-w-full" v-bind="controlAttrs" @change="commit(cardLabelDraft)" @keydown.enter.prevent="commit(cardLabelDraft)" />
+          </template>
+        </SettingRow>
+
+        <SettingRow key-name="accent_color" :scope="scopeRef" :initial-value="values.accent_color" commit-mode="atomic">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="flex items-center gap-2" :class="disabled ? 'opacity-60' : ''">
+              <ColorSeedInput :model-value="accentDraft ?? String(value ?? '')" :disabled="disabled" v-bind="controlAttrs" @update:model-value="accentDraft = $event" @change="commit($event); accentDraft = null" />
+              <button v-if="value" type="button" class="link-danger" :disabled="disabled" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" @click="commit(null)">{{ t('kanri.settings.presentationSection.remove') }}</button>
+            </div>
+          </template>
+        </SettingRow>
+
+        <SettingRow :key="`cover-remix-${cover}`" key-name="cover_remix_id" :scope="scopeRef" :initial-value="values.cover_remix_id" commit-mode="atomic" :disabled="!cover">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <div class="w-80 max-w-full">
+              <div class="flex items-center gap-2">
+                <select :value="value == null ? '' : String(value)" :disabled="disabled" class="input-select flex-1" v-bind="controlAttrs" @change="commit(($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)">
+                  <option value="">{{ t('kanri.settings.presentationSection.remixNone') }}</option>
+                  <option v-for="remix in coverRemixes" :key="remix.id" :value="remix.id">{{ remix.label }}</option>
+                </select>
+                <router-link v-if="cover" :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-xs text-admin-accent whitespace-nowrap">{{ t('kanri.settings.presentationSection.edit') }}</router-link>
+              </div>
+              <p v-if="cover && coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
+                {{ t('kanri.settings.presentationSection.noRemixes') }}
+                <router-link :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-admin-accent">{{ t('kanri.settings.presentationSection.createOne') }}</router-link>
+              </p>
+            </div>
+          </template>
+        </SettingRow>
+      </SectionCard>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .presentation { padding: 0 28px; max-width: 720px; }
-
-.fx-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; margin-top: 0.6rem; --card-accent: #6c8cff; }
-.fx-tile { position: relative; aspect-ratio: 16 / 9; border: 2px solid transparent; border-radius: 0.5rem; overflow: hidden; cursor: pointer; padding: 0; }
+.picker-button { width: 100%; font-size: 12px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg); cursor: pointer; }
+.picker-button:disabled, .fx-tile:disabled { cursor: not-allowed; opacity: .55; }
+.link-danger { font-size: 12px; color: #ef4444; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.input-select { font-size: 14px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg); }
+.fx-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: .6rem; --card-accent: #6c8cff; }
+.fx-tile { position: relative; aspect-ratio: 16 / 9; border: 2px solid transparent; border-radius: .5rem; overflow: hidden; cursor: pointer; padding: 0; }
 .fx-tile.is-selected { border-color: var(--card-accent, #6c8cff); }
-.fx-tile-label { position: absolute; left: 0.5rem; bottom: 0.4rem; z-index: 2; font-size: 0.7rem; font-weight: 600; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.fx-tile-label { position: absolute; left: .5rem; bottom: .4rem; z-index: 2; font-size: .7rem; font-weight: 600; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 </style>

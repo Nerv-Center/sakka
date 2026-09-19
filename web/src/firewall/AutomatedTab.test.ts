@@ -12,6 +12,9 @@ vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
   getInstanceSettings: vi.fn(),
   patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  lastRestartRequired: { value: [] },
 }))
 
 import AutomatedTab from './AutomatedTab.vue'

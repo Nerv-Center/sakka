@@ -7,16 +7,16 @@ import {
   syncGitRemote, getGitRemoteStatuses,
 } from '@/api/client'
 import type { GitStatus, GitConfigResponse, GitRemoteInfo, GitRemoteStatus } from '@/api/types'
-import { useSettingsSave } from '@/composables/useSettingsSave'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useConfirmAction } from '@/composables/useConfirmAction'
+import { INSTANCE_SCOPE } from '@/settings/scope'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import FormField from '@/components/ui/FormField.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
+import SettingRow from '@/components/settings/SettingRow.vue'
+import SecretInput from '@/components/ui/SecretInput.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import { toErrorMessage } from '@/utils/error'
 
@@ -25,17 +25,7 @@ const { t } = useI18n()
 const status = ref<GitStatus | null>(null)
 const config = ref<GitConfigResponse | null>(null)
 
-const enabled = ref(false)
-const remoteUrl = ref('')
-const authMethod = ref('none')
-const username = ref('')
-const token = ref('')
-
 const error = ref('')
-const { isDirty: formDirty, takeSnapshot } = useFormSnapshot(() => [
-  enabled.value, remoteUrl.value, authMethod.value, username.value,
-])
-const isDirty = computed(() => formDirty.value || token.value !== '')
 
 // --- Content Remotes (codenames) ---
 const remotes = ref<GitRemoteInfo[]>([])
@@ -151,15 +141,8 @@ async function loadConfig() {
   config.value = c
   remotes.value = r
   remoteStatuses.value = rs
-  enabled.value = c.enabled
-  remoteUrl.value = c.remote_url ?? ''
-  authMethod.value = c.auth_method ?? 'none'
-  username.value = c.username ?? ''
-  token.value = ''
-  takeSnapshot()
 }
 
-useSettingsSave(isDirty, saveConfig, loadConfig)
 const syncing = ref(false)
 const syncMessage = ref('')
 const syncError = ref('')
@@ -171,17 +154,21 @@ const authOptions = computed(() => [
 
 const { loading } = usePageLoad(loadConfig, error)
 
-async function saveConfig() {
-  config.value = await updateGitConfig({
-    enabled: enabled.value,
-    remote_url: remoteUrl.value || undefined,
-    auth_method: authMethod.value,
-    username: username.value || undefined,
-    token: token.value || undefined,
-  })
-  token.value = ''
-  status.value = await getGitStatus()
-  takeSnapshot()
+// The backend applies a partial payload by loading and saving the whole TOML
+// config. Serialize row writes so two independently-busy rows cannot race that
+// read/modify/write transaction and lose one another's field.
+let gitConfigWriteQueue: Promise<void> = Promise.resolve()
+
+async function commitGitField(patch: Parameters<typeof updateGitConfig>[0]) {
+  const write = gitConfigWriteQueue
+    .catch(() => {})
+    .then(async () => { config.value = await updateGitConfig(patch) })
+  gitConfigWriteQueue = write
+  await write
+}
+
+function refreshGitStatus() {
+  void getGitStatus().then(next => { status.value = next }).catch(() => {})
 }
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null
@@ -216,13 +203,16 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Version History -->
       <SectionCard :title="t('settings.gitSettings.versionHistory.title')">
         <div class="space-y-3.5">
-          <div class="flex items-center justify-between" data-setting-id="git-autosave">
-            <div>
-              <span class="text-sm text-admin-fg">{{ t('settings.gitSettings.versionHistory.autoSaveLabel') }}</span>
-              <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.gitSettings.versionHistory.autoSaveHint') }}</p>
-            </div>
-            <ToggleSwitch v-model="enabled" :aria-label="t('settings.gitSettings.versionHistory.autoSaveLabel')" />
-          </div>
+          <SettingRow
+            key-name="git.enabled"
+            control="toggle"
+            :scope="INSTANCE_SCOPE"
+            :initial-value="config?.enabled ?? false"
+            :label="t('settings.gitSettings.versionHistory.autoSaveLabel')"
+            :description="t('settings.gitSettings.versionHistory.autoSaveHint')"
+            :commit-fn="next => commitGitField({ enabled: next === true })"
+            @committed="refreshGitStatus"
+          />
 
           <div v-if="status" class="text-xs text-admin-muted flex items-center gap-1.5">
             <span v-if="status.initialized" class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -326,37 +316,79 @@ onBeforeUnmount(() => { if (syncTimer) clearTimeout(syncTimer) })
       <!-- Remote Backup -->
       <SectionCard data-setting-id="git-backup" :title="t('settings.gitSettings.backup.title')">
         <div class="space-y-3.5">
-          <FormField :label="t('settings.gitSettings.backup.remoteUrlLabel')" :hint="t('settings.gitSettings.backup.remoteUrlHint')">
-            <input
-              v-model="remoteUrl"
-              type="text"
-              :placeholder="t('settings.gitSettings.backup.remoteUrlPlaceholder')"
-              class="input-base font-mono"
+          <SettingRow
+            key-name="git.remote_url"
+            control="text"
+            :scope="INSTANCE_SCOPE"
+            :initial-value="config?.remote_url ?? ''"
+            :label="t('settings.gitSettings.backup.remoteUrlLabel')"
+            :description="t('settings.gitSettings.backup.remoteUrlHint')"
+            :placeholder="t('settings.gitSettings.backup.remoteUrlPlaceholder')"
+            format="mono"
+            :commit-fn="next => commitGitField({ remote_url: String(next ?? '') })"
+            @committed="refreshGitStatus"
+          />
+
+          <SettingRow
+            key-name="git.auth_method"
+            control="text"
+            commit-mode="atomic"
+            :scope="INSTANCE_SCOPE"
+            :initial-value="config?.auth_method ?? 'none'"
+            :label="t('settings.gitSettings.remotes.authLabel')"
+            :commit-fn="next => commitGitField({ auth_method: String(next) })"
+            @committed="refreshGitStatus"
+          >
+            <template #default="{ value, commit, disabled }">
+              <SearchSelect
+                :model-value="String(value)"
+                :options="authOptions"
+                :placeholder="t('settings.gitSettings.backup.selectAuth')"
+                :disabled="disabled"
+                :searchable="false"
+                :clearable="false"
+                @update:model-value="commit"
+              />
+            </template>
+          </SettingRow>
+
+          <template v-if="config?.auth_method === 'token'">
+            <SettingRow
+              key-name="git.username"
+              control="text"
+              :scope="INSTANCE_SCOPE"
+              :initial-value="config?.username ?? ''"
+              :label="t('settings.gitSettings.remotes.usernameLabel')"
+              :placeholder="t('settings.gitSettings.backup.usernamePlaceholder')"
+              :commit-fn="next => commitGitField({ username: String(next ?? '') })"
+              @committed="refreshGitStatus"
+            />
+
+            <SettingRow
+              :key="`git-token-${config?.has_token ? 'set' : 'unset'}`"
+              key-name="git.token"
+              control="text"
+              commit-mode="atomic"
+              :scope="INSTANCE_SCOPE"
+              :initial-value="config?.has_token ? 'set' : ''"
+              :label="t('settings.gitSettings.remotes.tokenLabel')"
+              :description="config?.has_token ? t('settings.gitSettings.backup.tokenReplaceHint') : ''"
+              :commit-fn="next => commitGitField({ token: String(next) })"
+              @committed="refreshGitStatus"
             >
-          </FormField>
-
-          <FormField :label="t('settings.gitSettings.remotes.authLabel')">
-            <SearchSelect v-model="authMethod" :options="authOptions" :placeholder="t('settings.gitSettings.backup.selectAuth')" />
-          </FormField>
-
-          <template v-if="authMethod === 'token'">
-            <FormField :label="t('settings.gitSettings.remotes.usernameLabel')">
-              <input
-                v-model="username"
-                type="text"
-                :placeholder="t('settings.gitSettings.backup.usernamePlaceholder')"
-                class="input-base"
-              >
-            </FormField>
-
-            <FormField :label="t('settings.gitSettings.remotes.tokenLabel')" :hint="config?.has_token ? t('settings.gitSettings.backup.tokenReplaceHint') : undefined">
-              <input
-                v-model="token"
-                type="password"
-                :placeholder="config?.has_token ? '********' : t('settings.gitSettings.backup.tokenPlaceholder')"
-                class="input-base font-mono"
-              >
-            </FormField>
+              <template #default="{ commit, busy }">
+                <SecretInput
+                  inline
+                  :label="t('settings.gitSettings.remotes.tokenLabel')"
+                  :is-set="config?.has_token ?? false"
+                  :hint="config?.has_token ? t('settings.gitSettings.backup.tokenReplaceHint') : undefined"
+                  :placeholder="t('settings.gitSettings.backup.tokenPlaceholder')"
+                  :loading="busy"
+                  @set="commit"
+                  @clear="commit('')"
+                />
+              </template>
+            </SettingRow>
           </template>
 
           <!-- Sync status -->

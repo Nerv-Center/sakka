@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 withDefaults(defineProps<{
   title: string
@@ -12,6 +13,9 @@ withDefaults(defineProps<{
 const emit = defineEmits<{
   close: []
 }>()
+
+const { t } = useI18n()
+const titleId = useId()
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') emit('close')
@@ -30,15 +34,19 @@ onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
       <!-- Modal -->
       <div
         class="relative bg-admin-surface rounded-lg shadow-xl flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="titleId"
         :style="{ width, maxHeight }"
       >
         <!-- Header -->
         <div class="px-5 py-4 border-b border-admin-border flex items-center gap-3 shrink-0">
-          <h2 class="text-sm font-semibold text-admin-fg">{{ title }}</h2>
+          <h2 :id="titleId" class="text-sm font-semibold text-admin-fg">{{ title }}</h2>
           <div class="flex-1"></div>
           <slot name="header-actions" />
           <button
             class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1"
+            :aria-label="t('common.close')"
             @click="emit('close')"
           >
             <div class="i-carbon-close text-lg"></div>

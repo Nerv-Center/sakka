@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Space Settings tab. For a space-admin (or instance admin), renders the
- * scope-aware SettingsSurface bound to this space (the cascade indicators +
- * identity rows) plus the members section. A non-manager sees a read-only note.
+ * row-based identity, inherited defaults and presentation controls for this
+ * space. A non-manager sees a read-only note.
  *
  * Instance admins also see a cross-link to the global-admin space console for
  * infra and lifecycle operations (space_type, git remote, deletion). Plain
@@ -12,23 +12,18 @@ import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
 import PresentationSection from '@/kanri/settings/PresentationSection.vue'
-import SaveFooter from '@/components/ui/SaveFooter.vue'
-import { provideSettingsSave } from '@/composables/useSettingsSave'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
 const { t } = useI18n()
 const { isAdmin } = useAuth()
-const { isDirty, saving, saveStatus, save, discard } = provideSettingsSave()
 </script>
 
 <template>
-  <div class="settings" :class="isDirty ? 'pb-24' : ''">
+  <div class="settings">
     <template v-if="canManage">
       <SettingsSurface :scope="props.space" />
       <PresentationSection :space="props.space" />
-      <SaveFooter :dirty="isDirty" :saving="saving" :save-status="saveStatus" @save="save()" @discard="discard()" />
-
       <!-- System-admin only: cross-link to the infra/lifecycle console. -->
       <!-- A space-admin who is not a system admin has no business on that route. -->
       <div v-if="isAdmin" class="console-link-wrap">

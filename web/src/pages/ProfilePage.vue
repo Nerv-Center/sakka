@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toErrorMessage } from '@/utils/error'
 import {
@@ -8,7 +8,6 @@ import {
   getTotpStatus,
   deleteTotp,
   getUserPreferences,
-  updateUserPreferences,
   patchProfilePublicContributions,
   patchProfileDisplayName,
   changePassword,
@@ -20,82 +19,32 @@ import { useTotpEnrollment } from '@/composables/useTotpEnrollment'
 import type { PasskeyInfo } from '@/api/types'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ItemRow from '@/components/ui/ItemRow.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
-import FormField from '@/components/ui/FormField.vue'
-import ErrorBanner from '@/components/ui/ErrorBanner.vue'
+import SettingRow from '@/components/settings/SettingRow.vue'
+import { USER_SCOPE } from '@/settings/scope'
+import { queueUserPreferencePatch } from '@/settings/userPreferenceWriter'
 
 const { t } = useI18n()
 const { user } = useAuth()
 
-// --- Display name (per-form save, like Change password below — not
-// auto-save like the toggle-based cards) ---
-const displayNameInput      = ref(user.value?.display_name ?? '')
-const displayNameSubmitting = ref(false)
-const displayNameError      = ref('')
-const displayNameSaved      = ref(false)
-let displayNameSavedTimer: number | null = null
-
-const displayNameDirty = computed(() => displayNameInput.value !== (user.value?.display_name ?? ''))
-
-watch(() => user.value?.display_name, (v) => {
-  displayNameInput.value = v ?? ''
-})
-
-async function submitDisplayName() {
-  displayNameError.value = ''
-  displayNameSaved.value = false
-  displayNameSubmitting.value = true
-  try {
-    const { display_name } = await patchProfileDisplayName(displayNameInput.value.trim())
-    displayNameInput.value = display_name ?? ''
-    if (user.value) user.value.display_name = display_name
-    displayNameSaved.value = true
-    if (displayNameSavedTimer !== null) window.clearTimeout(displayNameSavedTimer)
-    displayNameSavedTimer = window.setTimeout(() => {
-      displayNameSaved.value = false
-      displayNameSavedTimer = null
-    }, 2000)
-  } catch (e: unknown) {
-    displayNameError.value = toErrorMessage(e, t('profile.account.displayNameErrorGeneric'))
-  } finally {
-    displayNameSubmitting.value = false
-  }
+let committedDisplayName: string | null = user.value?.display_name ?? null
+async function commitDisplayName(next: unknown) {
+  const { display_name } = await patchProfileDisplayName(String(next ?? '').trim())
+  committedDisplayName = display_name
+}
+function syncDisplayName() {
+  if (user.value) user.value.display_name = committedDisplayName
 }
 
 // --- Public contributions opt-in ---
 // Mirrors `user.public_contributions` from `useAuth()`. The `useAuth`
 // payload is loaded once on login, so we seed from it and keep in sync
 // in case the cached user ref refreshes later (e.g. on remount).
-const publicContributions = ref(user.value?.public_contributions ?? false)
-const publicContributionsSaved = ref(false)
-let publicContributionsSavedTimer: number | null = null
-
-watch(() => user.value?.public_contributions, (v) => {
-  if (typeof v === 'boolean') publicContributions.value = v
-})
-
-async function setPublicContributions(v: boolean) {
-  // Optimistic update — flip immediately, revert on error.
-  publicContributions.value = v
-  try {
-    await patchProfilePublicContributions(v)
-    // Reflect back into the cached user so other views see the change
-    // without needing a refetch.
-    if (user.value) user.value.public_contributions = v
-    publicContributionsSaved.value = true
-    if (publicContributionsSavedTimer !== null) {
-      window.clearTimeout(publicContributionsSavedTimer)
-    }
-    publicContributionsSavedTimer = window.setTimeout(() => {
-      publicContributionsSaved.value = false
-      publicContributionsSavedTimer = null
-    }, 2000)
-  } catch (e: unknown) {
-    publicContributions.value = !v
-    console.error('Failed to update public_contributions', toErrorMessage(e))
-  }
+async function commitPublicContributions(next: unknown) {
+  const value = Boolean(next)
+  await patchProfilePublicContributions(value)
+  if (user.value) user.value.public_contributions = value
 }
 
 // --- Change password state ---
@@ -274,14 +223,8 @@ async function loadPrefs() {
 }
 
 async function setFabVisible(v: boolean) {
+  await queueUserPreferencePatch('editor_fab_visible', v ? 'true' : 'false')
   fabVisible.value = v
-  prefsError.value = ''
-  try {
-    await updateUserPreferences({ editor_fab_visible: v ? 'true' : 'false' })
-  } catch (e: unknown) {
-    prefsError.value = toErrorMessage(e, t('profile.preferences.saveFailed'))
-    fabVisible.value = !v
-  }
 }
 
 onMounted(() => {
@@ -313,40 +256,18 @@ onMounted(() => {
         <dd class="text-admin-fg">{{ user?.role }}</dd>
       </dl>
 
-      <!-- Display name: its own per-form save, same doctrine as Change
-           password below — not auto-save like the toggle cards. -->
-      <form class="mt-3.5 flex items-end gap-2" @submit.prevent="submitDisplayName">
-        <FormField :label="t('profile.account.displayNameLabel')" :hint="t('profile.account.displayNameHint')" class="flex-1">
-          <template #default="{ id }">
-            <input
-              :id="id"
-              v-model="displayNameInput"
-              type="text"
-              maxlength="64"
-              data-testid="profile-display-name-input"
-              class="input-base w-full"
-              :disabled="displayNameSubmitting"
-            />
-          </template>
-        </FormField>
-        <button
-          type="submit"
-          class="btn-secondary shrink-0"
-          data-testid="profile-display-name-submit"
-          :disabled="displayNameSubmitting || !displayNameDirty"
-        >
-          {{ displayNameSubmitting ? t('profile.account.displayNameSaving') : t('profile.account.displayNameSave') }}
-        </button>
-      </form>
-      <ErrorBanner
-        v-if="displayNameError"
-        :message="displayNameError"
-        :dismissible="false"
-        class="mt-2"
-      />
-      <p v-if="displayNameSaved" class="text-xs text-emerald-600 mt-2">
-        {{ t('profile.account.displayNameSaved') }}
-      </p>
+      <div class="mt-3.5">
+        <SettingRow
+          key-name="display_name"
+          :scope="USER_SCOPE"
+          :initial-value="user?.display_name ?? ''"
+          :label="t('profile.account.displayNameLabel')"
+          :description="t('profile.account.displayNameHint')"
+          control="text"
+          :commit-fn="commitDisplayName"
+          @committed="syncDisplayName"
+        />
+      </div>
     </SectionCard>
 
     <!-- Change password -->
@@ -426,30 +347,17 @@ onMounted(() => {
       class="mt-5"
       data-testid="profile-public-contributions"
     >
-      <div class="flex items-center justify-between py-2">
-        <div class="pr-4">
-          <div class="text-sm text-admin-fg">
-            {{ t('profile.publicContributionsToggle') }}
-          </div>
-          <p class="text-xs text-admin-muted mt-0.5">
-            {{ t('profile.publicContributionsHelp') }}
-          </p>
-        </div>
-        <ToggleSwitch
-          :model-value="publicContributions"
-          data-testid="profile-public-contributions-toggle"
-          :aria-label="t('profile.publicContributionsToggle')"
-          @update:model-value="setPublicContributions"
-        />
-      </div>
+      <SettingRow
+        key-name="public_contributions"
+        :scope="USER_SCOPE"
+        :initial-value="user?.public_contributions ?? false"
+        :label="t('profile.publicContributionsToggle')"
+        :description="t('profile.publicContributionsHelp')"
+        control="toggle"
+        :commit-fn="commitPublicContributions"
+      />
       <p class="text-xs text-admin-muted mt-2">
         {{ t('profile.publicContributionsNote') }}
-      </p>
-      <p
-        v-if="publicContributionsSaved"
-        class="text-xs text-emerald-600 mt-2"
-      >
-        {{ t('profile.publicContributionsSaved') }}
       </p>
     </SectionCard>
 
@@ -640,19 +548,15 @@ onMounted(() => {
         {{ prefsError }}
       </div>
 
-      <div class="flex items-center justify-between py-2">
-        <div class="pr-4">
-          <div class="text-sm text-admin-fg">{{ t('profile.preferences.fabLabel') }}</div>
-          <p class="text-xs text-admin-muted mt-0.5">
-            {{ t('profile.preferences.fabHint') }}
-          </p>
-        </div>
-        <ToggleSwitch
-          :model-value="fabVisible"
-          :aria-label="t('profile.preferences.fabLabel')"
-          @update:model-value="setFabVisible"
-        />
-      </div>
+      <SettingRow
+        key-name="editor_fab_visible"
+        :scope="USER_SCOPE"
+        :initial-value="fabVisible"
+        :label="t('profile.preferences.fabLabel')"
+        :description="t('profile.preferences.fabHint')"
+        :disabled="prefsLoading"
+        :commit-fn="next => setFabVisible(Boolean(next))"
+      />
     </SectionCard>
   </div>
 

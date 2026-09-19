@@ -4,15 +4,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // watcher that queues updateUserPreferences on every change.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 import { useEditorTheme, syncEditorThemeFromApi } from './useEditorTheme'
 import { useAdminTheme } from './useAdminTheme'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
-const updateUserPreferencesMock = vi.mocked(updateUserPreferences)
+const patchUserSettingsMock = vi.mocked(patchUserSettings)
 
 // happy-dom under Node 26 doesn't expose localStorage as a global.
 // Stub it the same way useAdminTheme.test.ts does.
@@ -39,21 +39,22 @@ const mockMatchMedia = (matches: boolean) => {
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue(mql))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   document.documentElement.removeAttribute('data-admin-theme')
   // Reset the singleton override to default so prior tests don't leak.
   mockMatchMedia(false)
-  useEditorTheme().setOverride('auto')
-  // Drop any setTimeout queued by the reset above so it can't fire
-  // during a later advanceTimersByTime and pollute the mock.
-  vi.clearAllTimers()
   getUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
-  updateUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
+  patchUserSettingsMock.mockReset().mockResolvedValue({ values: {}, restart_required: [] })
+  const reset = useEditorTheme().setOverride('auto')
+  await vi.advanceTimersByTimeAsync(500)
+  await reset
+  patchUserSettingsMock.mockClear()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await vi.runOnlyPendingTimersAsync()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -105,9 +106,37 @@ describe('useEditorTheme — backend persistence', () => {
     mockMatchMedia(false)
     const { setOverride } = useEditorTheme()
     setOverride('dark')
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).toHaveBeenCalledWith({ 'editor-theme-override': 'dark' })
+    expect(patchUserSettingsMock).toHaveBeenCalledWith({ 'editor-theme-override': 'dark' })
+  })
+
+  it('returns the backend promise and rolls back a failed override', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const { override, setOverride } = useEditorTheme()
+    const saved = setOverride('dark')
+    const rejection = expect(saved).rejects.toThrow('offline')
+    expect(override.value).toBe('dark')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await rejection
+    expect(override.value).toBe('auto')
+    expect(localStorage.getItem('editor-theme-override')).toBe('auto')
+  })
+
+  it('rolls a failed rapid same-key batch back to the confirmed override', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const { override, setOverride } = useEditorTheme()
+    const first = setOverride('dark')
+    const second = setOverride('light')
+    const firstResult = expect(first).rejects.toThrow('offline')
+    const secondResult = expect(second).rejects.toThrow('offline')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await firstResult
+    await secondResult
+    expect(override.value).toBe('auto')
+    expect(localStorage.getItem('editor-theme-override')).toBe('auto')
   })
 
   it('syncEditorThemeFromApi applies a remote override to state + localStorage', async () => {
@@ -129,7 +158,35 @@ describe('useEditorTheme — backend persistence', () => {
     useEditorTheme()
     await syncEditorThemeFromApi()
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a newer pending override with a stale sync response', async () => {
+    getUserPreferencesMock.mockResolvedValueOnce({
+      preferences: { 'editor-theme-override': 'light' },
+    })
+    const { override, setOverride } = useEditorTheme()
+    const saved = setOverride('dark')
+
+    await syncEditorThemeFromApi()
+    expect(override.value).toBe('dark')
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+  })
+
+  it('does not apply a stale override GET after the newer write has completed', async () => {
+    let resolveGet!: (value: { preferences: Record<string, string> }) => void
+    getUserPreferencesMock.mockReturnValueOnce(new Promise(r => { resolveGet = r }))
+    const { override, setOverride } = useEditorTheme()
+    const loading = syncEditorThemeFromApi()
+    const saved = setOverride('dark')
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+
+    resolveGet({ preferences: { 'editor-theme-override': 'light' } })
+    await loading
+    expect(override.value).toBe('dark')
+    expect(localStorage.getItem('editor-theme-override')).toBe('dark')
   })
 
   it('syncEditorThemeFromApi silently no-ops on 401 / network error', async () => {

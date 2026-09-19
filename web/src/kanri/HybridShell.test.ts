@@ -28,6 +28,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import HybridShell from './HybridShell.vue'
+import hybridShellSource from './HybridShell.vue?raw'
 import { listSpaces, getMySpacePermission } from '@/api/client'
 
 enableAutoUnmount(afterEach)
@@ -92,6 +93,17 @@ beforeEach(() => {
 })
 
 describe('HybridShell', () => {
+  it('turns the fixed subnav into a horizontal strip on narrow viewports', () => {
+    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-body\s*\{[^}]*flex-direction:\s*column/)
+    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-subnav\s*\{[^}]*overflow-x:\s*auto/)
+    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-subnav-item\s*\{[^}]*flex:\s*0 0 auto/)
+  })
+
+  it('keeps the compact narrow-screen launcher button accessible by name', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    expect(wrapper.get('[data-testid="kanri-jump"]').attributes('aria-label')).toBe('Jump to anything')
+  })
+
   it('renders the scope rail with the real spaces', async () => {
     const wrapper = await mountShell('/admin/dashboard')
     expect(wrapper.find('[data-testid="kanri-rail-house"]').exists()).toBe(true)

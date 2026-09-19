@@ -1,146 +1,189 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises, config } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
+
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
-// provideSettingsSave registers an onBeforeRouteLeave guard; there's no router
-// in this unit mount, so stub it to a no-op.
-vi.mock('vue-router', () => ({ onBeforeRouteLeave: () => {} }))
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  lastRestartRequired: { value: [] },
 }))
 
-import { getSettings, updateSettings } from '@/api/client'
-import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
+import * as client from '@/api/client'
 import SecuritySettings from './SecuritySettings.vue'
+import type { PatchSettingsResponse } from '@/api/client'
 
-function makeSettings(rsOverrides: Record<string, string> = {}) {
-  return {
-    config: {},
-    runtime_settings: { ...rsOverrides },
-    themes: [],
-  }
+const persisted = {
+  roles: {
+    admin: {
+      local: { allowed: true, mfa: 'exempt' },
+      lan: { allowed: true, mfa: 'required' },
+      wan: { allowed: false, mfa: 'required' },
+    },
+    user: {
+      local: { allowed: true, mfa: 'optional' },
+      lan: { allowed: true, mfa: 'optional' },
+      wan: { allowed: true, mfa: 'optional' },
+    },
+  },
+  users: {
+    42: {
+      local: { allowed: true, mfa: 'required' },
+      lan: { allowed: false, mfa: 'required' },
+      wan: { allowed: false, mfa: 'required' },
+    },
+  },
 }
 
-let ctx: SettingsSaveContext
-const Harness = defineComponent({
-  setup() { ctx = provideSettingsSave(); return () => h(SecuritySettings) },
-})
+const okResponse = (): PatchSettingsResponse => ({ values: {}, secrets_set: {}, restart_required: [] })
 
-function mountTab() {
-  return mount(Harness)
+let wrappers: ReturnType<typeof mount>[] = []
+async function mountPage() {
+  const wrapper = mount(SecuritySettings, { attachTo: document.body })
+  wrappers.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+async function expandAdmin(wrapper: ReturnType<typeof mount>) {
+  await wrapper.findAllComponents({ name: 'DisclosureSection' })[0]!.vm.$emit('update:open', true)
+  await flushPromises()
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(getSettings).mockResolvedValue(makeSettings() as never)
-  vi.mocked(updateSettings).mockResolvedValue(undefined as never)
+  vi.mocked(client.getSettings).mockResolvedValue({
+    config: {}, themes: [], runtime_settings: { 'security.mac_config': JSON.stringify(persisted) },
+  } as never)
+  vi.mocked(client.patchInstanceSettings).mockResolvedValue(okResponse())
 })
 
-// ── Regression: security.mac_config used to be Secret-flagged, so every
-//    read stripped it unconditionally and loadSettings() always received
-//    `undefined` for it — the page silently rendered its built-in DEFAULT
-//    policy even over a site that had a real, custom policy already stored,
-//    and saving that defaulted form then clobbered the real stored policy.
-//    The key is now AdminPrivate: an admin GET returns the real value, and
-//    the matrix below must reflect it rather than the defaults.
+afterEach(() => {
+  for (const wrapper of wrappers) wrapper.unmount()
+  wrappers = []
+  document.body.innerHTML = ''
+})
 
-describe('SecuritySettings — mac_config load path', () => {
-  it('falls back to built-in defaults when no mac_config is stored', async () => {
-    const wrapper = mountTab()
-    await flushPromises()
-    expect(ctx.isDirty.value).toBe(false)
-    // Neither role's default policy ever sets a zone's MFA to "required", so
-    // zoneStatusText's digit-prefixed "N MFA required" clause never renders
-    // under pure defaults. (Not a bare 'MFA required' substring check: the
-    // page's own static copy and its default WAN-without-MFA warning for the
-    // "user" role — whose default policy allows WAN with optional MFA —
-    // both legitimately contain those words elsewhere on the page.)
-    expect(wrapper.text()).not.toMatch(/\d MFA required/)
+describe('SecuritySettings — whole-policy commits', () => {
+  it('loads the persisted custom policy rather than replacing it with defaults', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('1 MFA required')
   })
 
-  it('renders a persisted CUSTOM policy, not the built-in defaults (the bug this fixes)', async () => {
-    const custom = JSON.stringify({
-      roles: {
-        admin: {
-          local: { allowed: true, mfa: 'exempt' },
-          lan:   { allowed: true, mfa: 'required' },
-          wan:   { allowed: true, mfa: 'required' },
-        },
-      },
-      users: {},
-    })
-    vi.mocked(getSettings).mockResolvedValue(makeSettings({
-      'security.mac_config': custom,
-    }) as never)
+  it('asks before newly allowing admin WAN; cancel sends nothing and confirm patches the whole blob', async () => {
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+    const wan = wrapper.get('[data-role="admin"][data-zone="wan"]')
 
-    const wrapper = mountTab()
+    await wan.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Reduce protection?')
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-cancel"]')!.click()
+    await flushPromises()
+    expect(wan.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+
+    await wan.get('[role="switch"]').trigger('click')
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
     await flushPromises()
 
-    // Admin's built-in default only allows 1/3 zones (local) and never
-    // requires MFA anywhere — "MFA required" can only render here if the
-    // custom, persisted document was actually parsed and applied, not
-    // defaulted. (Before the fix, loadSettings() always saw `undefined` for
-    // this key and this assertion failed.)
-    expect(wrapper.text()).toContain('2 MFA required')
-    expect(ctx.isDirty.value).toBe(false)
+    const patch = vi.mocked(client.patchInstanceSettings).mock.calls[0]![0] as Record<string, string>
+    expect(patch).toHaveProperty('security.mac_config')
+    expect(patch['security.mac_config']).toContain('"wan":{"allowed":true')
   })
 
-  it('editing one zone and saving carries the REST of a persisted custom policy through, not defaults', async () => {
-    // The other half of the bug: since buildMacConfig() reconstructs the
-    // whole roles object from current in-memory state on every save, a
-    // silently-defaulted load (the bug) doesn't just mis-render — the very
-    // next save clobbers the real stored policy with those defaults, even
-    // for an edit that only touched one unrelated field.
-    const custom = {
-      roles: {
-        admin: {
-          local: { allowed: true, mfa: 'exempt' },
-          lan:   { allowed: true, mfa: 'required' },
-          wan:   { allowed: true, mfa: 'required' },
-        },
-      },
-      users: {},
+  it('rolls visible state back on failure and Retry reapplies the failed whole-policy snapshot', async () => {
+    vi.mocked(client.patchInstanceSettings).mockRejectedValueOnce(new Error('write failed'))
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+    const localSwitch = wrapper.get('[data-role="admin"][data-zone="local"] [role="switch"]')
+
+    await localSwitch.trigger('click')
+    await flushPromises()
+
+    expect(localSwitch.attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid="security-policy-error"]').text()).toContain('write failed')
+
+    vi.mocked(client.patchInstanceSettings).mockResolvedValueOnce(okResponse())
+    await wrapper.get('[data-testid="security-policy-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(localSwitch.attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('[data-testid="security-policy-error"]').exists()).toBe(false)
+  })
+
+  it('uses one page-wide busy guard for every zone control', async () => {
+    let resolvePatch!: (response: PatchSettingsResponse) => void
+    vi.mocked(client.patchInstanceSettings).mockReturnValueOnce(new Promise(resolve => { resolvePatch = resolve }))
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+
+    await wrapper.get('[data-role="admin"][data-zone="local"] [role="switch"]').trigger('click')
+    await flushPromises()
+
+    for (const toggle of wrapper.findAll('[data-zone] [role="switch"]')) {
+      expect(toggle.attributes('disabled')).toBeDefined()
     }
-    vi.mocked(getSettings).mockResolvedValue(makeSettings({
-      'security.mac_config': JSON.stringify(custom),
-    }) as never)
 
-    const wrapper = mountTab()
+    resolvePatch(okResponse())
     await flushPromises()
-    expect(ctx.isDirty.value).toBe(false)
+  })
 
-    // Each role's zone grid (ToggleSwitch + SegmentedControl per zone) is
-    // DisclosureSection's default-slot body, rendered only while expanded
-    // (`v-if="open"`) — both roles start collapsed. Expand admin's section
-    // the same way a click would, via the same update:open event
-    // DisclosureSection's own trigger button emits.
-    const sections = wrapper.findAllComponents({ name: 'DisclosureSection' })
-    await sections[0]!.vm.$emit('update:open', true)
+  it('routes user override creation, deletion, and zone changes through the same whole-blob commit', async () => {
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="security-add-override"]').trigger('click')
+    await wrapper.get('[data-testid="security-new-user-id"]').setValue('17')
+    await wrapper.get('[data-testid="security-confirm-add-override"]').trigger('click')
+    await flushPromises()
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Change user override?')
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-user-id="42"] [data-testid="security-remove-override"]').trigger('click')
+    await flushPromises()
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(2)
+
+    const userWan = wrapper.get('[data-user-id="17"] [data-zone="wan"]')
+    await userWan.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(3)
+  })
+
+  it('applies the same lowering confirmation to a user override zone', async () => {
+    const wrapper = await mountPage()
+    const bobWan = wrapper.get('[data-user-id="42"] [data-zone="wan"]')
+
+    await bobWan.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Reduce protection?')
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-confirm"]')!.click()
+    await flushPromises()
+    expect(client.patchInstanceSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a nonnumeric user id before confirmation or PATCH', async () => {
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="security-add-override"]').trigger('click')
+    await wrapper.get('[data-testid="security-new-user-id"]').setValue('alice')
+    await wrapper.get('[data-testid="security-confirm-add-override"]').trigger('click')
     await flushPromises()
 
-    // Now that only admin's section is expanded, exactly its 3 zone toggles
-    // (local, lan, wan, in that order) are mounted — toggle admin/local's
-    // "allowed" switch off.
-    const toggles = wrapper.findAllComponents({ name: 'ToggleSwitch' })
-    expect(toggles.length).toBe(3)
-    await toggles[0]!.trigger('click')
-    await flushPromises()
-    expect(ctx.isDirty.value).toBe(true)
-
-    await ctx.save()
-    expect(updateSettings).toHaveBeenCalledTimes(1)
-    const payload = vi.mocked(updateSettings).mock.calls[0]![0] as { mac_config: string }
-    const saved = JSON.parse(payload.mac_config) as typeof custom
-
-    expect(saved.roles.admin!.local.allowed).toBe(false)
-    // The untouched zones must still carry the real, persisted "required"
-    // policy this test seeded — not the built-in default (lan/wan
-    // disallowed, optional) a silently-defaulted load would have produced.
-    expect(saved.roles.admin!.lan).toEqual({ allowed: true, mfa: 'required' })
-    expect(saved.roles.admin!.wan).toEqual({ allowed: true, mfa: 'required' })
+    expect(wrapper.get('[data-testid="security-user-id-error"]').text()).toContain('numeric user ID')
+    expect(document.querySelector('[data-testid="confirm-modal-confirm"]')).toBeNull()
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
   })
 })

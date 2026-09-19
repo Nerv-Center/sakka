@@ -41,7 +41,7 @@ const { t } = useI18n()
         :disabled="loading"
         @click="emit('confirm')"
       >
-        {{ loading ? t('ui.confirmModal.deleting') : (confirmLabel || t('ui.confirmModal.confirm')) }}
+        {{ loading ? t('common.loading') : (confirmLabel || t('ui.confirmModal.confirm')) }}
       </button>
     </template>
   </BaseModal>

@@ -365,10 +365,12 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
 
     // Opt in via ProfilePage.
     await page.goto('/_kanri/profile')
-    await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
-    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
-    // Wait for the "Saved" flash to appear (proves the PATCH landed).
-    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+    const preference = page.locator('[data-setting-id="public_contributions"]')
+    await expect(preference.getByRole('switch')).not.toBeChecked()
+    const optedIn = page.waitForResponse(response => response.url().endsWith('/api/profile') && response.request().method() === 'PATCH')
+    await preference.getByRole('switch').click()
+    expect((await optedIn).ok()).toBe(true)
+    await expect(preference.getByRole('switch')).toBeChecked()
 
     // Edit the post so a fresh contributor row gets written with the opted-in state.
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test`)
@@ -386,8 +388,10 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
 
     // Toggle opt-in back off so other tests don't leak state.
     await page.goto('/_kanri/profile')
-    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
-    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+    const optedOut = page.waitForResponse(response => response.url().endsWith('/api/profile') && response.request().method() === 'PATCH')
+    await preference.getByRole('switch').click()
+    expect((await optedOut).ok()).toBe(true)
+    await expect(preference.getByRole('switch')).not.toBeChecked()
   })
 
   test('clicking a contributor navigates to /u/<identity>', async ({ page }) => {
@@ -400,9 +404,12 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
 
     // Opt in.
     await page.goto('/_kanri/profile')
-    await expect(page.locator('[data-testid="profile-public-contributions-toggle"]')).toBeVisible({ timeout: 10_000 })
-    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
-    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+    const preference = page.locator('[data-setting-id="public_contributions"]')
+    await expect(preference.getByRole('switch')).not.toBeChecked()
+    const optedIn = page.waitForResponse(response => response.url().endsWith('/api/profile') && response.request().method() === 'PATCH')
+    await preference.getByRole('switch').click()
+    expect((await optedIn).ok()).toBe(true)
+    await expect(preference.getByRole('switch')).toBeChecked()
 
     // Edit so a contributor row is written.
     await page.goto(`/_kanri/write/${SPACE_SLUG}/general/contrib-test-2`)
@@ -423,8 +430,10 @@ test.describe('Wiki phase 3 — contributor tracking', () => {
 
     // Toggle opt-in back off.
     await page.goto('/_kanri/profile')
-    await page.locator('[data-testid="profile-public-contributions-toggle"]').click()
-    await expect(page.locator('text=Saved')).toBeVisible({ timeout: 3_000 })
+    const optedOut = page.waitForResponse(response => response.url().endsWith('/api/profile') && response.request().method() === 'PATCH')
+    await preference.getByRole('switch').click()
+    expect((await optedOut).ok()).toBe(true)
+    await expect(preference.getByRole('switch')).not.toBeChecked()
   })
 
   test('GET /api/users/:identity 404s for unknown identity', async ({ request }) => {

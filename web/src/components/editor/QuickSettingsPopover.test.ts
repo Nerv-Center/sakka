@@ -7,11 +7,13 @@ import { STORAGE_KEYS } from '@/utils/storage-keys'
 // useEditorPrefs reads this on mount (load()) and on every setter call (set()).
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 import QuickSettingsPopover from './QuickSettingsPopover.vue'
-import { getUserPreferences } from '@/api/client'
+import { getUserPreferences, patchUserSettings } from '@/api/client'
+
+const patchMock = vi.mocked(patchUserSettings)
 
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
@@ -49,11 +51,15 @@ async function mountPopover(props: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   vi.mocked(getUserPreferences).mockReset().mockResolvedValue({ preferences: {} })
+  patchMock.mockReset().mockResolvedValue({ values: {}, restart_required: [] })
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await vi.runOnlyPendingTimersAsync()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -118,6 +124,43 @@ describe('QuickSettingsPopover', () => {
     expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('14')
   })
 
+  it('previews split ratio input and persists only on terminal change', async () => {
+    const w = await mountPopover()
+    const slider = w.get('input[type="range"]')
+    ;(slider.element as HTMLInputElement).value = '60'
+    await slider.trigger('input')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(patchMock).not.toHaveBeenCalled()
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT)).toBe('60')
+
+    await w.get('input[type="range"]').trigger('change')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(patchMock).toHaveBeenCalledWith({ 'split-ratio': '60' })
+  })
+
+  it('rolls back and surfaces a real quick-setting save failure', async () => {
+    patchMock.mockRejectedValueOnce(new Error('offline'))
+    const w = await mountPopover()
+    await w.findAll('[role="switch"]')[0]!.trigger('click')
+    await vi.advanceTimersByTimeAsync(500)
+    await flushPromises()
+
+    expect(w.get('[role="alert"]').text()).toContain('offline')
+    expect(w.findAll('[role="switch"]')[0]!.attributes('aria-checked')).toBe('false')
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP)).toBeNull()
+  })
+
+  it('consumes expected supersession during rapid discrete edits', async () => {
+    const w = await mountPopover()
+    await w.get('[data-testid="stepper-inc"]').trigger('click')
+    await w.get('[data-testid="stepper-inc"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(500)
+    await flushPromises()
+
+    expect(patchMock).toHaveBeenCalledWith({ 'font-size': '15' })
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('switching preview layout fires setPreviewLayout and persists to localStorage', async () => {
     const w = await mountPopover()
     const tabOption = w.findAll('[role="radio"]').find(b => b.text() === 'Tab')!
@@ -136,7 +179,7 @@ describe('QuickSettingsPopover', () => {
   it('a click outside the popover closes it', async () => {
     const w = await mountPopover()
     // The outside-click listener attaches one macrotask after mount; let it.
-    await new Promise(r => setTimeout(r, 0))
+    await vi.advanceTimersByTimeAsync(0)
     document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(w.emitted('close')).toHaveLength(1)
   })
@@ -153,7 +196,7 @@ describe('QuickSettingsPopover', () => {
     document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(w.emitted('close')).toBeUndefined()
 
-    await new Promise(r => setTimeout(r, 0))
+    await vi.advanceTimersByTimeAsync(0)
     document.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(w.emitted('close')).toHaveLength(1)
   })

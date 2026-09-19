@@ -18,6 +18,9 @@ vi.mock('@/api/client', () => ({
   listAllowlist: vi.fn(),
   listBlocklist: vi.fn(),
   patchInstanceSettings: vi.fn(),
+  patchUserSettings: vi.fn(),
+  patchSpaceSettings: vi.fn(),
+  lastRestartRequired: { value: [] },
   addAllowlist: vi.fn(),
   addBlocklist: vi.fn(),
   removeAllowlist: vi.fn(),
@@ -39,7 +42,6 @@ vi.stubGlobal('IntersectionObserver', IntersectionObserverStub)
 
 import FirewallPage from './FirewallPage.vue'
 import * as client from '@/api/client'
-import SaveFooter from '@/components/ui/SaveFooter.vue'
 import type { FirewallStatus } from '@/api/types'
 
 function makeStatus(overrides: Partial<FirewallStatus> = {}): FirewallStatus {
@@ -148,7 +150,7 @@ describe('FirewallPage — shell', () => {
 
   it('never renders SaveFooter — every control on this page commits instantly', async () => {
     const { wrapper } = await mountPage('/admin/firewall')
-    expect(wrapper.findComponent(SaveFooter).exists()).toBe(false)
+    expect(wrapper.findAll('button').some(button => /^(Save|Discard)$/.test(button.text()))).toBe(false)
   })
 })
 

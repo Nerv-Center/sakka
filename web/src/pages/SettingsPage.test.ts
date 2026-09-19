@@ -13,25 +13,17 @@ const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', mes
 const t = i18n.global.t
 config.global.plugins = [i18n]
 
-// provideSettingsSave registers an onBeforeRouteLeave guard; keep every other
-// vue-router export real (RouterLink, RouterView, useRoute, useRouter) so
-// navigation actually resolves.
-vi.mock('vue-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-router')>()),
-  onBeforeRouteLeave: () => {},
-}))
-
 import SettingsPage from './SettingsPage.vue'
 
 // A single stub reused for every section's child route. It carries a
-// data-setting-id="site-title" probe element (site-title belongs to the
+// data-setting-id="site.title" probe element (site.title belongs to the
 // 'general' section) so the jump-without-a-route test can prove the shell
 // actually scrolled to and highlighted something after navigating there —
 // which section's real content the stub "represents" doesn't matter, since
 // this suite is only exercising SettingsPage's own navigate/jump wiring,
 // not any individual section's fields (those get their own anchor coverage
 // in settings/section-anchors.test.ts).
-const Stub = defineComponent({ template: '<div data-setting-id="site-title">stub</div>' })
+const Stub = defineComponent({ template: '<div data-setting-id="site.title">stub</div>' })
 
 function makeRouter() {
   return createRouter({
@@ -66,7 +58,7 @@ afterEach(() => {
 })
 
 describe('SettingsPage — shell rail', () => {
-  it('renders a rail item for every registered section, with the instance scope + foot labels', async () => {
+  it('renders every section and its scope without implementation footnotes', async () => {
     const { wrapper } = await mountPage('/admin/settings/general')
 
     for (const s of settingsSections) {
@@ -74,16 +66,16 @@ describe('SettingsPage — shell rail', () => {
     }
     const shell = wrapper.findComponent(SettingsShell)
     expect(shell.props('scopeLabel')).toBe(t('settings.scopeInstance'))
-    expect(shell.props('footLabel')).toBe(t('settings.railFoot', { n: settingsSections.length }))
+    expect(shell.props('footLabel')).toBeUndefined()
   })
 
-  it('shows the active section content header (eyebrow, H2, lede)', async () => {
+  it('names the active section once in its content header', async () => {
     const { wrapper } = await mountPage('/admin/settings/security')
     const security = settingsSections.find(s => s.id === 'security')!
 
-    expect(wrapper.text()).toContain(`${t('settings.scopeInstance')} · ${security.label}`)
     expect(wrapper.find('h2.content-h2').text()).toBe(security.label)
-    expect(wrapper.text()).toContain(t('settings.ledes.security'))
+    expect(wrapper.find('.eyebrow').exists()).toBe(false)
+    expect(wrapper.find('.lede').exists()).toBe(false)
   })
 })
 
@@ -130,9 +122,9 @@ describe('SettingsPage — jump', () => {
   })
 
   it('jump on an entry with no route pushes its section, then scrolls to and highlights the setting', async () => {
-    // site-title belongs to 'general'; starting on a different section
+    // site.title belongs to 'general'; starting on a different section
     // proves the push actually happens, not just an in-place highlight.
-    const jumpEntry = buildInstanceIndex(t).find(e => e.id === 'site-title')!
+    const jumpEntry = buildInstanceIndex(t).find(e => e.id === 'site.title')!
     const { router, wrapper } = await mountPage('/admin/settings/security', { attachTo: document.body })
 
     await wrapper.find('[data-testid="settings-search-input"]').setValue(jumpEntry.label)
@@ -142,7 +134,7 @@ describe('SettingsPage — jump', () => {
 
     expect(router.currentRoute.value.path).toBe('/admin/settings/general')
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
-    const target = document.querySelector('[data-setting-id="site-title"]')
+    const target = document.querySelector('[data-setting-id="site.title"]')
     expect(target?.classList.contains('setting-highlight')).toBe(true)
     wrapper.unmount()
   })

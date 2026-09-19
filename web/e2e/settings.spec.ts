@@ -39,8 +39,7 @@ test.describe('Settings', () => {
     await expect(page.getByRole('link', { name: /Open Portal/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Open Snippets/ })).toBeVisible()
 
-    // The full load -> change -> dirty -> save -> persist round-trip is
-    // covered deterministically in BrandingSettings.test.ts.
+    await expect(page.locator('[data-setting-id="header.show_title"]')).toBeVisible()
   })
 
   test('locale picker shows and defaults to auto', async ({ page }) => {
@@ -86,15 +85,12 @@ test.describe('Settings', () => {
     // instance admin had no live UI to set it. Confirm it now renders, reachable
     // on the Content tab, with the correct option set.
     await expect(page.getByText('Default Visibility')).toBeVisible()
-    const control = page.getByTestId('default-visibility')
+    const control = page.locator('[data-setting-id="site.default_visibility"]')
     await expect(control).toBeVisible()
-    // Renders with a concrete value (Public by default; a space/instance may
-    // override it). Assert on the trigger only — the custom SearchSelect
-    // duplicates the value text between its trigger and the open dropdown.
-    await expect(control.locator('button.select-trigger')).toContainText(/Public|Unlisted/)
+    // An empty stored value uses the application's default; explicit values
+    // select the matching public or unlisted option.
+    await expect(control.getByRole('radio', { checked: true })).toContainText(/Public|Unlisted|Default/)
 
-    // The full load -> change -> dirty -> save -> persist round-trip is covered
-    // deterministically in ContentSettings.test.ts; driving the custom
-    // SearchSelect dropdown plus the teleported SaveFooter is unreliable headless.
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   })
 })

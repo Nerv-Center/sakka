@@ -20,11 +20,13 @@ const props = defineProps<{
   modelValue: string
   options: RadioCardOption[]
   ariaLabel?: string
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 function select(value: string) {
+  if (props.disabled) return
   emit('update:modelValue', value)
 }
 
@@ -50,8 +52,9 @@ function onKeydown(event: KeyboardEvent) {
         type="button"
         role="radio"
         :aria-checked="opt.value === modelValue"
+        :disabled="disabled"
         :data-testid="`radio-card-${opt.value}`"
-        class="w-full text-left rounded-lg border-2 p-5 transition-all"
+        class="w-full text-left rounded-lg border-2 p-5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         :class="opt.value === modelValue
           ? 'border-admin-accent bg-admin-accent-soft'
           : 'border-admin-border bg-admin-surface hover:border-admin-border'"
@@ -88,7 +91,7 @@ function onKeydown(event: KeyboardEvent) {
            `-mt-1` produces against its space-y-3 parent, adapted for this
            per-card wrapper's zero ambient gap. -->
       <div
-        v-if="opt.value === modelValue"
+        v-if="opt.value === modelValue && $slots.detail"
         class="bg-admin-surface rounded-lg px-5 py-4 mt-2 ml-9"
       >
         <slot name="detail" :option="opt" />

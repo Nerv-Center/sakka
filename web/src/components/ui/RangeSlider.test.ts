@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
+import { mount, config } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
 import type { ReferencePoint } from './RangeSlider.vue'
+import RangeSlider from './RangeSlider.vue'
+
+config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
 
 /** Replicates the reference bar calculation. */
 function calcRefBars(value: number, refs: ReferencePoint[], toPx?: (v: number) => number) {
@@ -86,5 +92,35 @@ describe('RangeSlider reset logic', () => {
     expect(isChanged(50, 100)).toBe(true)
     expect(isChanged(100, 100)).toBe(false)
     expect(isChanged(50, undefined)).toBe(false)
+  })
+})
+
+describe('RangeSlider commit boundary', () => {
+  it('updates continuously on range input and emits change only on release', async () => {
+    const w = mount(RangeSlider, { props: { modelValue: 5, min: 0, max: 10 } })
+    const slider = w.get('input[type="range"]')
+    ;(slider.element as HTMLInputElement).value = '7'
+    await slider.trigger('input')
+    expect(w.emitted('update:modelValue')).toEqual([[7]])
+    expect(w.emitted('change')).toBeUndefined()
+
+    await slider.trigger('change')
+    expect(w.emitted('change')?.some(args => args[0] === 7)).toBe(true)
+  })
+
+  it('emits change for numeric entry, reset, and snap clicks', async () => {
+    const number = mount(RangeSlider, { props: { modelValue: 5, min: 0, max: 10, label: 'Value' } })
+    const input = number.get('input[type="number"]')
+    ;(input.element as HTMLInputElement).value = '8'
+    await input.trigger('change')
+    expect(number.emitted('change')?.some(args => args[0] === 8)).toBe(true)
+
+    const reset = mount(RangeSlider, { props: { modelValue: 5, min: 0, max: 10, defaultValue: 3, label: 'Value' } })
+    await reset.get('.rs-reset').trigger('click')
+    expect(reset.emitted('change')?.some(args => args[0] === 3)).toBe(true)
+
+    const snap = mount(RangeSlider, { props: { modelValue: 5, min: 0, max: 10, snaps: [2] } })
+    await snap.get('.rs-snap-label').trigger('click')
+    expect(snap.emitted('change')?.some(args => args[0] === 2)).toBe(true)
   })
 })

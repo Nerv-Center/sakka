@@ -7,19 +7,20 @@
  * (web/src/settings/search-index.ts) so search jump-to + editor-section-anchors.test.ts
  * resolve against this component.
  */
-import { inject, ref, computed, type Ref } from 'vue'
+import { inject, ref, computed, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
+import SettingRow from '@/components/settings/SettingRow.vue'
+import { USER_SCOPE } from '@/settings/scope'
 import { useEditorPrefs, type OutlineSide, type OutlinePlacement, type PreviewLayoutMode } from '@/composables/useEditorPrefs'
 
 const { t } = useI18n()
 
 const {
   outlineSide, outlinePlacement, splitLocked, splitRatio, previewLayout, wordWrap,
-  setOutlineSide, setOutlinePlacement, setSplitLocked, setSplitRatio, setPreviewLayout,
+  setOutlineSide, setOutlinePlacement, setSplitLocked, previewSplitRatio: previewSplitRatioPreference, setSplitRatio, setPreviewLayout,
 } = useEditorPrefs()
 
 // Search context provided by EditorSettingsPage (same shape/key
@@ -50,6 +51,37 @@ const previewLayoutOptions = computed(() => [
   { value: 'split', label: t('editor.editorSettingsDialog.split') },
   { value: 'tab', label: t('editor.editorSettingsDialog.tab') },
 ])
+
+const splitCommitted = ref(splitRatio.value)
+const splitPreview = ref(splitRatio.value)
+const splitEditing = ref(false)
+watch(splitRatio, (value) => {
+  if (!splitEditing.value) {
+    splitCommitted.value = value
+    splitPreview.value = value
+  }
+})
+
+async function commitSplitRatio(next: unknown) {
+  const value = Number(next)
+  // Restore the persisted baseline just long enough for the preference
+  // adapter to capture it for rollback; the setter reapplies the draft
+  // synchronously before awaiting the backend.
+  splitRatio.value = splitCommitted.value
+  try {
+    await setSplitRatio(value)
+    splitCommitted.value = value
+  } finally {
+    splitEditing.value = false
+    splitPreview.value = splitRatio.value
+  }
+}
+
+function previewSplitRatio(value: number) {
+  splitEditing.value = true
+  splitPreview.value = value
+  previewSplitRatioPreference(value)
+}
 </script>
 
 <template>
@@ -135,68 +167,45 @@ const previewLayoutOptions = computed(() => [
 
     <SectionCard :title="t('editor.editorSettingsDialog.sectionOutlineRail')">
       <div class="space-y-4">
-        <div class="flex items-center justify-between" data-setting-id="outline-position" v-show="isSettingVisible('outline-position')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.outlinePosition') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.outlinePosition.desc') }}</div>
-          </div>
-          <SegmentedControl
-            :model-value="outlineSide"
-            :options="outlineSideOptions"
-            :aria-label="t('editor.editorSettingsDialog.outlinePosition')"
-            @update:model-value="setOutlineSide($event as OutlineSide)"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('sidebar-side')" key-name="sidebar-side" :scope="USER_SCOPE" :initial-value="outlineSide" commit-mode="atomic" :commit-fn="next => setOutlineSide(next as OutlineSide)">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <SegmentedControl :model-value="String(value)" :options="outlineSideOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+          </template>
+        </SettingRow>
 
-        <div class="flex items-center justify-between gap-3" data-setting-id="outline-placement" v-show="isSettingVisible('outline-placement')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.outlinePlacement') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.outlinePlacementDesc') }}</div>
-          </div>
-          <SegmentedControl
-            :model-value="outlinePlacement"
-            :options="outlinePlacementOptions"
-            :aria-label="t('editor.editorSettingsDialog.outlinePlacement')"
-            @update:model-value="setOutlinePlacement($event as OutlinePlacement)"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('sidebar-mode')" key-name="sidebar-mode" :scope="USER_SCOPE" :initial-value="outlinePlacement" commit-mode="atomic" :commit-fn="next => setOutlinePlacement(next as OutlinePlacement)">
+          <template #default="{ value, commit, disabled, controlAttrs }">
+            <SegmentedControl :model-value="String(value)" :options="outlinePlacementOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+          </template>
+        </SettingRow>
       </div>
     </SectionCard>
 
     <SectionCard :title="t('editor.editorSettingsDialog.sectionPreview')">
-      <div class="flex items-center justify-between" data-setting-id="preview-layout" v-show="isSettingVisible('preview-layout')">
-        <div>
-          <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.previewLayoutLabel') }}</div>
-          <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.previewLayoutDesc') }}</div>
-        </div>
-        <SegmentedControl
-          :model-value="previewLayout"
-          :options="previewLayoutOptions"
-          :aria-label="t('editor.editorSettingsDialog.previewLayoutLabel')"
-          @update:model-value="setPreviewLayout($event as PreviewLayoutMode)"
-        />
-      </div>
+      <SettingRow v-show="isSettingVisible('preview-layout')" key-name="preview-layout" :scope="USER_SCOPE" :initial-value="previewLayout" commit-mode="atomic" :commit-fn="next => setPreviewLayout(next as PreviewLayoutMode)">
+        <template #default="{ value, commit, disabled, controlAttrs }">
+          <SegmentedControl :model-value="String(value)" :options="previewLayoutOptions" :disabled="disabled" v-bind="controlAttrs" @update:model-value="commit" />
+        </template>
+      </SettingRow>
     </SectionCard>
 
     <SectionCard :title="t('editor.editorSettingsDialog.sectionSplit')">
       <div class="space-y-4">
-        <div class="flex items-center justify-between" data-setting-id="split-lock" v-show="isSettingVisible('split-lock')">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('editor.editorSettingsDialog.lockRatio') }}</div>
-            <div class="text-xs text-admin-muted mt-0.5">{{ t('editor.editorSettingsDialog.si.splitLock.desc') }}</div>
-          </div>
-          <ToggleSwitch :model-value="splitLocked" :aria-label="t('editor.editorSettingsDialog.lockRatio')" @update:model-value="setSplitLocked" />
-        </div>
-        <div data-setting-id="split-ratio" v-show="isSettingVisible('split-ratio')">
-          <RangeSlider
-            :model-value="splitRatio"
-            :min="15" :max="85" :step="1"
-            :label="t('editor.editorSettingsDialog.ratio')" unit="%"
-            :default-value="50"
-            :snaps="[25, 50, 75]"
-            @update:model-value="setSplitRatio($event)"
-          />
-        </div>
+        <SettingRow v-show="isSettingVisible('split-locked')" key-name="split-locked" :scope="USER_SCOPE" :initial-value="splitLocked" :commit-fn="next => setSplitLocked(Boolean(next))" />
+        <SettingRow v-show="isSettingVisible('split-ratio')" key-name="split-ratio" :scope="USER_SCOPE" :initial-value="splitCommitted" commit-mode="atomic" :commit-fn="commitSplitRatio">
+          <template #default="{ commit, disabled, controlAttrs }">
+            <RangeSlider
+              :model-value="splitPreview"
+              :min="15" :max="85" :step="1" unit="%"
+              :default-value="50"
+              :snaps="[25, 50, 75]"
+              :disabled="disabled"
+              v-bind="controlAttrs"
+              @update:model-value="previewSplitRatio"
+              @change="commit"
+            />
+          </template>
+        </SettingRow>
       </div>
     </SectionCard>
   </div>

@@ -1,18 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-// Mock the API client BEFORE importing the composable — set() debounces a
-// call to updateUserPreferences, and load() calls getUserPreferences.
 vi.mock('@/api/client', () => ({
   getUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
-  updateUserPreferences: vi.fn().mockResolvedValue({ preferences: {} }),
+  patchUserSettings: vi.fn().mockResolvedValue({ values: {}, restart_required: [] }),
 }))
 
 import { useEditorPrefs } from './useEditorPrefs'
 import { STORAGE_KEYS } from '@/utils/storage-keys'
-import { getUserPreferences, updateUserPreferences } from '@/api/client'
+import { getUserPreferences, patchUserSettings } from '@/api/client'
 
 const getUserPreferencesMock = vi.mocked(getUserPreferences)
-const updateUserPreferencesMock = vi.mocked(updateUserPreferences)
+const patchUserSettingsMock = vi.mocked(patchUserSettings)
 
 function makeLocalStorageMock(): Storage {
   const store = new Map<string, string>()
@@ -30,10 +28,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('localStorage', makeLocalStorageMock())
   getUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
-  updateUserPreferencesMock.mockReset().mockResolvedValue({ preferences: {} })
+  patchUserSettingsMock.mockReset().mockResolvedValue({ values: {}, restart_required: [] })
 })
 
-afterEach(() => {
+afterEach(async () => {
   // useEditorPrefs' saveTimer is module-level singleton state (by design —
   // see the module's own top comment) that outlives any single test within
   // this file. A test that calls a setter without ever advancing past the
@@ -41,7 +39,7 @@ afterEach(() => {
   // *next* test's load() sees and treats as a real in-flight write. Flush
   // it here — same as letting the debounce fire naturally in production —
   // so every test starts load()'s pending-write guard from a clean slate.
-  vi.runOnlyPendingTimers()
+  await vi.runOnlyPendingTimersAsync()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -88,12 +86,12 @@ describe('useEditorPrefs — set() persistence', () => {
     const { setWordWrap } = useEditorPrefs()
     setWordWrap(true)
 
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
     vi.advanceTimersByTime(499)
-    expect(updateUserPreferencesMock).not.toHaveBeenCalled()
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    expect(updateUserPreferencesMock.mock.calls[0]![0]).toMatchObject({ 'word-wrap': '1' })
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock.mock.calls[0]![0]).toEqual({ 'word-wrap': '1' })
   })
 
   it('batches multiple rapid changes into a single API write', () => {
@@ -103,9 +101,86 @@ describe('useEditorPrefs — set() persistence', () => {
     setVimMode(true)
 
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    const payload = updateUserPreferencesMock.mock.calls[0]![0]
-    expect(payload).toMatchObject({ 'word-wrap': '1', 'font-size': '20', 'vim-mode': '1' })
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    const payload = patchUserSettingsMock.mock.calls[0]![0]
+    expect(payload).toEqual({ 'word-wrap': '1', 'font-size': '20', 'vim-mode': '1' })
+  })
+
+  it('settles the setter promise only after the backend response', async () => {
+    let resolve!: (value: { values: Record<string, unknown>; restart_required: string[] }) => void
+    patchUserSettingsMock.mockReturnValueOnce(new Promise(r => { resolve = r }))
+    let settled = false
+
+    const saved = useEditorPrefs().setWordWrap(true).then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(settled).toBe(false)
+    resolve({ values: {}, restart_required: [] })
+    await saved
+    expect(settled).toBe(true)
+  })
+
+  it('rolls back the reactive and local value when persistence fails', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const prefs = useEditorPrefs()
+    await prefs.load()
+    const saved = prefs.setFontSize(20)
+    const rejection = expect(saved).rejects.toThrow('offline')
+
+    expect(prefs.fontSize.value).toBe(20)
+    await vi.advanceTimersByTimeAsync(500)
+    await rejection
+    expect(prefs.fontSize.value).toBe(13)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+  })
+
+  it('does not let a superseded failure roll back the newer local value', async () => {
+    const prefs = useEditorPrefs()
+    await prefs.load()
+    const first = prefs.setFontSize(18)
+    const second = prefs.setFontSize(20)
+    const firstResult = expect(first).rejects.toThrow('changed again before it was saved')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await firstResult
+    await second
+    expect(prefs.fontSize.value).toBe(20)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('20')
+  })
+
+  it('rolls a failed same-key batch back to the last confirmed value', async () => {
+    patchUserSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const prefs = useEditorPrefs()
+    await prefs.load()
+    const first = prefs.setFontSize(18)
+    const second = prefs.setFontSize(20)
+    const firstResult = expect(first).rejects.toThrow('offline')
+    const secondResult = expect(second).rejects.toThrow('offline')
+
+    await vi.advanceTimersByTimeAsync(500)
+    await firstResult
+    await secondResult
+    expect(prefs.fontSize.value).toBe(13)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBeNull()
+  })
+
+  it('advances the confirmed baseline when an older batch succeeds before a newer batch fails', async () => {
+    let resolveFirst!: (value: { values: Record<string, unknown>; restart_required: string[] }) => void
+    patchUserSettingsMock
+      .mockReturnValueOnce(new Promise(r => { resolveFirst = r }))
+      .mockRejectedValueOnce(new Error('second failed'))
+    const prefs = useEditorPrefs()
+    await prefs.load()
+    const first = prefs.setFontSize(18)
+    await vi.advanceTimersByTimeAsync(500)
+    const second = prefs.setFontSize(20)
+    const secondResult = expect(second).rejects.toThrow('second failed')
+    await vi.advanceTimersByTimeAsync(500)
+
+    resolveFirst({ values: {}, restart_required: [] })
+    await first
+    await secondResult
+    expect(prefs.fontSize.value).toBe(18)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('18')
   })
 
   it('notifies onChange subscribers synchronously', () => {
@@ -202,20 +277,61 @@ describe('useEditorPrefs — load() does not clobber a pending debounced write',
     // The originally scheduled debounced write still fires, carrying the
     // real (fresh) local value rather than the stale one load() saw.
     vi.advanceTimersByTime(500)
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
-    expect(updateUserPreferencesMock.mock.calls[0]![0]).toMatchObject({ 'font-size': '20' })
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock.mock.calls[0]![0]).toEqual({ 'font-size': '20' })
   })
 
   it('load() still applies the API override once the pending write has flushed', async () => {
     const { fontSize, setFontSize, load } = useEditorPrefs()
-    setFontSize(20)
-    vi.advanceTimersByTime(500) // flush the debounced write — saveTimer resets to null
-    expect(updateUserPreferencesMock).toHaveBeenCalledTimes(1)
+    const saved = setFontSize(20)
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
 
     getUserPreferencesMock.mockResolvedValueOnce({ preferences: { 'font-size': '30' } })
     await load()
 
     expect(fontSize.value).toBe(30) // no write pending now, so the override applies normally
+  })
+
+  it('does not apply a stale GET that started before a newer write completed', async () => {
+    let resolveGet!: (value: { preferences: Record<string, string> }) => void
+    getUserPreferencesMock.mockReturnValueOnce(new Promise(r => { resolveGet = r }))
+    const prefs = useEditorPrefs()
+    const loading = prefs.load()
+    const saved = prefs.setFontSize(20)
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+
+    resolveGet({ preferences: { 'font-size': '13', 'word-wrap': '1' } })
+    await loading
+    expect(prefs.fontSize.value).toBe(20)
+    expect(prefs.wordWrap.value).toBe(true)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_FONTSIZE)).toBe('20')
+  })
+
+  it('keeps a live split preview when a stale GET resolves and saves only on release', async () => {
+    let resolveGet!: (value: { preferences: Record<string, string> }) => void
+    getUserPreferencesMock.mockReturnValueOnce(new Promise(r => { resolveGet = r }))
+    const prefs = useEditorPrefs()
+    const loading = prefs.load()
+
+    prefs.previewSplitRatio(60)
+    expect(prefs.splitRatio.value).toBe(60)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT)).toBe('60')
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+
+    resolveGet({ preferences: { 'split-ratio': '50' } })
+    await loading
+    expect(prefs.splitRatio.value).toBe(60)
+    expect(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT)).toBe('60')
+    expect(patchUserSettingsMock).not.toHaveBeenCalled()
+
+    const saved = prefs.setSplitRatio(60)
+    await vi.advanceTimersByTimeAsync(500)
+    await saved
+    expect(patchUserSettingsMock).toHaveBeenCalledTimes(1)
+    expect(patchUserSettingsMock).toHaveBeenCalledWith({ 'split-ratio': '60' })
   })
 })
 

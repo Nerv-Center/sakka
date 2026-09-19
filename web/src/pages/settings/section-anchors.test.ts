@@ -1,14 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, config, type Stubs } from '@vue/test-utils'
-import { defineComponent, h, type Component } from 'vue'
+import { type Component } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
-
-// provideSettingsSave registers an onBeforeRouteLeave guard; no router in
-// these unit mounts, so stub it to a no-op — matching every per-page test
-// file in this directory (e.g. IntegrationsSettings.test.ts).
-vi.mock('vue-router', () => ({ onBeforeRouteLeave: () => {} }))
 
 // Union of every '@/api/client' export the six section components import.
 // One static mock covers all of them; each describe block below configures
@@ -35,6 +30,7 @@ vi.mock('@/api/client', () => ({
   deleteBackendConfig: vi.fn(),
   migrateMedia: vi.fn(),
   getInstanceSettings: vi.fn(),
+  patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
   putInstanceSecret: vi.fn(),
   deleteInstanceSecret: vi.fn(),
   listHoneypot: vi.fn(),
@@ -48,7 +44,6 @@ import {
   getGitStatus, getGitConfig, updateGitConfig, listGitRemotes, getGitRemoteStatuses,
   getMediaConfig, getInstanceSettings, listHoneypot, getRobotsPreview,
 } from '@/api/client'
-import { provideSettingsSave, type SettingsSaveContext } from '@/composables/useSettingsSave'
 import { buildInstanceIndex } from '@/settings/search-index'
 import GeneralSettings from './GeneralSettings.vue'
 import ContentSettings from './ContentSettings.vue'
@@ -75,12 +70,7 @@ function anchorsFor(sectionId: string): string[] {
 }
 
 function mountSection(component: Component, stubs: Stubs = {}) {
-  let ctx!: SettingsSaveContext
-  const Harness = defineComponent({
-    setup() { ctx = provideSettingsSave(); return () => h(component) },
-  })
-  const wrapper = mount(Harness, { global: { stubs } })
-  return { wrapper, get ctx() { return ctx } }
+  return { wrapper: mount(component, { global: { stubs } }) }
 }
 
 function expectAnchors(wrapper: ReturnType<typeof mountSection>['wrapper'], sectionId: string, componentName: string) {
@@ -93,6 +83,7 @@ function expectAnchors(wrapper: ReturnType<typeof mountSection>['wrapper'], sect
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(getInstanceSettings).mockResolvedValue({ values: {}, secrets_set: {} })
 })
 
 describe('settings section anchors (pins every search-index entry to a real DOM element)', () => {

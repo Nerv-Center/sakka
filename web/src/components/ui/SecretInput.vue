@@ -14,6 +14,10 @@ const props = withDefaults(defineProps<{
   hint?: string
   placeholder?: string
   loading?: boolean
+  inline?: boolean
+  ariaDescribedby?: string
+  ariaInvalid?: 'true' | 'false' | 'grammar' | 'spelling'
+  ariaBusy?: 'true' | 'false'
 }>(), {
   loading: false,
 })
@@ -52,10 +56,14 @@ function startRotate() {
 </script>
 
 <template>
-  <FormField :label="label" :hint="hint" v-slot="{ id }">
-    <div v-if="showInput" class="flex items-center gap-2 mt-1">
+  <FormField :label="label" :hint="inline ? undefined : hint" :hide-label="inline" v-slot="{ id }">
+    <div v-if="showInput" class="flex items-center gap-2" :class="{ 'mt-1': !inline }">
       <input
         :id="id"
+        :aria-label="label"
+        :aria-describedby="ariaDescribedby"
+        :aria-invalid="ariaInvalid"
+        :aria-busy="ariaBusy"
         v-model="value"
         type="password"
         class="input-base flex-1"
@@ -75,8 +83,8 @@ function startRotate() {
         {{ isSet ? t('ui.secretInput.save') : t('ui.secretInput.set') }}
       </button>
     </div>
-    <div v-else class="flex items-center gap-2 mt-1">
-      <Badge variant="emerald" size="xs">{{ t('ui.secretInput.configured') }}</Badge>
+    <div v-else class="flex items-center gap-2" :class="{ 'mt-1': !inline }">
+      <Badge v-if="!inline" variant="emerald" size="xs">{{ t('ui.secretInput.configured') }}</Badge>
       <span class="text-admin-muted tracking-widest text-xs select-none">••••••••</span>
       <div class="flex-1"></div>
       <button

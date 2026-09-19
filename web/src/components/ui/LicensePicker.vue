@@ -12,9 +12,14 @@ const props = withDefaults(defineProps<{
   size?: 'small' | 'medium'
   /** Label for the empty/default option. */
   placeholder?: string
+  disabled?: boolean
+  ariaDescribedby?: string
+  ariaBusy?: 'true' | 'false'
+  ariaInvalid?: 'true' | 'false'
 }>(), {
   size: 'small',
   placeholder: 'None',
+  disabled: false,
 })
 
 const emit = defineEmits<{
@@ -59,6 +64,10 @@ function handleSelect(val: string) {
       :options="(options as unknown as Record<string, string | number | boolean | null | undefined>[])"
       secondary-key="desc"
       :placeholder="placeholder"
+      :disabled="disabled"
+      :aria-describedby="ariaDescribedby"
+      :aria-busy="ariaBusy"
+      :aria-invalid="ariaInvalid"
       @update:model-value="handleSelect($event as string)"
     />
 
