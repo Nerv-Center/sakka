@@ -1,0 +1,116 @@
+//! Theme listing and creation. File editing and transfer remain in their own modules.
+
+use std::sync::Arc;
+use axum::{extract::State, Extension, Json};
+use serde::{Deserialize, Serialize};
+use crate::api::{auth::AuthUser, validate_slug, ApiError};
+use crate::api::themes::copy_theme_filtered;
+use crate::serve::AppState;
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ThemeInfo {
+    pub(super) slug: String,
+    pub(super) templates: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct CreateTheme {
+    name: String,
+    from: Option<String>,
+    /// Theme type: "homepage", "content", or "full" (default).
+    /// Controls which files are copied from the base theme.
+    theme_type: Option<String>,
+}
+
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Vec<ThemeInfo>>, ApiError> {
+    let themes_dir = state.project_dir.join("themes");
+    let themes = collect_themes(&themes_dir);
+    Ok(Json(themes))
+}
+
+pub async fn create(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Json(payload): Json<CreateTheme>,
+) -> Result<Json<ThemeInfo>, ApiError> {
+    let slug = slug::slugify(&payload.name);
+    validate_slug(&slug)?;
+
+    let themes_dir = state.project_dir.join("themes");
+    let target = themes_dir.join(&slug);
+
+    if target.exists() {
+        return Err(ApiError::conflict(format!(
+            "Theme '{}' already exists",
+            slug
+        )));
+    }
+
+    let base = payload.from.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
+    validate_slug(base)?;
+    let source = themes_dir.join(base);
+    if !source.exists() {
+        return Err(ApiError::not_found(format!(
+            "Base theme '{}' not found",
+            base
+        )));
+    }
+
+    let theme_type = payload.theme_type.as_deref().unwrap_or("full");
+    copy_theme_filtered(&source, &target, theme_type)
+        .map_err(ApiError::from)?;
+
+    let pool = state.pool.clone();
+    let uid = auth_user.id;
+    let slug_audit = slug.clone();
+    tokio::spawn(async move {
+        let _ = sakka_db::audit::log(
+            &pool, Some(uid), sakka_db::audit::actions::THEME_CREATE,
+            Some("theme"), Some(&slug_audit), None, None,
+        ).await;
+    });
+
+    let templates = list_templates(&target);
+    Ok(Json(ThemeInfo { slug, templates }))
+}
+
+fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
+    let mut themes = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(themes_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && !name.starts_with('.') {
+                        themes.push(ThemeInfo {
+                            slug: name.to_string(),
+                            templates: list_templates(&path),
+                        });
+                    }
+        }
+    }
+
+    themes.sort_by(|a, b| a.slug.cmp(&b.slug));
+    themes
+}
+
+fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
+    let mut templates = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(theme_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    && name.ends_with(".html") {
+                        templates.push(name.to_string());
+                    }
+        }
+    }
+
+    templates.sort();
+    templates
+}
