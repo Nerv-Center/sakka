@@ -11,6 +11,8 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
+import ThemeThumbnail from '@/components/theme/ThemeThumbnail.vue'
 import AssignThemeModal from '@/components/theme/AssignThemeModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
@@ -163,9 +165,6 @@ const themeFromOptions = computed(() => [
   ...themeList.value.filter(x => x.slug !== 'vanilla-base').map(x => ({ name: x.slug, slug: x.slug })),
 ])
 
-function isDarkTheme(slug: string): boolean {
-  return slug.includes('dark') || slug.includes('night') || slug.includes('midnight')
-}
 </script>
 
 <template>
@@ -203,14 +202,14 @@ function isDarkTheme(slug: string): boolean {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
       <!-- Search -->
-      <div v-if="themeList.length > 2" class="mb-4 max-w-xs">
-        <input
-          v-model="search"
-          type="text"
-          :placeholder="t('pages.themesPage.searchPlaceholder')"
-          class="input-base"
-        >
-      </div>
+      <FilterBar
+        v-if="themeList.length > 2"
+        v-model:search="search"
+        class="mb-4"
+        search-class="w-full max-w-xs"
+        expandable="never"
+        :placeholder="t('pages.themesPage.searchPlaceholder')"
+      />
 
       <!-- Theme grid -->
       <div v-if="filteredThemes.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -225,22 +224,8 @@ function isDarkTheme(slug: string): boolean {
             :class="themeUsage(thm.slug).isDefault ? 'theme-card-default' : ''"
           >
             <!-- Preview thumbnail -->
-            <div class="theme-preview" :class="isDarkTheme(thm.slug) ? 'theme-preview-dark' : 'theme-preview-light'">
-              <div class="mini-page" :class="isDarkTheme(thm.slug) ? 'mini-dark' : 'mini-light'">
-                <div class="mini-nav">
-                  <div class="mini-nav-brand"></div>
-                  <div class="mini-nav-link"></div>
-                  <div class="mini-nav-link"></div>
-                </div>
-                <div class="mini-hero"></div>
-                <div class="mini-cards">
-                  <div class="mini-card"></div>
-                  <div class="mini-card"></div>
-                  <div class="mini-card"></div>
-                </div>
-                <div class="mini-line w-70%"></div>
-                <div class="mini-line w-45%"></div>
-              </div>
+            <div class="theme-preview">
+              <ThemeThumbnail :theme="thm.slug" :palette="thm.palette" />
 
               <!-- Badges -->
               <div class="theme-badges">
@@ -406,46 +391,7 @@ function isDarkTheme(slug: string): boolean {
 }
 
 /* ── Preview thumbnail ───────────────────────────────────────── */
-.theme-preview {
-  height: 7.5rem;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-.theme-preview-light { background: linear-gradient(135deg, #f8fafc, #f1f5f9); } /* theme-token-allow: theme light/dark preview mockup */
-.theme-preview-dark { background: linear-gradient(135deg, #1e293b, #0f172a); } /* theme-token-allow: theme light/dark preview mockup */
-
-.mini-page {
-  width: 140px;
-  border-radius: 4px;
-  padding: 8px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.1);
-  transform: scale(0.95);
-}
-.mini-light { background: #fff; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-dark { background: #1a1a2e; } /* theme-token-allow: theme light/dark preview mockup */
-
-.mini-nav { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
-.mini-nav-brand { height: 3px; width: 24px; border-radius: 2px; }
-.mini-nav-link { height: 2px; width: 14px; border-radius: 1px; }
-.mini-hero { height: 18px; border-radius: 3px; margin-bottom: 5px; }
-.mini-cards { display: flex; gap: 3px; margin-bottom: 5px; }
-.mini-card { flex: 1; height: 14px; border-radius: 2px; }
-.mini-line { height: 2px; border-radius: 1px; margin-bottom: 3px; }
-
-.mini-light .mini-nav-brand { background: #1e293b; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-light .mini-nav-link { background: #94a3b8; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-light .mini-hero { background: linear-gradient(135deg, #818cf8, #a78bfa); }
-.mini-light .mini-card { background: #e2e8f0; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-light .mini-line { background: #e2e8f0; } /* theme-token-allow: theme light/dark preview mockup */
-
-.mini-dark .mini-nav-brand { background: #e2e8f0; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-dark .mini-nav-link { background: #475569; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-dark .mini-hero { background: linear-gradient(135deg, #6366f1, #8b5cf6); } /* theme-token-allow: theme preview thumbnail — fixed indigo/violet decorative gradient */
-.mini-dark .mini-card { background: #334155; } /* theme-token-allow: theme light/dark preview mockup */
-.mini-dark .mini-line { background: #334155; } /* theme-token-allow: theme light/dark preview mockup */
+.theme-preview { position: relative; overflow: hidden; }
 
 /* ── Badges ──────────────────────────────────────────────────── */
 .theme-badges {

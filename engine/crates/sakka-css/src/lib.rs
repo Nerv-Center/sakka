@@ -723,3 +723,5 @@ mod minify_tests;
 
 #[cfg(test)]
 mod tests;
+
+pub mod color;

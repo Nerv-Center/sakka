@@ -1,9 +1,6 @@
 // --- Themes ---
 
-export interface ThemeInfo {
-  slug: string
-  templates: string[]
-}
+export type { ThemeInfo } from './generated/theme_info.tb'
 
 export interface CreateTheme {
   name: string

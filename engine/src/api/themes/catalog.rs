@@ -1,16 +1,17 @@
 //! Theme listing and creation. File editing and transfer remain in their own modules.
 
-use std::sync::Arc;
-use axum::{extract::State, Extension, Json};
-use serde::{Deserialize, Serialize};
-use crate::api::{auth::AuthUser, validate_slug, ApiError};
 use crate::api::themes::copy_theme_filtered;
+use crate::api::{ApiError, auth::AuthUser, validate_slug};
 use crate::serve::AppState;
+use axum::{Extension, Json, extract::State};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ThemeInfo {
     pub(super) slug: String,
     pub(super) templates: Vec<String>,
+    pub(super) palette: Option<crate::api::themes::palette::ThemePalette>,
 }
 
 #[derive(Deserialize)]
@@ -22,11 +23,17 @@ pub struct CreateTheme {
     theme_type: Option<String>,
 }
 
-pub async fn list(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<Vec<ThemeInfo>>, ApiError> {
+pub async fn list(State(state): State<Arc<AppState>>) -> Result<Json<Vec<ThemeInfo>>, ApiError> {
     let themes_dir = state.project_dir.join("themes");
-    let themes = collect_themes(&themes_dir);
+    let dir = themes_dir.clone();
+    let mut themes = tokio::task::spawn_blocking(move || collect_themes(&dir))
+        .await
+        .map_err(|e| ApiError::internal(format!("Theme listing failed: {e}")))?;
+    let slugs = themes.iter().map(|theme| theme.slug.clone()).collect();
+    let palettes = crate::api::themes::palette::load_many(themes_dir, slugs, &state.pool).await?;
+    for (theme, palette) in themes.iter_mut().zip(palettes) {
+        theme.palette = palette;
+    }
     Ok(Json(themes))
 }
 
@@ -48,7 +55,10 @@ pub async fn create(
         )));
     }
 
-    let base = payload.from.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
+    let base = payload
+        .from
+        .as_deref()
+        .unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
     validate_slug(base)?;
     let source = themes_dir.join(base);
     if !source.exists() {
@@ -59,21 +69,31 @@ pub async fn create(
     }
 
     let theme_type = payload.theme_type.as_deref().unwrap_or("full");
-    copy_theme_filtered(&source, &target, theme_type)
-        .map_err(ApiError::from)?;
+    copy_theme_filtered(&source, &target, theme_type).map_err(ApiError::from)?;
 
     let pool = state.pool.clone();
     let uid = auth_user.id;
     let slug_audit = slug.clone();
     tokio::spawn(async move {
         let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::THEME_CREATE,
-            Some("theme"), Some(&slug_audit), None, None,
-        ).await;
+            &pool,
+            Some(uid),
+            sakka_db::audit::actions::THEME_CREATE,
+            Some("theme"),
+            Some(&slug_audit),
+            None,
+            None,
+        )
+        .await;
     });
 
     let templates = list_templates(&target);
-    Ok(Json(ThemeInfo { slug, templates }))
+    let palette = crate::api::themes::palette::load_one(themes_dir, &slug, &state.pool).await;
+    Ok(Json(ThemeInfo {
+        slug,
+        templates,
+        palette,
+    }))
 }
 
 fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
@@ -84,12 +104,14 @@ fn collect_themes(themes_dir: &std::path::Path) -> Vec<ThemeInfo> {
             let path = entry.path();
             if path.is_dir()
                 && let Some(name) = path.file_name().and_then(|n| n.to_str())
-                    && !name.starts_with('.') {
-                        themes.push(ThemeInfo {
-                            slug: name.to_string(),
-                            templates: list_templates(&path),
-                        });
-                    }
+                && !name.starts_with('.')
+            {
+                themes.push(ThemeInfo {
+                    slug: name.to_string(),
+                    templates: list_templates(&path),
+                    palette: None,
+                });
+            }
         }
     }
 
@@ -105,9 +127,10 @@ fn list_templates(theme_dir: &std::path::Path) -> Vec<String> {
             let path = entry.path();
             if path.is_file()
                 && let Some(name) = path.file_name().and_then(|n| n.to_str())
-                    && name.ends_with(".html") {
-                        templates.push(name.to_string());
-                    }
+                && name.ends_with(".html")
+            {
+                templates.push(name.to_string());
+            }
         }
     }
 

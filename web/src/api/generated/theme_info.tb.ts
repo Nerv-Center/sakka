@@ -19,6 +19,162 @@ import { Value } from "@sinclair/typebox/value";
 
 export type ThemeInfo = Static<typeof ThemeInfo>;
 export const ThemeInfo = Type.Object(
-  { slug: Type.String(), templates: Type.Array(Type.String()) },
-  { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "ThemeInfo" }
+  {
+    palette: Type.Optional(
+      Type.Union([
+        Type.Object(
+          {
+            accent: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+            ink: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+            muted: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+            panel: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+            paper: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+            rule: Type.Object(
+              {
+                a: Type.Number({ format: "double", maximum: 1, minimum: 0 }),
+                b: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                g: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+                r: Type.Number({ format: "uint8", maximum: 255, minimum: 0 }),
+              },
+              { additionalProperties: false }
+            ),
+          },
+          { additionalProperties: false }
+        ),
+        Type.Null(),
+      ])
+    ),
+    slug: Type.String(),
+    templates: Type.Array(Type.String()),
+  },
+  {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $defs: {
+      PaletteColor: {
+        type: "object",
+        properties: {
+          a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+          b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+          g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+          r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+        },
+        additionalProperties: false,
+        required: ["r", "g", "b", "a"],
+      },
+      ThemePalette: {
+        type: "object",
+        properties: {
+          accent: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+          ink: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+          muted: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+          panel: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+          paper: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+          rule: {
+            type: "object",
+            properties: {
+              a: { type: "number", format: "double", maximum: 1, minimum: 0 },
+              b: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              g: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+              r: { type: "integer", format: "uint8", maximum: 255, minimum: 0 },
+            },
+            additionalProperties: false,
+            required: ["r", "g", "b", "a"],
+          },
+        },
+        additionalProperties: false,
+        required: ["paper", "ink", "accent", "muted", "rule", "panel"],
+      },
+    },
+    $id: "ThemeInfo",
+  }
 );

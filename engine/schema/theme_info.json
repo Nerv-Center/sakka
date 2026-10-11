@@ -3,6 +3,16 @@
   "title": "ThemeInfo",
   "type": "object",
   "properties": {
+    "palette": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ThemePalette"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "slug": {
       "type": "string"
     },
@@ -16,5 +26,75 @@
   "required": [
     "slug",
     "templates"
-  ]
+  ],
+  "$defs": {
+    "PaletteColor": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "number",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "b": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "g": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "r": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "r",
+        "g",
+        "b",
+        "a"
+      ]
+    },
+    "ThemePalette": {
+      "type": "object",
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/PaletteColor"
+        },
+        "ink": {
+          "$ref": "#/$defs/PaletteColor"
+        },
+        "muted": {
+          "$ref": "#/$defs/PaletteColor"
+        },
+        "panel": {
+          "$ref": "#/$defs/PaletteColor"
+        },
+        "paper": {
+          "$ref": "#/$defs/PaletteColor"
+        },
+        "rule": {
+          "$ref": "#/$defs/PaletteColor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paper",
+        "ink",
+        "accent",
+        "muted",
+        "rule",
+        "panel"
+      ]
+    }
+  }
 }

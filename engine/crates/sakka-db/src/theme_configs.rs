@@ -7,6 +7,9 @@
 //!
 //! A missing row means "use the code default" — no sentinel rows are stored.
 
+mod palette;
+pub use palette::get_palette_overrides;
+
 use anyhow::Result;
 use serde_json::Value;
 

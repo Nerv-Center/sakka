@@ -529,7 +529,8 @@ pub async fn import(
         .await;
     });
 
-    Ok(Json(ThemeInfo { slug, templates }))
+    let palette = crate::api::themes::palette::load_one(state.project_dir.join("themes"), &slug, &state.pool).await;
+    Ok(Json(ThemeInfo { slug, templates, palette }))
 }
 
 /// Derive a theme slug from an uploaded filename: drop a trailing `.zip`

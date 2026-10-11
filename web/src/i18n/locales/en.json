@@ -2420,6 +2420,10 @@
       "categoryCount": "{n} categories | {n} category | {n} categories"
     },
     "themesPage": {
+      "previewTitle": "{theme} colors",
+      "sampleSite": "Journal",
+      "sampleHeading": "Room for ideas.",
+      "previewUnavailable": "Colors unavailable",
       "title": "Themes",
       "count": "{n} themes",
       "cancel": "Cancel",
