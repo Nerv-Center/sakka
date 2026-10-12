@@ -3,6 +3,7 @@
    higher specificity. Theme creators can also use @layer theme { }
    to extend rather than override. */
 @layer theme;
+@import url("interactions.css") layer(theme);
 
 @layer theme {
 
@@ -1362,25 +1363,6 @@ figure img { width: 100%; height: auto; display: block; cursor: zoom-in; }
     letter-spacing: 0.01em;
 }
 
-/* Figure lightbox overlay */
-.figure-lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal);
-    background: rgb(0 0 0 / 90%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: zoom-out;
-    padding: 2rem;
-}
-.figure-lightbox img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    border-radius: 0;
-    filter: none;
-}
 .post-body hr {
     border: none;
     border-top: 1px solid var(--border);
@@ -2419,95 +2401,6 @@ table.sortable th:hover { background: var(--border); }
 .sp-redacted:not(.revealed):hover > .sp-redacted-text {
     opacity: 70%;
 }
-
-/* ── Carousel component ─────────────────────────────────────────────────────── */
-
-.sakka-carousel {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--radius);
-    margin: 1.5rem 0;
-}
-
-.carousel-track {
-    display: flex;
-    transition: transform var(--carousel-transition, var(--transition-base));
-}
-
-.carousel-slide {
-    min-width: 100%;
-    max-height: var(--carousel-max-height, 500px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-.carousel-slide img,
-.carousel-slide video {
-    width: 100%;
-    max-height: var(--carousel-max-height, 500px);
-    object-fit: var(--carousel-object-fit, contain);
-    display: block;
-}
-
-/* Carousel fit modes — set via class on .carousel-slide */
-.carousel-fit-cover img,
-.carousel-fit-cover video { object-fit: cover; }
-.carousel-fit-contain img,
-.carousel-fit-contain video { object-fit: contain; }
-.carousel-fit-stretch img,
-.carousel-fit-stretch video { object-fit: fill; }
-.carousel-fit-original img,
-.carousel-fit-original video { object-fit: none; }
-
-.carousel-prev,
-.carousel-next {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    background: rgb(0 0 0 / 45%);
-    color: #fff;
-    border: none;
-    border-radius: 50%;
-    width: 2.5rem;
-    height: 2.5rem;
-    font-size: 1.25rem;
-    cursor: pointer;
-    z-index: 2;
-    opacity: 0%;
-    transition: opacity var(--transition-fast);
-}
-.sakka-carousel:hover .carousel-prev,
-.sakka-carousel:hover .carousel-next,
-.sakka-carousel:focus-within .carousel-prev,
-.sakka-carousel:focus-within .carousel-next {
-    opacity: 100%;
-}
-.carousel-prev:hover, .carousel-next:hover { background: rgb(0 0 0 / 70%); }
-.carousel-prev { left: 0.5rem; }
-.carousel-next { right: 0.5rem; }
-
-.carousel-dots {
-    display: flex;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.75rem 0;
-}
-.carousel-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    border: none;
-    background: var(--muted);
-    opacity: 40%;
-    cursor: pointer;
-    transition: opacity var(--transition-fast);
-    padding: 0;
-}
-.carousel-dot:hover { opacity: 70%; }
-.carousel-dot-active { opacity: 100%; background: var(--accent); }
-
-.carousel-hidden { display: none !important; }
 
 /* ── Compare slider ──────────────────────────────────────────────── */
 .sakka-compare {
