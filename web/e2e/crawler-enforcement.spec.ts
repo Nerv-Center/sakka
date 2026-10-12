@@ -63,9 +63,25 @@ test('crawler policy protects content while browser clearance and editor recover
     await page.goto('/_kanri/admin/logs?category=honeypot')
     await expect(page.getByRole('heading', { name: 'Logs', exact: true })).toBeVisible()
   } finally {
-    if (trappedIp) await request.delete(`/api/admin/honeypot/${encodeURIComponent(trappedIp)}`)
-    await request.patch(settings, { data: { 'crawler.policy': before.values['crawler.policy'] ?? 'standard' } })
-    await bot.dispose()
-    await visitor.dispose()
+    try {
+      if (trappedIp) {
+        const unblock = await request.delete(`/api/admin/honeypot/${encodeURIComponent(trappedIp)}`)
+        expect(unblock.ok(), await unblock.text()).toBe(true)
+      }
+      const policy = before.values['crawler.policy'] ?? 'standard'
+      const restored = await request.patch(settings, { data: { 'crawler.policy': policy } })
+      expect(restored.ok(), await restored.text()).toBe(true)
+      // SQLite reader middleware retains cached flags until its next 60-second
+      // refresh. Wait for the saved policy's observable challenge state before
+      // another spec inherits this worker, including Custom protection flags.
+      const challenge = policy === 'restrictive' || policy === 'lockdown'
+        || (policy === 'custom' && Boolean(before.values['crawler.honeypot'] || before.values['crawler.tarpit']))
+      await expect.poll(async () => {
+        const response = await visitor.get('/')
+        return { status: response.status(), challenge: (await response.text()).includes('sakka_crawler_clearance=') }
+      }, { timeout: 70_000, intervals: [1000, 2000, 5000] }).toEqual({ status: 200, challenge })
+    } finally {
+      await Promise.all([bot.dispose(), visitor.dispose()])
+    }
   }
 })

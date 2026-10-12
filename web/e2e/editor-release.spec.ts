@@ -61,3 +61,34 @@ test('post create, read, list and update agree on modification milliseconds', as
     await deletePost(slug)
   }
 })
+
+test('editor preview conceals spoilers and reveals them with the keyboard', async ({ page }) => {
+  // Isolate the preview presentation from compilation: mount the real editor
+  // pane with the same spoiler markup returned by the preview endpoint.
+  await page.route('**/api/preview', route => route.fulfill({
+    json: { html: `<div class="sakka-spoiler"><input type="checkbox" class="sp-toggle" id="preview-spoiler">
+<div class="sp-wrap"><div class="sp-blur"><div class="sp-body">Hidden answer</div></div>
+<label for="preview-spoiler" class="sp-btn"><span class="sp-btn-label">Reveal</span></label></div></div>` },
+  }))
+  await page.goto('/_kanri/write/example/general/hello-world')
+  await expect(page.locator('.cm-editor')).toBeVisible()
+  await page.getByTestId('left-rail-preview').click()
+  const body = page.locator('.preview-root .sp-body')
+  const button = page.locator('.preview-root .sp-btn')
+  const toggle = page.locator('.preview-root .sp-toggle')
+  await expect(body).toHaveCSS('filter', 'blur(12px)')
+  await expect(body).toHaveCSS('pointer-events', 'none')
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  for (const key of ['Enter', 'Space']) {
+    await button.press(key)
+    await expect(toggle).toBeChecked()
+    await expect(button).toHaveAttribute('aria-expanded', 'true')
+    await expect(body).toHaveCSS('filter', 'none')
+    await expect(body).toHaveCSS('pointer-events', 'auto')
+    await body.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(button).toHaveAttribute('aria-expanded', 'false')
+    await expect(body).toHaveCSS('filter', 'blur(12px)')
+    await expect(body).toHaveCSS('pointer-events', 'none')
+  }
+})

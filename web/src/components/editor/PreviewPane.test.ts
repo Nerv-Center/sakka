@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import PreviewPane from './PreviewPane.vue'
@@ -47,7 +47,7 @@ describe('neutral editor preview', () => {
     expect(root.querySelector('tbody td')!.textContent).toBe('sakka build')
   })
 
-  it('conceals spoiler content and preserves keyboard reveal', async () => {
+  it.each(['Enter', ' '])('conceals spoiler content and preserves keyboard reveal with %s', (key) => {
     const root = preview(`<div class="sakka-spoiler"><input type="checkbox" class="sp-toggle" id="spoiler">
 <div class="sp-wrap"><div class="sp-blur"><div class="sp-body">Hidden answer</div></div>
 <label for="spoiler" class="sp-btn"><span class="sp-btn-label">Reveal</span></label></div></div>`)
@@ -55,10 +55,15 @@ describe('neutral editor preview', () => {
     expect(getComputedStyle(body).filter).not.toBe('')
     expect(getComputedStyle(body).pointerEvents).toBe('none')
     const button = root.querySelector<HTMLElement>('.sp-btn')!
-    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(root.querySelector<HTMLInputElement>('.sp-toggle')!.checked).toBe(true)
-    await vi.waitFor(() => expect(getComputedStyle(body).filter).toBe('none'))
+    // Dynamic :checked CSS is verified in Chromium; Happy DOM retains the
+    // concealed computed style even after the selector matches.
+    expect(body.matches('.sp-toggle:checked ~ .sp-wrap .sp-blur > .sp-body')).toBe(true)
+    body.click()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(root.querySelector<HTMLInputElement>('.sp-toggle')!.checked).toBe(false)
   })
 
   it('retains carousel structure and navigation without a theme stylesheet', () => {
