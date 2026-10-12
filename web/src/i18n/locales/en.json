@@ -1313,11 +1313,27 @@
         "adminBarStyleFloating": "Floating",
         "adminBarStyleStrip": "Strip"
       },
+      "navigation": {
+        "title": "Navigation links",
+        "hint": "Custom links in the site header, alongside space links.",
+        "empty": "No custom links yet.",
+        "label": "Label",
+        "url": "Link destination",
+        "icon": "Emoji (optional)",
+        "add": "Add link",
+        "save": "Save links",
+        "saving": "Saving…",
+        "saved": "Links saved",
+        "reset": "Reset changes",
+        "moveUp": "Move link {number} up",
+        "moveDown": "Move link {number} down",
+        "remove": "Remove link {number}",
+        "incomplete": "Give each link a label and destination, or remove the unfinished link.",
+        "loadError": "Saved navigation links could not be read. No changes have been made.",
+        "saveError": "Could not save navigation links. Your changes are still here."
+      },
       "siteTools": {
         "title": "Site tools",
-        "navLinksLabel": "Navigation links",
-        "navLinksWhere": "Edit navigation in the Portal editor.",
-        "navLinksOpen": "Open Portal",
         "snippetsLabel": "Custom snippets",
         "snippetsWhere": "Edit custom CSS and JavaScript.",
         "snippetsOpen": "Open Snippets"
@@ -1658,27 +1674,27 @@
           "description": "Used in feeds and search previews."
         },
         "locale": {
-          "label": "Site Language",
-          "description": "Date and number formatting on the public site.",
+          "label": "Language & region",
+          "description": "Used to format dates. This does not translate site content.",
           "options": {
             "none": "Auto (browser default)"
           }
         },
         "date_format": {
-          "label": "Date Style",
-          "description": "Date format for posts and archives."
+          "label": "Date style",
+          "description": "Choose how dates are written."
         },
         "default_theme": {
-          "label": "Site Theme",
-          "description": "Default theme for content pages (posts, wikis, spaces)."
+          "label": "Site theme",
+          "description": "Default for posts, wikis and spaces."
         },
         "homepage_theme": {
-          "label": "Homepage Theme",
-          "description": "Theme for the homepage. Falls back to site theme if unset."
+          "label": "Homepage theme",
+          "description": "Use the site theme or choose a separate one."
         },
         "posts_per_page": {
-          "label": "Blog Posts Per Page",
-          "description": "Posts shown per page on the public blog index"
+          "label": "Posts per page",
+          "description": "Number of posts on each page of the public blog index (1–100)."
         },
         "default_license": {
           "label": "Default License",
@@ -1695,12 +1711,12 @@
         },
         "show_license_footer": {
           "label": "Show license in post footer",
-          "description": "Display the license name and link at the bottom of each post."
+          "description": "Show a post’s license below its content."
         },
         "show_license_badge": {
           "label": "Show license badge",
-          "description": "Show the license icon (e.g. Creative Commons badge) alongside the text.",
-          "needsFooter": "Turn on the license footer to show a badge."
+          "description": "Add an icon when the post license provides one.",
+          "needsFooter": "Turn on the license footer to show a badge. Your badge preference is kept."
         },
         "footer_text": {
           "label": "Footer text",
@@ -2420,10 +2436,6 @@
       "categoryCount": "{n} categories | {n} category | {n} categories"
     },
     "themesPage": {
-      "previewTitle": "{theme} colors",
-      "sampleSite": "Journal",
-      "sampleHeading": "Room for ideas.",
-      "previewUnavailable": "Colors unavailable",
       "title": "Themes",
       "count": "{n} themes",
       "cancel": "Cancel",
@@ -2432,6 +2444,11 @@
       "importing": "Importing...",
       "loading": "Loading themes...",
       "searchPlaceholder": "Search themes...",
+      "previewTitle": "{theme} colors",
+      "sampleSite": "Journal",
+      "sampleHeading": "Room for ideas.",
+      "previewLoading": "Loading preview…",
+      "previewUnavailable": "Colors unavailable",
       "badgeBuiltin": "Built-in",
       "templateCount": "{n} templates",
       "spaceCount": "{n} spaces | {n} space | {n} spaces",
@@ -2773,7 +2790,6 @@
       "tabHeader": "Header",
       "tabContent": "Content",
       "tabFooter": "Footer",
-      "brandingMovedNotice": "Logo & footer moved to Settings → Branding",
       "navigation": "Navigation",
       "navigationHint": "Custom links added to the site navigation bar, alongside auto-generated space links.",
       "iconPlaceholder": "🔗",

@@ -1,3 +1,4 @@
+import { HttpError } from './http-error'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
@@ -228,7 +229,7 @@ async function request(
     const body: ApiError = await res.json().catch(() => ({
       error: `HTTP ${res.status}`,
     }))
-    throw new Error(body.error)
+    throw new HttpError(body.error, res.status)
   }
 
   // Declared no-body contract: never parse (robust to empty 200 bodies,

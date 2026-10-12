@@ -14,8 +14,8 @@ export function useFormSnapshot(getValues: () => unknown[]) {
   const snapshot = ref<unknown[]>([])
   const hasSnapshot = ref(false)
 
-  function takeSnapshot() {
-    snapshot.value = getValues().map(cloneShallow)
+  function takeSnapshot(values = getValues()) {
+    snapshot.value = values.map(cloneShallow)
     hasSnapshot.value = true
   }
 

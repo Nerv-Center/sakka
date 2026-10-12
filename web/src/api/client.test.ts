@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   importTheme, exportTheme, listPostsLight, getSpace, patchProfileDisplayName,
-  changePassword, getThemeConfig,
+  changePassword, getThemeConfig, patchSpaceSettings,
 } from './client'
 
 // ── Regression tests for API client helper logic ──
@@ -259,4 +259,14 @@ describe('request() schema validation', () => {
     } as unknown as Response))
     await expect(getThemeConfig('default', 'k')).resolves.toEqual({ anything: ['goes'] })
   })
+})
+
+
+it('preserves a forbidden response status for stale space-permission refresh', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Customization is restricted' }), { status: 403 })))
+  try {
+    await expect(patchSpaceSettings('alpha', { theme: null })).rejects.toMatchObject({
+      status: 403, message: 'Customization is restricted',
+    })
+  } finally { vi.unstubAllGlobals() }
 })

@@ -10,7 +10,7 @@ vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
   triggerBuild: vi.fn(async () => ({})), lastRestartRequired: { value: [] },
 }))
-const VALUES = { 'header.logo_url': '/media/site/logo.svg', 'header.logo_position': 'left', 'header.logo_size': 'medium', 'header.show_title': true, 'site.footer_text': '© Test Site', 'site.admin_bar_style': 'floating' }
+const VALUES = { 'header.logo_url': '/media/site/logo.svg', 'header.logo_position': 'left', 'header.logo_size': 'medium', 'header.show_title': true, 'site.footer_text': '© Test Site', 'site.admin_bar_style': 'floating', 'site.nav_links': JSON.stringify([{ label: 'About', url: '/about', icon: '' }]) }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
@@ -18,10 +18,11 @@ beforeEach(() => {
 })
 function mountPage() { return mount(BrandingSettings, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } }) }
 describe('BrandingSettings', () => {
-  it('renders the six scalar rows and keeps the site-tool links', async () => {
+  it('owns navigation links directly and keeps the snippets link', async () => {
     const w = mountPage(); await flushPromises()
-    for (const key of Object.keys(VALUES)) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
-    expect(w.get('[data-setting-id="nav-links"] a').attributes('href')).toBe('/admin/portal')
+    for (const key of Object.keys(VALUES).filter(key => key !== 'site.nav_links')) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    expect(w.find('a[href="/admin/portal"]').exists()).toBe(false)
+    expect(w.get<HTMLInputElement>('[data-setting-id="nav-links"] input').element.value).toBe('About')
     expect(w.get('[data-setting-id="custom-snippets"] a').attributes('href')).toBe('/admin/snippets')
   })
   it('keeps all four logo sizes and commits the empty default value', async () => {

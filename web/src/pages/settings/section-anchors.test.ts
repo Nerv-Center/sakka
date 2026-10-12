@@ -10,6 +10,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 // only the functions its own section actually calls.
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
+  listUsers: vi.fn().mockResolvedValue([]),
   updateSettings: vi.fn(),
   triggerBuild: vi.fn(),
   exportSettings: vi.fn(),
@@ -46,6 +47,8 @@ import {
 } from '@/api/client'
 import { buildInstanceIndex } from '@/settings/search-index'
 import GeneralSettings from './GeneralSettings.vue'
+import IdentitySettings from './IdentitySettings.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
 import ContentSettings from './ContentSettings.vue'
 import BrandingSettings from './BrandingSettings.vue'
 import GitSettings from './GitSettings.vue'
@@ -87,6 +90,18 @@ beforeEach(() => {
 })
 
 describe('settings section anchors (pins every search-index entry to a real DOM element)', () => {
+  it('relocated Customize fields retain their searchable anchors', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ themes: [] } as never)
+    for (const [component, section] of [[IdentitySettings, 'identity'], [AppearanceSettings, 'appearance']] as const) {
+      const { wrapper } = mountSection(component)
+      await flushPromises()
+      expectAnchors(wrapper, section, section)
+      expect(wrapper.find('[data-setting-id="base_url"]').exists()).toBe(false)
+      expect(wrapper.find('[data-setting-id="site.default_visibility"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
   it('GeneralSettings covers every "general" entry', async () => {
     vi.mocked(getSettings).mockResolvedValue({
       config: { title: 'Test', base_url: 'http://localhost', description: '', locale: '', date_format: 'short' },

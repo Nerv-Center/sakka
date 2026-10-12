@@ -18,9 +18,13 @@ export interface SettingCommitOptions<T> {
   key: string
   initial: T
   mode: CommitMode
+  /** Keep Saved / Undo feedback for atomic controls that opt in. */
+  undoable?: boolean
   commitFn?: (next: T) => Promise<void>
   confirmWhen?: (next: T, current: T) => ConfirmRequest | null
   onSuccess?: (next: T) => void
+  onFailure?: (cause: unknown) => void
+  canCommit?: () => boolean
   fallbackError?: string
 }
 
@@ -89,6 +93,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
   }
 
   async function send(next: T): Promise<void> {
+    if (opts.canCommit?.() === false) return
     clearTimers()
     tick.value = false
     error.value = ''
@@ -113,7 +118,7 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       // replace a newer draft when the earlier request eventually completes.
       if (opts.mode === 'atomic' || Object.is(value.value, visibleAtStart)) value.value = next
       saved = true
-      if (opts.mode === 'text') {
+      if (opts.mode === 'text' || opts.undoable) {
         state.value = 'saved'
         tick.value = true
         tickTimer = setTimeout(() => { tick.value = false }, TICK_MS)
@@ -125,12 +130,13 @@ export function useSettingCommit<T>(opts: SettingCommitOptions<T>): SettingCommi
       if (opts.mode === 'atomic') value.value = before
       error.value = toErrorMessage(e, opts.fallbackError ?? 'Could not save')
       state.value = 'error'
+      opts.onFailure?.(e)
     }
     if (saved) opts.onSuccess?.(next)
   }
 
   async function commit(next: T): Promise<void> {
-    if (busy.value || pendingConfirm.value) return
+    if (busy.value || pendingConfirm.value || opts.canCommit?.() === false) return
     if (Object.is(next, stored.value)) { if (state.value !== 'saved') clear(); return }
     const request = opts.confirmWhen?.(next, stored.value) ?? null
     if (request) {

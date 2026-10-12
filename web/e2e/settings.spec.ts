@@ -1,80 +1,87 @@
 import { test, expect } from './fixtures'
 
 test.describe('Settings', () => {
-  test('tabs navigate between sections', async ({ page }) => {
+  test('the Settings sidebar navigates between sections', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Deployment' })).toBeVisible()
 
     // Switch to Versions via the shell rail (buttons with stable testids)
-    await page.getByTestId('shell-rail-item-git').click()
+    await page.getByTestId('kanri-view-git').click()
     await page.waitForURL('**/settings/git')
     await expect(page.getByRole('heading', { name: 'Version History' })).toBeVisible()
 
     // Switch back to General
-    await page.getByTestId('shell-rail-item-general').click()
+    await page.getByTestId('kanri-view-general').click()
     await page.waitForURL('**/settings/general')
-    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Deployment' })).toBeVisible()
   })
 
-  test('tabs include media section', async ({ page }) => {
+  test('Settings includes media processing', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Deployment' })).toBeVisible()
 
     // Switch to Media via the shell rail
-    await page.getByTestId('shell-rail-item-media').click()
+    await page.getByTestId('kanri-view-media-settings').click()
     await page.waitForURL('**/settings/media')
     await expect(page.getByRole('heading', { name: 'Image Conversion' })).toBeVisible()
   })
 
-  test('tabs include branding section', async ({ page }) => {
+  test('Customize includes branding', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByRole('heading', { name: 'Site Identity' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Deployment' })).toBeVisible()
 
     // Switch to Branding via the shell rail
-    await page.getByTestId('shell-rail-item-branding').click()
+    await page.getByTestId('kanri-tab-customize').click()
+    await page.getByTestId('kanri-view-branding').click()
     await page.waitForURL('**/settings/branding')
     await expect(page.getByRole('heading', { name: 'Identity' })).toBeVisible()
 
-    // Site tools cross-links to the pages that keep their own editors.
-    await expect(page.getByRole('link', { name: /Open Portal/ })).toBeVisible()
-    await expect(page.getByRole('link', { name: /Open Snippets/ })).toBeVisible()
-
+    // Snippets has a direct link; Portal is a separate Customize view.
+    await expect(page.getByRole('link', { name: 'Open Snippets' })).toBeVisible()
     await expect(page.locator('[data-setting-id="header.show_title"]')).toBeVisible()
+    await page.getByTestId('kanri-view-portal').click()
+    await page.waitForURL('**/admin/portal')
   })
 
-  test('locale picker shows and defaults to auto', async ({ page }) => {
-    await page.goto('/_kanri/admin/settings/general')
-    await expect(page.getByRole('heading', { name: 'Language' })).toBeVisible()
+  test('locale picker shows auto when the locale is unset', async ({ page, request }) => {
+    const instance = await (await request.get('/api/settings/instance')).json()
+    const previousLocale = instance.values['site.locale']
+    try {
+      expect((await request.patch('/api/settings/instance', { data: { 'site.locale': '' } })).ok()).toBe(true)
+      await page.goto('/_kanri/admin/settings/identity')
+      await expect(page.getByRole('heading', { name: 'Date formatting', exact: true })).toBeVisible()
 
-    // Site Language field should be visible with "Auto" placeholder
-    await expect(page.getByText('Site Language')).toBeVisible()
-    await expect(page.locator('button', { hasText: 'Auto (browser default)' }).first()).toBeVisible()
+      await expect(page.getByText('Language & region', { exact: true })).toBeVisible()
+      await expect(page.locator('[data-setting-id="site.locale"] button', { hasText: 'Auto (browser default)' })).toBeVisible()
+    } finally {
+      expect((await request.patch('/api/settings/instance', { data: { 'site.locale': previousLocale } })).ok()).toBe(true)
+    }
   })
 
   test('security tab shows WAN MFA warning for default config', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/security')
-    await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Sign-in policies' })).toBeVisible()
 
     // After the 5->2-tier migration the only non-admin system role is `user`,
     // which defaults to all zones (incl. WAN) without MFA required.
     const warning = page.getByTestId('wan-mfa-warning')
     await expect(warning).toBeVisible()
-    await expect(warning).toContainText('Insecure WAN access')
-    await expect(warning).toContainText('User can access from WAN without MFA required')
+    await expect(warning).toContainText('Internet sign-in does not require MFA')
+    await expect(warning).toContainText('Accounts without MFA can sign in with a password alone')
   })
 
   test('security tab shows role disclosure sections', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/security')
-    await expect(page.getByRole('heading', { name: 'Access Control Policies' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Sign-in policies' })).toBeVisible()
 
     // Two system-tier roles after the 5->2-tier migration: admin + user.
     // Scope to <main> so /Admin/ doesn't also match the kanri "Admin" domain tab.
     const main = page.getByRole('main')
-    await expect(main.getByRole('button', { name: /Admin/ })).toBeVisible()
-    await expect(main.getByRole('button', { name: /User/ })).toBeVisible()
+    await expect(main.getByRole('button', { name: /^Admin \d+\/3 networks allowed/ })).toBeVisible()
+    await expect(main.getByRole('button', { name: /^User \d+\/3 networks allowed/ })).toBeVisible()
 
-    // Admin defaults to local-only (1 of 3 zones).
-    await expect(main.getByRole('button', { name: /Admin.*1\/3/ })).toBeVisible()
+    // Admin can sign in from all networks, with MFA enforced on LAN and WAN.
+    await expect(main.getByRole('button', { name: /Admin.*3\/3 networks allowed, 2 MFA required/ })).toBeVisible()
   })
 
   test('content tab exposes the site default post visibility control', async ({ page }) => {

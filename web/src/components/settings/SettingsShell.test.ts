@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import SettingsShell, { type ShellSection } from './SettingsShell.vue'
 import settingsShellSource from './SettingsShell.vue?raw'
-import type { SettingsSearchEntry } from './SettingsSearch.vue'
+import type { SettingsSearchEntry } from '@/settings/search-entry'
 
 const sections: ShellSection[] = [
   { id: 'general', label: 'General', icon: 'i-carbon-settings' },

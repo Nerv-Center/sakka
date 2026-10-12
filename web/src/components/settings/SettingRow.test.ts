@@ -337,3 +337,27 @@ describe('space scope inherit', () => {
     expect(w.find('[data-action="reset"]').exists()).toBe(true)
   })
 })
+
+describe('permission revoked while a row is open', () => {
+  it('blocks an unsaved draft and a retained slot callback once disabled', async () => {
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' }, {
+      default: `<template #default="{ commit }"><button data-testid="late" @click="commit('New')">Save</button></template>`,
+    })
+    await w.setProps({ disabled: true })
+    await w.get('[data-testid="late"]').trigger('click')
+    await flushPromises()
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+  })
+  it('prevents Undo from writing after permission is revoked', async () => {
+    ok()
+    const w = mountRow({ keyName: 'site.title', initialValue: 'Old' })
+    await w.get('input').setValue('New')
+    await w.get('input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await w.setProps({ disabled: true })
+    const undo = w.find('[data-action="undo"]')
+    if (undo.exists()) await undo.trigger('click')
+    await flushPromises()
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+  })
+})

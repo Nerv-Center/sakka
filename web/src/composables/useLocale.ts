@@ -7,28 +7,28 @@ const dateFormat = ref<string>('short')
 /** Curated locale list for the settings picker. */
 export const LOCALE_OPTIONS = [
   { slug: '', name: 'Auto (browser default)' },
-  { slug: 'en-US', name: 'English (US) — Feb 19, 2026' },
-  { slug: 'en-GB', name: 'English (UK) — 19 Feb 2026' },
-  { slug: 'de-DE', name: 'Deutsch — 19. Feb. 2026' },
-  { slug: 'fr-FR', name: 'Français — 19 févr. 2026' },
-  { slug: 'es-ES', name: 'Español — 19 feb 2026' },
-  { slug: 'pt-BR', name: 'Português (BR) — 19 de fev. de 2026' },
-  { slug: 'it-IT', name: 'Italiano — 19 feb 2026' },
-  { slug: 'nl-NL', name: 'Nederlands — 19 feb 2026' },
-  { slug: 'sv-SE', name: 'Svenska — 19 feb. 2026' },
-  { slug: 'nb-NO', name: 'Norsk — 19. feb. 2026' },
-  { slug: 'da-DK', name: 'Dansk — 19. feb. 2026' },
-  { slug: 'fi-FI', name: 'Suomi — 19. helmi 2026' },
-  { slug: 'pl-PL', name: 'Polski — 19 lut 2026' },
-  { slug: 'ru-RU', name: 'Русский — 19 февр. 2026' },
-  { slug: 'uk-UA', name: 'Українська — 19 лют. 2026' },
-  { slug: 'ja-JP', name: '日本語 — 2026年2月19日' },
-  { slug: 'ko-KR', name: '한국어 — 2026. 2. 19.' },
-  { slug: 'zh-CN', name: '中文 (简体) — 2026年2月19日' },
-  { slug: 'zh-TW', name: '中文 (繁體) — 2026年2月19日' },
-  { slug: 'ar-SA', name: 'العربية — ١٩ فبراير ٢٠٢٦' },
-  { slug: 'hi-IN', name: 'हिन्दी — 19 फ़र॰ 2026' },
-  { slug: 'tr-TR', name: 'Türkçe — 19 Şub 2026' },
+  { slug: 'en-US', name: 'English (US)' },
+  { slug: 'en-GB', name: 'English (UK)' },
+  { slug: 'de-DE', name: 'Deutsch' },
+  { slug: 'fr-FR', name: 'Français' },
+  { slug: 'es-ES', name: 'Español' },
+  { slug: 'pt-BR', name: 'Português (BR)' },
+  { slug: 'it-IT', name: 'Italiano' },
+  { slug: 'nl-NL', name: 'Nederlands' },
+  { slug: 'sv-SE', name: 'Svenska' },
+  { slug: 'nb-NO', name: 'Norsk' },
+  { slug: 'da-DK', name: 'Dansk' },
+  { slug: 'fi-FI', name: 'Suomi' },
+  { slug: 'pl-PL', name: 'Polski' },
+  { slug: 'ru-RU', name: 'Русский' },
+  { slug: 'uk-UA', name: 'Українська' },
+  { slug: 'ja-JP', name: '日本語' },
+  { slug: 'ko-KR', name: '한국어' },
+  { slug: 'zh-CN', name: '中文 (简体)' },
+  { slug: 'zh-TW', name: '中文 (繁體)' },
+  { slug: 'ar-SA', name: 'العربية' },
+  { slug: 'hi-IN', name: 'हिन्दी' },
+  { slug: 'tr-TR', name: 'Türkçe' },
 ]
 
 /** UI labels keyed by language prefix. Falls back to English. */
@@ -56,11 +56,28 @@ const LABELS: Record<string, Record<string, string>> = {
 }
 
 export const DATE_FORMAT_OPTIONS = [
-  { slug: 'short', name: 'Short — Feb 19, 2026' },
-  { slug: 'long', name: 'Long — February 19, 2026' },
-  { slug: 'numeric', name: 'Numeric — 2/19/2026' },
-  { slug: 'iso', name: 'ISO — 2026-02-19' },
+  { slug: 'short', name: 'Short' },
+  { slug: 'long', name: 'Long' },
+  { slug: 'numeric', name: 'Numeric' },
+  { slug: 'iso', name: 'ISO' },
 ]
+
+/** Shared date formatting for content and settings examples. */
+export function formatDateForLocale(dateStr: string, locale: string | null, style: string): string {
+  const d = new Date(dateStr.length === 10 ? dateStr + 'T00:00' : dateStr)
+  switch (style) {
+    case 'long':
+      return d.toLocaleDateString(locale || undefined, { month: 'long', day: 'numeric', year: 'numeric' })
+    case 'numeric':
+      return d.toLocaleDateString(locale || undefined, { year: 'numeric', month: 'numeric', day: 'numeric' })
+    case 'iso': {
+      const pad = (n: number) => n.toString().padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    }
+    default: // 'short'
+      return d.toLocaleDateString(locale || undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  }
+}
 
 export function useLocale() {
   function setLocale(l: string | null) {
@@ -84,19 +101,7 @@ export function useLocale() {
 
   /** Format a YYYY-MM-DD or ISO date string using the chosen format + locale. */
   function formatDate(dateStr: string): string {
-    const d = new Date(dateStr.length === 10 ? dateStr + 'T00:00' : dateStr)
-    switch (dateFormat.value) {
-      case 'long':
-        return d.toLocaleDateString(effectiveLocale(), { month: 'long', day: 'numeric', year: 'numeric' })
-      case 'numeric':
-        return d.toLocaleDateString(effectiveLocale(), { year: 'numeric', month: 'numeric', day: 'numeric' })
-      case 'iso': {
-        const pad = (n: number) => n.toString().padStart(2, '0')
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-      }
-      default: // 'short'
-        return d.toLocaleDateString(effectiveLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
-    }
+    return formatDateForLocale(dateStr, locale.value, dateFormat.value)
   }
 
   /** Relative time ("5m ago") with locale date fallback after 7 days. */

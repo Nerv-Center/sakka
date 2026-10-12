@@ -69,7 +69,7 @@ describe('buildInstanceIndex', () => {
     expect(siteTitle?.label).not.toMatch(/^settings\./)
 
     const macConfig = index.find(e => e.covers.includes('security.mac_config'))
-    expect(macConfig?.label).toBe('Access Control Policies')
+    expect(macConfig?.label).toBe('Sign-in policies')
   })
 
   it('always supplies a human-readable sectionLabel', () => {

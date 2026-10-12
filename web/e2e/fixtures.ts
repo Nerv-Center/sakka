@@ -15,13 +15,14 @@ import { test as base, expect } from '@playwright/test'
 import { execSync, spawn, type ChildProcess } from 'child_process'
 import { cpSync, mkdtempSync, writeFileSync, rmSync, existsSync, createWriteStream } from 'fs'
 import { tmpdir } from 'os'
-import { join, resolve, dirname } from 'path'
+import { join, resolve, dirname, basename } from 'path'
 import { fileURLToPath } from 'url'
 import { isContractViolation } from '../src/api/contract-console'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '../..')
-const PORT_BASE = 4700
+const PORT_BASE = Number(process.env.SAKKA_E2E_PORT_BASE ?? 4700)
+if (!Number.isInteger(PORT_BASE) || PORT_BASE < 1024 || PORT_BASE > 65000) throw new Error('Invalid SAKKA_E2E_PORT_BASE')
 
 export interface WorkerServer {
   port: number
@@ -47,9 +48,12 @@ export function workerServer(): WorkerServer {
 }
 
 function findBinary(): string {
+  if (process.env.SAKKA_E2E_BINARY) {
+    const binary = resolve(process.env.SAKKA_E2E_BINARY)
+    if (!existsSync(binary)) throw new Error(`SAKKA_E2E_BINARY does not exist: ${binary}`)
+    return binary
+  }
   const candidates = [
-    'R:/Temp/Rust_Ephemeral_Environment/target/release/sakka.exe',
-    'R:/Temp/Rust_Ephemeral_Environment/target/release/sakka',
     join(ROOT, 'target', 'release', 'sakka.exe'),
     join(ROOT, 'target', 'release', 'sakka'),
   ]
@@ -59,79 +63,115 @@ function findBinary(): string {
   throw new Error('Could not find a release sakka binary (build it: just release)')
 }
 
-async function waitForServer(url: string, timeoutMs: number) {
+async function waitForServer(url: string, timeoutMs: number, startupFailure: () => Error | null) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
-    try { const res = await fetch(url); if (res.ok) return } catch { /* not ready */ }
+    const error = startupFailure()
+    if (error) throw error
+    let ready = false
+    try { ready = (await fetch(url)).ok } catch { /* not ready */ }
+    if (ready) {
+      const error = startupFailure()
+      if (error) throw error
+      return
+    }
     await new Promise(r => setTimeout(r, 150))
   }
   throw new Error(`Server did not start within ${timeoutMs}ms at ${url}`)
 }
 
-async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerServer; proc: ChildProcess; tempDir: string }> {
+/** Stop this worker's child before deleting its own mkdtemp project. */
+export async function cleanupWorkerServer(proc: ChildProcess | undefined, tempDir: string): Promise<void> {
+  const ownedDir = resolve(tempDir)
+  if (dirname(ownedDir) !== resolve(tmpdir()) || !/^sakka-e2e-w\d+-/.test(basename(ownedDir))) {
+    throw new Error(`Refusing to remove a non-worker temp directory: ${tempDir}`)
+  }
+  if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
+    await new Promise<void>((resolveExit, rejectExit) => {
+      const timeout = setTimeout(() => rejectExit(new Error(`Worker process did not exit: ${proc.pid}`)), 10_000)
+      proc.once('exit', () => { clearTimeout(timeout); resolveExit() })
+      proc.kill()
+    })
+  }
+  rmSync(ownedDir, { recursive: true, force: true })
+}
+
+export async function startWorkerServer(workerIndex: number): Promise<{ server: WorkerServer; proc: ChildProcess; tempDir: string }> {
   const port = PORT_BASE + workerIndex
   const tempDir = mkdtempSync(join(tmpdir(), `sakka-e2e-w${workerIndex}-`))
+  let proc: ChildProcess | undefined
 
-  cpSync(join(ROOT, 'engine', 'scaffold'), tempDir, { recursive: true })
-  writeFileSync(
-    join(tempDir, 'sakka.toml'),
-    `title = "Test Blog"\nbase_url = "http://localhost:${port}"\ndescription = "E2E worker ${workerIndex}"\n\n[git]\nenabled = true\n\n[server]\ndev_mode = true\n`,
-  )
-  // The frontend is rust_embed-compiled into the sakka binary at cargo-build
-  // time (CmsAssets, ../web/dist/), so the served binary ignores any web/dist on
-  // disk here — no copy needed; rebuild the binary to pick up frontend changes.
+  try {
+    cpSync(join(ROOT, 'engine', 'scaffold'), tempDir, { recursive: true })
+    writeFileSync(
+      join(tempDir, 'sakka.toml'),
+      `title = "Test Blog"\nbase_url = "http://localhost:${port}"\ndescription = "E2E worker ${workerIndex}"\n\n[git]\nenabled = true\n\n[server]\ndev_mode = true\n`,
+    )
+    // The frontend is rust_embed-compiled into the sakka binary at cargo-build
+    // time (CmsAssets, ../web/dist/), so the served binary ignores any web/dist on
+    // disk here — no copy needed; rebuild the binary to pick up frontend changes.
 
-  const binary = findBinary()
-  execSync(`"${binary}" build`, { cwd: tempDir, stdio: 'pipe' })
+    const binary = findBinary()
+    execSync(`"${binary}" build`, { cwd: tempDir, stdio: 'pipe' })
 
-  const proc = spawn(binary, ['serve', '-p', String(port)], { cwd: tempDir, stdio: 'pipe' })
-  // Mirror server logs to a per-worker file for 500 tracing.
-  const log = createWriteStream(join(tmpdir(), `sakka-e2e-w${workerIndex}.log`))
-  proc.stdout?.pipe(log)
-  proc.stderr?.pipe(log)
+    proc = spawn(binary, ['serve', '-p', String(port)], { cwd: tempDir, stdio: 'pipe' })
+    let spawnError: Error | null = null
+    proc.on('error', error => { spawnError = error })
+    // Mirror server logs to a per-worker file for 500 tracing.
+    const log = createWriteStream(join(tmpdir(), `sakka-e2e-w${workerIndex}.log`))
+    proc.stdout?.pipe(log)
+    proc.stderr?.pipe(log)
 
-  const baseURL = `http://localhost:${port}`
-  await waitForServer(`${baseURL}/api/settings`, 30_000)
+    const baseURL = `http://localhost:${port}`
+    await waitForServer(`${baseURL}/api/settings`, 30_000, () =>
+      spawnError ?? (proc!.exitCode !== null || proc!.signalCode !== null
+        ? new Error(`worker ${workerIndex}: server exited before startup`) : null))
 
-  // First registration bootstraps an admin.
-  const creds = { username: 'e2e_admin', password: 'e2e_password_123' }
-  const regRes = await fetch(`${baseURL}/api/auth/register`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(creds),
-  })
-  const adminId = ((await regRes.json().catch(() => null)) as { user?: { id: number } } | null)?.user?.id ?? 1
+    // First registration bootstraps an admin.
+    const creds = { username: 'e2e_admin', password: 'e2e_password_123' }
+    const regRes = await fetch(`${baseURL}/api/auth/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(creds),
+    })
+    const adminId = ((await regRes.json().catch(() => null)) as { user?: { id: number } } | null)?.user?.id ?? 1
 
-  const loginRes = await fetch(`${baseURL}/api/auth/login`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(creds),
-  })
-  const sessionValue = (loginRes.headers.get('set-cookie') ?? '').match(/sakka_session=([^;]+)/)?.[1] ?? ''
-  if (!sessionValue) throw new Error(`worker ${workerIndex}: login returned no session cookie`)
+    const loginRes = await fetch(`${baseURL}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(creds),
+    })
+    const sessionValue = (loginRes.headers.get('set-cookie') ?? '').match(/sakka_session=([^;]+)/)?.[1] ?? ''
+    if (!sessionValue) throw new Error(`worker ${workerIndex}: login returned no session cookie`)
 
-  // A system admin does not auto-author; grant a per-space writer role on the
-  // scaffold space. The RBAC delegation ceiling (default 'editor') binds every
-  // caller — even a system admin — so a 'space-admin' grant is refused until
-  // the space's own role_ceiling setting is raised first (the engine's
-  // capability-matrix contract). Raise it via the instance-admin endpoint.
-  const ceilingRes = await fetch(`${baseURL}/api/admin/spaces/example/invite-policy`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
-    body: JSON.stringify({ role_ceiling: 'space-admin' }),
-  })
-  if (!ceilingRes.ok) {
-    throw new Error(`worker ${workerIndex}: raise role ceiling failed: ${ceilingRes.status} ${await ceilingRes.text()}`)
+    // A system admin does not auto-author; grant a per-space writer role on the
+    // scaffold space. The RBAC delegation ceiling (default 'editor') binds every
+    // caller — even a system admin — so a 'space-admin' grant is refused until
+    // the space's own role_ceiling setting is raised first (the engine's
+    // capability-matrix contract). Raise it via the instance-admin endpoint.
+    const ceilingRes = await fetch(`${baseURL}/api/admin/spaces/example/invite-policy`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
+      body: JSON.stringify({ role_ceiling: 'space-admin' }),
+    })
+    if (!ceilingRes.ok) {
+      throw new Error(`worker ${workerIndex}: raise role ceiling failed: ${ceilingRes.status} ${await ceilingRes.text()}`)
+    }
+
+    const grantRes = await fetch(`${baseURL}/api/admin/spaces/example/permissions/${adminId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
+      body: JSON.stringify({ role: 'space-admin' }),
+    })
+    if (!grantRes.ok) {
+      // A silent grant failure poisons every write in the worker with 403s far
+      // from the cause — fail the worker loudly here instead.
+      throw new Error(`worker ${workerIndex}: space-admin grant failed: ${grantRes.status} ${await grantRes.text()}`)
+    }
+
+    return { server: { port, baseURL, sessionValue, adminId, dbPath: join(tempDir, 'sakka.sqlite') }, proc, tempDir }
+  } catch (error) {
+    try { await cleanupWorkerServer(proc, tempDir) } catch (cleanupError) {
+      console.error(`worker ${workerIndex}: startup cleanup failed`, cleanupError)
+    }
+    throw error
   }
-
-  const grantRes = await fetch(`${baseURL}/api/admin/spaces/example/permissions/${adminId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: `sakka_session=${sessionValue}` },
-    body: JSON.stringify({ role: 'space-admin' }),
-  })
-  if (!grantRes.ok) {
-    // A silent grant failure poisons every write in the worker with 403s far
-    // from the cause — fail the worker loudly here instead.
-    throw new Error(`worker ${workerIndex}: space-admin grant failed: ${grantRes.status} ${await grantRes.text()}`)
-  }
-
-  return { server: { port, baseURL, sessionValue, adminId, dbPath: join(tempDir, 'sakka.sqlite') }, proc, tempDir }
 }
 
 export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
@@ -141,10 +181,10 @@ export const test = base.extend<object, { perWorkerServer: WorkerServer }>({
   perWorkerServer: [async ({}, use, workerInfo) => {
     const { server, proc, tempDir } = await startWorkerServer(workerInfo.workerIndex)
     _server = server
-    await use(server)
-    _server = null
-    try { proc.kill() } catch { /* already gone */ }
-    try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best effort */ }
+    try { await use(server) } finally {
+      _server = null
+      await cleanupWorkerServer(proc, tempDir)
+    }
   }, { scope: 'worker', auto: true }],
 
   // Each test's page + request target this worker's own server, authenticated as

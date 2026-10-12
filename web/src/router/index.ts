@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { settingsSections } from '@/pages/settings/sections'
+import { instanceFieldDestination, spaceFieldDestination } from '@/settings/field-destination'
 import { useAuth } from '@/composables/useAuth'
 import { atoms } from '@/atoms'
 import { bundles, bundleLandingPath, landingForUser } from '@/bundles'
@@ -198,7 +199,7 @@ const atomSubRoutes: RouteRecordRaw[] = [
     path: '/admin/settings',
     component: () => import('../pages/SettingsPage.vue'),
     redirect: '/admin/settings/general',
-    meta: { ownScroll: true },
+    meta: { requiredRole: 'admin', ownScroll: true },
     children: [
       ...settingsSections.map(s => ({
         path: s.id,
@@ -338,6 +339,8 @@ router.beforeEach(async (to) => {
 
   const requiredRole = to.meta.requiredRole as string | undefined
   if (requiredRole && !hasRole(u.role, requiredRole)) return fallback()
+  const destination = instanceFieldDestination(to.path, to.hash) ?? spaceFieldDestination(to.path, to.hash)
+  if (destination && destination !== to.path + to.hash) return { ...router.resolve(destination), query: to.query }
 })
 
 export { router }

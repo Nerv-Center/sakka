@@ -17,6 +17,20 @@ beforeEach(() => { vi.useFakeTimers(); vi.mocked(patchInstanceSettings).mockRese
 afterEach(() => { vi.useRealTimers() })
 
 describe('atomic mode', () => {
+  it('can retain Saved feedback and undo an atomic change when requested', async () => {
+    ok(); ok()
+    const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'crawler.honeypot', initial: false, mode: 'atomic', undoable: true })
+    const saving = c.commit(true)
+    expect(c.value.value).toBe(true)
+    await saving
+    expect(c.state.value).toBe('saved')
+    await c.undo()
+    expect(c.stored.value).toBe(false)
+    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'crawler.honeypot': false })
+    await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS)
+    expect(c.state.value).toBe('idle')
+  })
+
   it('sets the value optimistically, patches one key, stays silent on success', async () => {
     ok()
     const c = useSettingCommit<boolean>({ scope: INSTANCE_SCOPE, key: 'media.convert.webp', initial: false, mode: 'atomic' })

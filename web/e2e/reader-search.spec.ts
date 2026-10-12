@@ -42,6 +42,10 @@ async function waitForIndexEntry(page: Page, title: string) {
 
 test.describe('Reader Search', () => {
   test.beforeEach(async ({ page }) => {
+    // Await a complete public-site build before the reader page
+    // requests its deferred search script and the search index.
+    const build = await page.request.post('/api/build')
+    expect(build.ok(), await build.text()).toBe(true)
     await page.goto('/')
   })
 

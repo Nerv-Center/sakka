@@ -1,11 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, flushPromises, config } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import { settingsSections } from './settings/sections'
-import { buildInstanceIndex } from '@/settings/search-index'
 import { lastRestartRequired } from '@/api/client'
 import SettingsShell from '@/components/settings/SettingsShell.vue'
 
@@ -57,85 +56,22 @@ afterEach(() => {
   lastRestartRequired.value = []
 })
 
-describe('SettingsPage — shell rail', () => {
-  it('renders every section and its scope without implementation footnotes', async () => {
+describe('SettingsPage — single category navigation', () => {
+  it('renders content without creating a second category sidebar or search', async () => {
     const { wrapper } = await mountPage('/admin/settings/general')
-
-    for (const s of settingsSections) {
-      expect(wrapper.find(`[data-testid="shell-rail-item-${s.id}"]`).exists()).toBe(true)
-    }
-    const shell = wrapper.findComponent(SettingsShell)
-    expect(shell.props('scopeLabel')).toBe(t('settings.scopeInstance'))
-    expect(shell.props('footLabel')).toBeUndefined()
+    expect(wrapper.findComponent(SettingsShell).exists()).toBe(false)
+    expect(wrapper.find('nav').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="settings-search-input"]').exists()).toBe(false)
+    expect(wrapper.find('h2.content-h2').text()).toBe('General')
   })
 
-  it('names the active section once in its content header', async () => {
-    const { wrapper } = await mountPage('/admin/settings/security')
-    const security = settingsSections.find(s => s.id === 'security')!
-
-    expect(wrapper.find('h2.content-h2').text()).toBe(security.label)
-    expect(wrapper.find('.eyebrow').exists()).toBe(false)
-    expect(wrapper.find('.lede').exists()).toBe(false)
-  })
-})
-
-describe('SettingsPage — navigate', () => {
-  it('clicking a rail item pushes that section route', async () => {
-    const { router, wrapper } = await mountPage('/admin/settings/general')
-
-    await wrapper.find('[data-testid="shell-rail-item-content"]').trigger('click')
+  it('highlights a bookmarked field after asynchronous content arrives', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    const { wrapper } = await mountPage('/admin/settings/identity#site.title', { attachTo: document.body })
     await flushPromises()
-
-    expect(router.currentRoute.value.path).toBe('/admin/settings/content')
-  })
-})
-
-describe('SettingsPage — jump', () => {
-  let scrollIntoViewSpy: ReturnType<typeof vi.fn<Element['scrollIntoView']>>
-
-  beforeEach(() => {
-    scrollIntoViewSpy = vi.fn<Element['scrollIntoView']>()
-    Element.prototype.scrollIntoView = scrollIntoViewSpy
-    // Deterministic, synchronous rAF so the jump handler's DOM query runs
-    // immediately in the test instead of waiting on a real animation-frame
-    // timer (happy-dom's rAF timing isn't guaranteed to land within a
-    // single flushPromises() tick).
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 0 })
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('jump on an entry that carries a route navigates straight there, without scrolling', async () => {
-    const routeEntry = buildInstanceIndex(t).find(e => e.route)!
-    const { router, wrapper } = await mountPage('/admin/settings/general', { attachTo: document.body })
-
-    await wrapper.find('[data-testid="settings-search-input"]').setValue(routeEntry.label)
-    await flushPromises()
-    await wrapper.find(`[data-testid="search-hit-${routeEntry.id}"]`).trigger('click')
-    await flushPromises()
-
-    expect(router.currentRoute.value.path).toBe(routeEntry.route)
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('jump on an entry with no route pushes its section, then scrolls to and highlights the setting', async () => {
-    // site.title belongs to 'general'; starting on a different section
-    // proves the push actually happens, not just an in-place highlight.
-    const jumpEntry = buildInstanceIndex(t).find(e => e.id === 'site.title')!
-    const { router, wrapper } = await mountPage('/admin/settings/security', { attachTo: document.body })
-
-    await wrapper.find('[data-testid="settings-search-input"]').setValue(jumpEntry.label)
-    await flushPromises()
-    await wrapper.find(`[data-testid="search-hit-${jumpEntry.id}"]`).trigger('click')
-    await flushPromises()
-
-    expect(router.currentRoute.value.path).toBe('/admin/settings/general')
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
-    const target = document.querySelector('[data-setting-id="site.title"]')
-    expect(target?.classList.contains('setting-highlight')).toBe(true)
+    expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+    expect(wrapper.find('[data-setting-id="site.title"]').classes()).toContain('setting-highlight')
     wrapper.unmount()
   })
 })

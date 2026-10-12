@@ -12,6 +12,9 @@ test.describe('Settings commit behavior', () => {
     const instance = await (await request.get('/api/settings/instance')).json()
     const keys = ['site.title', 'base_url', 'site.default_visibility', 'media.convert.webp', 'media.convert.quality', 'security.mac_config', 'header.show_title', 'security.crowdsec_url']
     instanceBefore = Object.fromEntries(keys.map(key => [key, instance.values[key]]))
+    // An absent policy means application defaults. Undefined is omitted from
+    // JSON, so explicitly restore the empty policy after the WAN-toggle test.
+    instanceBefore['security.mac_config'] ??= '{}'
     spaceBefore = (await (await request.get('/api/settings/space/example')).json()).values.default_visibility ?? null
     const user = (await (await request.get('/api/settings/user')).json()).values
     userBefore = { 'word-wrap': user['word-wrap'] ?? '0' }
@@ -33,6 +36,7 @@ test.describe('Settings commit behavior', () => {
       if (request.method() === 'PATCH' && request.url().endsWith('/api/settings/instance')) writes.push(request.postDataJSON())
     })
     const initial = Number(await slider.inputValue())
+    await slider.scrollIntoViewIfNeeded()
     const bounds = (await slider.boundingBox())!
     await page.mouse.move(bounds.x + bounds.width * (initial - 50) / 50, bounds.y + bounds.height / 2)
     await page.mouse.down()
@@ -40,6 +44,7 @@ test.describe('Settings commit behavior', () => {
     await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height / 2, { steps: 6 })
     expect(writes).toHaveLength(0)
     const final = Number(await slider.inputValue())
+    expect(final).not.toBe(initial)
     await page.mouse.up()
     await expect.poll(() => writes.length).toBe(1)
     expect(writes[0]).toEqual({ 'media.convert.quality': final })
@@ -133,7 +138,7 @@ test.describe('Settings commit behavior', () => {
   })
 
   test('text saves on Enter and blur; Escape discards a draft; Undo persists', async ({ page }) => {
-    await page.goto('/_kanri/admin/settings/general')
+    await page.goto('/_kanri/admin/settings/identity')
     const field = row(page, 'site.title')
     const input = field.getByRole('textbox')
     const original = await input.inputValue()
@@ -153,14 +158,14 @@ test.describe('Settings commit behavior', () => {
     await expect(input).toHaveValue(original)
     await expect.poll(() => patches.length).toBe(2)
     await input.fill('Blur saved title')
-    await row(page, 'base_url').getByRole('textbox').focus()
+    await row(page, 'site.description').getByRole('textbox').focus()
     await expect(field).toHaveAttribute('data-state', 'saved')
     await page.reload()
     await expect(input).toHaveValue('Blur saved title')
   })
 
   test('failed text keeps its draft; Retry writes only that field', async ({ page }) => {
-    await page.goto('/_kanri/admin/settings/general')
+    await page.goto('/_kanri/admin/settings/identity')
     let fail = true
     const writes: unknown[] = []
     await page.route(endpoint, async route => {
@@ -203,7 +208,7 @@ test.describe('Settings commit behavior', () => {
   })
 
   test('a pending save survives navigation without a leave prompt', async ({ page, request }) => {
-    await page.goto('/_kanri/admin/settings/general')
+    await page.goto('/_kanri/admin/settings/identity')
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     let pending = false
@@ -216,14 +221,15 @@ test.describe('Settings commit behavior', () => {
     await row(page, 'site.title').getByRole('textbox').fill('Saved after navigation')
     await row(page, 'site.title').getByRole('textbox').press('Enter')
     await expect.poll(() => pending).toBe(true)
-    await page.getByTestId('shell-rail-item-media').click()
+    await page.getByTestId('kanri-tab-admin').click()
+    await page.getByTestId('kanri-view-media-settings').click()
     await expect(page).toHaveURL(/settings\/media$/)
     release()
     await expect.poll(async () => {
       const response = await request.get('/api/settings/instance')
       return (await response.json()).values['site.title']
     }).toBe('Saved after navigation')
-    await page.getByTestId('shell-rail-item-general').click()
+    await page.getByTestId('kanri-tab-customize').click()
     await expect(row(page, 'site.title').getByRole('textbox')).toHaveValue('Saved after navigation')
   })
 
@@ -234,10 +240,12 @@ test.describe('Settings commit behavior', () => {
     await url.fill(`${original.replace(/\/$/, '')}/published`)
     await url.press('Enter')
     await expect(page.locator('.restart-notice')).toContainText('base_url')
+    await page.getByTestId('kanri-tab-customize').click()
     await row(page, 'site.title').getByRole('textbox').fill('Unrelated title')
     await row(page, 'site.title').getByRole('textbox').press('Enter')
     await expect(row(page, 'site.title')).toHaveAttribute('data-state', 'saved')
     await expect(page.locator('.restart-notice')).toContainText('base_url')
+    await page.getByTestId('kanri-tab-admin').click()
     await url.fill(original)
     await url.press('Enter')
     await expect(row(page, 'base_url')).toHaveAttribute('data-state', 'saved')
@@ -256,10 +264,17 @@ test.describe('Settings commit behavior', () => {
     expect((await field.boundingBox())!.height).toBe(before)
   })
 
-  test('lowering WAN protection requires confirmation before writing', async ({ page }) => {
+  test('lowering WAN protection requires confirmation before writing', async ({ page, request }) => {
+    // Start with WAN denied so allowing it lowers protection and must confirm.
+    const seeded = await request.patch('/api/settings/instance', { data: {
+      'security.mac_config': JSON.stringify({ roles: { admin: { wan: { allowed: false, mfa: 'required' } } }, users: {} }),
+    } })
+    expect(seeded.ok(), `${seeded.status()}: ${await seeded.text()}`).toBe(true)
     await page.goto('/_kanri/admin/settings/security')
     const zone = page.locator('[data-role="admin"][data-zone="wan"]')
-    if (!(await zone.isVisible())) await page.getByRole('main').getByRole('button', { name: /^Admin/ }).click()
+    await expect(zone).toBeAttached()
+    if (!(await zone.isVisible())) await page.getByRole('main').getByRole('button', { name: /^Admin \d+\/3 networks allowed/ }).click()
+    await expect(zone.getByRole('switch')).not.toBeChecked()
     const writes: unknown[] = []
     page.on('request', request => {
       if (request.method() === 'PATCH' && request.url().endsWith('/api/settings/instance')) writes.push(request.postDataJSON())
@@ -276,7 +291,8 @@ test.describe('Settings commit behavior', () => {
     await expect(zone.getByRole('switch')).toBeEnabled()
     await expect(zone.getByRole('switch')).toBeChecked()
     await page.reload()
-    if (!(await zone.isVisible())) await page.getByRole('main').getByRole('button', { name: /^Admin/ }).click()
+    await expect(zone).toBeAttached()
+    if (!(await zone.isVisible())) await page.getByRole('main').getByRole('button', { name: /^Admin \d+\/3 networks allowed/ }).click()
     await expect(zone.getByRole('switch')).toBeChecked()
   })
 })
@@ -286,8 +302,8 @@ test('all settings surfaces load without console errors or a save footer', async
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   const routes = [
-    ...['general', 'media', 'content', 'branding', 'integrations', 'git', 'security', 'bot-protection'].map(section => `/admin/settings/${section}`),
-    '/s/example/settings', '/profile', '/settings/editor', '/admin/firewall/automated',
+    ...['identity', 'appearance', 'space-permissions', 'general', 'media', 'content', 'branding', 'integrations', 'git', 'security', 'bot-protection'].map(section => `/admin/settings/${section}`),
+    '/s/example/settings', '/s/example/customize', '/profile', '/settings/editor', '/admin/firewall/automated',
   ]
   for (const path of routes) {
     await page.goto(`/_kanri${path}`)
@@ -312,7 +328,7 @@ for (const section of ['general', 'media']) {
     await expect(page.locator('.setting-row').first()).toBeVisible()
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
-      for (const width of [1280, 375]) {
+      for (const width of [1280, 375, 320]) {
         await page.setViewportSize({ width, height: 900 })
         await page.screenshot({ path: testInfo.outputPath(`${section}-${colorScheme}-${width}.png`), fullPage: true, animations: 'disabled' })
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -334,7 +350,7 @@ for (const section of ['general', 'media']) {
           await testInfo.attach('layout-diagnostics', { contentType: 'application/json', path: diagnosticsPath })
         }
         expect(clipped, `clipped setting controls at ${width}px`).toEqual([])
-        if (width === 375) {
+        if (width <= 375) {
           const compressedLabels = await page.locator('.setting-row').evaluateAll(rows => rows.filter(field =>
             field.firstElementChild!.getBoundingClientRect().width < field.getBoundingClientRect().width - 1,
           ).map(field => field.getAttribute('data-setting-id')))

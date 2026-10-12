@@ -27,11 +27,14 @@ const props = withDefaults(defineProps<{
   description?: string
   format?: 'mono'
   multiline?: boolean
+  /** Keep labels above full-width controls, independent of the input type. */
+  layout?: 'responsive' | 'stacked'
   placeholder?: string
   disabledReason?: string
   disabled?: boolean
   rebuild?: boolean
   commitMode?: CommitMode
+  undoable?: boolean
   confirmWhen?: (next: unknown, current: unknown) => ConfirmRequest | null
   commitFn?: (next: unknown) => Promise<void>
   inheritsFrom?: string
@@ -43,11 +46,12 @@ const props = withDefaults(defineProps<{
   control?: 'text' | 'textarea' | 'toggle'
 }>(), { multiline: false, disabled: false, rebuild: false })
 
-const emit = defineEmits<{ committed: [next: unknown] }>()
+const emit = defineEmits<{ committed: [next: unknown]; failed: [cause: unknown] }>()
 const { t, te } = useI18n()
 
 // A non-manifest row (profile display name) names its control directly and
 // gets no manifest-derived badges or bounds.
+const stacked = computed(() => props.multiline || props.layout === 'stacked')
 const entry = computed(() => (props.control ? null : manifestEntry(props.keyName)))
 const control = computed(() => props.control ?? controlFor(entry.value!, { multiline: props.multiline }))
 const flags = computed<readonly string[]>(() => entry.value?.flags ?? [])
@@ -65,7 +69,10 @@ const c = useSettingCommit<unknown>({
   key: props.keyName,
   initial: props.initialValue,
   mode: mode.value,
+  undoable: props.undoable,
   commitFn: props.commitFn,
+  canCommit: () => !disabled.value,
+  onFailure: (cause) => emit('failed', cause),
   confirmWhen: props.confirmWhen,
   fallbackError: t('settings.row.couldNotSave'),
   // Must never throw: commit() rejects if this hook does.
@@ -100,6 +107,7 @@ const selectOptions = computed(() => allowed.value.map(v => ({ name: optionLabel
 
 const inherited = computed(() => inheritable.value && (c.value.value === null || c.value.value === undefined))
 const disabled = computed(() => props.disabled || !!props.disabledReason)
+watch(disabled, (locked) => { if (locked && c.pendingConfirm.value) c.confirmCancel() })
 const effectiveValue = computed(() => inherited.value && props.instanceDefault !== undefined ? props.instanceDefault : c.value.value)
 const controlDisabled = computed(() => disabled.value || inherited.value || c.busy.value)
 const restart = computed(() => flags.value.includes('restart_required'))
@@ -153,7 +161,7 @@ function resetToInherit() { void c.commit(null) }
 <template>
   <div
     class="setting-row grid items-center gap-x-6 py-2.75 border-t border-admin-border first:border-t-0 first:pt-1"
-    :class="multiline ? 'setting-row--multiline grid-cols-1 gap-y-1.5' : 'grid-cols-[minmax(0,1fr)_auto]'"
+    :class="[multiline && 'setting-row--multiline', stacked ? 'setting-row--stacked grid-cols-1 gap-y-1.5' : 'grid-cols-[minmax(0,1fr)_auto]']"
     :data-setting-id="keyName"
     :data-state="c.state.value"
   >
@@ -176,10 +184,10 @@ function resetToInherit() { void c.commit(null) }
         <span :id="descriptionId" data-description aria-live="polite" class="col-start-1 row-start-1">
         {{ descriptionText }}
         <template v-if="c.state.value === 'saved'">
-          · <button type="button" class="link-inline" data-action="undo" @click="c.undo()">{{ t('settings.row.undo') }}</button>
+          · <button type="button" class="link-inline" data-action="undo" :disabled="disabled" @click="c.undo()">{{ t('settings.row.undo') }}</button>
         </template>
         <template v-else-if="c.state.value === 'error'">
-          <button type="button" class="link-inline ml-1" data-action="retry" @click="c.retry()">{{ t('settings.row.retry') }}</button>
+          <button type="button" class="link-inline ml-1" data-action="retry" :disabled="disabled" @click="c.retry()">{{ t('settings.row.retry') }}</button>
         </template>
         <template v-if="inheritable && !disabled">
           <button v-if="inherited" type="button" class="link-inline ml-1" data-action="override" :disabled="c.busy.value" @click="overrideNow">{{ t('settings.row.override') }}</button>
@@ -189,7 +197,7 @@ function resetToInherit() { void c.commit(null) }
       </div>
     </div>
 
-    <div class="setting-row__control flex items-center gap-2 min-w-0" :class="multiline ? 'justify-start' : 'justify-end'">
+    <div class="setting-row__control flex items-center gap-2 min-w-0" :class="stacked ? 'justify-start' : 'justify-end'">
       <slot :value="effectiveValue" :commit="(v: unknown) => c.commit(v)" :busy="c.busy.value" :disabled="controlDisabled" :control-attrs="controlAttrs">
         <ToggleSwitch
           v-if="control === 'toggle'"
@@ -232,7 +240,7 @@ function resetToInherit() { void c.commit(null) }
           :aria-invalid="c.state.value === 'error' ? 'true' : undefined"
           @update:model-value="commitNumber"
         />
-        <div v-else class="relative" :class="multiline ? 'w-full' : 'w-80 max-w-full'">
+        <div v-else class="relative" :class="stacked ? 'w-full' : 'w-80 max-w-full'">
           <textarea
             v-if="control === 'textarea'"
             ref="inputEl"

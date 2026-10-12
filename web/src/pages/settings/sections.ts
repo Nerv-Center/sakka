@@ -8,6 +8,8 @@ export interface SettingsSection {
 }
 
 export const settingsSections: SettingsSection[] = [
+  { id: 'identity', label: 'Identity & language', icon: 'i-carbon-identification', component: () => import('./IdentitySettings.vue') },
+  { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette', component: () => import('./AppearanceSettings.vue') },
   {
     id: 'general',
     label: 'General',
@@ -16,7 +18,7 @@ export const settingsSections: SettingsSection[] = [
   },
   {
     id: 'content',
-    label: 'Content',
+    label: 'Publishing',
     icon: 'i-carbon-document',
     component: () => import('./ContentSettings.vue'),
   },

@@ -15,7 +15,7 @@
  * key added without a matching index entry now fails the test suite
  * instead of just being unfindable.
  */
-import type { SettingsSearchEntry } from '@/components/settings/SettingsSearch.vue'
+import type { SettingsSearchEntry } from '@/settings/search-entry'
 import { SETTINGS_MANIFEST, type SettingsManifestType, type SettingsManifestEntry } from '@/api/generated/settings-manifest'
 
 // vue-i18n's ComposerTranslation is a family of overloads (plurals, named
@@ -106,8 +106,10 @@ function chipFor(key: string, range?: CuratedRange): string | undefined {
 // these labels rather than localizing them, so this mirrors that rather
 // than inventing new i18n coverage sections.ts doesn't have.
 const HUB_SECTION_LABELS: Record<string, string> = {
+  identity: 'Identity & language',
+  appearance: 'Appearance',
   general: 'General',
-  content: 'Content',
+  content: 'Publishing',
   branding: 'Branding',
   git: 'Versions',
   media: 'Media',
@@ -119,34 +121,33 @@ const HUB_SECTION_LABELS: Record<string, string> = {
 function hubEntries(t: Translate): SettingsIndexEntry[] {
   return [
     // ── General (pages/settings/GeneralSettings.vue) ──────────────────
-    { id: 'site.title', sectionId: 'general', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
+    { id: 'site.title', sectionId: 'identity', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
     { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), description: t('settings.fields.base_url.description'), covers: ['base_url'] },
-    { id: 'site.description', sectionId: 'general', label: t('settings.fields.site.description.label'), description: t('settings.fields.site.description.description'), covers: ['site.description'] },
-    { id: 'site.locale', sectionId: 'general', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
-    { id: 'site.date_format', sectionId: 'general', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
+    { id: 'site.description', sectionId: 'identity', label: t('settings.fields.site.description.label'), description: t('settings.fields.site.description.description'), covers: ['site.description'] },
+    { id: 'site.locale', sectionId: 'identity', label: t('settings.fields.site.locale.label'), description: t('settings.fields.site.locale.description'), covers: ['site.locale'] },
+    { id: 'site.date_format', sectionId: 'identity', label: t('settings.fields.site.date_format.label'), description: t('settings.fields.site.date_format.description'), covers: ['site.date_format'] },
     { id: 'registration_open', sectionId: 'general', label: t('settings.fields.registration_open.label'), description: t('settings.fields.registration_open.description'), typeChip: chipFor('registration_open'), covers: ['registration_open'] },
     { id: 'default_role', sectionId: 'general', label: t('settings.fields.default_role.label'), description: t('settings.fields.default_role.description'), typeChip: chipFor('default_role'), covers: ['default_role'] },
     { id: 'invite_ttl_hours', sectionId: 'general', label: t('settings.fields.invite_ttl_hours.label'), description: t('settings.fields.invite_ttl_hours.description'), typeChip: chipFor('invite_ttl_hours', { min: 1, max: 8760, unit: 'hrs' }), covers: ['invite_ttl_hours'] },
     { id: 'export-import', sectionId: 'general', label: t('settings.generalSettings.exportImport.title'), description: t('settings.generalSettings.exportImport.hint'), keywords: ['backup', 'restore', 'json'], covers: [] },
 
     // ── Content (pages/settings/ContentSettings.vue) ──────────────────
-    { id: 'site.default_theme', sectionId: 'content', label: t('settings.fields.site.default_theme.label'), description: t('settings.fields.site.default_theme.description'), covers: ['site.default_theme'] },
-    { id: 'site.homepage_theme', sectionId: 'content', label: t('settings.fields.site.homepage_theme.label'), description: t('settings.fields.site.homepage_theme.description'), covers: ['site.homepage_theme'] },
-    { id: 'site.posts_per_page', sectionId: 'content', label: t('settings.fields.site.posts_per_page.label'), description: t('settings.fields.site.posts_per_page.description'), typeChip: chipFor('site.posts_per_page', { min: 1, max: 100, unit: 'posts' }), covers: ['site.posts_per_page'] },
+    { id: 'site.default_theme', sectionId: 'appearance', label: t('settings.fields.site.default_theme.label'), description: t('settings.fields.site.default_theme.description'), covers: ['site.default_theme'] },
+    { id: 'site.homepage_theme', sectionId: 'appearance', label: t('settings.fields.site.homepage_theme.label'), description: t('settings.fields.site.homepage_theme.description'), covers: ['site.homepage_theme'] },
+    { id: 'site.posts_per_page', sectionId: 'appearance', label: t('settings.fields.site.posts_per_page.label'), description: t('settings.fields.site.posts_per_page.description'), typeChip: chipFor('site.posts_per_page', { min: 1, max: 100, unit: 'posts' }), covers: ['site.posts_per_page'] },
     { id: 'site.default_license', sectionId: 'content', label: t('settings.fields.site.default_license.label'), description: t('settings.fields.site.default_license.description'), covers: ['site.default_license'] },
     { id: 'site.default_visibility', sectionId: 'content', label: t('settings.fields.site.default_visibility.label'), description: t('settings.fields.site.default_visibility.description'), typeChip: chipFor('site.default_visibility'), covers: ['site.default_visibility'] },
-    { id: 'site.show_license_footer', sectionId: 'content', label: t('settings.fields.site.show_license_footer.label'), description: t('settings.fields.site.show_license_footer.description'), typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
-    { id: 'site.show_license_badge', sectionId: 'content', label: t('settings.fields.site.show_license_badge.label'), description: t('settings.fields.site.show_license_badge.description'), typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
+    { id: 'site.show_license_footer', sectionId: 'appearance', label: t('settings.fields.site.show_license_footer.label'), description: t('settings.fields.site.show_license_footer.description'), typeChip: chipFor('site.show_license_footer'), covers: ['site.show_license_footer'] },
+    { id: 'site.show_license_badge', sectionId: 'appearance', label: t('settings.fields.site.show_license_badge.label'), description: t('settings.fields.site.show_license_badge.description'), typeChip: chipFor('site.show_license_badge'), covers: ['site.show_license_badge'] },
     { id: 'editor.tinymist_lsp', sectionId: 'content', label: t('settings.fields.editor.tinymist_lsp.label'), description: t('settings.fields.editor.tinymist_lsp.description'), keywords: ['lsp', 'diagnostics', 'autocomplete'], typeChip: chipFor('editor.tinymist_lsp'), covers: ['editor.tinymist_lsp'] },
 
     // ── Branding (site.*/header.* manifest keys; pages/settings/BrandingSettings.vue).
     //    logo_url/logo_position/logo_size/show_title/footer_text/admin_bar_style
-    //    are edited directly there; nav_links and custom_snippets keep their
-    //    own dedicated editors (HomeSectionsPage.vue's Header tab,
-    //    SnippetsPage.vue) and only cross-link from the Branding page. ────
+    //    and nav_links are edited directly there. Custom snippets link to
+    //    their dedicated editor in SnippetsPage.vue. ────
     { id: 'header.logo_url', sectionId: 'branding', label: t('settings.fields.header.logo_url.label'), description: t('settings.fields.header.logo_url.description'), keywords: ['position', 'size', 'left', 'right', 'small', 'medium', 'large'], covers: ['header.logo_url', 'header.logo_position', 'header.logo_size'] },
     { id: 'header.show_title', sectionId: 'branding', label: t('settings.fields.header.show_title.label'), typeChip: chipFor('header.show_title'), covers: ['header.show_title'] },
-    { id: 'nav-links', sectionId: 'branding', label: t('pages.homeSectionsPage.navigation'), description: t('pages.homeSectionsPage.navigationHint'), covers: ['site.nav_links'] },
+    { id: 'nav-links', sectionId: 'branding', label: t('settings.brandingSettings.navigation.title'), description: t('settings.brandingSettings.navigation.hint'), covers: ['site.nav_links'] },
     { id: 'site.footer_text', sectionId: 'branding', label: t('settings.fields.site.footer_text.label'), description: t('settings.fields.site.footer_text.description'), covers: ['site.footer_text'] },
     { id: 'custom-snippets', sectionId: 'branding', label: t('pages.snippetsPage.title'), description: t('pages.snippetsPage.emptyHint'), keywords: ['css', 'javascript', 'js', 'code injection'], covers: ['site.custom_snippets'] },
     { id: 'site.admin_bar_style', sectionId: 'branding', label: t('settings.fields.site.admin_bar_style.label'), description: t('settings.fields.site.admin_bar_style.description'), typeChip: chipFor('site.admin_bar_style'), covers: ['site.admin_bar_style'] },

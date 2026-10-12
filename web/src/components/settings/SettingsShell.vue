@@ -11,7 +11,8 @@
  * coupling; each surface owns its controls and persistence.
  */
 import { onMounted, onUnmounted, ref } from 'vue'
-import SettingsSearch, { type SettingsSearchEntry } from './SettingsSearch.vue'
+import SettingsSearch from './SettingsSearch.vue'
+import type { SettingsSearchEntry } from '@/settings/search-entry'
 
 export interface ShellSection {
   id: string

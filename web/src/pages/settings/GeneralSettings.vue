@@ -4,26 +4,23 @@ import { useI18n } from 'vue-i18n'
 import { getInstanceSettings, exportSettings, importSettings } from '@/api/client'
 import type { SettingsExport } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
-import { useLocale, LOCALE_OPTIONS, DATE_FORMAT_OPTIONS } from '@/composables/useLocale'
+import { useLocale } from '@/composables/useLocale'
 import { INSTANCE_SCOPE } from '@/settings/scope'
 import SettingRow from '@/components/settings/SettingRow.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
-import SearchSelect from '@/components/ui/SearchSelect.vue'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
+const { setLocale, setDateFormat } = useLocale()
 
 const error = ref('')
 const values = ref<Record<string, unknown>>({})
-const { setLocale, setDateFormat } = useLocale()
 
 async function loadSettings() {
   const scope = await getInstanceSettings()
   values.value = (scope.values ?? {}) as Record<string, unknown>
-  setLocale(String(values.value['site.locale'] ?? ''))
-  setDateFormat(String(values.value['site.date_format'] ?? 'short'))
 }
 
 const { loading } = usePageLoad(loadSettings, error)
@@ -33,6 +30,7 @@ const exporting = ref(false)
 const importing = ref(false)
 const importPreview = ref<SettingsExport | null>(null)
 const importStatus = ref<'idle' | 'preview' | 'done'>('idle')
+const importRevision = ref(0)
 
 async function handleExport() {
   exporting.value = true
@@ -83,6 +81,12 @@ async function confirmImport() {
     importPreview.value = null
     importStatus.value = 'done'
     await loadSettings()
+    // Import replaces the whole stored settings set. Remount rows even when
+    // an imported value equals the page's original prop but differs from a
+    // value the row saved locally after the page loaded.
+    importRevision.value += 1
+    setLocale(String(values.value['site.locale'] ?? ''))
+    setDateFormat(String(values.value['site.date_format'] ?? 'short'))
   } catch (e: unknown) {
     error.value = toErrorMessage(e, 'Import failed')
   } finally {
@@ -101,27 +105,13 @@ function cancelImport() {
   <LoadingPlaceholder v-if="loading" :text="t('settings.generalSettings.loadingSettings')" />
 
   <template v-else>
-    <div class="max-w-3xl">
+    <div :key="importRevision" class="max-w-3xl">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
-      <SectionCard :title="t('settings.generalSettings.identity.title')">
-        <SettingRow key-name="site.title" :scope="INSTANCE_SCOPE" :initial-value="values['site.title']" rebuild />
+      <SectionCard title="Deployment">
         <SettingRow key-name="base_url" :scope="INSTANCE_SCOPE" :initial-value="values['base_url']" format="mono" :placeholder="t('settings.generalSettings.identity.baseUrlPlaceholder')" rebuild />
-        <SettingRow key-name="site.description" :scope="INSTANCE_SCOPE" :initial-value="values['site.description']" multiline :placeholder="t('settings.generalSettings.identity.descriptionPlaceholder')" rebuild />
       </SectionCard>
 
-      <SectionCard :title="t('settings.generalSettings.language.title')" class="mt-5">
-        <SettingRow key-name="site.locale" :scope="INSTANCE_SCOPE" :initial-value="values['site.locale']" commit-mode="atomic" rebuild @committed="setLocale(String($event ?? ''))">
-          <template #default="{ value, commit, disabled, controlAttrs }">
-            <SearchSelect :model-value="String(value ?? '')" :options="LOCALE_OPTIONS" :placeholder="t('settings.fields.site.locale.options.none')" :disabled="disabled" :clearable="false" size="sm" class="w-80 max-w-full" v-bind="controlAttrs" @update:model-value="commit($event as string)" />
-          </template>
-        </SettingRow>
-        <SettingRow key-name="site.date_format" :scope="INSTANCE_SCOPE" :initial-value="values['site.date_format']" commit-mode="atomic" rebuild @committed="setDateFormat(String($event ?? 'short'))">
-          <template #default="{ value, commit, disabled, controlAttrs }">
-            <SearchSelect :model-value="String(value || 'short')" :options="DATE_FORMAT_OPTIONS" :disabled="disabled" :clearable="false" :searchable="false" size="sm" class="w-80 max-w-full" v-bind="controlAttrs" @update:model-value="commit($event as string)" />
-          </template>
-        </SettingRow>
-      </SectionCard>
 
       <SectionCard :title="t('settings.generalSettings.registration.title')" class="mt-5">
         <SettingRow key-name="registration_open" :scope="INSTANCE_SCOPE" :initial-value="values['registration_open']" />

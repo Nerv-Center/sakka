@@ -9,6 +9,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import NavigationLinksSettings from './NavigationLinksSettings.vue'
 
 const { t } = useI18n()
 
@@ -50,21 +51,13 @@ const { loading } = usePageLoad(loadSettings, error)
         <SettingRow key-name="site.admin_bar_style" :scope="INSTANCE_SCOPE" :initial-value="values['site.admin_bar_style']" rebuild />
       </SectionCard>
 
+      <NavigationLinksSettings :initial-value="values['site.nav_links']" class="mt-5" />
+
       <SectionCard
         :title="t('settings.brandingSettings.siteTools.title')"
         class="mt-5"
         divided
       >
-        <div data-setting-id="nav-links" class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-          <div>
-            <div class="text-sm text-admin-fg">{{ t('settings.brandingSettings.siteTools.navLinksLabel') }}</div>
-            <p class="text-xs text-admin-muted mt-0.5">{{ t('settings.brandingSettings.siteTools.navLinksWhere') }}</p>
-          </div>
-          <RouterLink to="/admin/portal" class="shrink-0 inline-flex items-center gap-1 text-xs text-admin-accent hover:underline">
-            {{ t('settings.brandingSettings.siteTools.navLinksOpen') }}
-            <span class="i-carbon-launch text-xs"></span>
-          </RouterLink>
-        </div>
         <div data-setting-id="custom-snippets" class="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
           <div>
             <div class="text-sm text-admin-fg">{{ t('settings.brandingSettings.siteTools.snippetsLabel') }}</div>

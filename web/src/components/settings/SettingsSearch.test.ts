@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import SettingsSearch, { type SettingsSearchEntry } from './SettingsSearch.vue'
+import SettingsSearch from './SettingsSearch.vue'
+import type { SettingsSearchEntry } from '@/settings/search-entry'
 
 const index: SettingsSearchEntry[] = [
   { id: 'font-size', sectionId: 'editor', label: 'Font size', description: 'Editor text size', typeChip: '10–24 px' },

@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import { getInstanceSettings, patchInstanceSettings } from '@/api/client'
+import { getInstanceSettings, importSettings, patchInstanceSettings } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import GeneralSettings from './GeneralSettings.vue'
+import IdentitySettings from './IdentitySettings.vue'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
@@ -20,12 +21,13 @@ beforeEach(() => {
 describe('GeneralSettings', () => {
   it('shows the effective Short date style when the stored default is empty', async () => {
     vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...VALUES, 'site.date_format': '' }, secrets_set: {} })
-    const w = mount(GeneralSettings); await flushPromises()
+    const w = mount(IdentitySettings); await flushPromises()
     expect(w.get('[data-setting-id="site.date_format"]').findComponent(SearchSelect).props('modelValue')).toBe('short')
   })
-  it('renders every scalar as a manifest row and keeps export/import', async () => {
+  it('keeps deployment and registration fields with export/import', async () => {
     const w = mount(GeneralSettings); await flushPromises()
-    for (const key of Object.keys(VALUES)) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    for (const key of ['base_url', 'registration_open', 'default_role', 'invite_ttl_hours']) expect(w.find(`[data-setting-id="${key}"]`).exists(), key).toBe(true)
+    expect(w.find('[data-setting-id="site.title"]').exists()).toBe(false)
     expect(w.find('[data-setting-id="export-import"]').exists()).toBe(true)
   })
   it('commits registration immediately and preserves invite bounds', async () => {
@@ -34,15 +36,55 @@ describe('GeneralSettings', () => {
     expect(patchInstanceSettings).toHaveBeenCalledWith({ registration_open: true })
     expect(w.get('[data-setting-id="invite_ttl_hours"]').findComponent(NumberStepper).props()).toMatchObject({ min: 1, max: 8760 })
   })
+  it('refreshes a mounted row when import restores its original value', async () => {
+    let stored = false
+    vi.mocked(getInstanceSettings).mockImplementation(async () => ({
+      values: { ...VALUES, registration_open: stored }, secrets_set: {},
+    }))
+    vi.mocked(patchInstanceSettings).mockImplementation(async () => {
+      stored = true
+      return { values: { ...VALUES, registration_open: stored }, restart_required: [] }
+    })
+    vi.mocked(importSettings).mockImplementation(async () => {
+      stored = false
+      return { imported: 1, skipped_secrets: 0 }
+    })
+
+    const w = mount(GeneralSettings)
+    await flushPromises()
+    const switchSelector = '[data-setting-id="registration_open"] [role="switch"]'
+    await w.get(switchSelector).trigger('click')
+    await flushPromises()
+    expect(w.get(switchSelector).attributes('aria-checked')).toBe('true')
+
+    const file = new File([
+      JSON.stringify({ version: 2, exported_at: '2026-01-01T00:00:00Z', settings: { registration_open: 'false' } }),
+    ], 'settings.json', { type: 'application/json' })
+    const input = w.get('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await vi.waitFor(() => expect(w.text()).toContain('Confirm Import'))
+    const confirm = w.findAll('button').find(button => button.text().trim() === 'Confirm Import')
+    expect(confirm).toBeDefined()
+    await confirm!.trigger('click')
+    await flushPromises()
+
+    expect(importSettings).toHaveBeenCalledWith(expect.objectContaining({
+      settings: { registration_open: 'false' },
+    }))
+    expect(getInstanceSettings).toHaveBeenCalledTimes(2)
+    expect(w.get(switchSelector).attributes('aria-checked')).toBe('false')
+  })
+
   it('commits a text field on Enter', async () => {
-    const w = mount(GeneralSettings); await flushPromises()
+    const w = mount(IdentitySettings); await flushPromises()
     const input = w.get('[data-setting-id="site.title"] input')
     await input.setValue('Nightfall Studio')
     await input.trigger('keydown', { key: 'Enter' }); await flushPromises()
     expect(patchInstanceSettings).toHaveBeenCalledWith({ 'site.title': 'Nightfall Studio' })
   })
   it('offers all four existing date styles', async () => {
-    const w = mount(GeneralSettings); await flushPromises()
+    const w = mount(IdentitySettings); await flushPromises()
     expect(w.get('[data-setting-id="site.date_format"]').findComponent(SearchSelect).props('options')).toHaveLength(4)
   })
 })
