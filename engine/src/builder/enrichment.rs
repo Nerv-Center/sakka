@@ -76,22 +76,6 @@ pub(super) async fn resolve_space_theme(
     Ok((space_theme, theme_card_default, notice))
 }
 
-/// Publishes only after input loading, rendering, enrichment, and hooks finish.
-/// Caller cancellation leaves the owned pipeline running to completion.
-pub async fn build_async(
-    project_dir: PathBuf,
-    output_dir: PathBuf,
-    include_drafts: bool,
-    pool: sakka_db::Pool,
-) -> Result<BuildReport> {
-    // The task owns the writer lock through all filesystem work even if its
-    // caller stops waiting. The renderer thread owns it while rendering.
-    tokio::spawn(async move {
-        let generation = pipeline::begin(output_dir).await?;
-        build_in_generation(project_dir, generation, include_drafts, pool).await
-    }).await?
-}
-
 pub(super) async fn build_in_generation(
     project_dir: PathBuf,
     generation: BuildGeneration,

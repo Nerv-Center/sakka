@@ -96,7 +96,7 @@ async fn build_async_survives_a_dangling_theme_assignment() {
     sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
 
     let out_dir = tmp.path().join("public");
-    let result = build_async(tmp.path().to_path_buf(), out_dir.clone(), false, pool).await;
+    let result = crate::builder::BuildQueue::new(tmp.path().to_path_buf(), out_dir.clone(), pool).build().await;
     assert!(result.is_ok(), "a dangling theme_assignments row must not fail the build: {result:?}");
 
     let snapshot = crate::publication::Snapshot::open(&out_dir).unwrap();

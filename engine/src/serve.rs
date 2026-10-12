@@ -25,6 +25,7 @@ use zeroize::Zeroizing;
 
 use crate::api;
 use crate::api::packages::PackageCache;
+#[cfg(test)]
 use crate::builder;
 use sakka_content::config::SiteConfig;
 use sakka_db as db;
@@ -79,7 +80,9 @@ mod handlers;
 
 pub use state::{AppState, OidcProviderMeta, OidcFlowState, CrawlerCache, SessionCache};
 pub use bootstrap::run;
-pub(crate) use policy::{build_ip_reputation_config, build_ip_reputation_checker_with_carried, build_ip_reputation_checker};
+pub(crate) use policy::{build_ip_reputation_checker_with_carried, build_ip_reputation_checker};
+#[cfg(test)]
+pub(crate) use policy::build_ip_reputation_config;
 use policy::{static_cache_control, apply_security_headers};
 use handlers::{serve_robots_txt, serve_media, honeypot_trap, serve_cms, shutdown_signal, tarpit_response};
 #[cfg(test)]

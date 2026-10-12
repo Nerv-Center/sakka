@@ -69,7 +69,7 @@ async fn async_publish_includes_enrichment_before_one_post_hook() {
         r#"grep -q publication-marker "$SAKKA_OUTPUT_DIR/static/style.css" && echo complete >> "$SAKKA_OUTPUT_DIR/hook.txt""#
     };
     hooks(tmp.path(), command);
-    let result = crate::builder::build_async(tmp.path().into(), output.clone(), false, pool).await;
+    let result = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool).build().await;
     assert!(result.is_ok(), "enrichment must finish before the post hook: {result:?}");
     let after = Snapshot::open(&output).unwrap();
     assert_ne!(after.path(), before.path());

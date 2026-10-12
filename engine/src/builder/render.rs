@@ -34,7 +34,7 @@ use std::path::Path;
 /// module: TOML `default_theme`, overridden by the DB `site.default_theme`
 /// setting. This is the value `TemplateEngine::load_lenient` treats as
 /// fatal-if-broken and every "excluded theme -> default" fallback in
-/// `build()`/`build_async()` anchors on — both used to recompute it via their
+/// CLI and queued builds anchor on — both used to recompute it via their
 /// own separately-typed-out `SiteConfig::load` + `apply_overrides` +
 /// `.theme()` sequence, which is exactly the kind of duplication that lets
 /// the two silently drift apart if only one call site is ever updated.

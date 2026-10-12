@@ -1,4 +1,4 @@
-//! Builds public site output and exposes synchronous, asynchronous, and queued entrypoints.
+//! Builds public site output through synchronous CLI and queued server entrypoints.
 
 mod assets;
 mod enrichment;
@@ -8,7 +8,6 @@ mod queue;
 mod render;
 mod pipeline;
 
-pub use enrichment::build_async;
 pub use queue::BuildQueue;
 pub use pipeline::build;
 

@@ -8,7 +8,6 @@ use crate::builder::assets::minify_js_file;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::strip_js_comments;
 use crate::builder::assets::write_precompressed_variants;
-use crate::builder::enrichment::build_async;
 use crate::builder::enrichment::inject_script_into_all_html;
 use crate::builder::enrichment::merge_component_cfg;
 use crate::builder::enrichment::resolve_space_theme;
