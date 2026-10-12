@@ -1,8 +1,8 @@
 # Sakka CI — test on every push, build + sign + release on tags.
 #
 # Pipeline strategy (test pyramid):
-#   Every push:  unit tests + lint + smoke E2E (~2 min)
-#   Tags only:   full E2E suite + build + sign + release
+#   Every push:  unit tests, dependency audits, schema checks and frontend build
+#   Tags only:   binary builds, full browser suite, sign and release
 
 when:
   - event: push
@@ -101,6 +101,30 @@ steps:
       - cp target/aarch64-unknown-linux-gnu/release/sakka dist/sakka-linux-aarch64
     depends_on: [test-engine, test-web]
 
+  test-browser:
+    image: node:22
+    when:
+      - event: tag
+    environment:
+      SAKKA_E2E_BINARY: ../dist/sakka-linux-x86_64
+      TOKIO_WORKER_THREADS: "2"
+      RAYON_NUM_THREADS: "2"
+      SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist
+    commands:
+      - apt-get update -qq && apt-get install -yqq sqlite3 ffmpeg git
+      # Use the same pinned LSP archive and checksum as the runtime container.
+      - curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/tinymist.tar.gz https://github.com/Myriad-Dreamin/tinymist/releases/download/v0.14.10/tinymist-x86_64-unknown-linux-musl.tar.gz
+      - echo "235301eb14c46f35dac1cb014e5c09f2bac131d315ad8f8713c5df6b355c1a41  /tmp/tinymist.tar.gz" | sha256sum -c -
+      - tar -xzf /tmp/tinymist.tar.gz -C /tmp
+      - install /tmp/tinymist-x86_64-unknown-linux-musl/tinymist /usr/local/bin/tinymist
+      - tinymist --version
+      - corepack enable
+      - cd web
+      - pnpm install --frozen-lockfile
+      - pnpm exec playwright install --with-deps chromium
+      - pnpm run test:e2e --workers=2
+    depends_on: [build-amd64]
+
   # ── Checksums + signing ──────────────────────────────────────────────
 
   sign:
@@ -126,7 +150,7 @@ steps:
       - echo "$MINISIGN_PASSWORD" | minisign -Sm sbom.cdx.json -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} sbom"
       - echo "$MINISIGN_PASSWORD" | minisign -Sm checksums-sha256.txt -s /tmp/minisign.key -t "sakka ${CI_COMMIT_TAG} checksums"
       - rm -f /tmp/minisign.key
-    depends_on: [build-amd64, build-arm64]
+    depends_on: [audit-deps, build-amd64, build-arm64, test-browser]
 
   # ── Create release + upload artifacts ────────────────────────────────
 

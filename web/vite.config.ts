@@ -147,6 +147,10 @@ export default defineConfig({
     },
   },
   test: {
+    // Bound transform and DOM-worker pressure on large suites and shared CI hosts.
+    maxWorkers: 4,
+    // Preview tests exercise the bundled shadow-root styles, not a CSS stub.
+    css: { include: [/preview\.css/] },
     exclude: ['e2e/**', 'node_modules/**'],
     environment: 'happy-dom',
   },
