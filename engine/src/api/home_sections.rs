@@ -377,26 +377,25 @@ pub async fn update_home_sections(
 }
 
 /// `POST /api/home-sections/preview?theme=<slug>` — render homepage from sections JSON.
-/// (The theme param is only meaningful here for preview rendering context.)
+/// Store the production home render under a short-lived preview token.
 pub async fn preview_home(
     State(state): State<Arc<AppState>>,
     axum::extract::Query(_query): axum::extract::Query<ThemeQuery>,
     Json(body): Json<UpdateSections>,
-) -> Result<Json<OkResponse>, ApiError> {
+) -> Result<Json<RenderTokenResponse>, ApiError> {
     // Same guard as the write paths and the render-to-token endpoint: cap the
     // section count and reject bad types/bg_color before ever rendering, so
     // this authenticated "server preview" button can't be driven into an
     // unbounded synchronous render, and unvalidated CSS can't reach
-    // `_home-preview.html` in the PUBLIC output dir.
+    // the rendered preview.
     validate_sections(&body.sections)?;
 
     let sections_json = serde_json::to_string(&body.sections)
         .map_err(|e| ApiError::bad_request(format!("Invalid JSON: {}", e)))?;
 
     let project_dir = state.project_dir.clone();
-    let output_dir = state.output_dir.clone();
 
-    tokio::task::spawn_blocking(move || {
+    let html = tokio::task::spawn_blocking(move || {
         use sakka_content::config::SiteConfig;
         use sakka_content::content::graph::ContentGraph;
         use sakka_content::render::pages;
@@ -422,18 +421,14 @@ pub async fn preview_home(
         let theme = graph.config().home_theme().to_string();
         let templates = TemplateEngine::load(&themes_dir, &[theme.as_str()])?;
 
-        let html = pages::render_home(&templates, &graph, &themes_dir, &sections_json)?;
-
-        // Write to output directory so the static file server serves it
-        std::fs::write(output_dir.join("_home-preview.html"), &html)?;
-
-        Ok::<_, anyhow::Error>(())
+        pages::render_home(&templates, &graph, &themes_dir, &sections_json)
     })
     .await
     .map_err(|e| ApiError::internal(format!("Preview task failed: {}", e)))?
     .map_err(|e| ApiError::internal(format!("Preview render failed: {}", e)))?;
 
-    Ok(Json(OkResponse { ok: true }))
+    let token = crate::api::preview_handler::store_preview_html(&state, html).await;
+    Ok(Json(RenderTokenResponse { token }))
 }
 
 // ── Render-to-token endpoint ───────────────────────────────────────────────
@@ -451,7 +446,7 @@ pub struct RenderHome {
 
 fn default_mode() -> String { "light".into() }
 
-/// Single-use preview token for a render-to-token request.
+/// Short-lived preview token for a rendered homepage.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct RenderTokenResponse {
     pub token: String,

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, config } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
@@ -20,7 +20,7 @@ vi.mock('@/api/client', () => ({
 
 import {
   getHomeSections, getPortalConfig, listSpaces, listAllPosts, getSettings, getHeroStyles,
-  updatePortalConfig, triggerBuild,
+  updatePortalConfig, triggerBuild, previewHomeSections,
 } from '@/api/client'
 import HomeSectionsPage from './HomeSectionsPage.vue'
 
@@ -96,7 +96,21 @@ beforeEach(() => {
   }))
 })
 
+afterEach(() => { vi.restoreAllMocks() })
+
 describe('HomeSectionsPage — sections and preview ownership', () => {
+  it.each([
+    ['preview-token', '/api/preview/html/preview-token'],
+    ['preview/token?#', '/api/preview/html/preview%2Ftoken%3F%23'],
+  ])('opens server preview at the returned token URL: %s', async (token, url) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    vi.mocked(previewHomeSections).mockResolvedValue({ token })
+    const wrapper = await mountPage()
+    await wrapper.findAll('.preview-action')[0]!.trigger('click')
+    await flushPromises()
+    expect(open).toHaveBeenCalledWith(url, '_blank')
+  })
+
   it('opens the sections editor without a redundant tab row or migration notice', async () => {
     const wrapper = await mountPage()
     expect(wrapper.find('.editor-tabs').exists()).toBe(false)

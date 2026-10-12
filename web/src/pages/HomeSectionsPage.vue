@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getHomeSections, previewHomeSections, listSpaces, listAllPosts, getPortalConfig, updatePortalConfig, triggerBuild, getSettings, getHeroStyles, type PortalConfig } from '@/api/client'
+import { homePreviewUrl } from '@/api/home-preview'
 import type { SpaceInfo, PostEntry, SpaceSection, SpaceSectionTypeDef } from '@/api/types'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { useSaveState } from '@/composables/useSaveState'
@@ -133,8 +134,8 @@ const previewLoading = ref(false)
 async function renderServerPreview() {
   previewLoading.value = true
   try {
-    await previewHomeSections(sections.value, themeSlug.value)
-    window.open((import.meta.env.DEV ? '/_preview/' : '/') + '_home-preview.html?_t=' + Date.now(), '_blank')
+    const { token } = await previewHomeSections(sections.value, themeSlug.value)
+    window.open(homePreviewUrl(token), '_blank')
   } catch (e) {
     console.error('Server preview failed:', e)
   } finally {

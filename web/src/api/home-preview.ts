@@ -1,13 +1,19 @@
 import { request } from './http-request'
-import { noContent } from './validate'
+import { RenderTokenResponse as RenderTokenResponseSchema } from './generated'
+import type { RenderTokenResponse } from './generated'
 
 const e = encodeURIComponent
 
-export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<void> {
+export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<RenderTokenResponse> {
   const q = theme ? `?theme=${e(theme)}` : ''
   return request(`/home-sections/preview${q}`, {
     method: 'POST',
     body: JSON.stringify({ sections }),
-  }, noContent)
+  }, RenderTokenResponseSchema)
 }
 
+
+/** Same-origin preview route with the token confined to one path segment. */
+export function homePreviewUrl(token: string): string {
+  return `/api/preview/html/${encodeURIComponent(token)}`
+}

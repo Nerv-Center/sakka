@@ -1,6 +1,7 @@
 //! Regression coverage for portal settings, section validation and home previews.
 
 use super::*;
+use axum::response::IntoResponse;
 use tempfile::TempDir;
 
 async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
@@ -10,6 +11,16 @@ async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
 
 fn theme_q(theme: Option<&str>) -> axum::extract::Query<ThemeQuery> {
     axum::extract::Query(ThemeQuery { theme: theme.map(String::from) })
+}
+
+async fn preview_html(state: Arc<AppState>, token: String) -> String {
+    let response = crate::api::preview_handler::get_preview(
+        State(state), axum::extract::Path(token),
+    ).await.into_response();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    assert_eq!(response.headers()[axum::http::header::CACHE_CONTROL], "no-store");
+    let html = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap();
+    String::from_utf8(html.to_vec()).unwrap()
 }
 
 /// The Portal editor's tabs write to the instance settings the BUILD
@@ -174,8 +185,7 @@ fn home_validate_rejects_out_of_range_hero_limit() {
     assert!(validate_sections(&ok).is_ok(), "limit 50 is within the 1..=100 bound");
 }
 
-/// `preview_home` (the "server preview" button) writes straight to
-/// `_home-preview.html` in the PUBLIC output dir. It must enforce the same
+/// `preview_home` (the "server preview" button) must enforce the same
 /// section cap as the write paths and the render-to-token endpoint before
 /// ever rendering. Regression — `preview_home` skipped `validate_sections`
 /// entirely, so an authenticated admin could drive an unbounded synchronous
@@ -197,9 +207,8 @@ async fn preview_endpoint_rejects_too_many_sections() {
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
-/// Same missing guard, malformed `bg_color`: without `validate_sections`,
-/// a CSS-injection `bg_color` would reach the renderer and land in
-/// `_home-preview.html`, a PUBLIC file served to anyone who requests it.
+/// Without `validate_sections`, a CSS-injection `bg_color` would reach
+/// the rendered server preview.
 #[tokio::test]
 async fn preview_endpoint_rejects_malformed_bg_color() {
     let tmp = TempDir::new().unwrap();
@@ -217,6 +226,34 @@ async fn preview_endpoint_rejects_malformed_bg_color() {
     assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn preview_home_returns_retrievable_html_without_mutating_public_output() {
+    let tmp = TempDir::new().unwrap();
+    crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
+    let public = tmp.path().join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    let homepage = public.join("index.html");
+    let legacy_preview = public.join("_home-preview.html");
+    std::fs::write(&homepage, "published homepage").unwrap();
+    std::fs::write(&legacy_preview, "existing public preview").unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let Json(result) = preview_home(
+        State(state.clone()),
+        theme_q(None),
+        Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
+    ).await.expect("server preview must render successfully");
+
+    assert!(std::fs::read_to_string(&homepage).unwrap() == "published homepage",
+        "server preview must not overwrite the published homepage");
+    assert!(std::fs::read_to_string(&legacy_preview).unwrap() == "existing public preview",
+        "server preview must not overwrite files in public output");
+    let json = serde_json::to_value(result).unwrap();
+    let token = json["token"].as_str().expect("server preview must return a token");
+    let html = preview_html(state, token.to_string()).await;
+    assert!(html.contains(r#"data-scope="homepage""#), "token serves the production home template");
+}
+
 /// The server-side Portal preview renders the PRODUCTION home template
 /// ("home.html") — "exactly what visitors see". Regression for the preview
 /// rendering a non-existent "test-home.html" and 500ing instead.
@@ -224,12 +261,12 @@ async fn preview_endpoint_rejects_malformed_bg_color() {
 async fn preview_home_renders_the_production_home_template() {
     let tmp = TempDir::new().unwrap();
     // A full scaffold project: preview_home reloads themes + content from
-    // project_dir, so the temp must carry both (plus the output dir it writes).
+    // project_dir, so the temp must carry both.
     crate::commands::init(tmp.path(), Some("Preview Test".into())).unwrap();
     std::fs::create_dir_all(tmp.path().join("public")).unwrap();
     let state = make_state(tmp.path()).await;
 
-    let _ = preview_home(
+    let Json(response) = preview_home(
         State(state.clone()),
         theme_q(None),
         Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
@@ -237,8 +274,9 @@ async fn preview_home_renders_the_production_home_template() {
     .await
     .expect("server preview must render home.html, not a missing test-home.html");
 
-    let html = std::fs::read_to_string(tmp.path().join("public").join("_home-preview.html"))
-        .expect("preview wrote _home-preview.html");
+    assert!(!tmp.path().join("public/_home-preview.html").exists(),
+        "server preview must not create a public preview file");
+    let html = preview_html(state, response.token).await;
     assert!(
         html.contains(r#"data-scope="homepage""#),
         "preview must be the production homepage render",
@@ -272,7 +310,7 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
 
     let state = make_state(tmp.path()).await;
 
-    let _ = preview_home(
+    let Json(response) = preview_home(
         State(state.clone()),
         theme_q(None),
         Json(UpdateSections { sections: vec![serde_json::json!({ "type": "spaces" })] }),
@@ -280,8 +318,9 @@ async fn preview_home_survives_an_unrelated_dangling_theme() {
     .await
     .expect("an unrelated space's dangling theme must not fail the home preview");
 
-    let html = std::fs::read_to_string(tmp.path().join("public").join("_home-preview.html"))
-        .expect("preview wrote _home-preview.html");
+    assert!(!tmp.path().join("public/_home-preview.html").exists(),
+        "server preview must not create a public preview file");
+    let html = preview_html(state, response.token).await;
     assert!(
         html.contains(r#"data-scope="homepage""#),
         "preview must still be the production homepage render:\n{html}"
