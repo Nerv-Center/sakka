@@ -11,6 +11,8 @@ const availableWidth = ref(0)
 const availableHeight = ref(0)
 // Zero follows the editor. A chosen width stays fixed across shell resizing.
 const targetWidth = ref(0)
+// Keep uncommitted text independent of resize-driven viewport renders.
+const widthDraft = ref<string | null>(null)
 const width = computed(() => targetWidth.value || availableWidth.value)
 const scale = computed(() => overview.value && width.value ? Math.min(1, availableWidth.value / width.value) : 1)
 const choices = computed(() => [
@@ -28,10 +30,15 @@ const stageStyle = computed(() => !props.enabled || !availableWidth.value ? {} :
 
 watch([width, availableHeight], () => emit('resize'), { flush: 'post' })
 
+function _onWidthInput(event: Event) {
+  widthDraft.value = (event.target as HTMLInputElement).value
+}
+
 function _handleWidthChange(event: Event) {
   const input = event.target as HTMLInputElement
   const value = Number(input.value)
   if (Number.isFinite(value) && input.value.trim()) targetWidth.value = Math.max(240, Math.min(3840, Math.round(value)))
+  widthDraft.value = null
   input.value = String(width.value)
 }
 
@@ -60,7 +67,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <div class="viewport-details">
         <label class="viewport-width">
           {{ t('ui.previewViewport.width') }}
-          <input :aria-label="t('ui.previewViewport.width')" type="number" min="240" max="3840" step="1" :value="width" @change="_handleWidthChange">
+          <input :aria-label="t('ui.previewViewport.width')" type="number" min="240" max="3840" step="1" :value="widthDraft ?? width" @input="_onWidthInput" @change="_handleWidthChange">
           <span>px</span>
         </label>
         <div class="viewport-presets" role="group" :aria-label="t('ui.previewViewport.zoom')">
