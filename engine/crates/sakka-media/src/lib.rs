@@ -68,6 +68,14 @@ pub struct VariantEvictionReport {
     pub evicted_bytes: u64,
 }
 
+/// A bounded path to an encoded output after the API authorizes the caller.
+pub enum OutputAccess {
+    /// The local file service streams this canonical path and handles byte ranges.
+    LocalFile(std::path::PathBuf),
+    /// A short-lived S3 URL; the browser reads ranges directly from the object store.
+    SignedUrl(String),
+}
+
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
     /// Upload a file, returning the created entry.
@@ -80,6 +88,13 @@ pub trait MediaBackend: Send + Sync {
 
     /// Read a file's raw bytes by filename.
     async fn get(&self, filename: &str) -> Result<Vec<u8>>;
+
+    /// Resolve an encoded variant for streaming without loading its bytes.
+    ///
+    /// Call only after authorizing the job and deriving its exact variant path.
+    async fn output_access(&self, _filename: &str, _expiry_secs: u32) -> Result<OutputAccess> {
+        anyhow::bail!("streaming output is unsupported by this backend")
+    }
 
     /// Delete a file by filename.
     async fn delete(&self, filename: &str) -> Result<()>;

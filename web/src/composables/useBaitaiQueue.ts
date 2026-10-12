@@ -5,13 +5,15 @@ import { toErrorMessage } from '@/utils/error'
 
 // ── Live updates ──────────────────────────────────────────────────────────────
 
-/** SSE stream of job-state changes (server pushes; no blind polling). */
+/** SSE stream of job-state changes (server pushes progress and transitions). */
 const EVENTS_URL = '/api/admin/baitai/events'
 /** Fallback reconcile cadence while the SSE connection is DOWN. */
 const FALLBACK_POLL_MS = 15_000
+/** Worker availability can change without a job event. */
+const HEALTH_POLL_MS = 60_000
 /** Coalesce a burst of status-change events into one list refetch. */
 const REFRESH_DEBOUNCE_MS = 250
-/** Milliseconds between local clock ticks for live elapsed / "synced Ns ago". */
+/** Milliseconds between local clock ticks for elapsed processing time. */
 const TICK_MS = 1_000
 
 // ── Pure helpers (unit-testable, no Vue dependencies) ───────────────────────
@@ -27,14 +29,6 @@ export function formatElapsed(ms: number): string {
   const min = Math.floor(totalSec / 60)
   const sec = totalSec % 60
   return `${min}:${sec.toString().padStart(2, '0')}`
-}
-
-/** Format how many seconds have elapsed since `syncedAt` (unix ms) as "Xs ago". */
-export function formatSyncedAgo(nowMs: number, syncedAt: number): string {
-  const sec = Math.max(0, Math.floor((nowMs - syncedAt) / 1000))
-  if (sec < 60) return `${sec}s ago`
-  const min = Math.floor(sec / 60)
-  return `${min}m ago`
 }
 
 /** A live job-state change pushed over SSE. */
@@ -64,6 +58,8 @@ export function useBaitaiQueue() {
   const jobs = ref<BaitaiJobView[]>([])
   const encoderOnline = ref(false)
   const loading = ref(true)
+  const refreshing = ref(false)
+  const stale = ref(false)
   const error = ref('')
   /** Unix ms of last successful server sync; 0 = never. */
   const lastSyncedAt = ref(0)
@@ -75,9 +71,12 @@ export function useBaitaiQueue() {
   // ── Timer / connection handles ──────────────────────────────────────────────
 
   let tickTimer: ReturnType<typeof setInterval> | null = null
-  let fallbackTimer: ReturnType<typeof setInterval> | null = null
+  let reconcileCadence = 0
+  let reconcileTimer: ReturnType<typeof setInterval> | null = null
   let refreshDebounce: ReturnType<typeof setTimeout> | null = null
   let es: EventSource | null = null
+  let disposed = false
+  let inFlight: Promise<void> | null = null
 
   // ── Internal helpers ──────────────────────────────────────────────────────
 
@@ -94,21 +93,28 @@ export function useBaitaiQueue() {
     else stopTick()
   }
 
-  function stopFallback() {
-    if (fallbackTimer !== null) { clearInterval(fallbackTimer); fallbackTimer = null }
+  function stopReconcile() {
+    if (reconcileTimer !== null) { clearInterval(reconcileTimer); reconcileTimer = null }
   }
-  /** Slow reconcile loop used only while the SSE connection is down. */
-  function startFallbackIfNeeded() {
-    if (fallbackTimer !== null) return
-    fallbackTimer = setInterval(() => { void refresh() }, FALLBACK_POLL_MS)
+  /** Reconcile availability even when an idle SSE stream has no job events. */
+  function startReconcile() {
+    if (disposed) return
+    const cadence = connected.value ? HEALTH_POLL_MS : FALLBACK_POLL_MS
+    if (reconcileTimer !== null && reconcileCadence === cadence) return
+    stopReconcile()
+    reconcileCadence = cadence
+    reconcileTimer = setInterval(() => { void refresh() }, cadence)
   }
 
   /** Coalesce rapid status-change events into a single list refetch. */
   function scheduleRefresh() {
     if (refreshDebounce !== null) return
-    refreshDebounce = setTimeout(() => {
+    refreshDebounce = setTimeout(async () => {
+      // An event may be newer than an already-running snapshot request.
+      // Reconcile after it finishes instead of joining that stale request.
+      if (inFlight) await inFlight
       refreshDebounce = null
-      void refresh()
+      await refresh()
     }, REFRESH_DEBOUNCE_MS)
   }
 
@@ -122,9 +128,11 @@ export function useBaitaiQueue() {
   }
 
   function startEvents() {
-    if (es !== null || typeof EventSource === 'undefined') return
+    if (disposed || es !== null) return
+    startReconcile()
+    if (typeof EventSource === 'undefined') return
     es = new EventSource(EVENTS_URL)
-    es.onopen = () => { connected.value = true; stopFallback() }
+    es.onopen = () => { connected.value = true; startReconcile() }
     es.onmessage = (e: MessageEvent) => {
       try { applyEvent(JSON.parse(e.data as string) as BaitaiEvent) } catch { /* ignore malformed */ }
     }
@@ -132,7 +140,7 @@ export function useBaitaiQueue() {
       // The browser auto-reconnects; until it does, reconcile slowly so the
       // queue doesn't go stale.
       connected.value = false
-      startFallbackIfNeeded()
+      startReconcile()
     }
   }
   function stopEvents() {
@@ -143,32 +151,44 @@ export function useBaitaiQueue() {
   // ── Public API ────────────────────────────────────────────────────────────
 
   /** Fetch the latest queue state from the server (full enriched list). */
-  async function refresh() {
-    error.value = ''
-    try {
-      const res = await listBaitaiJobs(100)
-      jobs.value = res.jobs
-      encoderOnline.value = res.encoder_online
-      lastSyncedAt.value = Date.now()
-      now.value = Date.now()
-    } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to load encoder queue')
-    }
-    syncTick()
+  function refresh(): Promise<void> {
+    if (disposed) return Promise.resolve()
+    if (inFlight) return inFlight
+    refreshing.value = true
+    inFlight = (async () => {
+      try {
+        const res = await listBaitaiJobs(100)
+        if (disposed) return
+        jobs.value = res.jobs
+        encoderOnline.value = res.encoder_online
+        lastSyncedAt.value = Date.now()
+        now.value = Date.now()
+        error.value = ''
+        stale.value = false
+        syncTick()
+      } catch (e: unknown) {
+        if (!disposed) {
+          error.value = toErrorMessage(e, 'Failed to load encoder queue')
+          stale.value = true
+        }
+      } finally {
+        refreshing.value = false
+        inFlight = null
+      }
+    })()
+    return inFlight
   }
 
   /** Initial load: fetch once, then open the live SSE channel. */
   async function initialLoad() {
     loading.value = true
     await refresh()
+    if (disposed) return
     loading.value = false
     startEvents()
   }
 
   // ── Derived state ─────────────────────────────────────────────────────────
-
-  /** Whether the live update channel is connected (drives the live pill). */
-  const polling = computed(() => connected.value)
 
   /**
    * Live elapsed time (mm:ss) for each processing job, keyed by job id.
@@ -184,18 +204,12 @@ export function useBaitaiQueue() {
     return map
   })
 
-  /** "synced Xs ago" string, updated every second while active. */
-  const syncedAgoLabel = computed(() =>
-    lastSyncedAt.value === 0
-      ? 'never synced'
-      : formatSyncedAgo(now.value, lastSyncedAt.value),
-  )
-
   // ── Cleanup ────────────────────────────────────────────────────────────────
 
   onUnmounted(() => {
+    disposed = true
     stopTick()
-    stopFallback()
+    stopReconcile()
     stopEvents()
     if (refreshDebounce !== null) { clearTimeout(refreshDebounce); refreshDebounce = null }
   })
@@ -205,14 +219,14 @@ export function useBaitaiQueue() {
     jobs,
     encoderOnline,
     loading,
+    refreshing,
+    stale,
     error,
     lastSyncedAt,
     now,
     connected,
     // Derived
-    polling,
     elapsedByJobId,
-    syncedAgoLabel,
     // Methods
     refresh,
     initialLoad,

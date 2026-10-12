@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, VariantEvictionReport};
+use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, OutputAccess, VariantEvictionReport};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Default)]
 struct Manifest {
@@ -260,6 +260,15 @@ impl MediaBackend for LocalBackend {
 
         std::fs::read(&path)
             .with_context(|| format!("Failed to read {}", path.display()))
+    }
+
+    async fn output_access(&self, filename: &str, _expiry_secs: u32) -> Result<OutputAccess> {
+        anyhow::ensure!(is_variant_path(filename), "not an encoded variant");
+        let root = tokio::fs::canonicalize(&self.media_dir).await?;
+        let path = tokio::fs::canonicalize(self.media_dir.join(filename)).await?;
+        anyhow::ensure!(path.starts_with(&root), "variant escapes media directory");
+        anyhow::ensure!(tokio::fs::metadata(&path).await?.is_file(), "variant is not a file");
+        Ok(OutputAccess::LocalFile(path))
     }
 
     async fn upload(

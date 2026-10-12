@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { BaitaiJobView } from '@/api/types'
-import { hasActiveJobs, formatElapsed, formatSyncedAgo, classifyEvent, type BaitaiEvent } from './useBaitaiQueue'
+import { hasActiveJobs, formatElapsed, classifyEvent, type BaitaiEvent } from './useBaitaiQueue'
 
 // Minimal job shape for these unit tests.
 function makeJob(status: BaitaiJobView['status']): BaitaiJobView {
@@ -77,36 +77,6 @@ describe('formatElapsed', () => {
 
   it('treats negative ms as 0:00 (clamps)', () => {
     expect(formatElapsed(-5000)).toBe('0:00')
-  })
-})
-
-// ── formatSyncedAgo ──────────────────────────────────────────────────────────
-
-describe('formatSyncedAgo', () => {
-  it('shows seconds when under a minute', () => {
-    const now = 1_000_000
-    expect(formatSyncedAgo(now, now - 30_000)).toBe('30s ago')
-  })
-
-  it('shows 0s ago when just synced', () => {
-    const now = 1_000_000
-    expect(formatSyncedAgo(now, now)).toBe('0s ago')
-  })
-
-  it('shows minutes when over a minute', () => {
-    const now = 200_000
-    expect(formatSyncedAgo(now, now - 90_000)).toBe('1m ago')
-  })
-
-  it('shows 2m ago for 130 seconds', () => {
-    const now = 200_000
-    expect(formatSyncedAgo(now, now - 130_000)).toBe('2m ago')
-  })
-
-  it('clamps negative deltas to 0s ago', () => {
-    const now = 1_000_000
-    // syncedAt > now (clock skew) → clamp to 0
-    expect(formatSyncedAgo(now, now + 5_000)).toBe('0s ago')
   })
 })
 

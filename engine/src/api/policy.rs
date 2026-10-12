@@ -288,6 +288,14 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/admin/baitai/render",               auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/admin/baitai/events",               auth: Admin },
 
+    RoutePolicy { method: Method::GET, path: "/admin/encoding/catalog", auth: Admin },
+    RoutePolicy { method: Method::POST, path: "/admin/encoding/presets", auth: Admin },
+    RoutePolicy { method: Method::PUT, path: "/admin/encoding/presets/{id}", auth: Admin },
+    RoutePolicy { method: Method::DELETE, path: "/admin/encoding/presets/{id}", auth: Admin },
+    RoutePolicy { method: Method::PUT, path: "/admin/encoding/defaults", auth: Admin },
+    RoutePolicy { method: Method::POST, path: "/admin/encoding/submit", auth: Admin },
+    RoutePolicy { method: Method::GET, path: "/admin/baitai/jobs/{id}/output/{format}", auth: Admin },
+
     // ── Admin: media management ──────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/media",                      auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/media/bulk-delete",          auth: Admin },

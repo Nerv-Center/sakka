@@ -113,7 +113,7 @@ const HUB_SECTION_LABELS: Record<string, string> = {
   content: 'Publishing',
   branding: 'Branding',
   git: 'Versions',
-  media: 'Media',
+  media: 'Media processing',
   integrations: 'Integrations',
   security: 'Authentication',
   'bot-protection': 'Bot Protection',

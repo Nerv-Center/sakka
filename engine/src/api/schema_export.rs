@@ -81,6 +81,7 @@ mod export {
     use crate::api::user_profile_handler::UserProfileResponse;
     use crate::api::users_handler::{UserEntry, UserListResponse};
     use baitai_types::BaitaiJobsResponse;
+    use crate::api::encoding_handler::{EncodingCatalog, EncodingPreset, EncodingBatchResponse};
     use sakka_auth::{AuthResponse, LoginResult, UserInfo};
     use sakka_content::render::manifest::ThemeManifest;
     use sakka_db::firewall::{AllowEntry, BlocklistEntry};
@@ -282,6 +283,9 @@ mod export {
             ("trigger_build_response", schema_for_root::<TriggerBuildResponse>()),
             ("preview_result", schema_for_root::<PreviewResult>()),
             ("store_preview_response", schema_for_root::<StorePreviewResponse>()),
+            ("encoding_catalog", schema_for_root::<EncodingCatalog>()),
+            ("encoding_preset", schema_for_root::<EncodingPreset>()),
+            ("encoding_batch_response", schema_for_root::<EncodingBatchResponse>()),
             ("baitai_jobs_response", schema_for_root::<BaitaiJobsResponse>()),
             ("retry_response", schema_for_root::<RetryResponse>()),
             ("cancel_response", schema_for_root::<CancelResponse>()),

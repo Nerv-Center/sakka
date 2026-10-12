@@ -9,6 +9,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import EncodeMediaModal from '@/components/encoding/EncodeMediaModal.vue'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { classifyMedia, mediaIcon, fileExtension, isPreviewable, type MediaCategory } from '@/utils/mediaTypes'
 import { toErrorMessage } from '@/utils/error'
@@ -49,6 +50,24 @@ let dragCounter = 0
 
 // Selection
 const selected = ref<AdminMediaEntry | null>(null)
+const showEncodeModal = ref(false)
+const encodeQueued = ref(false)
+const encodeFilenames = computed(() => bulkMode.value
+  ? [...bulkSelected.value]
+  : selected.value ? [selected.value.filename] : [])
+
+function openEncode() {
+  encodeQueued.value = false
+  showEncodeModal.value = true
+}
+
+function closeEncode() {
+  showEncodeModal.value = false
+  if (encodeQueued.value) {
+    selected.value = null
+    deselectAll()
+  }
+}
 
 // Usage
 const usage = ref<MediaUsage[]>([])
@@ -831,7 +850,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       <!-- Upload panel -->
       <div v-if="showUpload" class="mb-5 p-4 bg-admin-surface rounded-lg border border-admin-border">
         <div class="text-sm font-medium text-admin-fg mb-3">Upload files</div>
-        <div class="flex items-end gap-3">
+        <div class="flex flex-wrap items-end gap-3">
           <div v-if="spaces.length > 0" class="flex flex-col gap-1">
             <label class="text-[11px] text-admin-muted">Space</label>
             <select
@@ -892,7 +911,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
       </EmptyState>
 
       <!-- Grid + Detail -->
-      <div v-else class="flex gap-6">
+      <div v-else class="flex flex-col gap-6 md:flex-row">
         <!-- Media grid -->
         <div class="flex-1 min-w-0">
           <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))">
@@ -988,13 +1007,21 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <!-- Bulk summary panel -->
         <div
           v-if="bulkMode"
-          class="w-[260px] shrink-0 bg-admin-surface rounded-lg border border-admin-border p-4 self-start sticky top-0"
+          class="w-full shrink-0 bg-admin-surface rounded-lg border border-admin-border p-4 self-start md:sticky md:top-0 md:w-[260px]"
         >
           <div class="text-center">
             <div class="text-4xl font-bold text-admin-accent leading-tight">{{ bulkSelected.size }}</div>
             <div class="text-sm text-admin-muted mb-3">files selected</div>
             <div class="text-[11px] text-admin-muted mb-5">Total size: {{ formatSize(bulkTotalSize) }}</div>
             <div class="flex flex-col gap-2">
+              <button
+                data-testid="encode-selected-media"
+                class="w-full px-3 py-2 text-sm font-semibold rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity flex items-center justify-center gap-1.5"
+                @click="openEncode"
+              >
+                <div class="i-carbon-media-library text-base"></div>
+                Encode
+              </button>
               <button
                 class="w-full px-3 py-2 text-sm font-semibold rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity flex items-center justify-center gap-1.5"
                 :disabled="bulkDownloading"
@@ -1031,7 +1058,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         <!-- Detail panel (always visible) -->
         <div
           v-if="!bulkMode"
-          class="w-[260px] shrink-0 self-start sticky top-0"
+          data-testid="media-detail-panel"
+          class="w-full shrink-0 self-start md:sticky md:top-0 md:w-[260px]"
         >
           <!-- File selected -->
           <div v-if="selected" class="bg-admin-surface rounded-lg border border-admin-border overflow-hidden">
@@ -1164,16 +1192,29 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
             </div>
 
             <!-- Actions -->
-            <div class="flex gap-2 px-3.5 pb-3.5">
+            <div class="grid grid-cols-2 gap-2 px-3.5 pb-3.5">
+              <button
+                class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors cursor-pointer"
+                @click="router.push({ path: '/admin/baitai', query: { media: selected.filename } })"
+              >
+                Recent encodes
+              </button>
+              <button
+                data-testid="encode-single-media"
+                class="px-3 py-1.5 text-xs font-medium rounded-md bg-admin-accent text-admin-accent-fg hover:opacity-90 transition-opacity cursor-pointer border-0"
+                @click="openEncode"
+              >
+                Encode
+              </button>
               <button
                 v-if="spaces.length > 0"
-                class="flex-1 px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors cursor-pointer"
+                class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-admin-muted hover:bg-admin-surface transition-colors cursor-pointer"
                 @click="singleMoveTarget = ''; showSingleMoveModal = true"
               >
                 Move
               </button>
               <button
-                class="flex-1 px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
+                class="px-3 py-1.5 text-xs font-medium rounded-md border border-admin-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer"
                 @click="confirmDelete = true"
               >
                 Delete
@@ -1182,7 +1223,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
           </div>
 
           <!-- No file selected -->
-          <div v-else class="bg-admin-surface rounded-lg border border-admin-border p-8 text-center">
+          <div v-else data-testid="media-empty-detail" class="hidden bg-admin-surface rounded-lg border border-admin-border p-8 text-center md:block">
             <div class="i-carbon-image text-3xl text-admin-muted mx-auto mb-2"></div>
             <div class="text-xs text-admin-muted">Click a file to see details</div>
           </div>
@@ -1213,6 +1254,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         </button>
         <div class="w-px h-5 bg-white/20"></div>
         <button
+          data-testid="encode-selected-media"
+          class="px-3 py-1.5 text-sm font-medium rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity"
+          @click="openEncode"
+        >
+          Encode
+        </button>
+        <button
           class="px-3 py-1.5 text-sm font-medium rounded-md bg-admin-accent hover:opacity-90 text-admin-accent-fg border-0 cursor-pointer transition-opacity"
           :disabled="bulkDownloading"
           @click="executeBulkDownload"
@@ -1227,6 +1275,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
         </button>
       </div>
     </Transition>
+
+    <EncodeMediaModal
+      v-if="showEncodeModal"
+      :filenames="encodeFilenames"
+      @queued="encodeQueued = true"
+      @close="closeEncode"
+    />
 
     <!-- Preview modal -->
     <Teleport to="body">

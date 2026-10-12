@@ -46,11 +46,16 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(80.0);
 
+    let avif_quality = match super::encoding_handler::default_recipe(pool, baitai_types::JobKind::Avif).await {
+        Ok(Some(recipe)) => recipe.quality,
+        Ok(None) => quality as u8,
+        Err(e) => { tracing::error!("cannot resolve automatic AVIF preset: {e:#}"); quality as u8 },
+    };
     media::convert::ConvertConfig {
         webp_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_WEBP).await.ok().flatten(), true),
         webp_quality: quality,
         avif_enabled: bool_setting(s::get(pool, s::MEDIA_CONVERT_AVIF).await.ok().flatten(), false),
-        avif_quality: quality as u8,
+        avif_quality,
         jxl_enabled:  bool_setting(s::get(pool, s::MEDIA_CONVERT_JXL).await.ok().flatten(), false),
         generate_video_thumbnails: bool_setting(
             s::get(pool, s::MEDIA_CONVERT_VIDEO_THUMBNAILS).await.ok().flatten(), true,
@@ -62,6 +67,12 @@ async fn load_convert_config(pool: &sakka_db::Pool) -> media::convert::ConvertCo
 /// normalize=true, optimize=true, crf=23, av1=false, max_height=0.
 async fn load_video_params(pool: &sakka_db::Pool) -> baitai_types::VideoParams {
     use sakka_db::settings as s;
+    match super::encoding_handler::default_recipe(pool, baitai_types::JobKind::Video).await {
+        Ok(Some(recipe)) => if let Some(video) = recipe.video { return video },
+        Ok(None) => {},
+        Err(e) => tracing::error!("cannot resolve automatic video preset: {e:#}"),
+    }
+
 
     let bool_setting = |v: Option<String>, default: bool| -> bool {
         v.map(|s| s == "true").unwrap_or(default)
@@ -114,6 +125,36 @@ fn jobs_to_enqueue(config: &media::convert::ConvertConfig) -> Vec<(&'static str,
 #[cfg(test)]
 mod enqueue_policy_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn encoding_defaults_resolve_future_uploads_and_clear_back_to_custom() {
+        use sakka_db::encoding_presets as presets;
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        let recipes = baitai_types::encoding::EncodingRecipe::builtin_templates();
+        let mut video = recipes.iter().find(|t| t.id == "video-mobile").unwrap().recipe.clone();
+        let row = presets::create(&pool, "Mobile", &serde_json::to_string(&video).unwrap()).await.unwrap();
+        presets::set_default(&pool, "video", Some(row.id)).await.unwrap();
+        let snapshot = load_video_params(&pool).await;
+        assert_eq!(snapshot.crf, 28);
+        assert_eq!(snapshot.max_height, 720);
+        video.video.as_mut().unwrap().crf = 31;
+        presets::update(&pool, row.id, 1, "Mobile", &serde_json::to_string(&video).unwrap()).await.unwrap().unwrap();
+        assert_eq!(load_video_params(&pool).await.crf, 31);
+        assert_eq!(snapshot.crf, 28, "previous snapshot stays unchanged");
+        presets::set_default(&pool, "video", None).await.unwrap();
+        assert_eq!(load_video_params(&pool).await.crf, 23);
+
+        let mut avif = recipes.iter().find(|t| t.id == "avif").unwrap().recipe.clone();
+        avif.quality = 63;
+        let row = presets::create(&pool, "Small AVIF", &serde_json::to_string(&avif).unwrap()).await.unwrap();
+        presets::set_default(&pool, "avif", Some(row.id)).await.unwrap();
+        let config = load_convert_config(&pool).await;
+        assert_eq!(config.avif_quality, 63);
+        assert_eq!(config.webp_quality, 80.0, "AVIF preset does not change WebP");
+        presets::set_default(&pool, "avif", None).await.unwrap();
+        assert_eq!(load_convert_config(&pool).await.avif_quality, 80);
+    }
+
 
     #[test]
     fn video_params_snapshot_serializes() {

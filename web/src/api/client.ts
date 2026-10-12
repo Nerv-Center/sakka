@@ -46,6 +46,7 @@ import type {
   UpdateRemixRequest,
   RemixUsage,
   BaitaiJobsResponse,
+  EncodingCatalog, EncodingPreset, EncodingBatchResponse, EncodingRecipe,
   SpaceSection,
 } from './types'
 import type {
@@ -181,6 +182,9 @@ import {
   BaitaiJobsResponse as BaitaiJobsResponseSchema,
   RetryResponse as RetryResponseSchema,
   CancelResponse as CancelResponseSchema,
+  EncodingCatalog as EncodingCatalogSchema,
+  EncodingPreset as EncodingPresetSchema,
+  EncodingBatchResponse as EncodingBatchResponseSchema,
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
@@ -2440,4 +2444,67 @@ export function retryBaitaiJob(id: number): Promise<{ retried: boolean }> {
  *  Instance admin only. */
 export function cancelBaitaiJob(id: number): Promise<{ canceled: boolean }> {
   return request(`/admin/baitai/jobs/${id}/cancel`, { method: 'POST' }, CancelResponseSchema)
+}
+
+// --- Encoding recipes and presets ---
+
+export function getEncodingCatalog(): Promise<EncodingCatalog> {
+  return request('/admin/encoding/catalog', {}, EncodingCatalogSchema)
+}
+
+export function createEncodingPreset(payload: { name: string; recipe: EncodingRecipe }): Promise<EncodingPreset> {
+  return request('/admin/encoding/presets', {
+    method: 'POST', body: JSON.stringify(payload),
+  }, EncodingPresetSchema)
+}
+
+export function updateEncodingPreset(
+  id: number,
+  payload: { name: string; recipe: EncodingRecipe; revision: number },
+): Promise<EncodingPreset> {
+  return request(`/admin/encoding/presets/${id}`, {
+    method: 'PUT', body: JSON.stringify(payload),
+  }, EncodingPresetSchema)
+}
+
+export function deleteEncodingPreset(id: number): Promise<{ ok: boolean }> {
+  return request(`/admin/encoding/presets/${id}`, { method: 'DELETE' }, OkResponseSchema)
+}
+
+export function updateEncodingDefault(payload: {
+  kind: 'avif' | 'jxl' | 'video'
+  preset_id: number | null
+}): Promise<EncodingCatalog> {
+  return request('/admin/encoding/defaults', {
+    method: 'PUT', body: JSON.stringify(payload),
+  }, EncodingCatalogSchema)
+}
+
+export function submitEncodingJobs(payload: {
+  filenames: string[]
+  recipe: EncodingRecipe
+  preset: { id: number; revision: number } | null
+}): Promise<EncodingBatchResponse> {
+  return request('/admin/encoding/submit', {
+    method: 'POST', body: JSON.stringify(payload),
+  }, EncodingBatchResponseSchema)
+}
+
+
+// Instance-owned delegation controls. Response types come from Rust schemas.
+export function getSpaceCustomizationPolicy(space: string) {
+  return request(`/admin/spaces/${e(space)}/customization-policy`, {}, SpaceCustomizationPolicySchema)
+}
+export function setSpaceCustomizationPolicy(space: string, policy: Static<typeof SpaceCustomizationPolicySchema>) {
+  return request(`/admin/spaces/${e(space)}/customization-policy`, {
+    method: 'PUT', body: JSON.stringify(policy),
+  }, SpaceCustomizationPolicySchema)
+}
+export function getSpaceInvitePolicy(space: string) {
+  return request(`/admin/spaces/${e(space)}/invite-policy`, {}, InvitePolicyResponseSchema)
+}
+export function setSpaceInvitePolicy(space: string, policy: Static<typeof InvitePolicyResponseSchema>) {
+  return request(`/admin/spaces/${e(space)}/invite-policy`, {
+    method: 'PUT', body: JSON.stringify(policy),
+  }, InvitePolicyResponseSchema)
 }

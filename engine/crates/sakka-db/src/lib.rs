@@ -8,6 +8,8 @@ use {std::time::Duration, sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions
 pub mod dialect;
 pub use dialect::{q, sq};
 
+pub mod encoding_presets;
+
 /// True when `e` is (or wraps) a database unique-constraint violation. Lets a
 /// caller map a write race — e.g. two registrations inserting the same username
 /// between a uniqueness check and the INSERT — to a clean 409 instead of a 500.

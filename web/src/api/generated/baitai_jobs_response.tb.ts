@@ -104,6 +104,20 @@ export const BaitaiJobsResponse = Type.Object(
               }),
             ])
           ),
+          outputs: Type.Optional(
+            Type.Array(
+              Type.Object({
+                format: Type.String(),
+                path: Type.String(),
+                url: Type.String(),
+              }),
+              {
+                description:
+                  "Admin-only output links; public `.variants/` paths remain inaccessible.",
+                default: [],
+              }
+            )
+          ),
           params: Type.Optional(Type.Unknown()),
           progress: Type.Number({ format: "int64" }),
           source_specs: Type.Optional(
@@ -178,6 +192,15 @@ export const BaitaiJobsResponse = Type.Object(
         },
         required: ["attempt", "at", "stage", "summary", "log"],
       },
+      BaitaiJobOutputView: {
+        type: "object",
+        properties: {
+          format: { type: "string" },
+          path: { type: "string" },
+          url: { type: "string" },
+        },
+        required: ["format", "path", "url"],
+      },
       BaitaiJobView: {
         description:
           "One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched\nrow; deliberately omits internal columns (claimed_by, quality, raw params_json).",
@@ -231,6 +254,21 @@ export const BaitaiJobsResponse = Type.Object(
             description:
               "Server-derived variant path for this job's kind + params; `None` if unknown.",
             type: ["string", "null"],
+          },
+          outputs: {
+            description:
+              "Admin-only output links; public `.variants/` paths remain inaccessible.",
+            type: "array",
+            default: [],
+            items: {
+              type: "object",
+              properties: {
+                format: { type: "string" },
+                path: { type: "string" },
+                url: { type: "string" },
+              },
+              required: ["format", "path", "url"],
+            },
           },
           params: {},
           progress: { type: "integer", format: "int64" },

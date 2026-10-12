@@ -6,6 +6,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod encoding;
+
 /// Which heavy variant a job produces. `Avif`/`Jxl` are image variants;
 /// `Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1);
 /// `Blender` renders a single frame from a self-contained `.blend` file.
@@ -261,10 +263,20 @@ pub struct BaitaiJobView {
     pub params: Option<serde_json::Value>,
     /// Server-derived variant path for this job's kind + params; `None` if unknown.
     pub output_path: Option<String>,
+    /// Admin-only output links; public `.variants/` paths remain inaccessible.
+    #[serde(default)]
+    pub outputs: Vec<BaitaiJobOutputView>,
     /// Per-attempt failure array (parsed from the stored JSON); `None` if none.
     pub error_log: Option<Vec<AttemptFailure>>,
     /// Parsed media `probe_json` for video jobs (codec/res/fps/duration); `None` otherwise.
     pub source_specs: Option<VideoSourceSpecs>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct BaitaiJobOutputView {
+    pub format: String,
+    pub path: String,
+    pub url: String,
 }
 
 /// `GET /api/admin/baitai/jobs` response: recent jobs + an encoder-online flag.
@@ -507,4 +519,13 @@ mod tests {
         assert_eq!(back.format, "png");
         assert_eq!(back.engine.as_deref(), Some("CYCLES"));
     }
+}
+
+/// Fresh capability references supplied when explicitly retrying a failed hub
+/// job. The immutable job specification remains stored on the existing row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RetryJobRefs {
+    pub download_url: String,
+    pub outputs: Vec<JobOutput>,
 }

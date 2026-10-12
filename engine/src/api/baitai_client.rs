@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use baitai_types::{BaitaiEvent, HubAdminJobsResponse, HubSubmit};
+use baitai_types::{BaitaiEvent, HubAdminJob, HubAdminJobsResponse, HubSubmit};
 use serde::Deserialize;
 use tokio::sync::broadcast;
 
@@ -100,6 +100,34 @@ pub async fn list_jobs(hub_url: &str, admin_key: &str) -> Result<HubAdminJobsRes
     tokio::task::spawn_blocking(move || list_jobs_blocking(&hub_url, &admin_key))
         .await
         .context("baitai-hub list-jobs task panicked")?
+}
+
+/// Blocking GET of one hub job by stable id (`GET {hub}/admin/jobs/{id}`).
+fn get_job_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<Option<HubAdminJob>> {
+    let url = format!("{}/admin/jobs/{id}", hub_url.trim_end_matches('/'));
+    let mut response = match request_agent()
+        .get(&url)
+        .header("authorization", &format!("Bearer {admin_key}"))
+        .call()
+    {
+        Ok(response) => response,
+        Err(ureq::Error::StatusCode(404)) => return Ok(None),
+        Err(error) => return Err(error).context("get job from baitai-hub failed"),
+    };
+    let job = response
+        .body_mut()
+        .read_json()
+        .context("parse baitai-hub admin job response")?;
+    Ok(Some(job))
+}
+
+/// Fetch one hub job without depending on the bounded recent-jobs listing.
+pub async fn get_job(hub_url: &str, admin_key: &str, id: i64) -> Result<Option<HubAdminJob>> {
+    let hub_url = hub_url.to_string();
+    let admin_key = admin_key.to_string();
+    tokio::task::spawn_blocking(move || get_job_blocking(&hub_url, &admin_key, id))
+        .await
+        .context("baitai-hub get-job task panicked")?
 }
 
 /// Blocking POST `{hub}/admin/jobs/{id}/retry`. Returns the hub's `retried` flag.
@@ -354,6 +382,17 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn get_job_reads_one_hub_job() {
+        let (hub_url, _pool, submit_key, admin_key) = spawn_hub().await;
+        let id = submit(&hub_url, &submit_key, spec()).await.unwrap();
+
+        let job = get_job(&hub_url, &admin_key, id).await.unwrap().unwrap();
+        assert_eq!(job.id, id);
+        assert_eq!(job.media_filename, "blog/cat.png");
+        assert_eq!(job.kind, "avif");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn cancel_then_retry_round_trips_through_the_hub() {
         let (hub_url, pool, submit_key, admin_key) = spawn_hub().await;
         let job_id = submit(&hub_url, &submit_key, spec()).await.unwrap();
@@ -445,4 +484,20 @@ mod tests {
         assert_eq!(ev.job_id, 7);
         assert_eq!(ev.progress, 33);
     }
+}
+
+/// Retry with newly minted capabilities while the hub preserves the immutable
+/// recipe snapshot. The separate endpoint prevents an older hub from silently
+/// ignoring fresh refs and reporting a successful but unusable retry.
+pub async fn retry_with_refs(hub_url: &str, admin_key: &str, id: i64, refs: baitai_types::RetryJobRefs) -> Result<bool> {
+    let hub_url = hub_url.to_string();
+    let admin_key = admin_key.to_string();
+    tokio::task::spawn_blocking(move || -> Result<bool> {
+        let url = format!("{}/admin/jobs/{id}/retry-with-refs", hub_url.trim_end_matches('/'));
+        let response: RetryResp = request_agent().post(&url)
+            .header("authorization", &format!("Bearer {admin_key}"))
+            .send_json(&refs).context("retry with refreshed refs failed; the hub must support retry-with-refs")?
+            .body_mut().read_json().context("invalid retry response from hub")?;
+        Ok(response.retried)
+    }).await.context("hub retry task panicked")?
 }

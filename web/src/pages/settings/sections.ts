@@ -37,7 +37,7 @@ export const settingsSections: SettingsSection[] = [
   },
   {
     id: 'media',
-    label: 'Media',
+    label: 'Media processing',
     icon: 'i-carbon-image',
     component: () => import('./MediaSettings.vue'),
   },

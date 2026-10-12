@@ -295,6 +295,29 @@ pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     Ok(res.rows_affected() > 0)
 }
 
+/// Reset a terminally failed job while atomically replacing its expired
+/// capability refs. The immutable job specification remains unchanged.
+pub async fn retry_with_refs(
+    pool: &Pool,
+    id: i64,
+    download_url: &str,
+    outputs_json: &str,
+) -> Result<bool> {
+    let res = sqlx::query(super::sq(
+        "UPDATE baitai_jobs
+            SET status='pending', attempts=0, progress=0,
+                claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
+                download_url=$1, outputs_json=$2
+          WHERE id=$3 AND status='failed'",
+    ))
+    .bind(download_url)
+    .bind(outputs_json)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +466,88 @@ mod tests {
         assert!(retry(&pool, id2).await.unwrap(), "failed → pending");
         assert_eq!(get(&pool, id2).await.unwrap().unwrap().status, "pending");
         assert!(!retry(&pool, id2).await.unwrap(), "pending → false");
+    }
+
+    #[tokio::test]
+    async fn retry_with_refs_refreshes_caps_and_preserves_job_snapshot() {
+        let pool = init_in_memory().await.unwrap();
+        let kid = make_key(&pool, "refresh").await;
+        let params = r#"{"crf":23,"_encoding":{"version":1,"variant_id":"0123456789abcdef0123456789abcdef"}}"#;
+        let id = enqueue(
+            &pool,
+            "video/clip.mp4",
+            Some("video"),
+            "archive",
+            "video",
+            80,
+            Some(params),
+            Some(kid),
+            Some("https://old.example/source"),
+            Some(r#"[{"format":"mp4","url":"https://old.example/output"}]"#),
+        )
+        .await
+        .unwrap();
+        claim_next(&pool, kid, LEASE, &[]).await.unwrap().unwrap();
+        mark_failed(&pool, id, "expired capability", 1)
+            .await
+            .unwrap();
+
+        let fresh_outputs = r#"[{"format":"mp4","url":"https://fresh.example/output"}]"#;
+        let retried = retry_with_refs(&pool, id, "https://fresh.example/source", fresh_outputs)
+            .await
+            .unwrap();
+        assert!(retried);
+
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.status, "pending");
+        assert_eq!(row.attempts, 0);
+        assert_eq!(row.progress, 0);
+        assert!(row.claimed_by.is_none());
+        assert!(row.claimed_at.is_none());
+        assert!(row.last_error.is_none());
+        assert!(row.error_log.is_none());
+        assert_eq!(
+            row.download_url.as_deref(),
+            Some("https://fresh.example/source")
+        );
+        assert_eq!(row.outputs_json.as_deref(), Some(fresh_outputs));
+        assert_eq!(row.media_filename, "video/clip.mp4");
+        assert_eq!(row.backend, "archive");
+        assert_eq!(row.kind, "video");
+        assert_eq!(row.quality, 80);
+        assert_eq!(row.params_json.as_deref(), Some(params));
+    }
+
+    #[tokio::test]
+    async fn retry_with_refs_leaves_nonfailed_and_missing_jobs_unchanged() {
+        let pool = init_in_memory().await.unwrap();
+        let id = enqueue_simple(&pool).await;
+
+        let retried = retry_with_refs(
+            &pool,
+            id,
+            "/fresh-source",
+            r#"[{"format":"avif","url":"/fresh-output"}]"#,
+        )
+        .await
+        .unwrap();
+        assert!(!retried);
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert_eq!(row.status, "pending");
+        assert_eq!(row.download_url.as_deref(), Some("/media-cap/r"));
+        assert_eq!(
+            row.outputs_json.as_deref(),
+            Some(r#"[{"format":"avif","url":"/media-cap/w"}]"#)
+        );
+
+        let retried = retry_with_refs(
+            &pool,
+            404,
+            "/fresh-source",
+            r#"[{"format":"avif","url":"/fresh-output"}]"#,
+        )
+        .await
+        .unwrap();
+        assert!(!retried);
     }
 }

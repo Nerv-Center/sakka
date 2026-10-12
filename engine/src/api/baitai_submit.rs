@@ -44,6 +44,14 @@ pub(crate) fn derive_outputs(
     media_filename: &str,
     params_json: Option<&str>,
 ) -> Vec<(String, String)> {
+    // Manual jobs add server-authored metadata to the legacy flat parameter
+    // object. Workers can keep reading VideoParams/BlenderParams unchanged.
+    let value = params_json.and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
+    let variant_id = if let Some(raw) = value.as_ref().and_then(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY)) {
+        let Ok(metadata) = serde_json::from_value::<baitai_types::encoding::EncodingMetadata>(raw.clone()) else { return Vec::new() };
+        if metadata.validate().is_err() { return Vec::new() }
+        Some(metadata.variant_id)
+    } else { None };
     let (fmt_slots, frame): (Vec<String>, i64) = match kind {
         JobKind::Video => {
             let av1 = params_json
@@ -62,7 +70,13 @@ pub(crate) fn derive_outputs(
     };
     fmt_slots
         .into_iter()
-        .filter_map(|fmt| variant_path(kind, media_filename, &fmt, frame).map(|p| (fmt, p)))
+        .filter_map(|fmt| variant_path(kind, media_filename, &fmt, frame).map(|path| {
+            let path = match (&variant_id, path.rsplit_once('.')) {
+                (Some(id), Some((stem, extension))) => format!("{stem}.encode-{id}.{extension}"),
+                _ => path,
+            };
+            (fmt, path)
+        }))
         .collect()
 }
 
@@ -128,6 +142,10 @@ pub async fn submit(
     // 4xx; this is the backstop.
     if crate::api::baitai_handler::is_unsafe_media_filename(media_filename) {
         anyhow::bail!("invalid media filename");
+    }
+
+    if derive_outputs(kind, media_filename, params_json).is_empty() {
+        anyhow::bail!("invalid encoding output specification");
     }
 
     // Opt-in cutover: when a remote hub is configured, mint ABSOLUTE caps (so the
@@ -294,5 +312,25 @@ mod hub_cutover_tests {
         // ...and NOT in Sakka's in-tree queue.
         let sakka_jobs = sakka_db::baitai_jobs::list_recent(&pool, 10).await.unwrap();
         assert!(sakka_jobs.is_empty(), "job must not be enqueued in Sakka's in-tree queue");
+    }
+}
+
+#[cfg(test)]
+mod encoding_output_tests {
+    use super::*;
+    #[test]
+    fn manual_encoding_variants_are_distinct_and_legacy_paths_are_stable() {
+        let params = |id: &str| serde_json::json!({
+            "normalize":true,"optimize":true,"crf":23,"av1":false,"max_height":720,
+            "_encoding":{"version":1,"variant_id":id,"source_sha256":"a".repeat(64),"preset":null}
+        }).to_string();
+        let first = derive_outputs(JobKind::Video, "blog/movie.mp4", Some(&params(&"1".repeat(32))));
+        let second = derive_outputs(JobKind::Video, "blog/movie.mp4", Some(&params(&"2".repeat(32))));
+        let legacy = derive_outputs(JobKind::Video, "blog/movie.mp4", None);
+        assert_ne!(first, second, "one-off encodes need distinct output paths");
+        assert_ne!(first, legacy);
+        assert_eq!(legacy[0].1, "blog/.variants/movie.mp4.mp4");
+        assert!(sakka_media::is_variant_path(&first[0].1));
+        assert!(derive_outputs(JobKind::Video, "blog/movie.mp4", Some(&params("../../escape"))).is_empty());
     }
 }

@@ -60,9 +60,11 @@ pub async fn video_variant_manifest(
 
     let mut map = std::collections::HashMap::new();
     for (filename, params_json) in rows {
-        let av1 = params_json
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+        let params = params_json.as_deref().and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok());
+        // One-off encodes have distinct output identities and are never an
+        // implicit change to the public site's automatic variant selection.
+        if params.as_ref().is_some_and(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY).is_some()) { continue; }
+        let av1 = params.as_ref()
             .and_then(|v| v.get("av1").and_then(|b| b.as_bool()))
             .unwrap_or(false);
         map.insert(filename, av1); // newer rows overwrite older
@@ -402,13 +404,14 @@ pub async fn cancel(pool: &Pool, id: i64) -> Result<bool> {
 
 /// Reset a terminally-`failed` job back to `pending` so the worker re-processes
 /// it (clears the claim, error, progress, attempt count, and error log). Returns
-/// `true` only if a failed job with this id was reset — guarded so it never
-/// resurrects a `pending`/`processing`/`done` job. Used by the admin retry action.
+/// Cap refs are cleared so the next claim mints fresh URLs from the unchanged
+/// snapshot. Returns `true` only if a failed job was reset; never resurrects a `pending`/`processing`/`done` job. Used by the admin retry action.
 pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
     let res = sqlx::query(crate::sq(
         "UPDATE baitai_jobs
             SET status='pending', attempts=0, progress=0,
-                claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL
+                claimed_by=NULL, claimed_at=NULL, last_error=NULL, error_log=NULL,
+                download_url=NULL, outputs_json=NULL
           WHERE id=$1 AND status='failed'",
     ))
     .bind(id)
@@ -453,6 +456,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn manual_encodes_do_not_replace_automatic_video_publication() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "manual-manifest").await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
+        enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"_encoding":{"version":1}}"#)).await;
+        enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":true,"_encoding":{"version":1}}"#)).await;
+        let manifest = video_variant_manifest(&pool).await.unwrap();
+        assert_eq!(manifest.get("a.mp4"), Some(&false));
+        assert!(!manifest.contains_key("b.mp4"));
+    }
+
+    #[tokio::test]
     async fn video_variant_manifest_latest_job_wins() {
         let pool = init_in_memory().await.unwrap();
         let token = make_token(&pool, "vvm2").await;
@@ -462,6 +477,21 @@ mod tests {
         enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
         let m = video_variant_manifest(&pool).await.unwrap();
         assert_eq!(m.get("a.mp4"), Some(&false), "latest job wins: {m:?}");
+    }
+
+    #[tokio::test]
+    async fn encoding_retry_refreshes_capabilities_without_changing_the_snapshot() {
+        let pool = init_in_memory().await.unwrap();
+        let token = make_token(&pool, "retry-caps").await;
+        let params = r#"{"crf":23,"_encoding":{"variant_id":"stable"}}"#;
+        let id = enqueue_with_refs(&pool, "a.mp4", None, "local", "video", 80, Some(params), None, None, Some("expired-source-cap"), Some("expired-output-caps")).await.unwrap();
+        claim_next(&pool, token, LEASE, &[]).await.unwrap().unwrap();
+        mark_failed(&pool, id, "expired capability", 0).await.unwrap();
+        assert!(retry(&pool, id).await.unwrap());
+        let row = get(&pool, id).await.unwrap().unwrap();
+        assert!(row.download_url.is_none(), "claim must mint fresh source capability");
+        assert!(row.outputs_json.is_none(), "claim must mint fresh output capabilities");
+        assert_eq!(row.params_json.as_deref(), Some(params));
     }
 
     /// Create a real api_tokens row so claimed_by satisfies the FK constraint.

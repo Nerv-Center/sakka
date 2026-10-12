@@ -6,7 +6,7 @@ use s3::Region;
 
 use sakka_content::config::{BackendConfig, MediaConfig};
 
-use super::{is_meta_path, is_scoped_path, MediaBackend, MediaEntry};
+use super::{is_meta_path, is_scoped_path, is_variant_path, MediaBackend, MediaEntry, OutputAccess};
 
 #[derive(Debug)]
 pub struct S3Backend {
@@ -77,7 +77,7 @@ impl S3Backend {
 /// given filename — a presigned URL signed under the wrong key would point
 /// at an object that doesn't exist.
 fn safe_object_key(filename: &str) -> Result<String> {
-    if is_meta_path(filename) || is_scoped_path(filename) {
+    if is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename) {
         return Ok(filename.to_string());
     }
     let name = filename.replace(['/', '\\'], "_");
@@ -90,7 +90,7 @@ fn safe_object_key(filename: &str) -> Result<String> {
 #[async_trait]
 impl MediaBackend for S3Backend {
     async fn get(&self, filename: &str) -> Result<Vec<u8>> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -108,6 +108,15 @@ impl MediaBackend for S3Backend {
             .with_context(|| format!("Failed to get {} from S3", filename))?;
 
         Ok(response.to_vec())
+    }
+
+    async fn output_access(&self, filename: &str, expiry_secs: u32) -> Result<OutputAccess> {
+        anyhow::ensure!(is_variant_path(filename), "not an encoded variant");
+        let url = self
+            .presigned_url(filename, expiry_secs)
+            .await
+            .context("could not sign encoded output")?;
+        Ok(OutputAccess::SignedUrl(url))
     }
 
     async fn upload(
@@ -133,7 +142,7 @@ impl MediaBackend for S3Backend {
     }
 
     async fn delete(&self, filename: &str) -> Result<()> {
-        let is_structured = is_meta_path(filename) || is_scoped_path(filename);
+        let is_structured = is_meta_path(filename) || is_scoped_path(filename) || is_variant_path(filename);
         if !is_structured
             && (filename.is_empty()
                 || filename.starts_with('.')
@@ -589,6 +598,22 @@ mod tests {
             !url.contains("path/to/file.png"),
             "presigned URL must not sign the raw unsanitized path, got: {url}"
         );
+    }
+
+    #[tokio::test]
+    async fn encoded_variants_keep_the_exact_storage_key_and_reject_other_paths() {
+        let backend = S3Backend::new(&valid_config()).expect("valid config");
+        for path in [".variants/movie.encode-123.mp4", "blog/.variants/movie.encode-123.mp4"] {
+            assert_eq!(safe_object_key(path).unwrap(), path);
+            let OutputAccess::SignedUrl(url) = backend.output_access(path, 60).await.unwrap() else {
+                panic!("S3 outputs must use a signed URL");
+            };
+            assert!(url.contains(path), "signed URL must target the exact variant: {url}");
+            assert!(url.contains("X-Amz-Expires=60"), "signed URL must be short-lived: {url}");
+        }
+        for path in ["blog/original.mp4", "blog/.variants/../secret.mp4", ".variants/.hidden"] {
+            assert!(backend.output_access(path, 60).await.is_err(), "{path}");
+        }
     }
 
     #[tokio::test]

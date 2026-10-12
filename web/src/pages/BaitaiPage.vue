@@ -1,16 +1,37 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import Badge from '@/components/ui/Badge.vue'
+import DataTable from '@/components/ui/DataTable.vue'
+import SearchSelect from '@/components/ui/SearchSelect.vue'
+import EncodingJobProgress from '@/components/encoding/EncodingJobProgress.vue'
+import { useTableSort, type ColumnDef } from '@/composables/useDataTable'
 import { useBaitaiQueue } from '@/composables/useBaitaiQueue'
 import { retryBaitaiJob, cancelBaitaiJob } from '@/api/client'
 import type { BaitaiJobView, BaitaiErrorLogEntry } from '@/api/types'
+import EncodingPresets from '@/components/encoding/EncodingPresets.vue'
+import { editableParams, encodingLabel } from '@/encoding/recipe'
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const activeTab = computed<'jobs' | 'presets'>(() => route.query.tab === 'presets' ? 'presets' : 'jobs')
+const mediaFilter = computed(() => typeof route.query.media === 'string' ? route.query.media : '')
+
+function setTab(tab: 'jobs' | 'presets') {
+  void router.replace({
+    query: { ...route.query, tab: tab === 'presets' ? 'presets' : undefined },
+  })
+}
+
+function clearMediaFilter() {
+  void router.replace({ query: { ...route.query, media: undefined } })
+}
 
 // ── Live queue composable ──────────────────────────────────────────────────
 
@@ -19,9 +40,11 @@ const {
   encoderOnline,
   loading,
   error,
-  polling,
+  connected,
+  refreshing,
+  stale,
+  lastSyncedAt,
   elapsedByJobId,
-  syncedAgoLabel,
   refresh,
   initialLoad,
 } = useBaitaiQueue()
@@ -29,7 +52,6 @@ const {
 onMounted(() => { void initialLoad() })
 
 async function handleRefresh() {
-  // refresh() resets the poll timer internally; error is cleared inside refresh()
   await refresh()
 }
 
@@ -41,42 +63,81 @@ type KindFilter = 'all' | 'image' | 'video' | 'blender'
 const statusFilter = ref<StatusFilter>('all')
 const kindFilter = ref<KindFilter>('all')
 
-const counts = computed(() => ({
-  all: jobs.value.length,
-  pending: jobs.value.filter(j => j.status === 'pending').length,
-  processing: jobs.value.filter(j => j.status === 'processing').length,
-  done: jobs.value.filter(j => j.status === 'done').length,
-  failed: jobs.value.filter(j => j.status === 'failed').length,
-  canceled: jobs.value.filter(j => j.status === 'canceled').length,
+const scopedJobs = computed(() => jobs.value.filter(j => {
+  const matchKind = kindFilter.value === 'all' ||
+    (kindFilter.value === 'image' ? j.kind === 'avif' || j.kind === 'jxl' : j.kind === kindFilter.value)
+  return matchKind && (!mediaFilter.value || j.media_filename === mediaFilter.value)
 }))
+const counts = computed(() => ({
+  all: scopedJobs.value.length,
+  pending: scopedJobs.value.filter(j => j.status === 'pending').length,
+  processing: scopedJobs.value.filter(j => j.status === 'processing').length,
+  done: scopedJobs.value.filter(j => j.status === 'done').length,
+  failed: scopedJobs.value.filter(j => j.status === 'failed').length,
+  canceled: scopedJobs.value.filter(j => j.status === 'canceled').length,
+}))
+const filteredJobs = computed(() => scopedJobs.value.filter(j => statusFilter.value === 'all' || j.status === statusFilter.value))
+const { sort, sorted, toggleSort } = useTableSort(filteredJobs, { column: 'created_at', direction: 'desc' })
+const columns = computed<ColumnDef[]>(() => [
+  { key: 'media_filename', label: t('pages.baitaiPage.colFile') },
+  { key: 'status', label: t('pages.baitaiPage.colStatus') },
+  { key: 'progress', label: t('pages.baitaiPage.colProgress') },
+  { key: 'created_at', label: t('pages.baitaiPage.colCreated') },
+  { key: 'actions', label: '', sortable: false },
+])
+const kindOptions = computed(() => (['all', 'image', 'video', 'blender'] as const).map(k => ({
+  slug: k, name: k === 'all' ? t('pages.baitaiPage.ux.allTypes') : kindFilterLabel(k),
+})))
+function setKind(value: string | string[]) {
+  if (typeof value === 'string' && ['all', 'image', 'video', 'blender'].includes(value)) kindFilter.value = value as KindFilter
+}
+const hasFilters = computed(() => statusFilter.value !== 'all' || kindFilter.value !== 'all' || !!mediaFilter.value)
+function clearFilters() { statusFilter.value = 'all'; kindFilter.value = 'all'; clearMediaFilter() }
+const statusUnavailable = computed(() => stale.value || !!error.value || !lastSyncedAt.value)
+const encoderLabel = computed(() => loading.value ? t('pages.baitaiPage.ux.checking') : statusUnavailable.value
+  ? t('pages.baitaiPage.ux.statusUnavailable') : encoderOnline.value ? t('pages.baitaiPage.encoderOnline') : t('pages.baitaiPage.encoderOffline'))
 
-const filteredJobs = computed(() => {
-  return jobs.value.filter(j => {
-    const matchStatus = statusFilter.value === 'all' || j.status === statusFilter.value
-    const matchKind =
-      kindFilter.value === 'all' ||
-      (kindFilter.value === 'image' && (j.kind === 'avif' || j.kind === 'jxl')) ||
-      (kindFilter.value === 'video' && j.kind === 'video') ||
-      (kindFilter.value === 'blender' && j.kind === 'blender')
-    return matchStatus && matchKind
-  })
-})
+// Match the available content width, including when Codex or the admin sidebar is open.
+const contentEl = ref<HTMLElement | null>(null)
+const contentWidth = ref(1280)
+let resizeObserver: ResizeObserver | undefined
+watch(contentEl, el => {
+  resizeObserver?.disconnect()
+  if (!el || typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(entries => { contentWidth.value = entries[0]?.contentRect.width ?? 1280 })
+  resizeObserver.observe(el)
+}, { flush: 'post' })
+onUnmounted(() => resizeObserver?.disconnect())
+
+async function handleTabKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const tab = event.key === 'Home' ? 'jobs' : event.key === 'End' ? 'presets' : activeTab.value === 'jobs' ? 'presets' : 'jobs'
+  await router.replace({ query: { ...route.query, tab: tab === 'presets' ? 'presets' : undefined } })
+  await nextTick()
+  document.getElementById(`encoding-${tab}-tab`)?.focus()
+}
 
 // ── Detail panel ─────────────────────────────────────────────────────────────
 
 const DOCK_KEY = 'baitai-panel-dock'
 const dockPosition = ref<'bottom' | 'right'>(
-  (localStorage.getItem(DOCK_KEY) as 'bottom' | 'right') ?? 'bottom',
+  localStorage.getItem(DOCK_KEY) === 'right' ? 'right' : 'bottom',
 )
 function setDock(pos: 'bottom' | 'right') {
   dockPosition.value = pos
   localStorage.setItem(DOCK_KEY, pos)
 }
 
-const selectedJob = ref<BaitaiJobView | null>(null)
+const selectedJobId = ref<number | null>(null)
+const selectedJob = computed(() => jobs.value.find(j => j.id === selectedJobId.value) ?? null)
+const expanded = computed(() => new Set(selectedJob.value ? [String(selectedJob.value.id)] : []))
+const sideDock = computed(() => dockPosition.value === 'right' && contentWidth.value >= 1100)
+const tableLayout = computed(() => contentWidth.value - (sideDock.value && selectedJob.value ? 456 : 0) < 760 ? 'cards' : 'table')
+watch([statusFilter, kindFilter, mediaFilter], () => { selectedJobId.value = null })
 
 function selectJob(job: BaitaiJobView) {
-  selectedJob.value = selectedJob.value?.id === job.id ? null : job
+  selectedJobId.value = selectedJob.value?.id === job.id ? null : job.id
 }
 
 // ── Preview toggle (persisted) ────────────────────────────────────────────────
@@ -100,9 +161,21 @@ function handlePreviewError(ev: Event) {
 }
 
 // When selection changes, reset video expanded state
-function selectJobAndResetVideo(job: BaitaiJobView) {
+let detailTrigger: HTMLElement | null = null
+async function selectJobAndResetVideo(job: BaitaiJobView) {
   if (selectedJob.value?.id !== job.id) videoExpanded.value = false
+  detailTrigger = contentEl.value?.querySelector(`[data-row-key="${job.id}"] .encoding-file`) ?? null
   selectJob(job)
+  if (selectedJobId.value !== null) {
+    await nextTick()
+    const panel = document.getElementById('encoding-job-detail')
+    panel?.focus({ preventScroll: true })
+    panel?.scrollIntoView?.({ block: 'nearest' })
+  }
+}
+function closeDetail() {
+  selectedJobId.value = null
+  detailTrigger?.focus()
 }
 
 // ── Media URL helpers ──────────────────────────────────────────────────────
@@ -150,10 +223,6 @@ async function handleRetry(job: BaitaiJobView) {
   try {
     await retryBaitaiJob(job.id)
     await refresh()
-    if (selectedJob.value?.id === job.id) {
-      const updated = jobs.value.find(j => j.id === job.id)
-      selectedJob.value = updated ?? null
-    }
   } catch (e: unknown) {
     retryError.value = e instanceof Error ? e.message : t('pages.baitaiPage.retryFailed')
   } finally {
@@ -172,10 +241,6 @@ async function handleCancel(job: BaitaiJobView) {
   try {
     await cancelBaitaiJob(job.id)
     await refresh()
-    if (selectedJob.value?.id === job.id) {
-      const updated = jobs.value.find(j => j.id === job.id)
-      selectedJob.value = updated ?? null
-    }
   } catch (e: unknown) {
     cancelError.value = e instanceof Error ? e.message : t('pages.baitaiPage.cancelFailed')
   } finally {
@@ -227,9 +292,9 @@ function formatTs(unixSecs: number | null | undefined): string {
 function statusVariant(status: string): string {
   switch (status) {
     case 'pending': return 'gray'
-    case 'processing': return 'blue'
-    case 'done': return 'emerald'
-    case 'failed': return 'red'
+    case 'processing': return 'scheduled'
+    case 'done': return 'published'
+    case 'failed': return 'block'
     case 'canceled': return 'gray'
     default: return 'gray'
   }
@@ -264,279 +329,164 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
   const fps = s.fps % 1 === 0 ? `${s.fps}fps` : `${s.fps.toFixed(2)}fps`
   return `${s.codec} · ${s.width}×${s.height} · ${fps} · ${formatDuration(s.duration_secs)}`
 }
+
+function visibleParams(job: BaitaiJobView): [string, unknown][] {
+  return editableParams(job.params)
+}
+
+function manualEncodingLabel(job: BaitaiJobView): string | null {
+  return encodingLabel(job.params)
+}
 </script>
 
 <template>
-  <PageHeader :title="t('pages.baitaiPage.title')">
+  <PageHeader :title="t('pages.baitaiPage.title')" class="encoding-header">
     <template #actions>
-      <!-- Live indicator: pulsing when the SSE channel is connected, static when reconnecting -->
-      <span
-        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
-        :class="polling
-          ? 'border-admin-accent/40 bg-admin-accent-soft text-admin-accent'
-          : 'border-admin-border bg-admin-surface text-admin-muted'"
-        :title="polling ? t('pages.baitaiPage.liveConnected') : t('pages.baitaiPage.liveReconnecting')"
-      >
-        <span
-          class="w-2 h-2 rounded-full flex-none"
-          :class="polling ? 'bg-admin-accent animate-pulse' : 'bg-admin-muted'"
-        />
-        <template v-if="polling">{{ t('pages.baitaiPage.liveSynced', { ago: syncedAgoLabel }) }}</template>
-        <template v-else>{{ syncedAgoLabel }}</template>
-      </span>
-
-      <span
-        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium"
-        :class="encoderOnline
-          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-          : 'border-admin-border bg-admin-surface text-admin-muted'"
-      >
-        <span
-          class="w-2 h-2 rounded-full flex-none"
-          :class="encoderOnline ? 'bg-emerald-500' : 'bg-admin-muted'"
-        />
-        {{ encoderOnline ? t('pages.baitaiPage.encoderOnline') : t('pages.baitaiPage.encoderOffline') }}
-      </span>
-
-      <button
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-admin-border bg-admin-surface text-admin-fg text-sm font-medium hover:bg-admin-hover transition-colors"
-        :title="t('pages.baitaiPage.refresh')"
-        @click="handleRefresh"
-      >
-        <span class="i-carbon-renew text-base" />
-        {{ t('pages.baitaiPage.refresh') }}
-      </button>
+      <div v-if="activeTab === 'jobs'" class="flex items-center gap-3 flex-wrap">
+        <span class="inline-flex items-center gap-2 text-xs text-admin-muted" role="status"
+          :title="t('pages.baitaiPage.ux.availabilityHint')">
+          <span class="w-2 h-2 rounded-full" :class="!loading && !statusUnavailable && encoderOnline ? 'bg-admin-accent' : 'bg-admin-muted'" aria-hidden="true" />
+          {{ encoderLabel }}
+        </span>
+        <button class="encoding-button" :title="t('pages.baitaiPage.refresh')" :aria-disabled="refreshing || loading" :aria-busy="refreshing" @click="!refreshing && !loading && handleRefresh()">
+          <span class="i-carbon-renew text-base" aria-hidden="true" />
+          {{ refreshing ? t('pages.baitaiPage.ux.refreshing') : t('pages.baitaiPage.refresh') }}
+        </button>
+      </div>
     </template>
   </PageHeader>
 
-  <!-- Page body: owns its own scroll because of the dockable detail panel -->
-  <div class="flex-1 overflow-y-auto flex flex-col min-h-0">
-    <div class="px-8 py-5 flex-1 flex flex-col min-h-0 gap-4">
+  <div class="encoding-tabs border-b border-admin-border bg-admin-surface">
+    <div class="flex gap-5" role="tablist" aria-label="Encoding sections" @keydown="handleTabKey">
+      <button v-for="tab in (['jobs', 'presets'] as const)" :id="`encoding-${tab}-tab`" :key="tab" :data-testid="`encoding-${tab}-tab`"
+        class="pb-3 pt-4 text-sm font-semibold border-b-2 transition-colors"
+        :class="activeTab === tab ? 'border-admin-accent text-admin-accent' : 'border-transparent text-admin-muted hover:text-admin-fg'"
+        role="tab" :aria-selected="activeTab === tab" :tabindex="activeTab === tab ? 0 : -1" :aria-controls="`encoding-${tab}-panel`" @click="setTab(tab)">
+        {{ tab === 'jobs' ? t('pages.baitaiPage.ux.jobs') : t('pages.baitaiPage.ux.presets') }}
+      </button>
+    </div>
+  </div>
 
+  <div v-if="activeTab === 'presets'" id="encoding-presets-panel" role="tabpanel" aria-labelledby="encoding-presets-tab" class="encoding-body flex-1 overflow-y-auto">
+    <EncodingPresets />
+  </div>
+  <div v-else id="encoding-jobs-panel" role="tabpanel" aria-labelledby="encoding-jobs-tab" class="flex-1 overflow-y-auto min-h-0">
+    <div ref="contentEl" class="encoding-body flex flex-col gap-4">
       <LoadingPlaceholder v-if="loading" :text="t('pages.baitaiPage.loadingQueue')" />
-      <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
-
       <template v-else>
-        <!-- Filter toolbar -->
-        <div class="flex items-center justify-between gap-3 flex-wrap shrink-0">
-          <!-- Status filter pills -->
-          <div
-            class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5 shadow-sm"
-            role="group"
-            :aria-label="t('pages.baitaiPage.ariaFilterByStatus')"
-          >
-            <button
-              v-for="s in (['all', 'pending', 'processing', 'done', 'failed', 'canceled'] as const)"
-              :key="s"
-              class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5"
-              :class="statusFilter === s
-                ? 'bg-admin-accent-soft text-admin-accent'
-                : 'text-admin-muted hover:text-admin-fg'"
-              :aria-pressed="statusFilter === s"
-              @click="statusFilter = s"
-            >
-              {{ statusFilterLabel(s) }}
-              <span class="text-[10px] tabular-nums opacity-70">{{ counts[s] }}</span>
+        <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
+        <p v-if="statusUnavailable && lastSyncedAt" class="text-sm text-admin-muted" role="status">{{ t('pages.baitaiPage.ux.stale') }}</p>
+        <div v-if="!statusUnavailable && !encoderOnline" class="encoding-notice text-sm text-admin-muted">
+          <span class="i-carbon-information text-base shrink-0" aria-hidden="true" />
+          <p>{{ t('pages.baitaiPage.ux.offlineHelp') }}</p>
+        </div>
+        <p v-if="!connected && !statusUnavailable" class="text-xs text-admin-muted" role="status">{{ t('pages.baitaiPage.ux.reconnecting') }}</p>
+
+        <EmptyState v-if="!lastSyncedAt" icon="i-carbon-warning-alt">{{ t('pages.baitaiPage.ux.loadFailed') }}</EmptyState>
+        <EmptyState v-else-if="jobs.length === 0" icon="i-carbon-media-library" class="rounded-xl border border-admin-border bg-admin-surface px-5">
+          <h2 class="text-base font-semibold text-admin-fg">{{ t('pages.baitaiPage.ux.emptyTitle') }}</h2>
+          <p class="max-w-sm leading-relaxed">{{ t('pages.baitaiPage.ux.emptyHelp') }}</p>
+          <RouterLink to="/admin/media" class="encoding-button mt-3 text-admin-accent">{{ t('pages.baitaiPage.ux.openMedia') }}</RouterLink>
+        </EmptyState>
+        <template v-else>
+          <div v-if="mediaFilter" class="encoding-notice text-sm text-admin-fg">
+            <span class="min-w-0 break-all">{{ t('pages.baitaiPage.ux.forMedia') }} <strong class="font-mono">{{ mediaFilter }}</strong></span>
+            <button class="encoding-button ml-auto shrink-0" @click="clearMediaFilter">{{ t('pages.baitaiPage.ux.clear') }}</button>
+          </div>
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <h2 class="text-sm font-semibold text-admin-fg">{{ t('pages.baitaiPage.ux.recentJobs') }}</h2>
+            <div class="flex items-center flex-wrap gap-3">
+              <button v-if="hasFilters" class="encoding-button" @click="clearFilters">{{ t('pages.baitaiPage.ux.clearFilters') }}</button>
+              <SearchSelect :model-value="kindFilter" :options="kindOptions" :searchable="false" :clearable="false" :aria-label="t('pages.baitaiPage.ariaFilterByKind')" @update:model-value="setKind" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1" role="group" :aria-label="t('pages.baitaiPage.ariaFilterByStatus')">
+            <button v-for="s in (['all', 'pending', 'processing', 'done', 'failed', 'canceled'] as const)" :key="s"
+              class="min-h-9 px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center gap-2"
+              :class="statusFilter === s ? 'bg-admin-accent-soft text-admin-accent' : 'text-admin-muted hover:bg-admin-hover hover:text-admin-fg'"
+              :aria-pressed="statusFilter === s" @click="statusFilter = s">
+              {{ statusFilterLabel(s) }} <span class="tabular-nums">{{ counts[s] }}</span>
             </button>
           </div>
+          <p v-if="jobs.length === 100" class="text-xs text-admin-muted">{{ t('pages.baitaiPage.ux.recentLimit') }}</p>
+          <ErrorBanner v-if="retryError" :message="retryError" @dismiss="retryError = ''" />
+          <ErrorBanner v-if="cancelError" :message="cancelError" @dismiss="cancelError = ''" />
 
-          <div class="flex items-center gap-3">
-            <!-- Kind filter pills -->
-            <div
-              class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5 shadow-sm"
-              role="group"
-              :aria-label="t('pages.baitaiPage.ariaFilterByKind')"
-            >
-              <button
-                v-for="k in (['all', 'image', 'video', 'blender'] as const)"
-                :key="k"
-                class="px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
-                :class="kindFilter === k
-                  ? 'bg-admin-accent-soft text-admin-accent'
-                  : 'text-admin-muted hover:text-admin-fg'"
-                :aria-pressed="kindFilter === k"
-                @click="kindFilter = k"
-              >
-                {{ kindFilterLabel(k) }}
-              </button>
-            </div>
-
-            <!-- Dock position toggle -->
-            <div class="flex items-center gap-2">
-              <span class="text-[11.5px] text-admin-muted">{{ t('pages.baitaiPage.panel') }}</span>
-              <div
-                class="inline-flex bg-admin-surface border border-admin-border rounded-lg p-0.5"
-                role="group"
-                :aria-label="t('pages.baitaiPage.ariaDetailPanelPosition')"
-              >
-                <button
-                  class="px-2 py-1 rounded-md text-sm transition-colors"
-                  :class="dockPosition === 'right'
-                    ? 'bg-admin-accent-soft text-admin-accent'
-                    : 'text-admin-muted hover:text-admin-fg'"
-                  :aria-pressed="dockPosition === 'right'"
-                  :title="t('pages.baitaiPage.dockRight')"
-                  @click="setDock('right')"
-                >&#x25A5;</button>
-                <button
-                  class="px-2 py-1 rounded-md text-sm transition-colors"
-                  :class="dockPosition === 'bottom'
-                    ? 'bg-admin-accent-soft text-admin-accent'
-                    : 'text-admin-muted hover:text-admin-fg'"
-                  :aria-pressed="dockPosition === 'bottom'"
-                  :title="t('pages.baitaiPage.dockBottom')"
-                  @click="setDock('bottom')"
-                >&#x2BD3;</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Retry / cancel error banners -->
-        <ErrorBanner v-if="retryError" :message="retryError" @dismiss="retryError = ''" />
-        <ErrorBanner v-if="cancelError" :message="cancelError" @dismiss="cancelError = ''" />
-
-        <!-- Main content area: table + optional side panel -->
-        <div
-          class="flex-1 min-h-0 flex gap-4"
-          :class="dockPosition === 'right' ? 'flex-row' : 'flex-col'"
-        >
-          <!-- Jobs table -->
-          <div
-            class="bg-admin-surface border border-admin-border rounded-xl shadow-sm overflow-hidden"
-            :class="dockPosition === 'right' && selectedJob ? 'flex-1 min-w-0' : 'w-full'"
-          >
-            <table class="w-full border-collapse">
-              <thead>
-                <tr>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colFile') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colKind') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colStatus') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colProgress') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colAttempts') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap">{{ t('pages.baitaiPage.colCreated') }}</th>
-                  <th class="text-left text-[11px] font-semibold uppercase tracking-wide text-admin-muted px-4 py-2.5 border-b border-admin-border whitespace-nowrap"></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="job in filteredJobs"
-                  :key="job.id"
-                  class="cursor-pointer border-b border-admin-border last:border-b-0 transition-colors"
-                  :class="selectedJob?.id === job.id
-                    ? 'bg-red-50/40 [box-shadow:inset_3px_0_0_theme(colors.red.400)]'
-                    : 'hover:bg-admin-hover'"
-                  @click="selectJobAndResetVideo(job)"
-                >
-                  <td class="px-4 py-2.5">
-                    <span class="font-mono text-xs font-medium text-admin-fg">{{ job.media_filename }}</span>
-                    <span v-if="job.space" class="block text-[11px] text-admin-muted mt-0.5">{{ job.space }}</span>
+          <div class="encoding-workspace flex gap-4 min-w-0" :class="sideDock ? 'flex-row' : 'flex-col'">
+            <div class="min-w-0 flex-1">
+              <DataTable :rows="sorted" :columns="columns" :sort="sort" :layout="tableLayout" :expanded="expanded" :key-fn="j => String(j.id)" @sort="toggleSort" @toggle-expand="selectJobAndResetVideo">
+                <template #row="{ row: job }">
+                  <td class="px-4 py-3">
+                    <button class="encoding-file font-mono text-xs text-admin-fg text-left break-all" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
+                    <p class="mt-1 text-xs text-admin-muted">{{ kindLabel(job.kind) }}<span v-if="job.space"> · {{ job.space }}</span></p>
                   </td>
-                  <td class="px-4 py-2.5">
-                    <span class="text-[10.5px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-admin-accent-soft text-admin-muted">
-                      {{ kindLabel(job.kind) }}
-                    </span>
+                  <td class="px-4 py-3"><Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge></td>
+                  <td class="px-4 py-3"><EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" /></td>
+                  <td class="px-4 py-3 text-xs text-admin-muted whitespace-nowrap" :title="formatTs(job.created_at)">{{ relativeTime(job.created_at) }}</td>
+                  <td class="px-4 py-3">
+                    <button v-if="job.status === 'failed'" class="encoding-button" :disabled="retrying" @click.stop="handleRetry(job)">{{ t('pages.baitaiPage.retry') }}</button>
+                    <button v-else-if="job.status === 'pending' || job.status === 'processing'" class="encoding-button" :disabled="canceling" @click.stop="handleCancel(job)">{{ t('pages.baitaiPage.cancel') }}</button>
                   </td>
-                  <td class="px-4 py-2.5">
-                    <Badge :variant="statusVariant(job.status)" size="xs" dot>{{ job.status }}</Badge>
-                  </td>
-                  <td class="px-4 py-2.5">
-                    <div class="flex items-center gap-2 min-w-[100px]">
-                      <div class="relative flex-1 h-1.5 rounded-full bg-admin-border overflow-hidden">
-                        <!-- Server-truth progress bar with smooth CSS transition.
-                             For processing jobs a subtle shimmer conveys activity
-                             without fabricating progress numbers. -->
-                        <div
-                          class="h-full rounded-full transition-all duration-700"
-                          :class="[
-                            job.status === 'done' ? 'bg-emerald-500' : 'bg-admin-accent',
-                            job.status === 'processing' ? 'baitai-bar-shimmer' : '',
-                          ]"
-                          :style="{ width: `${job.progress}%` }"
-                        />
-                      </div>
-                      <!-- Live elapsed for processing jobs; static % otherwise -->
-                      <span class="text-xs text-admin-muted tabular-nums w-14 text-right">
-                        <template v-if="job.status === 'processing' && elapsedByJobId.get(job.id)">
-                          {{ elapsedByJobId.get(job.id) }}
-                        </template>
-                        <template v-else-if="job.status === 'failed'">—</template>
-                        <template v-else>{{ job.progress }}%</template>
-                      </span>
+                </template>
+                <template #card="{ row: job }">
+                  <div class="flex flex-col gap-3 min-w-0">
+                    <div class="flex items-start justify-between gap-3">
+                      <button class="encoding-file font-mono text-sm text-admin-fg text-left break-all min-w-0" :aria-expanded="selectedJobId === job.id" aria-controls="encoding-job-detail" @click.stop="selectJobAndResetVideo(job)">{{ job.media_filename }}</button>
+                      <Badge :variant="statusVariant(job.status)" size="xs" dot>{{ statusFilterLabel(job.status as StatusFilter) }}</Badge>
                     </div>
-                  </td>
-                  <td class="px-4 py-2.5 text-xs text-admin-muted tabular-nums">{{ job.attempts }}</td>
-                  <td class="px-4 py-2.5 text-xs text-admin-muted tabular-nums">{{ relativeTime(job.created_at) }}</td>
-                  <td class="px-4 py-2.5">
-                    <button
-                      v-if="job.status === 'failed'"
-                      class="text-[11.5px] text-admin-accent hover:underline font-medium disabled:opacity-50"
-                      :disabled="retrying"
-                      @click.stop="handleRetry(job)"
-                    >
-                      {{ t('pages.baitaiPage.retry') }}
-                    </button>
-                    <button
-                      v-else-if="job.status === 'pending' || job.status === 'processing'"
-                      class="text-[11.5px] text-slate-500 hover:underline font-medium disabled:opacity-50"
-                      :disabled="canceling"
-                      @click.stop="handleCancel(job)"
-                    >
-                      {{ t('pages.baitaiPage.cancel') }}
-                    </button>
-                  </td>
-                </tr>
-                <tr v-if="filteredJobs.length === 0">
-                  <td colspan="7">
-                    <EmptyState icon="i-carbon-media-library" compact>
-                      {{ t('pages.baitaiPage.noJobsMatch') }}
-                    </EmptyState>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
+                    <div class="flex justify-between gap-3 text-xs text-admin-muted"><span>{{ kindLabel(job.kind) }}</span><span :title="formatTs(job.created_at)">{{ relativeTime(job.created_at) }}</span></div>
+                    <EncodingJobProgress :job="job" :elapsed="elapsedByJobId.get(job.id)" />
+                  </div>
+                </template>
+                <template #empty>
+                  <EmptyState compact><p>{{ t('pages.baitaiPage.noJobsMatch') }}</p><button class="encoding-button" @click="clearFilters">{{ t('pages.baitaiPage.ux.clearFilters') }}</button></EmptyState>
+                </template>
+              </DataTable>
+            </div>
           <!-- Detail panel (shown when a job is selected) -->
           <div
             v-if="selectedJob"
-            class="bg-admin-surface border border-admin-border rounded-xl shadow-sm overflow-hidden shrink-0"
-            :class="dockPosition === 'right' ? 'w-[520px]' : 'w-full'"
+            id="encoding-job-detail" tabindex="-1" role="region" @keydown.esc="closeDetail" :aria-label="t('pages.baitaiPage.jobDetail')"
+            class="encoding-detail bg-admin-surface border border-admin-border rounded-xl overflow-hidden min-w-0"
+            :class="sideDock ? 'encoding-detail-side' : 'w-full'"
           >
             <!-- Panel header -->
-            <div class="flex items-center justify-between px-4 py-2.5 border-b border-admin-border">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-admin-border">
               <span class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-admin-muted">
                 {{ t('pages.baitaiPage.jobDetail') }}
                 <Badge :variant="statusVariant(selectedJob.status)" size="xs">{{ selectedJob.status }}</Badge>
                 <span class="text-admin-muted font-normal normal-case tracking-normal">{{ t('pages.baitaiPage.jobNumber', { id: selectedJob.id }) }}</span>
               </span>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <div v-if="contentWidth >= 1100" class="flex items-center gap-1" role="group" :aria-label="t('pages.baitaiPage.ariaDetailPanelPosition')">
+                  <button class="encoding-button" :aria-pressed="dockPosition === 'bottom'" :title="t('pages.baitaiPage.dockBottom')" @click="setDock('bottom')">{{ t('pages.baitaiPage.ux.below') }}</button>
+                  <button class="encoding-button" :aria-pressed="dockPosition === 'right'" :title="t('pages.baitaiPage.dockRight')" @click="setDock('right')">{{ t('pages.baitaiPage.ux.beside') }}</button>
+                </div>
                 <!-- Preview toggle -->
                 <button
-                  class="inline-flex items-center justify-center w-6 h-6 text-admin-muted hover:text-admin-fg text-base transition-colors rounded"
+                  class="encoding-button"
                   :class="showPreview ? 'text-admin-accent' : ''"
                   :title="showPreview ? t('pages.baitaiPage.hidePreview') : t('pages.baitaiPage.showPreview')"
+                  :aria-label="showPreview ? t('pages.baitaiPage.hidePreview') : t('pages.baitaiPage.showPreview')"
                   :aria-pressed="showPreview"
                   @click="togglePreview"
                 >
                   <span :class="showPreview ? 'i-carbon-view' : 'i-carbon-view-off'" />
                 </button>
                 <button
-                  class="text-admin-muted hover:text-admin-fg text-xs"
+                  class="encoding-button"
                   :aria-label="t('pages.baitaiPage.ariaCloseDetailPanel')"
-                  @click="selectedJob = null"
-                >&#x2715;</button>
+                  @click="closeDetail"
+                ><span class="i-carbon-close" aria-hidden="true" /></button>
               </div>
             </div>
 
             <!-- Panel body -->
             <div
-              class="overflow-y-auto"
-              :class="dockPosition === 'right' ? 'flex flex-col gap-5 p-4' : 'grid gap-5 p-4'"
-              :style="dockPosition === 'bottom' ? 'grid-template-columns: 280px 260px 1fr' : ''"
+              class="encoding-detail-body grid gap-5 p-4"
             >
               <!-- Col 1: Preview + identity -->
-              <div class="flex flex-col gap-3">
+              <div class="flex flex-col gap-3 min-w-0">
                 <!-- Preview area -->
                 <div
                   class="relative rounded-lg overflow-hidden bg-gradient-to-br from-slate-700 to-slate-800 aspect-video flex items-center justify-center"
@@ -613,6 +563,8 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailSource') }}</dt>
                     <dd class="text-admin-fg m-0 font-mono text-[11px]">{{ sourceSpecsLine(selectedJob) }}</dd>
                   </template>
+                  <dt class="text-admin-muted">{{ t('pages.baitaiPage.colAttempts') }}</dt>
+                  <dd class="text-admin-fg m-0">{{ selectedJob.attempts }}</dd>
                   <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailBackend') }}</dt>
                   <dd class="text-admin-fg m-0">{{ selectedJob.backend }}</dd>
                   <dt class="text-admin-muted">{{ t('pages.baitaiPage.detailOutput') }}</dt>
@@ -632,17 +584,20 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
               </div>
 
               <!-- Col 2: Encode settings + attempt timeline -->
-              <div class="flex flex-col gap-4">
+              <div class="flex flex-col gap-4 min-w-0">
                 <!-- Encode settings — generic per-kind chips.
                      params is a Record<string, unknown> whose shape varies by kind:
                      video → {normalize, optimize, crf, av1, max_height}
                      blender → {frame, format, engine}
                      Image kinds (avif/jxl) carry no params and show a note instead. -->
-                <div v-if="selectedJob.params && Object.keys(selectedJob.params as Record<string, unknown>).length > 0">
+                <div v-if="manualEncodingLabel(selectedJob)" class="rounded-lg border border-admin-border bg-admin-bg px-3 py-2 text-xs text-admin-fg">
+                  Recipe: <strong>{{ manualEncodingLabel(selectedJob) }}</strong>
+                </div>
+                <div v-if="visibleParams(selectedJob).length > 0">
                   <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">{{ t('pages.baitaiPage.encodeSettings') }}</div>
                   <div class="flex flex-wrap gap-1.5">
                     <span
-                      v-for="[key, val] in Object.entries(selectedJob.params as Record<string, unknown>)"
+                      v-for="[key, val] in visibleParams(selectedJob)"
                       :key="key"
                       class="text-[11.5px] bg-admin-accent-soft text-admin-muted rounded-md px-2 py-0.5 font-medium"
                       :class="val === false || val === null ? 'line-through opacity-50' : ''"
@@ -650,6 +605,30 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                   </div>
                 </div>
                 <div v-else-if="selectedJob.kind === 'avif' || selectedJob.kind === 'jxl'" class="text-xs text-admin-muted italic">{{ t('pages.baitaiPage.imageEncodeNoParams') }}</div>
+
+                <div v-if="selectedJob.status === 'done' && selectedJob.outputs?.length">
+                  <div class="text-[11px] font-bold uppercase tracking-widest text-admin-muted mb-2">Outputs</div>
+                  <div class="flex flex-wrap gap-2">
+                    <a
+                      v-for="output in selectedJob.outputs"
+                      :key="output.format"
+                      :data-testid="`encoding-output-${output.format}`"
+                      :href="output.url"
+                      target="_blank"
+                      rel="noopener"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-admin-border bg-admin-surface px-2.5 py-1.5 text-xs font-semibold text-admin-accent hover:bg-admin-hover"
+                    >
+                      <span class="i-carbon-launch" />
+                      {{ output.format.toUpperCase() }}
+                    </a>
+                  </div>
+                </div>
+                <p
+                  v-if="selectedJob.status === 'done' && (selectedJob.kind === 'avif' || selectedJob.kind === 'jxl')"
+                  class="text-[11px] leading-relaxed text-admin-muted"
+                >
+                  If no smaller image was produced, no encoded file is available.
+                </p>
 
                 <!-- Attempt timeline -->
                 <div v-if="selectedJob.error_log && selectedJob.error_log.length > 0">
@@ -675,7 +654,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
               </div>
 
               <!-- Col 3: Failure diagnostics -->
-              <div class="flex flex-col gap-3">
+              <div class="flex flex-col gap-3 min-w-0">
                 <template v-if="selectedJob.status === 'failed'">
                   <div>
                     <div class="flex items-center gap-2 mb-1.5">
@@ -730,7 +709,7 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
                     class="flex items-center justify-end mt-1"
                   >
                     <button
-                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-admin-surface text-slate-600 text-sm font-medium hover:bg-slate-100 transition-colors disabled:opacity-50"
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-admin-border bg-admin-surface text-admin-fg text-sm font-medium hover:bg-admin-hover transition-colors disabled:opacity-50"
                       :disabled="canceling"
                       @click="handleCancel(selectedJob)"
                     >
@@ -743,30 +722,31 @@ function sourceSpecsLine(job: BaitaiJobView): string | null {
             </div>
           </div>
         </div>
+        </template>
       </template>
     </div>
   </div>
 </template>
 
 <style scoped>
-/**
- * Shimmer stripe on processing progress bars.
- * Conveys activity without fabricating numeric progress — the bar width
- * is always the server-reported value, only the texture animates.
- */
-@keyframes baitai-shimmer {
-  0%   { background-position: -200% center; }
-  100% { background-position: 200% center; }
+.encoding-header { flex-wrap: wrap; padding: 1.25rem clamp(1rem, 3vw, 2rem); }
+.encoding-tabs { padding-inline: clamp(1rem, 3vw, 2rem); }
+.encoding-body { padding: 1.25rem clamp(1rem, 3vw, 2rem); }
+.encoding-notice { display: flex; align-items: center; gap: .75rem; padding: .875rem 1rem; border: 1px solid var(--admin-border); border-radius: .75rem; }
+.encoding-button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.25rem; min-width: 2.25rem; padding: .375rem .75rem; border: 1px solid var(--admin-border); border-radius: .5rem; font-size: .75rem; font-weight: 500; color: var(--admin-fg); }
+.encoding-button:hover { background: var(--admin-hover); }
+.encoding-button[aria-pressed="true"] { color: var(--admin-accent); background: var(--admin-accent-soft); }
+.encoding-button[aria-disabled="true"], .encoding-button:disabled { opacity: .6; cursor: default; }
+.encoding-file { min-height: 2rem; }
+.encoding-file:hover { text-decoration: underline; }
+.encoding-detail { container-type: inline-size; }
+.encoding-workspace :deep([data-row-key][aria-expanded="true"]) { background: var(--admin-accent-soft); box-shadow: inset 3px 0 0 var(--admin-accent); }
+.encoding-detail-side { flex: 0 0 440px; align-self: flex-start; }
+.encoding-detail-body { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 720px) {
+  .encoding-detail-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
-
-.baitai-bar-shimmer {
-  background-image: linear-gradient(
-    90deg,
-    var(--color-admin-accent, #3b82f6) 25%,
-    color-mix(in srgb, var(--color-admin-accent, #3b82f6) 60%, white) 50%,
-    var(--color-admin-accent, #3b82f6) 75%
-  );
-  background-size: 200% 100%;
-  animation: baitai-shimmer 1.8s linear infinite;
+@container (min-width: 1000px) {
+  .encoding-detail-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); }
 }
 </style>

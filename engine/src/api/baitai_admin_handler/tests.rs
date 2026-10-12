@@ -181,6 +181,22 @@
         sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "encoder crash", 1)
             .await
             .unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: "test/photo.png".into(),
+                content_type: "image/png".into(),
+                size: 42,
+                sha256: "a".repeat(64),
+                uploaded_at: 0,
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
         let pre = sakka_db::baitai_jobs::get(&state.pool, jid)
             .await
             .unwrap()
@@ -219,6 +235,184 @@
             .unwrap()
             .unwrap();
         assert_eq!(post.status, "pending", "job must be pending after retry");
+    }
+
+    #[tokio::test]
+    async fn retry_failed_manual_job_rejects_replaced_source() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+
+        let hash = crate::api::auth::hash_password("pw").expect("hash");
+        let uid = sakka_db::users::create(
+            &state.pool,
+            "replacement-owner",
+            &hash,
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let tok_hash = crate::api::auth::sha256_hex("replacement-baitai-token");
+        let tid = sakka_db::api_tokens::create(
+            &state.pool,
+            uid,
+            "replacement-encoder",
+            &tok_hash,
+            "baitai",
+            None,
+        )
+        .await
+        .unwrap();
+
+        let original_sha = "a".repeat(64);
+        let params = serde_json::json!({
+            "_encoding": {
+                "version": 1,
+                "variant_id": "0123456789abcdef0123456789abcdef",
+                "source_sha256": original_sha,
+                "preset": null
+            }
+        })
+        .to_string();
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/replaced.png",
+            None,
+            "local",
+            "avif",
+            80,
+            Some(&params),
+        )
+        .await
+        .unwrap();
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+            .await
+            .unwrap();
+        sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
+            .await
+            .unwrap();
+
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: "test/replaced.png".into(),
+                content_type: "image/png".into(),
+                size: 42,
+                sha256: "b".repeat(64),
+                uploaded_at: chrono::Utc::now().timestamp(),
+                uploaded_by: None,
+                backend: "local".into(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let admin_tok = create_session(
+            &state.pool,
+            "admin-replacement-retry",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let resp = crate::api::router(state.clone())
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/retry"),
+                Some(&admin_tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+
+        let job = sakka_db::baitai_jobs::get(&state.pool, jid)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.status, "failed", "a rejected retry must remain failed");
+    }
+
+    #[tokio::test]
+    async fn retry_failed_legacy_job_rejects_newer_source_row() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let hash = crate::api::auth::hash_password("pw").expect("hash");
+        let uid = sakka_db::users::create(
+            &state.pool,
+            "legacy-replacement-owner",
+            &hash,
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        let tid = sakka_db::api_tokens::create(
+            &state.pool,
+            uid,
+            "legacy-replacement-encoder",
+            &crate::api::auth::sha256_hex("legacy-replacement-token"),
+            "baitai",
+            None,
+        )
+        .await
+        .unwrap();
+        let jid = sakka_db::baitai_jobs::enqueue(
+            &state.pool,
+            "test/legacy-replaced.png",
+            None,
+            "local",
+            "avif",
+            80,
+            None,
+        )
+        .await
+        .unwrap();
+        sakka_db::baitai_jobs::claim_next(&state.pool, tid, 600, &[])
+            .await
+            .unwrap();
+        sakka_db::baitai_jobs::mark_failed(&state.pool, jid, "expired caps", 1)
+            .await
+            .unwrap();
+        let job = sakka_db::baitai_jobs::get(&state.pool, jid)
+            .await
+            .unwrap()
+            .unwrap();
+        sakka_db::media::upsert(
+            &state.pool,
+            &sakka_db::media::MediaRow {
+                filename: job.media_filename.clone(),
+                content_type: "image/png".into(),
+                size: 42,
+                sha256: "b".repeat(64),
+                uploaded_at: job.created_at + 1,
+                uploaded_by: None,
+                backend: job.backend.clone(),
+                is_private: false,
+                probe_json: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let admin_tok = create_session(
+            &state.pool,
+            "admin-legacy-replacement",
+            sakka_db::users::Role::Admin,
+        )
+        .await;
+        let resp = crate::api::router(state.clone())
+            .oneshot(post_req(
+                &format!("/admin/baitai/jobs/{jid}/retry"),
+                Some(&admin_tok),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            sakka_db::baitai_jobs::get(&state.pool, jid)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "failed"
+        );
     }
 
     /// Admin retries a non-failed (pending/missing) id → 404.

@@ -81,6 +81,10 @@ async fn submit(
     Extension(SubmitKey(kid)): Extension<SubmitKey>,
     Json(req): Json<JobSubmit>,
 ) -> Result<Json<SubmitResponse>, ApiError> {
+    // Only Sakka's authenticated media workflow may allocate manual variants.
+    if req.params.as_ref().is_some_and(|p| p.get(baitai_types::encoding::ENCODING_METADATA_KEY).is_some()) {
+        return Err(ApiError::bad_request("encoding metadata is server-managed"));
+    }
     // Phase 1 handles image/video; blender stays on the admin-render endpoint.
     let quality = match req.kind {
         JobKind::Avif | JobKind::Jxl => DEFAULT_IMAGE_QUALITY,

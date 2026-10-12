@@ -9,7 +9,9 @@ export type {
   UserInfo, PostLight, SpaceInfo, PostFull, UserEntry,
   UserListResponse, UserProfileResponse, InvitationListResponse,
   CrawlerObservation, CrawlerObservationStatus,
+  EncodingCatalog, EncodingPreset, EncodingBatchResponse,
 } from './generated'
+export type EncodingRecipe = import('./generated').EncodingCatalog['templates'][number]['recipe']
 import type {
   UserInfo,
   InvitationListResponse as GenInvitationList,
@@ -957,6 +959,9 @@ export interface BaitaiJobView {
   /** Parsed ffprobe metadata for video jobs; null for non-video or when probe
    *  not stored. Rust: Option<VideoSourceSpecs> — optional+nullable. */
   source_specs?: { codec: string; width: number; height: number; fps: number; duration_secs: number } | null
+  /** Admin-only output links returned by the server. Never derive a public
+   * media URL from `path`; variants are protected by the media privacy gate. */
+  outputs?: { format: string; path: string; url: string }[]
 }
 
 export interface BaitaiJobsResponse {

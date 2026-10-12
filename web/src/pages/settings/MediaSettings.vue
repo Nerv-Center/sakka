@@ -16,6 +16,7 @@ import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
+import EncodingDefaults from '@/components/encoding/EncodingDefaults.vue'
 
 const { t } = useI18n()
 
@@ -27,6 +28,11 @@ const values = ref<Record<string, unknown>>({})
 const qualityDraft = ref<number | null>(null)
 const crfDraft = ref<number | null>(null)
 const videoAv1 = ref(false)
+const encodingDefaults = ref<Record<string, number>>({})
+
+function onEncodingDefaultsChanged(defaults: Record<string, number>) {
+  encodingDefaults.value = defaults
+}
 
 async function loadConversionSettings() {
   const scope = await getInstanceSettings()
@@ -230,12 +236,22 @@ async function runMigration() {
     <div class="max-w-3xl space-y-4">
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
+      <EncodingDefaults @defaults-changed="onEncodingDefaultsChanged" />
+
       <!-- Image Conversion -->
       <SectionCard :title="t('settings.mediaSettings.imageConversion.title')" :description="t('settings.mediaSettings.imageConversion.hint')">
         <SettingRow key-name="media.convert.webp" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.webp']" />
         <SettingRow key-name="media.convert.avif" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.avif']" />
         <SettingRow key-name="media.convert.jxl" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.jxl']" />
-        <SettingRow key-name="media.convert.quality" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.quality']" commit-mode="atomic" multiline>
+        <SettingRow
+          key-name="media.convert.quality"
+          :scope="INSTANCE_SCOPE"
+          :initial-value="values['media.convert.quality']"
+          :label="encodingDefaults.avif == null ? undefined : 'WebP quality'"
+          :description="encodingDefaults.avif == null ? undefined : 'Controls WebP conversion quality. AVIF uses the selected encoding preset.'"
+          commit-mode="atomic"
+          multiline
+        >
           <template #default="{ value, commit, disabled, controlAttrs }">
             <RangeSlider :model-value="qualityDraft ?? Number(value ?? 80)" :min="50" :max="100" :step="5" unit="%" :disabled="disabled" class="w-full" v-bind="controlAttrs" @update:model-value="qualityDraft = $event" @change="commit($event); qualityDraft = null" />
           </template>
@@ -249,15 +265,18 @@ async function runMigration() {
 
       <!-- Video Transcoding -->
       <SectionCard :title="t('settings.mediaSettings.videoTranscoding.title')" :description="t('settings.mediaSettings.videoTranscoding.hint')">
-        <SettingRow key-name="media.convert.video.normalize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.normalize']" />
-        <SettingRow key-name="media.convert.video.optimize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.optimize']" />
-        <SettingRow key-name="media.convert.video.av1" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.av1']" @committed="videoAv1 = $event === true" />
-        <SettingRow key-name="media.convert.video.crf" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.crf']" commit-mode="atomic" multiline>
-          <template #default="{ value, commit, disabled, controlAttrs }">
-            <RangeSlider :model-value="crfDraft ?? Number(value ?? 23)" :min="0" :max="videoAv1 ? 63 : 51" :step="1" :default-value="23" :snaps="[18, 23, 28]" :disabled="disabled" class="w-full" v-bind="controlAttrs" @update:model-value="crfDraft = $event" @change="commit($event); crfDraft = null" />
-          </template>
-        </SettingRow>
-        <SettingRow key-name="media.convert.video.max_height" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.max_height']" :numeric-min="0" :numeric-max="4320" :numeric-step="120" />
+        <template v-if="encodingDefaults.video == null">
+          <SettingRow key-name="media.convert.video.normalize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.normalize']" />
+          <SettingRow key-name="media.convert.video.optimize" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.optimize']" />
+          <SettingRow key-name="media.convert.video.av1" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.av1']" @committed="videoAv1 = $event === true" />
+          <SettingRow key-name="media.convert.video.crf" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.crf']" commit-mode="atomic" multiline>
+            <template #default="{ value, commit, disabled, controlAttrs }">
+              <RangeSlider :model-value="crfDraft ?? Number(value ?? 23)" :min="0" :max="videoAv1 ? 63 : 51" :step="1" :default-value="23" :snaps="[18, 23, 28]" :disabled="disabled" class="w-full" v-bind="controlAttrs" @update:model-value="crfDraft = $event" @change="commit($event); crfDraft = null" />
+            </template>
+          </SettingRow>
+          <SettingRow key-name="media.convert.video.max_height" :scope="INSTANCE_SCOPE" :initial-value="values['media.convert.video.max_height']" :numeric-min="0" :numeric-max="4320" :numeric-step="120" />
+        </template>
+        <p v-else class="px-4 py-3 text-xs text-admin-muted">The selected video preset supplies these values for future uploads.</p>
       </SectionCard>
 
       <!-- Backend Cards -->

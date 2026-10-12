@@ -58,6 +58,25 @@
         "log"
       ]
     },
+    "BaitaiJobOutputView": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "path",
+        "url"
+      ]
+    },
     "BaitaiJobView": {
       "description": "One job as the admin queue sees it (`GET /api/admin/baitai/jobs`). The enriched\nrow; deliberately omits internal columns (claimed_by, quality, raw params_json).",
       "type": "object",
@@ -121,6 +140,14 @@
             "string",
             "null"
           ]
+        },
+        "outputs": {
+          "description": "Admin-only output links; public `.variants/` paths remain inaccessible.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BaitaiJobOutputView"
+          }
         },
         "params": {},
         "progress": {

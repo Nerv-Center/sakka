@@ -709,3 +709,70 @@
             assert!(media_abs(&tmp, rel).exists(), "variant must survive under unlimited ceiling: {rel}");
         }
     }
+
+#[tokio::test]
+async fn output_access_requires_a_contained_variant_file() {
+    let (tmp, backend) = setup();
+    let variant = "blog/.variants/movie.encode-123.mp4";
+    backend
+        .upload(variant, b"encoded", "video/mp4")
+        .await
+        .unwrap();
+
+    let OutputAccess::LocalFile(path) = backend.output_access(variant, 60).await.unwrap() else {
+        panic!("local outputs must stream through a file");
+    };
+    assert_eq!(
+        path,
+        std::fs::canonicalize(media_abs(&tmp, variant)).unwrap()
+    );
+    assert!(
+        backend
+            .output_access("blog/original.mp4", 60)
+            .await
+            .is_err()
+    );
+    assert!(
+        backend
+            .output_access("blog/.variants/../original.mp4", 60)
+            .await
+            .is_err()
+    );
+    assert!(
+        backend
+            .output_access("blog/.variants/missing.mp4", 60)
+            .await
+            .is_err()
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn output_access_rejects_variant_symlink_outside_media_root() {
+    let (tmp, backend) = setup();
+    let outside = tmp.path().join("outside.mp4");
+    std::fs::write(&outside, b"private").unwrap();
+    let variant = "blog/.variants/escape.mp4";
+    let link = media_abs(&tmp, variant);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(outside, link).unwrap();
+    assert!(backend.output_access(variant, 60).await.is_err());
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn output_access_rejects_variant_symlink_outside_media_root() {
+    let (tmp, backend) = setup();
+    let outside = tmp.path().join("outside.mp4");
+    std::fs::write(&outside, b"private").unwrap();
+    let variant = "blog/.variants/escape.mp4";
+    let link = media_abs(&tmp, variant);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    match std::os::windows::fs::symlink_file(outside, link) {
+        Ok(()) => assert!(backend.output_access(variant, 60).await.is_err()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!("symlink test unavailable without Windows Developer Mode");
+        }
+        Err(error) => panic!("could not create test symlink: {error}"),
+    }
+}

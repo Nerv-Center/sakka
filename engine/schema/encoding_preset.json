@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EncodingPreset",
+  "type": "object",
+  "properties": {
+    "created_at": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "name": {
+      "type": "string"
+    },
+    "recipe": {
+      "$ref": "#/$defs/EncodingRecipe"
+    },
+    "revision": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "updated_at": {
+      "type": "integer",
+      "format": "int64"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "revision",
+    "recipe",
+    "created_at",
+    "updated_at"
+  ],
+  "$defs": {
+    "BlenderParams": {
+      "description": "Per-job Blender render parameters, snapshotted into params_json. Spike scope:\na single frame of a self-contained .blend.",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "format": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "frame",
+        "format"
+      ]
+    },
+    "EncodingRecipe": {
+      "type": "object",
+      "properties": {
+        "blender": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlenderParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/JobKind"
+        },
+        "quality": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "video": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "quality"
+      ]
+    },
+    "JobKind": {
+      "description": "Which heavy variant a job produces. `Avif`/`Jxl` are image variants;\n`Video` triggers an ffmpeg transcode to a web-safe MP4 (optionally AV1);\n`Blender` renders a single frame from a self-contained `.blend` file.",
+      "type": "string",
+      "enum": [
+        "avif",
+        "jxl",
+        "video",
+        "blender"
+      ]
+    },
+    "VideoParams": {
+      "description": "Per-job video transcoding parameters. Snapshotted at enqueue time from the\ninstance settings so the worker has a stable spec even if settings change\nmid-flight.",
+      "type": "object",
+      "properties": {
+        "av1": {
+          "description": "Encode with libsvtav1 instead of libx264 when true.",
+          "type": "boolean"
+        },
+        "crf": {
+          "description": "CRF quality (lower = better; H.264 typical 18–28, AV1 typical 30–50).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "max_height": {
+          "description": "Maximum output height in pixels; 0 = unlimited.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "normalize": {
+          "description": "Re-encode even if already MP4/H.264 to normalise container/codec.",
+          "type": "boolean"
+        },
+        "optimize": {
+          "description": "Apply size-optimising CRF encode (vs. copy-through).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "normalize",
+        "optimize",
+        "crf",
+        "av1",
+        "max_height"
+      ]
+    }
+  }
+}

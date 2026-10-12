@@ -15,7 +15,6 @@ use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 
 use baitai_types::{BlenderParams, FailRequest, Job, JobKind, JobOutput, NextJobResponse, ProgressRequest, VideoParams};
-use sakka_media as media;
 
 use crate::serve::AppState;
 
@@ -200,7 +199,7 @@ async fn next_job(
             &r.media_filename,
             kind,
             r.params_json.as_deref(),
-            LEASE_SECS,
+            crate::api::baitai_submit::SUBMIT_CAP_TTL_SECS,
         ),
     };
 
@@ -291,44 +290,11 @@ async fn put_variant(
         .ok_or_else(|| ApiError::bad_request("unrecognised job kind"))?;
     // Validate that the requested format is legal for this job's kind and reject
     // cross-kind uploads (e.g. PUT avif to a video job, or mp4 to an image job).
-    let (variant_path, ct): (String, &str) = match (job_kind, format.as_str()) {
-        (JobKind::Avif, "avif") => {
-            let paths = media::convert::image_variant_paths(&job.media_filename);
-            (paths.avif, "image/avif")
-        }
-        (JobKind::Jxl, "jxl") => {
-            let paths = media::convert::image_variant_paths(&job.media_filename);
-            (paths.jxl, "image/jxl")
-        }
-        (JobKind::Video, "mp4") | (JobKind::Video, "av1") => {
-            // Path is derived server-side from the job's own filename — the
-            // client-supplied `format` only selects the variant slot (mp4 vs av1),
-            // never influences the directory or base name.
-            let path = media::convert::video::video_variant_path(&job.media_filename, &format);
-            (path, "video/mp4")
-        }
-        (JobKind::Blender, "png") | (JobKind::Blender, "jpeg") => {
-            // Frame is read from the job's snapshotted params_json; defaults to 1
-            // if missing or unparseable (matches next_job's fallback).
-            // The path is derived server-side from (filename, frame, format) — the
-            // client-supplied format only selects png vs jpeg, never the directory.
-            let frame: i64 = job
-                .params_json
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<BlenderParams>(s).ok())
-                .map(|p| p.frame)
-                .unwrap_or(1);
-            let path = media::convert::blender::blender_variant_path(
-                &job.media_filename,
-                frame,
-                &format,
-            );
-            let ct = if format == "png" { "image/png" } else { "image/jpeg" };
-            (path, ct)
-        }
-        _ => return Err(ApiError::bad_request(
-            format!("format '{}' is not valid for a '{}' job", format, job.kind)
-        )),
+    let variant_path = super::baitai_submit::derive_outputs(job_kind, &job.media_filename, job.params_json.as_deref())
+        .into_iter().find(|(fmt, _)| fmt == &format).map(|(_, path)| path)
+        .ok_or_else(|| ApiError::bad_request("format is not an output of this job"))?;
+    let ct = match format.as_str() {
+        "avif" => "image/avif", "jxl" => "image/jxl", "png" => "image/png", "jpeg" => "image/jpeg", _ => "video/mp4",
     };
     let backend = state
         .backend(&job.backend)

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { config, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
-import { getInstanceSettings, getMediaConfig, patchInstanceSettings } from '@/api/client'
+import { getEncodingCatalog, getInstanceSettings, getMediaConfig, patchInstanceSettings } from '@/api/client'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
 import MediaSettings from './MediaSettings.vue'
@@ -10,13 +10,16 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { e
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(), lastRestartRequired: { value: [] },
   getMediaConfig: vi.fn(), upsertBackendConfig: vi.fn(), deleteBackendConfig: vi.fn(), migrateMedia: vi.fn(),
+  getEncodingCatalog: vi.fn(), updateEncodingDefault: vi.fn(),
 }))
 const VALUES = { 'media.convert.webp': true, 'media.convert.avif': false, 'media.convert.jxl': false, 'media.convert.quality': 80, 'media.convert.video_thumbnails': true, 'media.convert.video.normalize': true, 'media.convert.video.optimize': true, 'media.convert.video.crf': 23, 'media.convert.video.av1': false, 'media.convert.video.max_height': 0 }
 const MEDIA = { backends: [{ name: 'local', type: 'local', path_style: false }], default_backend: 'local', s3_available: false }
+const ENCODING = { presets: [{ id: 7, name: 'Web video', revision: 1, recipe: { version: 1, kind: 'video', quality: 80, video: { normalize: true, optimize: true, crf: 23, av1: false, max_height: 0 }, blender: null }, created_at: 1, updated_at: 1 }], templates: [], defaults: {}, limits: { image_quality_min: 1, image_quality_max: 100, video_crf_min: 0, video_crf_max: 51, video_max_height: 8192, blender_max_frame: 10000, batch_max_files: 25 }, input_extensions: { avif: ['jpg'], jxl: ['jpg'], video: ['mp4'], blender: ['blend'] } }
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getInstanceSettings).mockResolvedValue({ values: VALUES, secrets_set: {} })
   vi.mocked(getMediaConfig).mockResolvedValue(MEDIA as never)
+  vi.mocked(getEncodingCatalog).mockResolvedValue(ENCODING as never)
   vi.mocked(patchInstanceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
 })
 describe('MediaSettings', () => {
@@ -50,5 +53,18 @@ describe('MediaSettings', () => {
     const w = mount(MediaSettings); await flushPromises()
     await w.get('[data-setting-id="media.convert.video.av1"] [role="switch"]').trigger('click'); await flushPromises()
     expect(w.get('[data-setting-id="media.convert.video.crf"]').findComponent(RangeSlider).props('max')).toBe(63)
+  })
+  it('hides custom video controls while a video preset is the automatic default', async () => {
+    vi.mocked(getEncodingCatalog).mockResolvedValue({ ...ENCODING, defaults: { video: 7 } } as never)
+    const w = mount(MediaSettings); await flushPromises()
+    expect(w.find('[data-setting-id="media.convert.video.av1"]').exists()).toBe(false)
+    expect(w.find('[data-setting-id="media.convert.video_thumbnails"]').exists()).toBe(true)
+  })
+  it('keeps WebP quality visible when AVIF uses an automatic preset', async () => {
+    vi.mocked(getEncodingCatalog).mockResolvedValue({ ...ENCODING, defaults: { avif: 7 } } as never)
+    const w = mount(MediaSettings); await flushPromises()
+    expect(w.find('[data-setting-id="media.convert.quality"]').exists()).toBe(true)
+    expect(w.text()).toContain('WebP quality')
+    expect(w.text()).toContain('AVIF uses the selected encoding preset')
   })
 })

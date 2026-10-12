@@ -1,0 +1,44 @@
+import type { EncodingCatalog, EncodingRecipe } from '@/api/types'
+
+export type EncodingKind = EncodingRecipe['kind']
+
+export function cloneRecipe(recipe: EncodingRecipe): EncodingRecipe {
+  return JSON.parse(JSON.stringify(recipe)) as EncodingRecipe
+}
+
+function extension(filename: string): string {
+  const leaf = filename.split('/').pop() ?? filename
+  const dot = leaf.lastIndexOf('.')
+  return dot < 0 ? '' : leaf.slice(dot + 1).toLowerCase()
+}
+
+export function compatibleFilenames(
+  filenames: string[],
+  kind: EncodingKind,
+  catalog: EncodingCatalog,
+): { compatible: string[]; incompatible: string[] } {
+  const accepted = new Set(catalog.input_extensions[kind] ?? [])
+  const compatible: string[] = []
+  const incompatible: string[] = []
+  for (const filename of filenames) {
+    ;(accepted.has(extension(filename)) ? compatible : incompatible).push(filename)
+  }
+  return { compatible, incompatible }
+}
+
+export function editableParams(params: unknown): [string, unknown][] {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return []
+  return Object.entries(params as Record<string, unknown>).filter(([key]) => key !== '_encoding')
+}
+
+export function encodingLabel(params: unknown): string | null {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return null
+  const metadata = (params as Record<string, unknown>)._encoding
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null
+  const preset = (metadata as Record<string, unknown>).preset
+  if (preset && typeof preset === 'object' && !Array.isArray(preset)) {
+    const name = (preset as Record<string, unknown>).name
+    if (typeof name === 'string' && name.trim()) return name
+  }
+  return 'Custom encode'
+}

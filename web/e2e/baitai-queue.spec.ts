@@ -1,12 +1,13 @@
 // Baitai admin queue page e2e — render, diagnostics, retry round-trip.
 //
-// The baitai_jobs table has no CREATE API (jobs come from media uploads), so
-// rows are seeded by writing directly into the worker's SQLite DB via the
-// seedBaitaiJobs() helper in _helpers.ts (sqlite3 CLI).
+// Queue history is seeded directly for deterministic status coverage. Retry
+// validation still uses an authoritative media manifest row, just like a real
+// uploaded source.
 //
 // Tests run serially: each test navigates the same page and (in the retry
 // test) mutates a row — the serial order keeps assertions deterministic.
-import { test, expect } from './fixtures'
+import { execFileSync } from 'child_process'
+import { test, expect, workerServer } from './fixtures'
 import { seedBaitaiJobs } from './_helpers'
 
 // Page route under the /_kanri/ SPA base.
@@ -140,7 +141,17 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
   test.describe.configure({ mode: 'serial' })
 
   test.beforeAll(() => {
-    // Seed all four jobs into the worker's SQLite DB before any test runs.
+    // Legacy queue fixtures intentionally omit newer encoding metadata, but a
+    // retry must still resolve the source through the authoritative manifest.
+    execFileSync('sqlite3', [workerServer().dbPath], {
+      input: `
+        INSERT OR REPLACE INTO media
+          (filename, content_type, size, sha256, uploaded_at, uploaded_by, backend, is_private)
+        VALUES
+          ('example/clip-failed.mp4', 'video/mp4', 0, '', ${NOW - 600}, NULL, 'local', 0);
+      `,
+    })
+    // Seed all five jobs into the worker's SQLite DB before any test runs.
     seedBaitaiJobs(SEED_JOBS)
   })
 
@@ -150,7 +161,7 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await page.goto(BAITAI)
 
     // The page header title must be visible.
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
 
     // The encoder-online pill must be present (offline in tests — no worker running).
     await expect(page.getByText('Encoder offline')).toBeVisible()
@@ -171,16 +182,17 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(failedPill).toBeVisible()
     await expect(failedPill.locator('span.tabular-nums')).toContainText('1')
 
-    // The header pill opens an EventSource to /api/admin/baitai/events; a broken
-    // or unrouted endpoint would leave it "reconnecting", so assert it connects.
-    await expect(page.locator('[title="Live updates connected"]')).toBeVisible({ timeout: 10_000 })
+    // Connection plumbing is not labeled as encoder availability.
+    await expect(page.getByText(/live ·/)).toHaveCount(0)
+    await expect(page.getByText('Jobs can still be queued.', { exact: false })).toBeVisible()
+
   })
 
   // ── Test 2: status filter ─────────────────────────────────────────────────────
 
   test('filter by Failed shows only the failed row', async ({ page }) => {
     await page.goto(BAITAI)
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
     // Click "Failed" filter pill.
@@ -201,7 +213,7 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
 
   test('detail panel shows diagnostics for the failed video job', async ({ page }) => {
     await page.goto(BAITAI)
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
     // Click the failed row to open the detail panel.
@@ -242,7 +254,7 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
 
   test('retry resets the failed job to pending and the row badge updates', async ({ page }) => {
     await page.goto(BAITAI)
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
     // Filter to Failed so only the target row is visible.
@@ -278,13 +290,13 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
 
   test('blender job appears with BLENDER kind tag and shows param chips in the detail panel', async ({ page }) => {
     await page.goto(BAITAI)
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
     // The blender row must be visible with a BLENDER kind tag.
     const blenderRow = page.locator('tbody tr:has(td:has(.font-mono)):has-text("scene.blend")')
     await expect(blenderRow).toBeVisible()
-    await expect(blenderRow.locator('span', { hasText: 'BLENDER' })).toBeVisible()
+    await expect(blenderRow).toContainText('BLENDER')
 
     // Click the row to open the detail panel.
     await blenderRow.click()
@@ -298,9 +310,8 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(page.locator('.flex.flex-wrap.gap-1\\.5').first().locator('span', { hasText: /format:/ })).toBeVisible()
 
     // The kind filter "Blender" pill must exist and filter to just the blender row.
-    const blenderFilterPill = page.locator('[aria-label="Filter by kind"] button', { hasText: 'Blender' })
-    await expect(blenderFilterPill).toBeVisible()
-    await blenderFilterPill.click()
+    await page.getByRole('button', { name: 'Filter by kind' }).click()
+    await page.getByRole('option', { name: 'Blender', exact: true }).click()
     const rows = page.locator('tbody tr:has(td:has(.font-mono))')
     await expect(rows).toHaveCount(1)
     await expect(rows.first()).toContainText('scene.blend')
@@ -309,8 +320,9 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
   // ── Test 6: dock toggle + preview toggle ──────────────────────────────────────
 
   test('dock right/bottom toggle changes layout, preview toggle hides media', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 })
     await page.goto(BAITAI)
-    await expect(page.getByText('Media encoder queue')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Encoding' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading encoder queue...')).not.toBeVisible({ timeout: 10_000 })
 
     // Click any row to open the detail panel.
@@ -329,7 +341,7 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     await expect(dockRight).toHaveAttribute('aria-pressed', 'true')
     // The jobs table + panel wrapper switches between flex-row and flex-col.
     // It's a direct child of the .px-8 padding container; use that context.
-    const innerWrapper = page.locator('.px-8 > .flex-1.min-h-0.flex.gap-4')
+    const innerWrapper = page.locator('.encoding-workspace')
     await expect(innerWrapper).toHaveClass(/flex-row/)
 
     // ── Preview toggle (performed while docked right, panel header is in-viewport) ───

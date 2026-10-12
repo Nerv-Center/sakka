@@ -133,6 +133,7 @@ pub mod media;
 pub mod media_config;
 pub mod baitai_handler;
 pub mod baitai_admin_handler;
+mod encoding_handler;
 pub mod baitai_control_handler;
 pub mod baitai_submit;
 #[cfg(feature = "serve")]
@@ -966,6 +967,12 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/baitai/jobs/{id}/retry",  post(baitai_admin_handler::retry_job))
         .route("/admin/baitai/jobs/{id}/cancel", post(baitai_admin_handler::cancel_job))
         .route("/admin/baitai/render",           post(baitai_admin_handler::render_job))
+        .route("/admin/encoding/catalog", get(encoding_handler::get_catalog))
+        .route("/admin/encoding/presets", post(encoding_handler::create_preset))
+        .route("/admin/encoding/presets/{id}", axum::routing::put(encoding_handler::update_preset).delete(encoding_handler::delete_preset))
+        .route("/admin/encoding/defaults", axum::routing::put(encoding_handler::set_default))
+        .route("/admin/encoding/submit", post(encoding_handler::submit))
+        .route("/admin/baitai/jobs/{id}/output/{format}", get(baitai_admin_handler::get_output))
         .route("/admin/baitai/events",           get(baitai_admin_handler::events))
         .route("/admin/media",                  get(media::list_admin))
         .route("/admin/media/bulk-delete",       post(media::bulk_delete))
@@ -2145,3 +2152,6 @@ mod crawler_http_tests;
 
 #[cfg(all(test, feature = "sqlite"))]
 mod crawler_observation_tests;
+
+#[cfg(test)]
+mod encoding_http_tests;
