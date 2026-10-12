@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import SectionPageEditor from './SectionPageEditor.vue'
+
+const api = vi.hoisted(() => ({ getPageEditor: vi.fn(), getPageEditorCatalog: vi.fn(), savePageDraft: vi.fn(), publishPageDraft: vi.fn(), previewPageDraft: vi.fn() }))
+const navigation = vi.hoisted(() => ({ leave: undefined as undefined | (() => boolean), update: undefined as undefined | (() => boolean) }))
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: (guard: () => boolean) => { navigation.leave = guard }, onBeforeRouteUpdate: (guard: () => boolean) => { navigation.update = guard } }))
+vi.mock('@/api/page-editor', () => api)
+vi.mock('@/api/client', () => ({ listAllPosts: vi.fn().mockResolvedValue([]), listSpaces: vi.fn().mockResolvedValue([]), getSettings: vi.fn().mockResolvedValue({ config: { default_theme: 'vanilla-base' } }) }))
+const initial = () => ({ slug: 'release', revision: 1, published_revision: null, draft: {
+  title: 'Release', in_nav: false, nav_order: 0, document: { version: 1, theme: null, space: null, css: '', css_enabled: true, script: null, script_enabled: true,
+    sections: [{ id: 'hero-1', name: 'Hero', type: 'hero', title: 'First', subtitle: '', cta_text: '', cta_url: '', hero_image: '', hero_style: 'split', css: '', css_enabled: true, script: null, script_enabled: true }] },
+} })
+async function render() {
+  api.getPageEditor.mockResolvedValue(initial())
+  api.getPageEditorCatalog.mockResolvedValue({ types: [{ name: 'hero', label: 'Hero', fields: [{ name: 'title', label: 'Heading', field_type: 'text', default: '' }] }],
+    themes: [{ slug: 'vanilla-base', name: 'Vanilla' }], spaces: [], allow_custom_js: true,
+    snippets: [{ id: 'script-1', name: 'Interaction', type: 'js', code: 'root.addEventListener("click", () => {})', enabled: true, placement: 'pages', sort_order: 0 }] })
+  api.previewPageDraft.mockResolvedValue({ token: 'test-token' })
+  const wrapper = mount(SectionPageEditor, { props: { slug: 'release' }, global: {
+    plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+    stubs: { RouterLink: { template: '<a><slot /></a>' }, SectionFields: true, BaseModal: { template: '<div><slot /></div>' } },
+  } })
+  await flushPromises()
+  return wrapper
+}
+function button(wrapper: Awaited<ReturnType<typeof render>>, text: string) { return wrapper.findAll('button').find(b => b.text() === text)! }
+afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
+
+describe('section composer', () => {
+  it('keeps mobile controls/preview switches separate from theme settings', async () => {
+    const wrapper = await render()
+    expect(wrapper.attributes('data-pane')).toBe('controls')
+    await button(wrapper, 'Preview').trigger('click')
+    expect(wrapper.attributes('data-pane')).toBe('preview')
+    await button(wrapper, 'Controls').trigger('click')
+    expect(wrapper.attributes('data-pane')).toBe('controls')
+    wrapper.unmount()
+  })
+
+  it('replaces controls with Advanced and writes CSS to the selected stable target', async () => {
+    const wrapper = await render()
+    wrapper.get('.inspector').element.scrollTop = 120
+    await button(wrapper, 'Advanced').trigger('click')
+    expect(wrapper.get('.inspector').element.scrollTop).toBe(0)
+    expect(wrapper.find('.section-outline').exists()).toBe(false)
+    await wrapper.find('textarea').setValue('& { color: red; }')
+    await button(wrapper, 'Apply to preview').trigger('click'); await flushPromises()
+    expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.objectContaining({ document: expect.objectContaining({ css: '', sections: [expect.objectContaining({ id: 'hero-1', css: '& { color: red; }' })] }) }), false)
+    await wrapper.find('select').setValue('page')
+    await wrapper.find('textarea').setValue('& { padding: 12px; }')
+    await button(wrapper, 'Apply to preview').trigger('click'); await flushPromises()
+    expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.objectContaining({ document: expect.objectContaining({ css: '& { padding: 12px; }' }) }), false)
+    await button(wrapper, 'Back to controls').trigger('click')
+    expect(wrapper.find('.section-outline').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('blocks leaving with unsaved changes and shows a save action in the error', async () => {
+    const wrapper = await render()
+    expect(navigation.leave?.()).toBe(true)
+    await wrapper.get('input').setValue('Renamed section')
+    expect(navigation.leave?.()).toBe(false)
+    expect(navigation.update?.()).toBe(false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Save your changes before leaving.')
+    await button(wrapper, 'dismiss').trigger('click')
+    expect(wrapper.text()).not.toContain('Save your changes before leaving.')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('explicit interaction testing opts in and the iframe has an opaque sandbox', async () => {
+    const wrapper = await render()
+    await button(wrapper, 'Advanced').trigger('click')
+    await button(wrapper, 'JavaScript').trigger('click')
+    await wrapper.findAll('select')[1]!.setValue('script-1')
+    await button(wrapper, 'Test interaction').trigger('click'); await flushPromises()
+    expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.any(Object), true)
+    expect(wrapper.find('iframe').attributes('sandbox')).toBe('allow-scripts')
+    expect(wrapper.attributes('data-pane')).toBe('preview')
+    await button(wrapper, 'Stop testing').trigger('click'); await flushPromises()
+    expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.any(Object), false)
+    wrapper.unmount()
+  })
+})

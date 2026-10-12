@@ -88,6 +88,29 @@ impl BuildQueue {
         self.request().await?.map_err(anyhow::Error::msg)
     }
 
+    /// Publish exactly one saved page revision under the same cross-process
+    /// writer lock that every build acquires before reading database inputs.
+    /// A stale revision returns None without changing public output.
+    pub async fn publish_page(self: &Arc<Self>, slug: &str, expected: i64) -> Result<Option<BuildReport>> {
+        let generation = pipeline::begin(self.output_dir.clone()).await?;
+        let writer = generation.keep_writer();
+        let Some(previous) = sakka_db::page_drafts::promote(&self.pool,slug,expected).await? else {
+            return Ok(None);
+        };
+        // Catch a worker panic as a build failure too; the retained writer stays
+        // owned by this task until its published snapshot has been restored.
+        let project = self.project_dir.clone();
+        let pool = self.pool.clone();
+        let result = tokio::spawn(async move {
+            build_in_generation(project,generation,false,pool).await
+        }).await.unwrap_or_else(|error|Err(anyhow::anyhow!("Page build worker failed: {error}")));
+        if result.is_err() {
+            sakka_db::page_drafts::restore_published(&self.pool,slug,expected,&previous).await?;
+        }
+        drop(writer);
+        result.map(Some)
+    }
+
     /// Enqueue immediately; report errors without cancelling work when callers leave.
     pub fn build_background(self: &Arc<Self>) {
         let completion = self.request();

@@ -40,6 +40,7 @@ pub mod media_remixes;
 pub mod notify;
 pub mod oidc;
 pub mod pages;
+pub mod page_drafts;
 pub mod passkeys;
 pub mod permissions;
 pub mod post_access;

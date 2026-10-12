@@ -10,19 +10,24 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import type { CustomSnippet } from '@/api/types'
+import placementMessages from '@/i18n/locales/snippet-placement.en.json'
+
+type PlacedSnippet = CustomSnippet & { placement?: 'site' | 'pages' }
 
 const { t } = useI18n()
+const { t: placementText } = useI18n<{ message: typeof placementMessages }, 'en'>({ useScope: 'local', messages: { en: placementMessages } })
 
-const snippets = ref<CustomSnippet[]>([])
+const snippets = ref<PlacedSnippet[]>([])
 const originalJson = ref('[]')
 const allowCustomJs = ref(false)
 const filterType = ref<'all' | 'css' | 'js'>('all')
 
 // Editor modal state
-const editing = ref<CustomSnippet | null>(null)
+const editing = ref<PlacedSnippet | null>(null)
 const editName = ref('')
 const editType = ref<'css' | 'js'>('css')
 const editCode = ref('')
+const editPlacement = ref<'site' | 'pages'>('site')
 
 const loadError = ref('')
 const { saving, saveStatus, error: saveError, save: doSave } = useSaveState()
@@ -51,23 +56,25 @@ const jsCount = computed(() => snippets.value.filter(s => s.type === 'js').lengt
 
 function addSnippet() {
   const type: 'css' | 'js' = filterType.value === 'js' ? 'js' : 'css'
-  const s: CustomSnippet = {
+  const s: PlacedSnippet = {
     id: crypto.randomUUID(),
     name: '',
     type,
     code: '',
     enabled: true,
     sort_order: snippets.value.length,
+    placement: 'site',
   }
   snippets.value.push(s)
   openEditor(s)
 }
 
-function openEditor(s: CustomSnippet) {
+function openEditor(s: PlacedSnippet) {
   editing.value = s
   editName.value = s.name
   editType.value = s.type
   editCode.value = s.code
+  editPlacement.value = s.placement ?? 'site'
 }
 
 function saveEditor() {
@@ -77,6 +84,7 @@ function saveEditor() {
     s.name = editName.value
     s.type = editType.value
     s.code = editCode.value
+    s.placement = editType.value === 'js' ? editPlacement.value : 'site'
   }
   editing.value = null
 }
@@ -88,8 +96,8 @@ function cancelEditor() {
   editing.value = null
 }
 
-function duplicateSnippet(s: CustomSnippet) {
-  const copy: CustomSnippet = {
+function duplicateSnippet(s: PlacedSnippet) {
+  const copy: PlacedSnippet = {
     ...s,
     id: crypto.randomUUID(),
     name: s.name + ' (copy)',
@@ -221,6 +229,7 @@ function save() {
                   class="px-1.5 py-px text-[10px] font-bold uppercase rounded"
                   :class="s.type === 'css' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600' /* theme-token-allow: snippet-type palette */"
                 >{{ s.type }}</span>
+                <span v-if="s.type === 'js'" class="text-xs text-admin-muted">{{ placementText(s.placement === 'pages' ? 'selectedPages' : 'siteWide') }}</span>
               </div>
               <div v-if="s.code" class="text-xs text-admin-muted truncate mt-0.5 font-mono">
                 {{ s.code.split('\n')[0]!.slice(0, 60) }}
@@ -276,6 +285,13 @@ function save() {
         >
           <option value="css">CSS</option>
           <option v-if="allowCustomJs" value="js">JS</option>
+        </select>
+      </div>
+      <div v-if="editType === 'js'" class="px-5 pb-3 flex items-center gap-3">
+        <label for="snippet-placement" class="text-xs font-semibold">{{ placementText('runOn') }}</label>
+        <select id="snippet-placement" v-model="editPlacement" class="border border-admin-border rounded px-2 py-1.5 text-sm bg-admin-surface">
+          <option value="site">{{ placementText('siteWide') }}</option>
+          <option value="pages">{{ placementText('selectedPages') }}</option>
         </select>
       </div>
       <div class="px-5 pb-4">

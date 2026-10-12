@@ -22,6 +22,7 @@ pub struct PageData {
     pub body: String,
     pub layout: String,
     pub in_nav: bool,
+    pub snippets: std::sync::Arc<Vec<sakka_content::page_document::ManagedSnippet>>,
 }
 
 /// One theme (or per-scope theme assignment) that couldn't be used as

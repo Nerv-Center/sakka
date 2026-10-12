@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ManagedSnippet",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "id": {
+      "type": "string",
+      "default": ""
+    },
+    "name": {
+      "type": "string",
+      "default": ""
+    },
+    "placement": {
+      "$ref": "#/$defs/SnippetPlacement",
+      "default": "site"
+    },
+    "sort_order": {
+      "type": "integer",
+      "format": "int32",
+      "default": 0
+    },
+    "type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "type",
+    "code",
+    "enabled",
+    "sort_order",
+    "placement"
+  ],
+  "$defs": {
+    "SnippetPlacement": {
+      "type": "string",
+      "enum": [
+        "site",
+        "pages"
+      ]
+    }
+  }
+}

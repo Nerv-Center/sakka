@@ -4,6 +4,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use fs2::FileExt;
@@ -382,7 +383,7 @@ pub struct BuildGeneration {
     store: Store,
     id: String,
     path: PathBuf,
-    _writer: File,
+    _writer: Arc<File>,
 }
 
 impl BuildGeneration {
@@ -414,12 +415,18 @@ impl BuildGeneration {
             store,
             id,
             path,
-            _writer: writer,
+            _writer: Arc::new(writer),
         })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Retain this exact file-lock owner while a consumed generation finishes.
+    /// A publisher holds it through snapshot rollback before other builders read.
+    pub(crate) fn keep_writer(&self) -> Arc<File> {
+        Arc::clone(&self._writer)
     }
 
     pub fn publish(self) -> Result<PathBuf> {

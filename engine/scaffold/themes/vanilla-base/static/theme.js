@@ -9,7 +9,7 @@
             if (!cur) cur = window.matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light';
             var next = cur === 'dark' ? 'light' : 'dark';
             d.setAttribute('data-theme', next);
-            localStorage.setItem('theme', next);
+            try { localStorage.setItem('theme', next); } catch (_) {}
         });
     }
 

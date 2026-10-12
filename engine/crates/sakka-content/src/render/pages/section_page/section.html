@@ -1,0 +1,23 @@
+{% if section.type == "hero" %}
+<div class="page-hero page-hero--{{ section.hero_style }}">
+  <div class="page-hero-copy">
+    {% if section.title %}{% if first_section %}<h1>{{ section.title }}</h1>{% else %}<h2>{{ section.title }}</h2>{% endif %}{% endif %}
+    {% if section.subtitle %}<p>{{ section.subtitle }}</p>{% endif %}
+    {% if section.cta_url and section.cta_text %}<a class="page-button" href="{{ section.cta_url }}">{{ section.cta_text }}</a>{% endif %}
+  </div>
+  {% if section.hero_image %}<img class="page-hero-image" src="{{ section.hero_image }}" alt="" loading="lazy">{% endif %}
+</div>
+{% elif section.type == "gallery" %}
+{% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
+<div class="page-gallery">
+{% for image in section.images %}
+  {% if image.src %}<figure><img src="{{ image.src }}" alt="{{ image.alt }}" loading="lazy">{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endif %}
+{% endfor %}
+</div>
+{% else %}
+{% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
+<div class="page-prose">{{ section.body | safe }}</div>
+{% if section.type == "buttons" %}
+<div class="page-buttons">{% for item in section.items %}{% if item.url and item.label %}<a class="page-button" href="{{ item.url }}">{{ item.label }}</a>{% endif %}{% endfor %}</div>
+{% endif %}
+{% endif %}

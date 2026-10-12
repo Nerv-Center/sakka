@@ -16,6 +16,9 @@ use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
 
+mod section_page;
+pub use section_page::{render_section_page, page_editor_preview, section_page_scripts};
+
 #[derive(Serialize)]
 struct SiteView {
     title: String,

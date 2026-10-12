@@ -28,6 +28,8 @@ mod assets;
 mod themes;
 mod markup;
 mod content;
+mod snippets;
+mod section_pages;
 
 /// Compile `#media(src)` to the real `<video>`/`<img>` HTML the builder sees.
 fn media_html(src: &str) -> String {

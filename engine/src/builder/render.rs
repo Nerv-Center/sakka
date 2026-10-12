@@ -243,7 +243,16 @@ pub(super) fn render_into(
     }
 
     println!("Loading templates...");
-    let theme_names = graph.unique_themes();
+    let mut page_themes = Vec::new();
+    for page in standalone_pages.iter().filter(|page| page.mode == "sections") {
+        let document: sakka_content::page_document::PageDocument = serde_json::from_str(&page.body)?;
+        document.validate(&page.slug)?;
+        if let Some(theme) = document.theme { page_themes.push(theme); }
+    }
+    let mut theme_names = graph.unique_themes();
+    for theme in &page_themes {
+        if !theme_names.contains(&theme.as_str()) { theme_names.push(theme); }
+    }
     let default_theme = resolve_default_theme(project_dir, overrides)?;
     // A non-default theme whose templates fail to parse (or whose directory
     // has gone missing) is excluded rather than failing the whole build; the
@@ -312,7 +321,21 @@ pub(super) fn render_into(
             let page_path = format!("/{slug}");
             std::fs::write(dir.join("index.html"), bar(&p.body, None, None, &page_path))?;
         } else {
-            let html = pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body)?;
+            let html = if p.mode == "sections" {
+                let document = serde_json::from_str(&p.body)?;
+                if graph.config().security.allow_custom_js {
+                    let scripts = pages::section_page_scripts(&document, &p.snippets, slug)?;
+                    if !scripts.is_empty() {
+                        let scripts_dir = output_dir.join("static/pages");
+                        std::fs::create_dir_all(&scripts_dir)?;
+                        std::fs::write(scripts_dir.join(format!("{slug}.js")), scripts)?;
+                    }
+                }
+                pages::render_section_page(&templates, &graph, &themes_dir,
+                    &p.title, slug, &document, &p.snippets, graph.config().security.allow_custom_js, false)?
+            } else {
+                pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body)?
+            };
             let dir = output_dir.join(slug);
             std::fs::create_dir_all(&dir)?;
             let page_path = format!("/{slug}");

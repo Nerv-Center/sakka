@@ -10,6 +10,7 @@ import { schema2typebox } from 'schema2typebox'
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { normalizeSchema } from './schema-contracts.mjs'
 
 const webDir = fileURLToPath(new URL('..', import.meta.url))
 const schemaDir = join(webDir, '..', 'engine', 'schema')
@@ -36,7 +37,7 @@ for (const stale of (await readdir(outDir)).filter(f => f.endsWith('.tb.ts') && 
 
 const names = []
 for (const file of files) {
-  const input = await readFile(join(schemaDir, file), 'utf8')
+  const input = JSON.stringify(normalizeSchema(JSON.parse(await readFile(join(schemaDir, file), 'utf8'))))
   const code = await schema2typebox({ input })
   const stem = basename(file, '.json')
   await writeFile(join(outDir, `${stem}.tb.ts`), code)

@@ -137,7 +137,7 @@ pub(super) fn start(state: &Arc<AppState>, project_dir: &PathBuf, pool: &db::Poo
                     exchange_codes.lock().await.retain(|_, (_, _, ts)| *ts > cutoff_60s);
                     mfa_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_5m);
                     totp_pending.lock().await.retain(|_, (_, ts)| *ts > cutoff_10m);
-                    preview_store.lock().await.retain(|_, (_, ts)| *ts > cutoff_60s);
+                    preview_store.lock().await.retain(|_, entry| entry.created_at > cutoff_60s);
                     session_cache.sweep_expired().await;
                     login_backoff.sweep_expired();
                     // Refresh block lists (each internally rate-limited). Re-read

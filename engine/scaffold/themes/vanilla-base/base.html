@@ -115,7 +115,7 @@
     <script src="{{ theme_static }}/decorations.js" defer></script>
     <script src="{{ theme_static }}/highlight-cards.js" defer></script>
     <script src="{{ site.base_url }}/static/search.js" defer></script>
-    <script src="{{ site.base_url }}/static/custom.js" defer></script>
+    {% if not page_editor_preview | default(value=false) %}<script src="{{ site.base_url }}/static/custom.js" defer></script>{% endif %}
     {% block scripts %}{% endblock %}
     <script src="/_kanri/sakka-fab.js" defer></script>
 </body>

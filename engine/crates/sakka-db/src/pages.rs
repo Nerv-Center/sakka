@@ -51,12 +51,29 @@ pub async fn get_by_slug(pool: &Pool, slug: &str) -> Result<Option<Page>, sqlx::
 
 /// Load all pages (with body) for the build pipeline.
 pub async fn list_full(pool: &Pool) -> Result<Vec<Page>, sqlx::Error> {
-    sqlx::query_as::<_, Page>(
+    let mut pages = sqlx::query_as::<_, Page>(
         crate::sq("SELECT id, slug, title, mode, body, layout, in_nav, nav_order, template, created_at, updated_at
             FROM pages ORDER BY nav_order ASC, title ASC"),
     )
     .fetch_all(pool)
-    .await
+    .await?;
+    // Load all published documents once. Draft titles and navigation must never
+    // reach public output, even during an unrelated site rebuild.
+    let published = crate::page_drafts::list_published(pool).await
+        .map_err(|e| sqlx::Error::Decode(e.into()))?;
+    let snapshots: std::collections::HashMap<_, _> = published.into_iter()
+        .map(|p| (p.slug, p.draft)).collect();
+    pages.retain_mut(|page| {
+        if page.mode != "sections" { return true; }
+        let Some(draft) = snapshots.get(&page.slug) else { return false; };
+        page.title = draft.title.clone();
+        page.in_nav = draft.in_nav;
+        page.nav_order = draft.nav_order;
+        page.body = serde_json::to_string(&draft.document).expect("page document serializes");
+        true
+    });
+    pages.sort_by(|a,b| a.nav_order.cmp(&b.nav_order).then_with(|| a.title.cmp(&b.title)));
+    Ok(pages)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -106,7 +123,7 @@ pub async fn update(
     let result = sqlx::query(
         crate::sq("UPDATE pages SET title = $1, mode = $2, body = $3, layout = $4,
             in_nav = $5, nav_order = $6, updated_at = $7
-            WHERE slug = $8"),
+            WHERE slug = $8 AND mode != 'sections'"),
     )
     .bind(title)
     .bind(mode)

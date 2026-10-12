@@ -115,6 +115,8 @@ pub(super) async fn build_in_generation(
     // Standalone pages
     let standalone_pages: Vec<PageData> = {
         let rows = sakka_db::pages::list_full(&pool).await?;
+        let snippets = sakka_db::settings::build::custom_snippets_migrated(&pool).await?;
+        let snippets = std::sync::Arc::new(serde_json::from_str(&snippets)?);
         rows.into_iter().map(|r| PageData {
             slug: r.slug,
             title: r.title,
@@ -122,6 +124,7 @@ pub(super) async fn build_in_generation(
             body: r.body,
             layout: r.layout,
             in_nav: r.in_nav,
+            snippets: std::sync::Arc::clone(&snippets),
         }).collect()
     };
 
@@ -746,6 +749,9 @@ pub(super) async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: boo
 
     for s in sorted {
         if s["enabled"].as_bool() != Some(true) { continue; }
+        // Missing placement is the historical site-wide behavior. A page-only
+        // attachment must never also enter the global bundle.
+        if s["placement"].as_str().is_some_and(|placement| placement != "site") { continue; }
         let code = s["code"].as_str().unwrap_or("");
         if code.is_empty() { continue; }
         let name = s["name"].as_str().unwrap_or("untitled");

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::serve::AppState;
 use super::responses::DeletedName;
 use super::ApiError;
+pub mod editor;
 
 // ── Page templates ───────────────────────────────────────────────────
 
@@ -22,6 +23,8 @@ pub struct PageTemplate {
 }
 
 const TEMPLATES: &[PageTemplate] = &[
+    PageTemplate { id: "blank-sections", name: "Blank sections", mode: "sections", layout: "default" },
+    PageTemplate { id: "game-release", name: "Game release", mode: "sections", layout: "default" },
     PageTemplate { id: "blank-block", name: "Blank (block mode)", mode: "block", layout: "default" },
     PageTemplate { id: "blank-code",  name: "Blank (code mode)",  mode: "code",  layout: "blank" },
     PageTemplate { id: "contacts",    name: "Contacts",           mode: "block", layout: "default" },
@@ -129,6 +132,16 @@ pub async fn create(
 
     let default_body = template_body(&body.template);
 
+    if tmpl.mode == "sections" {
+        let draft = editor::initial_draft(&body.title, &body.template);
+        draft.validate(&slug).map_err(ApiError::bad_request)?;
+        let id = sakka_db::page_drafts::create(&state.pool, &slug, &draft, &body.template).await
+            .map_err(|e| if sakka_db::is_unique_violation(&e) {
+                ApiError::conflict(format!("A page with slug '{slug}' already exists"))
+            } else { e.into() })?;
+        return Ok(Json(CreatePageResponse { id, slug }));
+    }
+
     let id = sakka_db::pages::create(
         &state.pool,
         &slug,
@@ -157,6 +170,10 @@ pub async fn update(
     Path(slug): Path<String>,
     Json(body): Json<UpdatePageRequest>,
 ) -> Result<Json<sakka_db::pages::Page>, ApiError> {
+    if sakka_db::pages::get_by_slug(&state.pool,&slug).await?
+        .is_some_and(|page| page.mode == "sections") {
+        return Err(ApiError::bad_request("Use the sections editor to update this page"));
+    }
     if body.mode != "block" && body.mode != "code" {
         return Err(ApiError::bad_request("mode must be 'block' or 'code'"));
     }
@@ -204,6 +221,7 @@ pub async fn delete(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
+    let _guard = editor::publication_guard().await;
     let deleted = sakka_db::pages::delete(&state.pool, &slug)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -364,7 +382,7 @@ mod tests {
         assert_eq!(resp.status(), axum::http::StatusCode::OK);
         let body = response_json(resp).await;
         let arr = body.as_array().unwrap();
-        assert_eq!(arr.len(), 3);
+        assert_eq!(arr.len(), 5);
         assert!(arr.iter().any(|t| t["id"] == "contacts"));
     }
 

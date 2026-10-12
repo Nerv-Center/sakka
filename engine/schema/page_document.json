@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PageDocument",
+  "type": "object",
+  "properties": {
+    "css": {
+      "type": "string",
+      "default": ""
+    },
+    "css_enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "script": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "script_enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "sections": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PageSection"
+      }
+    },
+    "space": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "theme": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "minimum": 0
+    }
+  },
+  "required": [
+    "version",
+    "theme",
+    "space",
+    "css",
+    "css_enabled",
+    "script",
+    "script_enabled",
+    "sections"
+  ],
+  "$defs": {
+    "GalleryImage": {
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": "string",
+          "default": ""
+        },
+        "caption": {
+          "type": "string",
+          "default": ""
+        },
+        "src": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "src",
+        "alt",
+        "caption"
+      ]
+    },
+    "HeroStyle": {
+      "type": "string",
+      "enum": [
+        "split",
+        "stack"
+      ]
+    },
+    "PageButton": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ]
+    },
+    "PageSection": {
+      "type": "object",
+      "properties": {
+        "css": {
+          "type": "string",
+          "default": ""
+        },
+        "css_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "script_enabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "cta_text": {
+              "type": "string",
+              "default": ""
+            },
+            "cta_url": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_image": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_style": {
+              "$ref": "#/$defs/HeroStyle",
+              "default": "split"
+            },
+            "subtitle": {
+              "type": "string",
+              "default": ""
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "hero"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "subtitle",
+            "cta_text",
+            "cta_url",
+            "hero_image",
+            "hero_style"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "images": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/GalleryImage"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "gallery"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "images"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string",
+              "default": ""
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "body"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string",
+              "default": ""
+            },
+            "items": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PageButton"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "buttons"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "body",
+            "items"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 6,
+              "minimum": 0
+            },
+            "layout": {
+              "type": "string",
+              "default": "cards"
+            },
+            "slugs": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/PostsSource",
+              "default": "recent"
+            },
+            "space": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "posts"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "source",
+            "count",
+            "space",
+            "slugs",
+            "layout"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "card_style": {
+              "type": "string",
+              "default": "standard"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 6,
+              "minimum": 0
+            },
+            "layout": {
+              "type": "string",
+              "default": "cards"
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "spaces"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "count",
+            "layout",
+            "card_style"
+          ]
+        }
+      ],
+      "required": [
+        "id",
+        "name",
+        "css",
+        "css_enabled",
+        "script",
+        "script_enabled"
+      ]
+    },
+    "PostsSource": {
+      "type": "string",
+      "enum": [
+        "recent",
+        "featured"
+      ]
+    }
+  }
+}

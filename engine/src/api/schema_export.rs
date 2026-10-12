@@ -28,6 +28,8 @@ mod export {
     use crate::api::lib_handler::{LibModule, LibModuleContent};
     use crate::api::packages::PackageListResponse;
     use crate::api::pages_handler::{CreatePageResponse, PageTemplate};
+    use crate::api::pages_handler::editor::catalog::PageEditorCatalog;
+    use sakka_content::page_document::{PageDocument, PageDraft, PageEditorState, ManagedSnippet};
     use crate::api::preview_handler::StorePreviewResponse;
     use crate::api::remix_handler::RemixUsage;
     use crate::api::lsp::LspStatus;
@@ -140,13 +142,23 @@ mod export {
     /// produces a schema2typebox-friendly shape on its own and must not be
     /// rewritten differently.
     fn schema_for_root<T: schemars::JsonSchema + ?Sized>() -> schemars::Schema {
+        schema_with_settings::<T>(schemars::generate::SchemaSettings::default())
+    }
+
+    // These versioned documents serialize every field, including nullable and
+    // defaulted fields. The response contract must describe that actual output.
+    fn serialized_schema<T: schemars::JsonSchema + ?Sized>() -> schemars::Schema {
+        schema_with_settings::<T>(schemars::generate::SchemaSettings::default().for_serialize())
+    }
+
+    fn schema_with_settings<T: schemars::JsonSchema + ?Sized>(settings: schemars::generate::SchemaSettings) -> schemars::Schema {
         // `ReplaceBoolSchemas` is `#[non_exhaustive]` - built via `default()`
         // + a field write rather than struct-literal syntax, which is
         // blocked for non_exhaustive types outside their defining crate even
         // with a `..Default::default()` base.
         let mut replace_bool_schemas = ReplaceBoolSchemas::default();
         replace_bool_schemas.skip_additional_properties = true;
-        schemars::generate::SchemaSettings::default()
+        settings
             .with_transform(replace_bool_schemas)
             .with_transform(ClearUntypedAnnotationOnlySchemas)
             .into_generator()
@@ -273,6 +285,11 @@ mod export {
             ("page_full", schema_for_root::<Page>()),
             ("page_template", schema_for_root::<PageTemplate>()),
             ("create_page_response", schema_for_root::<CreatePageResponse>()),
+            ("page_document", serialized_schema::<PageDocument>()),
+            ("page_draft", serialized_schema::<PageDraft>()),
+            ("page_editor_state", serialized_schema::<PageEditorState>()),
+            ("page_editor_catalog", serialized_schema::<PageEditorCatalog>()),
+            ("managed_snippet", serialized_schema::<ManagedSnippet>()),
             ("remix", schema_for_root::<Remix>()),
             ("remix_usage", schema_for_root::<RemixUsage>()),
             ("lib_module", schema_for_root::<LibModule>()),

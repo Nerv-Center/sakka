@@ -208,10 +208,9 @@ pub struct AppState {
     /// Pending TOTP secrets during the setup wizard (not yet confirmed by the user).
     /// Key = user_id; value = (base32_secret, creation Instant). TTL: 10 minutes.
     pub totp_pending: Arc<tokio::sync::Mutex<std::collections::HashMap<i64, (Zeroizing<String>, std::time::Instant)>>>,
-    /// Short-lived single-use HTML preview pages for the theme editor.
-    /// Key = sha256(raw_token); value = (html_string, creation Instant). TTL: 60 s.
-    /// Same pattern as lsp_tickets — POST stores, GET serves and deletes.
-    pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>>,
+    /// Short-lived HTML previews, keyed by sha256(raw_token), with a 60 s TTL.
+    /// Entries remain readable until expiry and carry their script policy.
+    pub preview_store: Arc<tokio::sync::Mutex<std::collections::HashMap<String, crate::api::preview_handler::PreviewEntry>>>,
     /// IP reputation checker (optional — only active when configured with API keys).
     /// Lock-wrapped so a settings change can swap the checker at runtime
     /// without a server restart. Consumers MUST clone the `Option<Arc<_>>`
