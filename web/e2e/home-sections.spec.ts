@@ -44,7 +44,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await page.getByTestId('portal-add-text').click()
 
     await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore + 1)
-    await expect(page.locator('.row-label', { hasText: 'Text Block' })).toBeVisible()
+    await expect(page.getByTestId('portal-section-row').last().locator('.row-label')).toHaveText('Text Block')
 
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await clickSaveAndWait(page)

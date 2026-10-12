@@ -73,7 +73,11 @@ test('keyboard role selection persists, Undo restores it, and rejected writes ca
   await expect(picker).toBeFocused()
   await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author.')
   expect((await (await request.get('/api/admin/spaces/example/invite-policy')).json()).role_ceiling).toBe('author')
+  const undoSaved = page.waitForResponse(response =>
+    response.url().endsWith('/api/admin/spaces/example/invite-policy') && response.request().method() === 'PUT')
   await row.getByRole('button', { name: 'Undo', exact: true }).click()
+  expect((await undoSaved).ok()).toBe(true)
+  await expect(row).toHaveAttribute('data-state', 'saved')
   await expect(picker).toHaveText('Editor')
   expect((await (await request.get('/api/admin/spaces/example/invite-policy')).json()).role_ceiling).toBe('editor')
 
