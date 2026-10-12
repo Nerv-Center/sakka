@@ -14,8 +14,25 @@ use sha2::Sha256;
 type HmacSha256 = Hmac<Sha256>;
 
 /// The honeypot trap path. Injected as an invisible link in public pages.
-/// Any client that requests this is confirmed to be a bot (humans can't see it).
-pub const HONEYPOT_PATH: &str = "/.well-known/traffic-advice";
+/// A signal of automated link traversal, not proof of malicious intent.
+pub const HONEYPOT_PATH: &str = "/_sakka/crawler-trap";
+
+mod clearance;
+pub use clearance::{JS_CHALLENGE_COOKIE, clearance_token, valid_clearance_cookie, js_challenge_page};
+pub mod identity;
+
+/// Inject independently of the selected theme so existing/custom themes also
+/// gain the dedicated trap when rebuilt. Never claim a well-known protocol URL.
+pub fn inject_honeypot(html: &str) -> String {
+    if html.contains("id=\"sakka-crawler-trap\"") { return html.to_string(); }
+    let Some(pos) = html.rfind("</body>") else { return html.to_string(); };
+    let tag = format!(r#"<a id="sakka-crawler-trap" href="{HONEYPOT_PATH}" aria-hidden="true" tabindex="-1" style="display:none">traffic policy</a>"#);
+    let mut output = String::with_capacity(html.len() + tag.len());
+    output.push_str(&html[..pos]);
+    output.push_str(&tag);
+    output.push_str(&html[pos..]);
+    output
+}
 
 // ---------------------------------------------------------------------------
 // Canary tokens
@@ -133,17 +150,17 @@ pub fn verify_canary(text: &str, secret: &str, page_path: &str) -> bool {
 /// Controls how the site treats automated crawlers.
 ///
 /// Stored in the `settings` table as `crawler.policy`.
-/// Default: `Standard` (allow search engines, block AI scrapers).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Default: `Standard` (allow search indexing and publish advisory AI opt-outs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CrawlerPolicy {
     /// No restrictions. All bots welcome.
     Open,
-    /// Block known AI crawlers (robots.txt + UA block). Allow search engines.
+    /// Publish advisory AI opt-outs in robots.txt and response headers. Allow search engines.
     Standard,
-    /// Block AI crawlers + rate-limit search engine crawlers.
+    /// Add known-AI User-Agent blocking, honeypot detection, and a JavaScript check.
     Restrictive,
-    /// Block ALL bots. Tarpit suspected automated traffic.
+    /// Request no indexing, block known crawler User-Agents, and delay blocked traffic.
     Lockdown,
     /// User-defined combination of individual flags.
     Custom,
@@ -186,11 +203,11 @@ impl Default for CrawlerPolicy {
 ///
 /// For preset policies, these are derived deterministically from the enum.
 /// For `Custom`, they are read from individual `crawler.*` DB settings.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, schemars::JsonSchema)]
 pub struct CrawlerFlags {
-    /// Allow search engines to index (`true` = allow, `false` = block via robots.txt + 403).
+    /// Allow search indexing; `false` publishes no-index rules and blocks known search UAs.
     pub seo_index: bool,
-    /// Block AI scrapers via robots.txt `Disallow` directives.
+    /// Publish advisory robots.txt `Disallow` directives for known AI crawlers.
     pub ai_robots: bool,
     /// Return 403 Forbidden to known AI scraper User-Agents.
     pub ai_403: bool,
@@ -198,7 +215,7 @@ pub struct CrawlerFlags {
     pub ai_x_robots: bool,
     /// Enable invisible honeypot link — auto-ban IPs that follow it.
     pub honeypot: bool,
-    /// Tarpit blocked bots with slow-drip garbage HTML.
+    /// Delay responses already blocked by crawler policy and return junk HTML.
     pub tarpit: bool,
 }
 
@@ -253,14 +270,14 @@ impl CrawlerFlags {
 pub enum BotCategory {
     /// Search engine crawlers (Googlebot, Bingbot, etc.)
     SearchEngine,
-    /// AI/LLM training crawlers (GPTBot, CCBot, etc.)
+    /// AI training crawlers, AI search crawlers and user-triggered AI fetchers.
     AiScraper,
 }
 
 /// A known bot User-Agent pattern.
 pub struct BotPattern {
-    /// Substring to match in the User-Agent header (case-insensitive).
-    pub pattern: &'static str,
+    /// HTTP User-Agent substring (case-insensitive), or None for robots-only tokens.
+    pub pattern: Option<&'static str>,
     /// The name to use in `robots.txt` `User-agent:` directives.
     pub robots_name: &'static str,
     pub category: BotCategory,
@@ -270,7 +287,14 @@ pub struct BotPattern {
 // Known bot database
 // ---------------------------------------------------------------------------
 
-/// Comprehensive list of known bot UA patterns.
+/// Known bot identifiers. Robots-only usage controls have no HTTP pattern.
+/// Current OpenAI, Anthropic, Google, Apple and Perplexity identifiers reviewed
+/// 2026-09-19 against their operator documentation. This is not exhaustive.
+/// - https://developers.openai.com/api/docs/bots
+/// - https://support.claude.com/en/articles/8896518
+/// - https://docs.perplexity.ai/docs/resources/perplexity-crawlers
+/// - https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers
+/// - https://support.apple.com/en-us/119829
 ///
 /// Sources:
 /// - <https://darkvisitors.com/agents>
@@ -278,47 +302,51 @@ pub struct BotPattern {
 /// - Individual bot documentation pages
 pub static KNOWN_BOTS: &[BotPattern] = &[
     // ── AI / LLM scrapers ──────────────────────────────────────────────
-    BotPattern { pattern: "gptbot",              robots_name: "GPTBot",              category: BotCategory::AiScraper },
-    BotPattern { pattern: "chatgpt-user",        robots_name: "ChatGPT-User",        category: BotCategory::AiScraper },
-    BotPattern { pattern: "oai-searchbot",       robots_name: "OAI-SearchBot",       category: BotCategory::AiScraper },
-    BotPattern { pattern: "ccbot",               robots_name: "CCBot",               category: BotCategory::AiScraper },
-    BotPattern { pattern: "google-extended",     robots_name: "Google-Extended",     category: BotCategory::AiScraper },
-    BotPattern { pattern: "anthropic-ai",        robots_name: "anthropic-ai",        category: BotCategory::AiScraper },
-    BotPattern { pattern: "claudebot",           robots_name: "ClaudeBot",           category: BotCategory::AiScraper },
-    BotPattern { pattern: "claude-web",          robots_name: "Claude-Web",          category: BotCategory::AiScraper },
-    BotPattern { pattern: "cohere-ai",           robots_name: "cohere-ai",           category: BotCategory::AiScraper },
-    BotPattern { pattern: "bytespider",          robots_name: "Bytespider",          category: BotCategory::AiScraper },
-    BotPattern { pattern: "petalbot",            robots_name: "PetalBot",            category: BotCategory::AiScraper },
-    BotPattern { pattern: "perplexitybot",       robots_name: "PerplexityBot",       category: BotCategory::AiScraper },
-    BotPattern { pattern: "amazonbot",           robots_name: "Amazonbot",           category: BotCategory::AiScraper },
-    BotPattern { pattern: "meta-externalagent",  robots_name: "Meta-ExternalAgent",  category: BotCategory::AiScraper },
-    BotPattern { pattern: "meta-externalfetcher",robots_name: "Meta-ExternalFetcher", category: BotCategory::AiScraper },
-    BotPattern { pattern: "facebookbot",         robots_name: "FacebookBot",         category: BotCategory::AiScraper },
-    BotPattern { pattern: "diffbot",             robots_name: "Diffbot",             category: BotCategory::AiScraper },
-    BotPattern { pattern: "omgili",              robots_name: "Omgili",              category: BotCategory::AiScraper },
-    BotPattern { pattern: "friendlycrawler",     robots_name: "Friendlycrawler",     category: BotCategory::AiScraper },
-    BotPattern { pattern: "youbot",              robots_name: "YouBot",              category: BotCategory::AiScraper },
-    BotPattern { pattern: "img2dataset",         robots_name: "img2dataset",         category: BotCategory::AiScraper },
-    BotPattern { pattern: "applebot-extended",   robots_name: "Applebot-Extended",   category: BotCategory::AiScraper },
-    BotPattern { pattern: "iaskspider",          robots_name: "IASKSpider",          category: BotCategory::AiScraper },
-    BotPattern { pattern: "webzio-extended",     robots_name: "Webzio-Extended",     category: BotCategory::AiScraper },
-    BotPattern { pattern: "isscyberriskcrawler", robots_name: "ISSCyberRiskCrawler", category: BotCategory::AiScraper },
-    BotPattern { pattern: "scrapy",              robots_name: "Scrapy",              category: BotCategory::AiScraper },
-    BotPattern { pattern: "timpibot",            robots_name: "Timpibot",            category: BotCategory::AiScraper },
-    BotPattern { pattern: "velenpublicwebcrawler", robots_name: "VelenPublicWebCrawler", category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("gptbot"),              robots_name: "GPTBot",              category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("chatgpt-user"),        robots_name: "ChatGPT-User",        category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("oai-searchbot"),       robots_name: "OAI-SearchBot",       category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("ccbot"),               robots_name: "CCBot",               category: BotCategory::AiScraper },
+    BotPattern { pattern: None,     robots_name: "Google-Extended",     category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("anthropic-ai"),        robots_name: "anthropic-ai",        category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("claudebot"),           robots_name: "ClaudeBot",           category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("claude-web"),          robots_name: "Claude-Web",          category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("cohere-ai"),           robots_name: "cohere-ai",           category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("bytespider"),          robots_name: "Bytespider",          category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("petalbot"),            robots_name: "PetalBot",            category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("perplexitybot"),       robots_name: "PerplexityBot",       category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("amazonbot"),           robots_name: "Amazonbot",           category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("meta-externalagent"),  robots_name: "Meta-ExternalAgent",  category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("meta-externalfetcher"),robots_name: "Meta-ExternalFetcher", category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("facebookbot"),         robots_name: "FacebookBot",         category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("diffbot"),             robots_name: "Diffbot",             category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("omgili"),              robots_name: "Omgili",              category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("friendlycrawler"),     robots_name: "Friendlycrawler",     category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("youbot"),              robots_name: "YouBot",              category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("img2dataset"),         robots_name: "img2dataset",         category: BotCategory::AiScraper },
+    BotPattern { pattern: None,   robots_name: "Applebot-Extended",   category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("iaskspider"),          robots_name: "IASKSpider",          category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("webzio-extended"),     robots_name: "Webzio-Extended",     category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("isscyberriskcrawler"), robots_name: "ISSCyberRiskCrawler", category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("scrapy"),              robots_name: "Scrapy",              category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("timpibot"),            robots_name: "Timpibot",            category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("velenpublicwebcrawler"), robots_name: "VelenPublicWebCrawler", category: BotCategory::AiScraper },
+
+    BotPattern { pattern: Some("claude-searchbot"), robots_name: "Claude-SearchBot", category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("claude-user"), robots_name: "Claude-User", category: BotCategory::AiScraper },
+    BotPattern { pattern: Some("perplexity-user"), robots_name: "Perplexity-User", category: BotCategory::AiScraper },
 
     // ── Search engine crawlers ─────────────────────────────────────────
-    BotPattern { pattern: "googlebot",           robots_name: "Googlebot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: "bingbot",             robots_name: "Bingbot",             category: BotCategory::SearchEngine },
-    BotPattern { pattern: "yandexbot",           robots_name: "YandexBot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: "baiduspider",         robots_name: "Baiduspider",         category: BotCategory::SearchEngine },
-    BotPattern { pattern: "duckduckbot",         robots_name: "DuckDuckBot",         category: BotCategory::SearchEngine },
-    BotPattern { pattern: "slurp",               robots_name: "Slurp",               category: BotCategory::SearchEngine },
-    BotPattern { pattern: "sogou",               robots_name: "Sogou",               category: BotCategory::SearchEngine },
-    BotPattern { pattern: "applebot",            robots_name: "Applebot",            category: BotCategory::SearchEngine },
-    BotPattern { pattern: "kagibot",             robots_name: "Kagibot",             category: BotCategory::SearchEngine },
-    BotPattern { pattern: "mojeekbot",           robots_name: "MojeekBot",           category: BotCategory::SearchEngine },
-    BotPattern { pattern: "qwantify",            robots_name: "Qwantify",            category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("googlebot"),           robots_name: "Googlebot",           category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("bingbot"),             robots_name: "Bingbot",             category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("yandexbot"),           robots_name: "YandexBot",           category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("baiduspider"),         robots_name: "Baiduspider",         category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("duckduckbot"),         robots_name: "DuckDuckBot",         category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("slurp"),               robots_name: "Slurp",               category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("sogou"),               robots_name: "Sogou",               category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("applebot"),            robots_name: "Applebot",            category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("kagibot"),             robots_name: "Kagibot",             category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("mojeekbot"),           robots_name: "MojeekBot",           category: BotCategory::SearchEngine },
+    BotPattern { pattern: Some("qwantify"),            robots_name: "Qwantify",            category: BotCategory::SearchEngine },
 ];
 
 // ---------------------------------------------------------------------------
@@ -331,14 +359,14 @@ pub static KNOWN_BOTS: &[BotPattern] = &[
 /// Matching is case-insensitive substring search.
 pub fn classify_ua(ua: &str) -> Option<&'static BotPattern> {
     let ua_lower = ua.to_ascii_lowercase();
-    // Check AI scrapers first — more specific patterns (e.g. "applebot-extended"
-    // must match before the more general "applebot").
+    // Give explicit AI identifiers priority over search identifiers.
+    // Robots-only product tokens never identify a network client.
     for bot in KNOWN_BOTS {
-        if bot.category == BotCategory::AiScraper && ua_lower.contains(bot.pattern) {
+        if bot.category == BotCategory::AiScraper && bot.pattern.is_some_and(|pattern| ua_lower.contains(pattern)) {
             return Some(bot);
         }
     }
-    KNOWN_BOTS.iter().find(|&bot| bot.category == BotCategory::SearchEngine && ua_lower.contains(bot.pattern)).map(|v| v as _)
+    KNOWN_BOTS.iter().find(|&bot| bot.category == BotCategory::SearchEngine && bot.pattern.is_some_and(|pattern| ua_lower.contains(pattern))).map(|v| v as _)
 }
 
 /// Should this request be blocked (403) based on crawler flags and UA?
@@ -382,6 +410,9 @@ pub fn generate_robots_txt(flags: &CrawlerFlags, base_url: &str) -> String {
             } else {
                 out.push_str("User-agent: *\nAllow: /\nDisallow: /_kanri/\n");
             }
+            // The hidden link exists in generated pages regardless of policy.
+            // Compliant crawlers must never follow it, including after a policy change.
+            out.push_str(&format!("Disallow: {HONEYPOT_PATH}\n"));
         } else {
             out.push_str("User-agent: *\nDisallow: /\n");
         }
@@ -439,9 +470,6 @@ pub fn js_challenge_active(flags: &CrawlerFlags) -> bool {
     flags.honeypot || flags.tarpit
 }
 
-/// Cookie name set by the JS challenge.
-pub const JS_CHALLENGE_COOKIE: &str = "_sk";
-
 /// Paths exempt from the JS challenge (feeds, machine-readable endpoints,
 /// static assets that bots/tools legitimately fetch without JS).
 pub fn js_challenge_exempt(path: &str) -> bool {
@@ -464,24 +492,6 @@ pub fn js_challenge_exempt(path: &str) -> bool {
         || path.ends_with(".ico")
         || path.ends_with(".xml")
         || path.ends_with(".json")
-}
-
-/// Generate the tiny HTML page that sets the cookie and redirects back.
-pub fn js_challenge_page(original_path: &str) -> String {
-    // Minimal page: sets cookie via JS, then redirects to the original URL.
-    // No-JS fallback: a meta refresh that goes to the same page (will loop,
-    // which is intentional — bots without JS can't pass the challenge).
-    format!(
-        r#"<!DOCTYPE html>
-<html><head>
-<meta charset="utf-8">
-<title>Verifying</title>
-<script>document.cookie="{cookie}=1;path=/;SameSite=Lax;max-age=86400";location.replace("{path}");</script>
-<noscript><p>This site requires JavaScript to verify you're not a bot.</p></noscript>
-</head><body></body></html>"#,
-        cookie = JS_CHALLENGE_COOKIE,
-        path = original_path.replace('"', "&quot;"),
-    )
 }
 
 /// Generate a chunk of plausible-looking HTML garbage for the tarpit.
@@ -553,10 +563,14 @@ mod tests {
     }
 
     #[test]
-    fn classify_applebot_extended_before_applebot() {
-        // "Applebot-Extended" must match AI scraper, not search engine "Applebot"
-        let bot = classify_ua("Applebot-Extended/1.0").unwrap();
-        assert_eq!(bot.category, BotCategory::AiScraper);
+    fn usage_control_tokens_are_robots_only() {
+        for name in ["Google-Extended", "Applebot-Extended"] {
+            assert!(KNOWN_BOTS.iter().find(|bot| bot.robots_name == name).unwrap().pattern.is_none());
+            assert!(generate_robots_txt(&flags(CrawlerPolicy::Restrictive), "https://example.com")
+                .contains(&format!("User-agent: {name}\nDisallow: /")));
+        }
+        assert!(classify_ua("Google-Extended/1.0").is_none());
+        assert_eq!(classify_ua("Applebot/0.1").unwrap().category, BotCategory::SearchEngine);
     }
 
     #[test]
@@ -723,21 +737,6 @@ mod tests {
         assert!(!js_challenge_exempt("/"));
         assert!(!js_challenge_exempt("/blog/my-post"));
         assert!(!js_challenge_exempt("/wiki/page"));
-    }
-
-    #[test]
-    fn js_challenge_page_contains_cookie_and_redirect() {
-        let html = js_challenge_page("/blog/test");
-        assert!(html.contains("_sk=1"));
-        assert!(html.contains("/blog/test"));
-        assert!(html.contains("<script>"));
-    }
-
-    #[test]
-    fn js_challenge_page_escapes_quotes_in_path() {
-        let html = js_challenge_page(r#"/page"evil"#);
-        assert!(!html.contains(r#""/page"evil""#));
-        assert!(html.contains("&quot;"));
     }
 
     // ── Canary tokens ──
@@ -961,3 +960,31 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::*;
+
+    #[test]
+    fn current_ai_fetchers_are_covered() {
+        let flags = CrawlerFlags::from_policy(CrawlerPolicy::Restrictive);
+        let robots = generate_robots_txt(&flags, "https://example.com");
+        for agent in ["Claude-SearchBot", "Claude-User", "Perplexity-User"] {
+            assert!(should_block(&flags, &format!("Mozilla/5.0 {agent}/1.0")), "{agent}");
+            assert!(robots.contains(&format!("User-agent: {agent}\nDisallow: /")), "{agent}");
+        }
+    }
+
+    #[test]
+    fn honeypot_does_not_claim_a_well_known_protocol_path() {
+        assert!(!HONEYPOT_PATH.starts_with("/.well-known/"));
+        let template = include_str!("../../../scaffold/themes/vanilla-base/base.html");
+        let rendered = inject_honeypot("<html><body>Content</body></html>");
+        assert!(rendered.contains(HONEYPOT_PATH));
+        assert_eq!(inject_honeypot(&rendered), rendered);
+        assert_eq!(inject_honeypot("no body"), "no body");
+        assert!(!template.contains("/.well-known/traffic-advice"));
+    }
+}
+
+pub mod observation;

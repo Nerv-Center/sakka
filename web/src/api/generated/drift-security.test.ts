@@ -157,7 +157,7 @@ describe('BlocklistResponse (listBlocklist)', () => {
 })
 
 describe('RobotsPreviewResponse (getRobotsPreview)', () => {
-  const valid = { policy: 'standard', robots_txt: 'User-agent: *\nDisallow:\n' }
+  const valid = { policy: 'standard', robots_txt: 'User-agent: *\nDisallow:\n', effective: { seo_index: true, ai_robots: true, ai_403: false, ai_x_robots: true, honeypot: false, tarpit: false } }
   it('accepts a complete payload', () => {
     expect(Value.Check(RobotsPreviewResponse, valid)).toBe(true)
   })

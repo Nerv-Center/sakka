@@ -7,7 +7,7 @@
  * sequencing for each row action, the same idiom DashboardTab.vue uses for
  * its master switch.
  */
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -75,13 +75,7 @@ function verdictLabel(v: RuleVerdict): string {
 
 // ── '/' focuses search ──────────────────────────────────────────────────────
 //
-// Scoped to this tab (registered in onMounted/removed in onUnmounted, exactly
-// like SettingsShell.vue's own '/'-focuses-search shortcut) rather than a
-// shell-global handler. No global '/' handler exists today — HybridShell's
-// only document-level shortcut is Ctrl/Cmd+K, and SettingsShell's handler is
-// only ever mounted on Settings pages — so this can't fight anything, but it
-// mirrors that established pattern (including the editable-target guard)
-// rather than inventing a new one.
+// Keep the local search shortcut out of editors and open dialogs.
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -90,7 +84,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== '/') return
+  if (event.defaultPrevented || addModalOpen.value || event.key !== '/') return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   if (isEditableTarget(event.target)) return
   if (!searchInputRef.value) return
@@ -223,14 +217,13 @@ const addVerdict = ref<RuleVerdict>('block')
 const adding = ref(false)
 const addError = ref('')
 
-const addVerdictOptions: SegmentOption[] = [
-  { value: 'block', label: t('pages.firewallPage.rules.verdictBlock') },
-  { value: 'allow', label: t('pages.firewallPage.rules.verdictAllow') },
-]
-
-function setAddVerdict(value: string) {
-  if (value === 'allow' || value === 'block') addVerdict.value = value
-}
+const addFormId = useId()
+const addErrorRef = ref<HTMLElement | null>(null)
+const addCommitLabel = computed(() => t(adding.value
+  ? 'pages.firewallPage.rules.modalCommitting'
+  : addVerdict.value === 'allow'
+    ? 'pages.firewallPage.rules.modalCommitAllow'
+    : 'pages.firewallPage.rules.modalCommitBlock'))
 
 function openAddModal() {
   addIp.value = ''
@@ -257,6 +250,8 @@ async function commitAdd() {
     addModalOpen.value = false
   } catch (e) {
     addError.value = toErrorMessage(e, t('pages.firewallPage.rules.actionErrorAdd'))
+    await nextTick()
+    addErrorRef.value?.focus()
   } finally {
     adding.value = false
   }
@@ -356,55 +351,79 @@ async function commitAdd() {
     <BaseModal
       v-if="addModalOpen"
       :title="t('pages.firewallPage.rules.modalTitle')"
+      width="520px"
+      initial-focus="[data-testid='fw-rule-modal-ip']"
+      :dismissible="!adding"
       @close="closeAddModal"
     >
-      <div class="px-5 py-4 flex flex-col gap-3">
-        <ErrorBanner v-if="addError" data-testid="fw-rule-modal-error" :message="addError" @dismiss="addError = ''" />
+      <form :id="addFormId" class="rule-form" data-testid="fw-rule-modal-form" :aria-busy="adding" @submit.prevent="commitAdd">
+        <p class="rule-scope">{{ t('pages.firewallPage.rules.modalScope') }}</p>
+        <div v-if="addError" ref="addErrorRef" class="rule-error" role="alert" tabindex="-1" data-testid="fw-rule-modal-error">
+          {{ addError }}
+        </div>
 
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-medium text-admin-muted">{{ t('pages.firewallPage.rules.modalIp') }}</label>
+        <div class="rule-field">
+          <label :for="`${addFormId}-ip`">{{ t('pages.firewallPage.rules.modalIp') }}</label>
           <input
+            :id="`${addFormId}-ip`"
             v-model="addIp"
             type="text"
+            required
+            :disabled="adding"
+            autocomplete="off"
+            autocapitalize="off"
+            :spellcheck="false"
             data-testid="fw-rule-modal-ip"
             :placeholder="t('pages.firewallPage.rules.modalIpPlaceholder')"
             :aria-label="t('pages.firewallPage.rules.modalIpAriaLabel')"
-            class="px-2.5 py-1.5 text-sm font-mono rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
-            @keydown.enter="commitAdd"
+            :aria-describedby="`${addFormId}-ip-hint`"
+            class="input-base rule-input font-mono"
           >
+          <p :id="`${addFormId}-ip-hint`" class="rule-hint">{{ t('pages.firewallPage.rules.modalIpHint') }}</p>
         </div>
 
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-medium text-admin-muted">{{ t('pages.firewallPage.rules.modalNote') }}</label>
+        <fieldset class="rule-action" data-testid="fw-rule-modal-verdict" :disabled="adding">
+          <legend>{{ t('pages.firewallPage.rules.modalVerdict') }}</legend>
+          <div class="rule-choices">
+            <label v-for="verdict in (['block', 'allow'] as const)" :key="verdict" class="rule-choice" :class="{ 'rule-choice--selected': addVerdict === verdict }">
+              <input
+                v-model="addVerdict"
+                type="radio"
+                name="firewall-rule-verdict"
+                :value="verdict"
+                :aria-label="verdictLabel(verdict)"
+                :aria-describedby="`${addFormId}-${verdict}-hint`"
+              >
+              <span class="rule-choice-copy">
+                <span class="rule-choice-title">{{ verdictLabel(verdict) }}</span>
+                <span :id="`${addFormId}-${verdict}-hint`" class="rule-choice-hint">{{ t(verdict === 'block' ? 'pages.firewallPage.rules.modalBlockHint' : 'pages.firewallPage.rules.modalAllowHint') }}</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="rule-field">
+          <label :for="`${addFormId}-note`">{{ t('pages.firewallPage.rules.modalNote') }} <span class="rule-optional">{{ t('pages.firewallPage.rules.modalOptional') }}</span></label>
           <input
+            :id="`${addFormId}-note`"
             v-model="addNote"
             type="text"
+            :disabled="adding"
             data-testid="fw-rule-modal-note"
             :placeholder="t('pages.firewallPage.rules.modalNotePlaceholder')"
             :aria-label="t('pages.firewallPage.rules.modalNoteAriaLabel')"
-            class="px-2.5 py-1.5 text-sm rounded-md border border-admin-border bg-admin-surface outline-none focus:border-admin-accent"
-            @keydown.enter="commitAdd"
+            class="input-base rule-input"
           >
         </div>
-
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-medium text-admin-muted">{{ t('pages.firewallPage.rules.modalVerdict') }}</label>
-          <SegmentedControl
-            data-testid="fw-rule-modal-verdict"
-            :model-value="addVerdict"
-            :options="addVerdictOptions"
-            :aria-label="t('pages.firewallPage.rules.modalVerdict')"
-            @update:model-value="setAddVerdict"
-          />
-        </div>
-      </div>
+        <p class="rule-hint">{{ t('pages.firewallPage.rules.modalApplyHint') }}</p>
+      </form>
 
       <template #footer>
-        <button class="btn-secondary" :disabled="adding" @click="closeAddModal">
+        <button type="button" class="btn-secondary rule-button" data-testid="fw-rule-modal-cancel" :disabled="adding" @click="closeAddModal">
           {{ t('pages.firewallPage.rules.modalCancel') }}
         </button>
-        <button class="btn-primary" data-testid="fw-rule-modal-commit" :disabled="!canCommitAdd" @click="commitAdd">
-          {{ adding ? t('pages.firewallPage.rules.modalCommitting') : t('pages.firewallPage.rules.modalCommit') }}
+        <button type="submit" :form="addFormId" class="btn-primary rule-button" data-testid="fw-rule-modal-commit" :disabled="!canCommitAdd">
+          {{ addCommitLabel }}
         </button>
       </template>
     </BaseModal>
@@ -412,6 +431,40 @@ async function commitAdd() {
 </template>
 
 <style scoped>
+
+.rule-form {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.rule-scope, .rule-hint { margin: 0; color: var(--admin-muted); font-size: 0.75rem; line-height: 1.5; }
+.rule-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rule-field > label, .rule-action > legend { font-size: 0.8125rem; font-weight: 600; color: var(--admin-fg); }
+.rule-input { box-sizing: border-box; min-width: 0; min-height: 40px; }
+.rule-input:disabled { opacity: 0.65; }
+.rule-input:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.rule-optional { margin-left: 6px; color: var(--admin-muted); font-size: 0.75rem; font-weight: 400; }
+.rule-action { margin: 0; padding: 0; border: 0; min-width: 0; }
+.rule-action > legend { padding: 0; margin-bottom: 8px; }
+.rule-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rule-choice { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--admin-border); border-radius: 8px; cursor: pointer; }
+.rule-choice:hover { border-color: var(--admin-muted); }
+.rule-choice--selected { background: color-mix(in srgb, var(--admin-accent) 8%, var(--admin-surface)); border-color: var(--admin-accent); }
+.rule-choice:focus-within { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.rule-choice input { flex: none; margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--admin-accent); }
+.rule-choice-copy { display: flex; flex-direction: column; gap: 6px; }
+.rule-choice-title { font-size: 0.8125rem; font-weight: 600; }
+.rule-choice-hint { font-size: 0.75rem; line-height: 1.5; color: var(--admin-muted); }
+.rule-action:disabled .rule-choice { cursor: wait; opacity: 0.65; }
+.rule-error { padding: 12px; border: 1px solid var(--admin-danger); border-radius: 6px; background: color-mix(in srgb, var(--admin-danger) 10%, var(--admin-surface)); color: var(--admin-fg); font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.rule-error:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.rule-button { min-height: 40px; }
+.rule-button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+@media (max-width: 420px) { .rule-choices { grid-template-columns: 1fr; } }
+
 .rules-label {
   font-size: 0.68rem;
   font-weight: 600;

@@ -17,34 +17,36 @@ test.describe('Bot Protection Settings', () => {
     await page.getByTestId('kanri-tab-admin').click()
     await page.getByTestId('kanri-view-bot-protection').click()
     await page.waitForURL('**/settings/bot-protection')
-    await expect(page.getByTestId('radio-card-standard')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('radio-card-standard')).toBeChecked()
   })
 
-  test('shows five policies with preset flags disabled', async ({ page }) => {
+  test('shows five policies with read-only preset effects', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/bot-protection')
     for (const policy of ['open', 'standard', 'restrictive', 'lockdown', 'custom']) {
       await expect(page.getByTestId(`radio-card-${policy}`)).toBeVisible()
     }
-    await expect(page.getByTestId('radio-card-standard')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.locator('[data-setting-id="crawler.honeypot"]').getByRole('switch')).toBeDisabled()
+    await expect(page.getByTestId('radio-card-standard')).toBeChecked()
+    const honeypot = page.locator('[data-setting-id="crawler.honeypot"]')
+    await expect(honeypot.getByText('Off', { exact: true })).toBeVisible()
+    await expect(honeypot.getByRole('switch')).toHaveCount(0)
   })
 
   test('selecting a policy saves immediately and survives reload', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/bot-protection')
     await page.getByTestId('radio-card-restrictive').click()
-    await expect(page.locator('[data-setting-id="crawler.policy"]')).toHaveAttribute('data-state', 'idle')
+    await expect(page.locator('[data-setting-id="crawler.policy"]')).toHaveAttribute('data-state', 'saved')
     await page.reload()
-    await expect(page.getByTestId('radio-card-restrictive')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('radio-card-restrictive')).toBeChecked()
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   })
 
   test('lockdown warning follows the selected policy', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/bot-protection')
-    await expect(page.getByText('removes your site from search engines')).not.toBeVisible()
+    await expect(page.getByText(/Known search crawlers cannot access pages/)).not.toBeVisible()
     await page.getByTestId('radio-card-lockdown').click()
-    await expect(page.getByText('removes your site from search engines')).toBeVisible()
+    await expect(page.getByText(/Known search crawlers cannot access pages/)).toBeVisible()
     await page.getByTestId('radio-card-open').click()
-    await expect(page.getByText('removes your site from search engines')).not.toBeVisible()
+    await expect(page.getByText(/Known search crawlers cannot access pages/)).not.toBeVisible()
   })
 
   test('custom policy enables individually persisted protections', async ({ page }) => {
@@ -54,16 +56,17 @@ test.describe('Bot Protection Settings', () => {
     await expect(row.getByRole('switch')).toBeEnabled()
     const initial = await row.getByRole('switch').isChecked()
     await row.getByRole('switch').click()
-    await expect(row).toHaveAttribute('data-state', 'idle')
+    await expect(row).toHaveAttribute('data-state', 'saved')
     await page.reload()
     await expect(row.getByRole('switch')).toBeChecked({ checked: !initial })
   })
 
   test('robots.txt preview opens and shows generated content', async ({ page }) => {
     await page.goto('/_kanri/admin/settings/bot-protection')
-    await page.getByText('Preview generated robots.txt').click()
-    await expect(page.getByText('User-agent:')).toBeVisible()
-    await expect(page.getByText('Disallow: /')).toBeVisible()
+    await page.getByRole('button', { name: 'robots.txt', exact: true }).click()
+    const robots = page.locator('pre')
+    await expect(robots).toContainText('User-agent:')
+    await expect(robots).toContainText('Disallow: /')
   })
 
   test('canary verification reports no token for plain text', async ({ page }) => {

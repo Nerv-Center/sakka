@@ -352,8 +352,11 @@ pub fn build(
         let html = finalize_card_videos(html, video_variants);
         let mut out = crate::page_controls::inject_page_scripts(&html, base_url, edit, admin);
         #[cfg(feature = "serve")]
-        if let Some(ref secret) = canary {
-            out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
+        {
+            out = sakka_security::crawlers::inject_honeypot(&out);
+            if let Some(ref secret) = canary {
+                out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
+            }
         }
         out
     };
@@ -362,8 +365,11 @@ pub fn build(
         let html = finalize_card_videos(html, video_variants);
         let mut out = crate::page_controls::inject_page_scripts_ext(&html, base_url, edit, admin, new);
         #[cfg(feature = "serve")]
-        if let Some(ref secret) = canary {
-            out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
+        {
+            out = sakka_security::crawlers::inject_honeypot(&out);
+            if let Some(ref secret) = canary {
+                out = sakka_security::crawlers::inject_canary(&out, secret, page_path);
+            }
         }
         out
     };

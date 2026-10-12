@@ -327,6 +327,11 @@ async fn apply_instance(
         config.save(&state.project_dir)?;
     }
 
+    if entries.iter().any(|e| e.def.key.starts_with("crawler.observation_")) {
+        if let Err(error) = crate::serve::crawler_observer::refresh_config(state).await {
+            tracing::warn!(%error, "saved observation settings; retaining last known runtime configuration until refresh succeeds");
+        }
+    }
     Ok(restart_keys)
 }
 
@@ -334,12 +339,12 @@ async fn apply_instance(
 /// `crawler_policy` was already `"custom"` — a control a settings UI could
 /// toggle with no visible effect on save. The scoped API rejects such a
 /// patch outright instead (behavior change, documented in the spec's
-/// validation contract): a `crawler.*` flag other than `crawler.policy`
-/// itself requires `crawler.policy == "custom"`, either set in the same
-/// patch or already stored.
+/// validation contract): the six custom enforcement flags require
+/// `crawler.policy == "custom"`, either set in the same patch or already
+/// stored. Observation settings are independent of the enforcement preset.
 async fn check_crawler_cross_field(state: &AppState, entries: &[ValidatedEntry]) -> Result<(), ApiError> {
     let has_other_flag = entries.iter()
-        .any(|e| e.def.key.starts_with("crawler.") && e.def.key != "crawler.policy");
+        .any(|e| matches!(e.def.key, "crawler.seo_index" | "crawler.ai_robots" | "crawler.ai_403" | "crawler.ai_xrobots" | "crawler.honeypot" | "crawler.tarpit"));
     if !has_other_flag {
         return Ok(());
     }
@@ -2929,8 +2934,8 @@ mod parity_gates {
 
         let total_keys = instance_patch.len() + space_patch.len() + user_patch.len();
         assert_eq!(
-            total_keys, 91,
-            "round-trip coverage drifted from 91 keys (52 instance + 15 space + 24 user); \
+            total_keys, 96,
+            "round-trip coverage drifted from 96 keys (57 instance + 15 space + 24 user); \
              a manifest key was added or removed — update this pin once the new count is confirmed intentional",
         );
 

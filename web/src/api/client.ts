@@ -29,6 +29,7 @@ import type {
   ConnectionLogResponse,
   HoneypotListResponse,
   RobotsPreviewResponse,
+  CrawlerObservationStatus,
   CanaryVerifyRequest,
   CanaryVerifyResponse,
   StatsResponse,
@@ -133,6 +134,7 @@ import {
   ConnectionLogResponse as ConnectionLogResponseSchema,
   HoneypotListResponse as HoneypotListResponseSchema,
   RobotsPreviewResponse as RobotsPreviewResponseSchema,
+  CrawlerObservationStatus as CrawlerObservationStatusSchema,
   CanaryVerifyResponse as CanaryVerifyResponseSchema,
   AuditEntry as AuditEntrySchema,
   MySpacePermission as MySpacePermissionSchema,
@@ -1407,6 +1409,10 @@ export function inviteSpaceMember(space: string, username: string, role: string)
 
 export function getRobotsPreview(): Promise<RobotsPreviewResponse> {
   return request('/admin/crawlers/robots-preview', {}, RobotsPreviewResponseSchema)
+}
+
+export function getCrawlerObservationStatus(): Promise<CrawlerObservationStatus> {
+  return request('/admin/crawlers/observation', {}, CrawlerObservationStatusSchema)
 }
 
 export function verifyCanary(data: CanaryVerifyRequest): Promise<CanaryVerifyResponse> {

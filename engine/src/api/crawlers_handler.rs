@@ -11,12 +11,26 @@ use sakka_content::config::SiteConfig;
 
 use super::ApiError;
 
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct CrawlerObservationStatus {
+    pub observation: crawlers::observation::ObservationSnapshot,
+    pub providers: Vec<crawlers::identity::ProviderIdentityStatus>,
+}
+
+pub async fn observation_status(State(state): State<Arc<AppState>>) -> Json<CrawlerObservationStatus> {
+    Json(CrawlerObservationStatus {
+        observation: state.collection_observer.snapshot(),
+        providers: state.crawler_identity.statuses(std::time::Instant::now()),
+    })
+}
+
 // ── robots.txt preview ──────────────────────────────────────────────
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct RobotsPreviewResponse {
-    pub policy: String,
+    pub policy: CrawlerPolicy,
     pub robots_txt: String,
+    pub effective: crawlers::CrawlerFlags,
 }
 
 pub async fn robots_preview(
@@ -39,8 +53,9 @@ pub async fn robots_preview(
     let robots_txt = crawlers::generate_robots_txt(&flags, base_url);
 
     Ok(Json(RobotsPreviewResponse {
-        policy: policy.as_str().to_string(),
+        policy,
         robots_txt,
+        effective: flags,
     }))
 }
 

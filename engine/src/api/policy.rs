@@ -314,6 +314,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
 
     // ── Admin: crawlers ──────────────────────────────────────────────
     RoutePolicy { method: Method::GET,    path: "/admin/crawlers/robots-preview",    auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/crawlers/observation",       auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/crawlers/canary/verify",     auth: Admin },
 
     // ── Admin: user management ───────────────────────────────────────

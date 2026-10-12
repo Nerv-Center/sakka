@@ -366,6 +366,29 @@ pub static MANIFEST: &[SettingDef] = &[
     },
 
     // --- crawler ---
+    // Observation is instance-wide and independent of the enforcement preset.
+    SettingDef {
+        key: "crawler.observation_mode", section: "crawler",
+        ty: SettingType::Enum { allowed: &["off", "observe"] },
+        flags: &[SettingFlag::AdminPrivate], ..BASE
+    },
+    SettingDef {
+        key: "crawler.observation_requests", section: "crawler", ty: SettingType::UInt { max: 100000 },
+        flags: &[SettingFlag::AdminPrivate], validate: Some(positive_integer), ..BASE
+    },
+    SettingDef {
+        key: "crawler.observation_documents", section: "crawler", ty: SettingType::UInt { max: 500 },
+        flags: &[SettingFlag::AdminPrivate], validate: Some(positive_integer), ..BASE
+    },
+    SettingDef {
+        key: "crawler.observation_mib", section: "crawler", ty: SettingType::UInt { max: 1024 },
+        flags: &[SettingFlag::AdminPrivate], validate: Some(positive_integer), ..BASE
+    },
+    SettingDef {
+        key: "crawler.observation_concurrent", section: "crawler", ty: SettingType::UInt { max: 128 },
+        flags: &[SettingFlag::AdminPrivate], validate: Some(positive_integer), ..BASE
+    },
+
     SettingDef {
         key: "crawler.policy", section: "crawler",
         ty: SettingType::Enum { allowed: &["open", "standard", "restrictive", "lockdown", "custom"] },
@@ -1324,4 +1347,9 @@ mod tests {
             }
         }
     }
+}
+
+fn positive_integer(value: &serde_json::Value) -> Result<(), String> {
+    if value.as_u64().is_some_and(|value| value > 0) { Ok(()) }
+    else { Err("must be greater than zero".into()) }
 }

@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CrawlerObservationStatus",
+  "type": "object",
+  "properties": {
+    "observation": {
+      "$ref": "#/$defs/ObservationSnapshot"
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProviderIdentityStatus"
+      }
+    }
+  },
+  "required": [
+    "observation",
+    "providers"
+  ],
+  "$defs": {
+    "CollectionLimits": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "concurrent": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "documents": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "requests": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "requests",
+        "documents",
+        "bytes",
+        "concurrent"
+      ]
+    },
+    "FeedAvailability": {
+      "type": "string",
+      "enum": [
+        "missing",
+        "fresh",
+        "expired"
+      ]
+    },
+    "ObservationConfig": {
+      "type": "object",
+      "properties": {
+        "limits": {
+          "$ref": "#/$defs/CollectionLimits"
+        },
+        "mode": {
+          "$ref": "#/$defs/ObservationMode"
+        }
+      },
+      "required": [
+        "mode",
+        "limits"
+      ]
+    },
+    "ObservationMode": {
+      "type": "string",
+      "enum": [
+        "off",
+        "observe"
+      ]
+    },
+    "ObservationSnapshot": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/ObservationConfig"
+        },
+        "dropped_events": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "observed_responses": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "queued_events": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tracked_buckets": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "untracked_buckets": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "window_seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "config",
+        "window_seconds",
+        "tracked_buckets",
+        "queued_events",
+        "dropped_events",
+        "untracked_buckets",
+        "observed_responses"
+      ]
+    },
+    "ProviderIdentityStatus": {
+      "type": "object",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/FeedAvailability"
+        },
+        "entry_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "fresh": {
+          "type": "boolean"
+        },
+        "last_failure_age_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "last_success_age_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "provider": {
+          "$ref": "#/$defs/SearchProvider"
+        }
+      },
+      "required": [
+        "provider",
+        "availability",
+        "fresh",
+        "entry_count"
+      ]
+    },
+    "SearchProvider": {
+      "type": "string",
+      "enum": [
+        "google",
+        "bing",
+        "apple",
+        "duck_duck_go"
+      ]
+    }
+  }
+}

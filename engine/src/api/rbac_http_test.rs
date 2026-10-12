@@ -4877,3 +4877,103 @@ async fn render_home_endpoint_admin_returns_token() {
         "admin must receive a preview token; got: {v}",
     );
 }
+#[tokio::test]
+async fn robots_preview_returns_effective_flags_for_default_and_preset_policies() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, admin_token) = create_test_user(
+        &state.pool,
+        "robots-preview-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    let app = router(state.clone());
+
+    let cases = [
+        ("standard", serde_json::json!({
+            "seo_index": true, "ai_robots": true, "ai_403": false,
+            "ai_x_robots": true, "honeypot": false, "tarpit": false,
+        })),
+        ("open", serde_json::json!({
+            "seo_index": true, "ai_robots": false, "ai_403": false,
+            "ai_x_robots": false, "honeypot": false, "tarpit": false,
+        })),
+        ("restrictive", serde_json::json!({
+            "seo_index": true, "ai_robots": true, "ai_403": true,
+            "ai_x_robots": true, "honeypot": true, "tarpit": false,
+        })),
+        ("lockdown", serde_json::json!({
+            "seo_index": false, "ai_robots": true, "ai_403": true,
+            "ai_x_robots": true, "honeypot": true, "tarpit": true,
+        })),
+    ];
+
+    for (policy, expected_flags) in cases {
+        if policy != "standard" {
+            sakka_db::settings::set(
+                &state.pool,
+                sakka_db::settings::CRAWLER_POLICY,
+                policy,
+            )
+            .await
+            .unwrap();
+        }
+        let response = app
+            .clone()
+            .oneshot(get_request(
+                "/admin/crawlers/robots-preview",
+                Some(&admin_token),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&body_bytes(response).await).unwrap();
+        assert_eq!(body["policy"], policy);
+        assert_eq!(body["effective"], expected_flags);
+        assert!(body["robots_txt"].as_str().is_some_and(|text| !text.is_empty()));
+    }
+}
+
+#[tokio::test]
+async fn robots_preview_custom_policy_returns_saved_flags_and_missing_key_defaults() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let (_, admin_token) = create_test_user(
+        &state.pool,
+        "robots-preview-custom-admin",
+        sakka_db::users::Role::Admin,
+    )
+    .await;
+    for (key, value) in [
+        (sakka_db::settings::CRAWLER_POLICY, "custom"),
+        (sakka_db::settings::CRAWLER_SEO_INDEX, "false"),
+        (sakka_db::settings::CRAWLER_AI_403, "true"),
+        (sakka_db::settings::CRAWLER_TARPIT, "true"),
+    ] {
+        sakka_db::settings::set(&state.pool, key, value)
+            .await
+            .unwrap();
+    }
+
+    let response = router(state)
+        .oneshot(get_request(
+            "/admin/crawlers/robots-preview",
+            Some(&admin_token),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&body_bytes(response).await).unwrap();
+    assert_eq!(body["policy"], "custom");
+    assert_eq!(body["effective"], serde_json::json!({
+        "seo_index": false,
+        "ai_robots": true,
+        "ai_403": true,
+        "ai_x_robots": true,
+        "honeypot": false,
+        "tarpit": true,
+    }));
+    assert!(body["robots_txt"].as_str().is_some_and(|text| text.contains("Disallow: /")));
+}

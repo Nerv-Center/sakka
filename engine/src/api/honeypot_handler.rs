@@ -41,6 +41,7 @@ pub async fn unblock(
     Path(ip): Path<String>,
 ) -> Result<Json<RemovedResponse>, ApiError> {
     let removed = sakka_db::honeypot::unblock(&state.pool, &ip).await?;
+    state.crawler_cache.write().await.honeypot_ips.remove(&ip);
 
     if removed {
         let detail = format!("unblocked ip={ip}");

@@ -36,7 +36,7 @@ mod export {
     use crate::api::webauthn_handler::{PasskeyInfo, StateOptions};
     use crate::api::categories::{CategoryDeleteResponse, CategoryInfo};
     use crate::api::components::{ComponentConfigState, ComponentInfo};
-    use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse};
+    use crate::api::crawlers_handler::{CanaryVerifyResponse, RobotsPreviewResponse, CrawlerObservationStatus};
     use crate::api::firewall_handler::{AllowlistResponse, BlocklistResponse, ConnectionLogResponse, FirewallStatus};
     use crate::api::git_handler::{
         GitConfigResponse, GitStatusResponse, RestoreResponse, SyncResponse, VersionContent,
@@ -249,6 +249,8 @@ mod export {
             ("connection_log_response", schema_for_root::<ConnectionLogResponse>()),
             ("honeypot_list_response", schema_for_root::<HoneypotListResponse>()),
             ("robots_preview_response", schema_for_root::<RobotsPreviewResponse>()),
+            ("crawler_observation_status", schema_for_root::<CrawlerObservationStatus>()),
+            ("crawler_observation", schema_for_root::<sakka_security::crawlers::observation::CrawlerObservation>()),
             ("canary_verify_response", schema_for_root::<CanaryVerifyResponse>()),
             ("audit_entry", schema_for_root::<AuditEntry>()),
             ("git_status", schema_for_root::<GitStatusResponse>()),

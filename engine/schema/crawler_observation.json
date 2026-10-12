@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CrawlerObservation",
+  "type": "object",
+  "properties": {
+    "account_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "counts": {
+      "$ref": "#/$defs/CollectionCounts"
+    },
+    "identity": {
+      "$ref": "#/$defs/IdentityVerdict"
+    },
+    "ip": {
+      "type": "string",
+      "format": "ip"
+    },
+    "limits": {
+      "$ref": "#/$defs/CollectionLimits"
+    },
+    "reason": {
+      "$ref": "#/$defs/ObservationReason"
+    },
+    "scope": {
+      "$ref": "#/$defs/BudgetScope"
+    },
+    "window_seconds": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "reason",
+    "scope",
+    "counts",
+    "limits",
+    "window_seconds",
+    "identity",
+    "ip"
+  ],
+  "$defs": {
+    "BudgetScope": {
+      "type": "string",
+      "enum": [
+        "client",
+        "account",
+        "ip",
+        "network",
+        "instance"
+      ]
+    },
+    "CollectionCounts": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "concurrent": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "documents": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "requests": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "requests",
+        "documents",
+        "bytes",
+        "concurrent"
+      ]
+    },
+    "CollectionLimits": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "concurrent": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "documents": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "requests": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "requests",
+        "documents",
+        "bytes",
+        "concurrent"
+      ]
+    },
+    "IdentityStatus": {
+      "type": "string",
+      "enum": [
+        "not_search",
+        "verified",
+        "unverified",
+        "unavailable",
+        "unsupported"
+      ]
+    },
+    "IdentityVerdict": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SearchProvider"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/IdentityStatus"
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "ObservationReason": {
+      "type": "string",
+      "enum": [
+        "requests",
+        "documents",
+        "bytes",
+        "concurrent",
+        "unverified_crawler",
+        "tracking_capacity"
+      ]
+    },
+    "SearchProvider": {
+      "type": "string",
+      "enum": [
+        "google",
+        "bing",
+        "apple",
+        "duck_duck_go"
+      ]
+    }
+  }
+}

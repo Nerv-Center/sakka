@@ -490,3 +490,55 @@ describe('RulesTab — "/" focuses search', () => {
     removeSpy.mockRestore()
   })
 })
+
+describe('RulesTab — add dialog usability', () => {
+  it('starts in the address field and keeps page shortcuts out of the dialog', async () => {
+    const w = await mountTab()
+    await w.get('[data-testid="fw-rule-add"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(q('[data-testid="fw-rule-modal-ip"]'))
+    const cancel = q('[data-testid="fw-rule-modal-cancel"]')!
+    cancel.focus()
+    cancel.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))
+    expect(document.activeElement).toBe(cancel)
+  })
+
+  it('describes Allow and submits that choice using a semantic form', async () => {
+    vi.mocked(client.addAllowlist).mockResolvedValue(allowEntry({ ip: '2001:db8::/32' }))
+    const w = await mountTab()
+    await w.get('[data-testid="fw-rule-add"]').trigger('click')
+    setInputValue(q('[data-testid="fw-rule-modal-ip"]'), ' 2001:db8::/32 ')
+    q('input[name="firewall-rule-verdict"][value="allow"]')!.click()
+    await flushPromises()
+    expect(q('[data-testid="fw-rule-modal-commit"]')?.textContent).toContain('Add allow rule')
+    expect(q('[data-testid="fw-rule-modal-verdict"]')?.textContent).toContain('Bypass IP firewall checks')
+    q('[data-testid="fw-rule-modal-form"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(client.addAllowlist).toHaveBeenCalledWith('2001:db8::/32', '')
+    expect(client.addBlocklist).not.toHaveBeenCalled()
+  })
+
+  it('locks the draft during submission and focuses an announced error while preserving it', async () => {
+    let reject!: (error: Error) => void
+    vi.mocked(client.addBlocklist).mockReturnValue(new Promise((_resolve, rej) => { reject = rej }))
+    const w = await mountTab()
+    await w.get('[data-testid="fw-rule-add"]').trigger('click')
+    setInputValue(q('[data-testid="fw-rule-modal-ip"]'), '203.0.113.7')
+    setInputValue(q('[data-testid="fw-rule-modal-note"]'), 'Repeated scraping')
+    await flushPromises()
+    q('[data-testid="fw-rule-modal-commit"]')!.click()
+    await flushPromises()
+    expect(q('[data-testid="fw-rule-modal-ip"]')!.matches(':disabled')).toBe(true)
+    expect(q('input[name="firewall-rule-verdict"]')!.closest('fieldset')!.disabled).toBe(true)
+    q('[data-testid="fw-rule-modal-form"]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    expect(client.addBlocklist).toHaveBeenCalledTimes(1)
+    reject(new Error('ip already listed'))
+    await flushPromises()
+    const error = q('[data-testid="fw-rule-modal-error"]')!
+    expect(error.getAttribute('role')).toBe('alert')
+    expect(document.activeElement).toBe(error)
+    expect((q('[data-testid="fw-rule-modal-ip"]') as HTMLInputElement).value).toBe('203.0.113.7')
+    expect((q('[data-testid="fw-rule-modal-note"]') as HTMLInputElement).value).toBe('Repeated scraping')
+    expect(q('[data-testid="fw-rule-modal-ip"]')!.matches(':disabled')).toBe(false)
+  })
+})

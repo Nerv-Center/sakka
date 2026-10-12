@@ -8,6 +8,7 @@
 export type {
   UserInfo, PostLight, SpaceInfo, PostFull, UserEntry,
   UserListResponse, UserProfileResponse, InvitationListResponse,
+  CrawlerObservation, CrawlerObservationStatus,
 } from './generated'
 import type {
   UserInfo,
@@ -429,8 +430,16 @@ export interface HoneypotListResponse {
 // --- Crawler Defense ---
 
 export interface RobotsPreviewResponse {
-  policy: string
+  policy: 'open' | 'standard' | 'restrictive' | 'lockdown' | 'custom'
   robots_txt: string
+  effective: {
+    seo_index: boolean
+    ai_robots: boolean
+    ai_403: boolean
+    ai_x_robots: boolean
+    honeypot: boolean
+    tarpit: boolean
+  }
 }
 
 export interface CanaryVerifyRequest {

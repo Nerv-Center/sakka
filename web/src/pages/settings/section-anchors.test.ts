@@ -228,6 +228,7 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
   })
 
   it('BotProtectionSettings covers every "bot-protection" entry', async () => {
+    vi.mocked(getInstanceSettings).mockResolvedValue({ values: { 'crawler.policy': 'standard' }, secrets_set: {} })
     // policy: 'custom' reveals every anchor at once — the custom flags panel
     // (bot-protection-flags) only renders for the custom tier, and the
     // canary tool (bot-protection-honeypot) renders for any tier but 'open'.
@@ -239,9 +240,9 @@ describe('settings section anchors (pins every search-index entry to a real DOM 
     } as never)
     vi.mocked(updateSettings).mockResolvedValue(undefined as never)
     vi.mocked(listHoneypot).mockResolvedValue({ entries: [] } as never)
-    vi.mocked(getRobotsPreview).mockResolvedValue({ robots_txt: '' } as never)
+    vi.mocked(getRobotsPreview).mockResolvedValue({ robots_txt: '', policy: 'standard', effective: { seo_index: true, ai_robots: true, ai_403: false, ai_x_robots: true, honeypot: false, tarpit: false } })
 
-    const { wrapper } = mountSection(BotProtectionSettings)
+    const { wrapper } = mountSection(BotProtectionSettings, { RouterLink: true })
     await flushPromises()
     expectAnchors(wrapper, 'bot-protection', 'BotProtectionSettings')
   })

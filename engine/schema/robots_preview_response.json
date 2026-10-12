@@ -3,8 +3,11 @@
   "title": "RobotsPreviewResponse",
   "type": "object",
   "properties": {
+    "effective": {
+      "$ref": "#/$defs/CrawlerFlags"
+    },
     "policy": {
-      "type": "string"
+      "$ref": "#/$defs/CrawlerPolicy"
     },
     "robots_txt": {
       "type": "string"
@@ -12,6 +15,77 @@
   },
   "required": [
     "policy",
-    "robots_txt"
-  ]
+    "robots_txt",
+    "effective"
+  ],
+  "$defs": {
+    "CrawlerFlags": {
+      "description": "Resolved set of boolean flags that control crawler behavior.\n\nFor preset policies, these are derived deterministically from the enum.\nFor `Custom`, they are read from individual `crawler.*` DB settings.",
+      "type": "object",
+      "properties": {
+        "ai_403": {
+          "description": "Return 403 Forbidden to known AI scraper User-Agents.",
+          "type": "boolean"
+        },
+        "ai_robots": {
+          "description": "Publish advisory robots.txt `Disallow` directives for known AI crawlers.",
+          "type": "boolean"
+        },
+        "ai_x_robots": {
+          "description": "Send `X-Robots-Tag: noai, noimageai` header on public pages.",
+          "type": "boolean"
+        },
+        "honeypot": {
+          "description": "Enable invisible honeypot link — auto-ban IPs that follow it.",
+          "type": "boolean"
+        },
+        "seo_index": {
+          "description": "Allow search indexing; `false` publishes no-index rules and blocks known search UAs.",
+          "type": "boolean"
+        },
+        "tarpit": {
+          "description": "Delay responses already blocked by crawler policy and return junk HTML.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seo_index",
+        "ai_robots",
+        "ai_403",
+        "ai_x_robots",
+        "honeypot",
+        "tarpit"
+      ]
+    },
+    "CrawlerPolicy": {
+      "description": "Controls how the site treats automated crawlers.\n\nStored in the `settings` table as `crawler.policy`.\nDefault: `Standard` (allow search indexing and publish advisory AI opt-outs).",
+      "oneOf": [
+        {
+          "description": "No restrictions. All bots welcome.",
+          "type": "string",
+          "const": "open"
+        },
+        {
+          "description": "Publish advisory AI opt-outs in robots.txt and response headers. Allow search engines.",
+          "type": "string",
+          "const": "standard"
+        },
+        {
+          "description": "Add known-AI User-Agent blocking, honeypot detection, and a JavaScript check.",
+          "type": "string",
+          "const": "restrictive"
+        },
+        {
+          "description": "Request no indexing, block known crawler User-Agents, and delay blocked traffic.",
+          "type": "string",
+          "const": "lockdown"
+        },
+        {
+          "description": "User-defined combination of individual flags.",
+          "type": "string",
+          "const": "custom"
+        }
+      ]
+    }
+  }
 }

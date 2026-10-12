@@ -225,6 +225,21 @@ function hubEntries(t: Translate): SettingsIndexEntry[] {
       ],
       covers: ['crawler.honeypot', 'crawler.tarpit', 'crawler.canary_secret'],
     },
+    {
+      id: 'crawler-observation',
+      sectionId: 'bot-protection',
+      label: t('settings.crawlerObservation.title'),
+      description: t('settings.crawlerObservation.description'),
+      keywords: ['crawler', 'observation', 'requests', 'documents', 'bandwidth', 'concurrency', 'identity'],
+      typeChip: chipFor('crawler.observation_mode'),
+      covers: [
+        'crawler.observation_mode',
+        'crawler.observation_requests',
+        'crawler.observation_documents',
+        'crawler.observation_mib',
+        'crawler.observation_concurrent',
+      ],
+    },
   ]
 }
 

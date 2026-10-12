@@ -1232,24 +1232,28 @@
       "tiers": {
         "open": {
           "label": "Open",
-          "desc": "All crawlers welcome. No restrictions on indexing or scraping."
+          "desc": "Allow recognized crawlers. No AI opt-out signals or active traps.",
+          "hint": "No crawler limits"
         },
         "standard": {
           "label": "Standard",
-          "desc": "Search engines can index your site. AI scrapers are politely blocked via robots.txt and headers.",
-          "badge": "Recommended"
+          "desc": "Allow search engines. Ask AI crawlers not to collect content; requests are not blocked.",
+          "hint": "Ask AI to stay out"
         },
         "restrictive": {
           "label": "Restrictive",
-          "desc": "Search engines allowed with crawl-delay. AI scrapers actively rejected. Honeypot trap enabled."
+          "desc": "Allow search engines. Block known AI crawlers. The honeypot also enables a JavaScript check for public-page visitors.",
+          "hint": "Block known AI bots"
         },
         "lockdown": {
           "label": "Lockdown",
-          "desc": "Block search engines and known AI crawlers. Includes a honeypot and delayed responses."
+          "desc": "Block known search and AI crawlers. Enable the honeypot, delayed responses, and a JavaScript check for public-page visitors.",
+          "hint": "Block known crawlers"
         },
         "custom": {
           "label": "Custom",
-          "desc": "Choose individual protections below."
+          "desc": "Use your saved rules. Switching to a preset keeps this combination for later.",
+          "hint": "Choose each rule"
         }
       },
       "protectionsActive": {
@@ -1277,12 +1281,15 @@
         "unblock": "Unblock"
       },
       "robotsPreview": {
-        "title": "Preview generated robots.txt"
+        "title": "robots.txt",
+        "hint": "Generated from the saved crawler settings. Crawlers choose whether to follow these directives.",
+        "loading": "Loading robots.txt…",
+        "unavailable": "The generated preview is unavailable. Retry the effective rules above."
       },
       "canary": {
         "title": "Canary token verification",
-        "subtitle": "Detect if your content was scraped",
-        "hint": "Paste scraped content (HTML or text) to check if it contains a canary watermark from your site. Optionally provide the page path to verify the exact source page.",
+        "subtitle": "",
+        "hint": "Check copied text for this site's invisible marker. Provide its source page path to verify a match.",
         "placeholder": "Paste scraped HTML or text here...",
         "pagePathLabel": "Page path (optional)",
         "pagePathPlaceholder": "/blog/my-post",
@@ -1290,13 +1297,70 @@
         "verify": "Verify",
         "tokenFound": "Canary token found",
         "fingerprint": "Fingerprint",
-        "verified": "Verified — this content came from {path}",
+        "verified": "Marker verified for {path}.",
         "mismatch": "Token found but does not match the specified page path.",
         "providePathHint": "Provide a page path to verify the exact source.",
         "notFound": "No canary token found",
-        "notFoundDesc": "The pasted content does not contain a canary watermark from this site."
+        "notFoundDesc": "This does not establish whether the text was copied.",
+        "embeddingActive": "New builds include canary markers with the current rules.",
+        "embeddingOff": "New canary markers are off. Previously marked text can still be checked.",
+        "embeddingUnknown": "Embedding status is unavailable. Previously marked text can still be checked.",
+        "textLabel": "Text to check",
+        "verifyError": "Could not verify the canary marker. Try again."
       },
-      "individualProtections": "Custom protections"
+      "individualProtections": "Custom protections",
+      "loadFailed": "Could not load crawler settings.",
+      "previewFailed": "Could not refresh effective rules and robots.txt.",
+      "loadingEffects": "Loading effective rules…",
+      "waitForSave": "Wait for the current change to finish.",
+      "groups": {
+        "search": "Search engines",
+        "ai": "AI crawlers",
+        "active": "Active defenses"
+      },
+      "status": {
+        "allowed": "Allowed",
+        "blocked": "Blocked",
+        "requested": "Requested",
+        "off": "Off",
+        "on": "On",
+        "notBlocked": "Not blocked",
+        "unknown": "Unavailable"
+      },
+      "challengeHint": "The JavaScript check runs on initial public-page visits, with exceptions for feeds and assets. A pass lasts one day.",
+      "searchWarning": "Known search crawlers cannot access pages, and indexing is disallowed. This can remove the site from search results.",
+      "viewActivity": "View activity in Logs",
+      "tarpitInactive": "No crawler block is enabled for the tarpit to delay. The JavaScript check is still active.",
+      "tools": "Tools",
+      "policyChanged": "The policy changed while this page was loading. Retry to reload the current settings."
+    },
+    "crawlerObservation": {
+      "title": "Crawler observation",
+      "description": "Measure verified crawler identity and content collection against bounded budgets.",
+      "accessUnchanged": "No requests are blocked by observation. Existing crawler policy and permissions continue to decide access.",
+      "loadingStatus": "Loading observation status…",
+      "statusLoadFailed": "Could not load crawler observation status.",
+      "statusSummary": "{responses} responses observed since server start · {buckets} tracking buckets · {queued} audit events queued",
+      "capacitySummary": "{dropped} audit events dropped · {untracked} buckets could not be tracked",
+      "identitySources": "Crawler identity sources",
+      "addressCount": "{count} published ranges",
+      "availability": {
+        "missing": "Not loaded",
+        "fresh": "Current",
+        "expired": "Expired"
+      },
+      "providers": {
+        "google": "Google",
+        "bing": "Bing",
+        "apple": "Apple",
+        "duck_duck_go": "DuckDuckGo"
+      },
+      "viewFindings": "View observation findings in Logs",
+      "limitsTitle": "Observation thresholds",
+      "window": "10-minute window",
+      "limitScope": "These thresholds apply to each client or account. Changing them starts a new observation window.",
+      "scaling": "IP totals use 4×, network totals 16×, and site totals 128× for requests, bytes, and concurrency.",
+      "documentsScope": "Distinct documents use the same threshold per client and account, and 4× for IP totals."
     },
     "brandingSettings": {
       "loadingSettings": "Loading settings...",
@@ -1885,31 +1949,31 @@
       },
       "crawler": {
         "seo_index": {
-          "label": "Search engine indexing",
-          "description": "Allow Google, Bing, and other search crawlers to index your site"
+          "label": "Allow search indexing",
+          "description": "Allow known search crawlers and publish indexing directives."
         },
         "ai_robots": {
-          "label": "Block AI in robots.txt",
-          "description": "Ask known AI crawlers not to scrape via robots.txt."
+          "label": "Request no AI crawling",
+          "description": "Disallow AI crawlers in robots.txt. This relies on their cooperation."
         },
         "ai_403": {
-          "label": "Reject AI scrapers (403)",
-          "description": "Reject requests from known AI crawler user agents."
+          "label": "Block known AI crawlers",
+          "description": "Recognize known AI crawler user agents and deny them the page."
         },
         "ai_xrobots": {
-          "label": "X-Robots-Tag: noai",
-          "description": "Send headers requesting no AI training use."
+          "label": "Request no AI use",
+          "description": "Send noai and noimageai response headers. Bots may ignore them."
         },
         "honeypot": {
-          "label": "Honeypot trap",
-          "description": "Block visitors that follow a hidden trap link. Prefetching tools may trigger it."
+          "label": "Honeypot",
+          "description": "Trap hidden-link requests and add the IP to the shared block list. Also enables the visitor JavaScript check."
         },
         "tarpit": {
           "label": "Tarpit",
-          "description": "Delay responses to blocked bots. Uses additional server connections."
+          "description": "Delay blocked requests before returning junk content. Uses server resources and enables the visitor JavaScript check."
         },
         "policy": {
-          "label": "Policy",
+          "label": "Crawler policy",
           "description": "",
           "options": {
             "open": "Open",
@@ -1918,6 +1982,30 @@
             "lockdown": "Lockdown",
             "custom": "Custom"
           }
+        },
+        "observation_mode": {
+          "label": "Observation",
+          "description": "Record when collection would cross a threshold without changing access.",
+          "options": {
+            "off": "Off",
+            "observe": "Observe"
+          }
+        },
+        "observation_requests": {
+          "label": "Requests",
+          "description": "Content requests per client or account in ten minutes."
+        },
+        "observation_documents": {
+          "label": "Distinct documents",
+          "description": "Unique documents read per client or account in ten minutes."
+        },
+        "observation_mib": {
+          "label": "Response data (MiB)",
+          "description": "Content response data per client or account in ten minutes."
+        },
+        "observation_concurrent": {
+          "label": "Concurrent responses",
+          "description": "Response bodies open at the same time per client or account."
         },
         "needsCustom": "Choose Custom to change individual protections."
       },
@@ -2053,6 +2141,27 @@
       "editor_fab_visible": {
         "label": "Editor shortcut"
       }
+    },
+    "identitySettings": {
+      "detailsTitle": "Site details",
+      "formatTitle": "Date formatting",
+      "exampleTitle": "Date example",
+      "autoExample": "Auto uses each browser’s default. This example uses your browser ({locale}).",
+      "previewUnavailable": "Choose a supported locale to see an example.",
+      "loadError": "Could not load site settings.",
+      "dateStyles": {
+        "short": "Short",
+        "long": "Long",
+        "numeric": "Numeric",
+        "iso": "ISO"
+      }
+    },
+    "appearanceSettings": {
+      "builtInTheme": "Built-in (vanilla-base)",
+      "themeScope": "Defaults for the public site. Spaces can use their own theme.",
+      "blogTitle": "Blog index",
+      "licenseTitle": "License footer",
+      "loadError": "Could not load appearance settings."
     }
   },
   "theme": {
@@ -2774,7 +2883,39 @@
         "encodeJob": "Encode job #{id} {status}",
         "viewInEncoder": "View in Encoder Queue",
         "hits": "· {n} hits"
-      }
+      },
+      "observation": {
+        "thresholdExceeded": "Threshold exceeded for {scope}: {count} (limit {limit} in {minutes} minutes; observation only)",
+        "unverifiedCrawler": "Unverified crawler claim (access unchanged)",
+        "trackingCapacity": "Observation capacity reached",
+        "requests": "{count} requests",
+        "documents": "{count} distinct documents",
+        "bytes": "{count} MiB delivered",
+        "concurrent": "{count} concurrent responses",
+        "identityProvider": "{status} ({provider})",
+        "identityStatuses": {
+          "not_search": "Not a search crawler",
+          "verified": "Verified",
+          "unverified": "Unverified",
+          "unavailable": "Verification unavailable",
+          "unsupported": "Unsupported"
+        },
+        "providers": {
+          "google": "Google",
+          "bing": "Bing",
+          "apple": "Apple",
+          "duck_duck_go": "DuckDuckGo"
+        },
+        "scopes": {
+          "client": "client",
+          "account": "account",
+          "ip": "IP",
+          "network": "network",
+          "instance": "site"
+        }
+      },
+      "honeypotLoadFailed": "Failed to load honeypot activity",
+      "loadingHoneypot": "Loading honeypot activity…"
     },
     "homeSectionsPage": {
       "title": "Portal",

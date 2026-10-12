@@ -275,6 +275,69 @@
     }
   },
   {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "crawler.observation_mode",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "allowed": [
+        "off",
+        "observe"
+      ],
+      "kind": "enum"
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "crawler.observation_requests",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "uint",
+      "max": 100000
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "crawler.observation_documents",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "uint",
+      "max": 500
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "crawler.observation_mib",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "uint",
+      "max": 1024
+    }
+  },
+  {
+    "flags": [
+      "admin_private"
+    ],
+    "key": "crawler.observation_concurrent",
+    "scope": "instance",
+    "section": "crawler",
+    "type": {
+      "kind": "uint",
+      "max": 128
+    }
+  },
+  {
     "flags": [],
     "key": "crawler.policy",
     "legacy_field": "crawler_policy",

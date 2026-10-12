@@ -1,51 +1,169 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { config, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { RouterLinkStub } from '@vue/test-utils'
 import en from '@/i18n/locales/en.json'
-config.global.plugins = [createI18n({ legacy: false, locale: 'en', messages: { en } })]
 vi.mock('@/api/client', () => ({
   getInstanceSettings: vi.fn(), patchInstanceSettings: vi.fn(), patchUserSettings: vi.fn(), patchSpaceSettings: vi.fn(),
-  getSettings: vi.fn(), updateSettings: vi.fn(), listHoneypot: vi.fn(), unblockHoneypot: vi.fn(), getRobotsPreview: vi.fn(), verifyCanary: vi.fn(),
+  listHoneypot: vi.fn(), getRobotsPreview: vi.fn(), getCrawlerObservationStatus: vi.fn(), verifyCanary: vi.fn(),
   triggerBuild: vi.fn(), lastRestartRequired: { value: [] },
 }))
-import { getInstanceSettings, getSettings, patchInstanceSettings, listHoneypot, getRobotsPreview } from '@/api/client'
+import { getInstanceSettings, patchInstanceSettings, listHoneypot, getRobotsPreview, getCrawlerObservationStatus } from '@/api/client'
 import BotProtectionSettings from './BotProtectionSettings.vue'
-const values = { 'crawler.policy': 'standard', 'crawler.seo_index': true, 'crawler.ai_robots': true, 'crawler.ai_403': false, 'crawler.ai_xrobots': true, 'crawler.honeypot': false, 'crawler.tarpit': false }
-const mountPage = () => mount(BotProtectionSettings)
+const presets = {
+  open: { seo_index: true, ai_robots: false, ai_403: false, ai_x_robots: false, honeypot: false, tarpit: false },
+  standard: { seo_index: true, ai_robots: true, ai_403: false, ai_x_robots: true, honeypot: false, tarpit: false },
+  restrictive: { seo_index: true, ai_robots: true, ai_403: true, ai_x_robots: true, honeypot: true, tarpit: false },
+  lockdown: { seo_index: false, ai_robots: true, ai_403: true, ai_x_robots: true, honeypot: true, tarpit: true },
+}
+let values: Record<string, unknown>
+let wrapper: VueWrapper
+const mountPage = () => wrapper = mount(BotProtectionSettings, {global: {
+  plugins: [createI18n({legacy:false,locale:'en',messages:{en}})], stubs:{RouterLink:RouterLinkStub},
+}})
+const row = (key: string) => wrapper.get(`[data-setting-id="crawler.${key}"]`)
+const select = async (policy: string) => { await wrapper.get(`[data-testid="radio-card-${policy}"]`).trigger('change'); await flushPromises() }
+function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: Error) => void; const promise = new Promise<T>((yes,no) => {resolve=yes;reject=no}); return {promise,resolve,reject} }
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...values }, secrets_set: {} })
-  vi.mocked(getSettings).mockResolvedValue({ runtime_settings: Object.fromEntries(Object.entries(values).map(([k,v])=>[k,String(v)])) } as never)
-  vi.mocked(patchInstanceSettings).mockImplementation(async p => ({ values: p, restart_required: [] }))
-  vi.mocked(listHoneypot).mockResolvedValue({ entries: [], total: 0 })
-  vi.mocked(getRobotsPreview).mockResolvedValue({ robots_txt: 'User-agent: *', policy: 'standard' })
+  values = {'crawler.policy':'standard','crawler.seo_index':false,'crawler.ai_robots':false,'crawler.ai_403':true,'crawler.ai_xrobots':false,'crawler.honeypot':true,'crawler.tarpit':false}
+  Object.assign(values, {'crawler.observation_mode':'observe','crawler.observation_requests':240,'crawler.observation_documents':60,'crawler.observation_mib':20,'crawler.observation_concurrent':8})
+  vi.mocked(getInstanceSettings).mockImplementation(async () => ({values:{...values},secrets_set:{}}))
+  vi.mocked(patchInstanceSettings).mockImplementation(async patch => {Object.assign(values,patch); return {values:patch,restart_required:[]}})
+  vi.mocked(getRobotsPreview).mockImplementation(async () => {
+    const policy = values['crawler.policy'] as keyof typeof presets | 'custom'
+    const effective = policy === 'custom' ? {seo_index:values['crawler.seo_index'] === true,ai_robots:values['crawler.ai_robots'] === true,ai_403:values['crawler.ai_403'] === true,ai_x_robots:values['crawler.ai_xrobots'] === true,honeypot:values['crawler.honeypot'] === true,tarpit:values['crawler.tarpit'] === true} : presets[policy]
+    return {policy,effective,robots_txt:`# Server-generated ${policy}`}
+  })
+  vi.mocked(getCrawlerObservationStatus).mockResolvedValue({observation:{config:{mode:'observe',limits:{requests:240,documents:60,bytes:20971520,concurrent:8}},window_seconds:600,tracked_buckets:0,queued_events:0,dropped_events:0,untracked_buckets:0,observed_responses:0},providers:[]} as Awaited<ReturnType<typeof getCrawlerObservationStatus>>)
 })
-describe('bot protection row commits', () => {
-  it('disables flags until Custom is confirmed, then saves one flag', async () => {
-    const w = mountPage(); await flushPromises()
-    const flag = w.get('[data-setting-id="crawler.honeypot"]')
-    expect(flag.get('[role="switch"]').attributes('disabled')).toBeDefined()
-    expect(w.get('[data-setting-id="bot-protection-flags"]').text()).toContain('Choose Custom')
-    const custom = w.findAll('[role="radio"]').find(r=>r.text().includes('Custom'))!
-    await custom.trigger('click'); await flushPromises()
-    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'crawler.policy': 'custom' })
-    expect(flag.get('[role="switch"]').attributes('disabled')).toBeUndefined()
-    await flag.get('[role="switch"]').trigger('click'); await flushPromises()
-    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'crawler.honeypot': true })
-    expect(getRobotsPreview).toHaveBeenCalledTimes(3)
+afterEach(() => wrapper?.unmount())
+describe('bot protection policy and effective rules', () => {
+  it('uses server Custom defaults when flags have never been stored', async () => {
+    values = { 'crawler.policy': 'custom' }
+    vi.mocked(getRobotsPreview).mockResolvedValue({policy:'custom', robots_txt:'User-agent: *', effective:{seo_index:true,ai_robots:true,ai_403:false,ai_x_robots:true,honeypot:false,tarpit:false}})
+    mountPage(); await flushPromises()
+    expect(wrapper.findAll('[role="switch"]').map(control=>control.attributes('aria-checked'))).toEqual(['true','true','false','true','false','false'])
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
   })
-  it('reverts a failed policy change without enabling flag controls', async () => {
-    vi.mocked(patchInstanceSettings).mockRejectedValue(new Error('Policy refused'))
-    const w = mountPage(); await flushPromises()
-    await w.findAll('[role="radio"]').find(r=>r.text().includes('Custom'))!.trigger('click'); await flushPromises()
-    expect(w.get('[data-setting-id="crawler.policy"]').text()).toContain('Policy refused')
-    expect(w.get('[data-setting-id="crawler.honeypot"] [role="switch"]').attributes('disabled')).toBeDefined()
+  it('rejects a preview from a different policy and reloads both snapshots on retry', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof getRobotsPreview>>>()
+    vi.mocked(getRobotsPreview).mockReturnValueOnce(pending.promise)
+    mountPage(); await flushPromises()
+    values['crawler.policy']='lockdown'
+    pending.resolve({policy:'lockdown',robots_txt:'Disallow: /',effective:presets.lockdown}); await flushPromises()
+    expect(wrapper.find('[data-testid="effective-error"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="radio-card-custom"]').attributes('disabled')).toBeDefined()
+    await select('custom')
+    expect(patchInstanceSettings).not.toHaveBeenCalled()
+    expect(row('seo_index').text()).not.toContain('Blocked')
+    await wrapper.get('[data-testid="preview-retry"]').trigger('click'); await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="radio-card-lockdown"]').element.checked).toBe(true)
+    expect(row('seo_index').text()).toContain('Blocked')
   })
-  it('updates warning state after a custom flag commit', async () => {
-    vi.mocked(getInstanceSettings).mockResolvedValue({ values: { ...values, 'crawler.policy': 'custom' }, secrets_set: {} })
-    const w = mountPage(); await flushPromises()
-    await w.get('[data-setting-id="crawler.seo_index"] [role="switch"]').trigger('click'); await flushPromises()
-    expect(patchInstanceSettings).toHaveBeenLastCalledWith({ 'crawler.seo_index': false })
-    expect(w.text()).toContain('Search engine indexing is disabled.')
+  it('renders server effective preset flags instead of saved Custom switches', async () => {
+    mountPage(); await flushPromises()
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(0)
+    expect(row('seo_index').text()).toContain('Allowed')
+    expect(row('ai_403').text()).toContain('Not blocked')
+    expect(row('honeypot').text()).toContain('Off')
+    expect(listHoneypot).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({path:'/admin/logs',query:{category:'honeypot'}})
+  })
+  it('preserves all saved Custom values across preset switches and remount', async () => {
+    mountPage(); await flushPromises(); await select('custom')
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(6)
+    expect(row('seo_index').get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    await row('tarpit').get('[role="switch"]').trigger('click'); await flushPromises()
+    await select('open'); await select('custom')
+    expect(row('tarpit').get('[role="switch"]').attributes('aria-checked')).toBe('true')
+    expect(patchInstanceSettings).toHaveBeenNthCalledWith(1, {'crawler.policy':'custom'})
+    expect(patchInstanceSettings).toHaveBeenNthCalledWith(2, {'crawler.tarpit':true})
+    wrapper.unmount(); mountPage(); await flushPromises()
+    expect(row('tarpit').get('[role="switch"]').attributes('aria-checked')).toBe('true')
+  })
+  it('keeps observation settings independent across crawler presets', async () => {
+    mountPage(); await flushPromises()
+    await wrapper.get('[data-testid="observation-limits-toggle"] button').trigger('click')
+    expect(row('observation_requests').get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('240')
+    await select('lockdown')
+    expect(row('observation_requests').get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('240')
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.policy':'lockdown'})
+    expect(patchInstanceSettings).not.toHaveBeenCalledWith(expect.objectContaining({'crawler.observation_requests':expect.anything()}))
+  })
+  it('keeps a saved observation threshold and coherent undo after a policy save', async () => {
+    mountPage(); await flushPromises()
+    await wrapper.get('[data-testid="observation-limits-toggle"] button').trigger('click')
+    const requests = row('observation_requests')
+
+    await requests.get<HTMLInputElement>('[data-testid="stepper-value"]').setValue('321')
+    await flushPromises()
+    await select('lockdown')
+
+    expect(requests.get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('321')
+    await requests.get('[data-action="undo"]').trigger('click')
+    await flushPromises()
+    expect(requests.get<HTMLInputElement>('[data-testid="stepper-value"]').element.value).toBe('240')
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.observation_requests':321})
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.policy':'lockdown'})
+    expect(patchInstanceSettings).toHaveBeenCalledWith({'crawler.observation_requests':240})
+  })
+  it('retains saved policy after failure and supports Retry and Undo', async () => {
+    vi.mocked(patchInstanceSettings).mockRejectedValueOnce(new Error('Policy refused'))
+    mountPage(); await flushPromises(); await select('custom')
+    expect(row('policy').text()).toContain('Policy refused')
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(0)
+    await row('policy').get('[data-action="retry"]').trigger('click'); await flushPromises()
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(6)
+    await row('policy').get('[data-action="undo"]').trigger('click'); await flushPromises()
+    expect(values['crawler.policy']).toBe('standard')
+  })
+  it('blocks contradictory writes while a policy transition is pending', async () => {
+    values['crawler.policy'] = 'custom'
+    mountPage(); await flushPromises()
+    const pending = deferred<Awaited<ReturnType<typeof patchInstanceSettings>>>()
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(pending.promise)
+    await select('lockdown')
+    expect(row('tarpit').get('[role="switch"]').attributes('disabled')).toBeDefined()
+    await row('tarpit').get('[role="switch"]').trigger('click')
+    expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    values['crawler.policy'] = 'lockdown'; pending.resolve({values:{'crawler.policy':'lockdown'},restart_required:[]}); await flushPromises()
+    expect(row('seo_index').text()).toContain('Blocked')
+  })
+  it('blocks policy changes during a custom write and restores a failed flag', async () => {
+    values['crawler.policy']='custom'; mountPage(); await flushPromises()
+    const pending = deferred<Awaited<ReturnType<typeof patchInstanceSettings>>>()
+    vi.mocked(patchInstanceSettings).mockReturnValueOnce(pending.promise)
+    await row('tarpit').get('[role="switch"]').trigger('click')
+    expect(wrapper.get('[data-testid="radio-card-open"]').attributes('disabled')).toBeDefined()
+    await select('open'); expect(patchInstanceSettings).toHaveBeenCalledTimes(1)
+    pending.reject(new Error('Flag refused')); await flushPromises()
+    expect(row('tarpit').get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    expect(row('tarpit').text()).toContain('Flag refused')
+  })
+  it('clears obsolete effective flags and exposes a retry after preview failure', async () => {
+    mountPage(); await flushPromises()
+    vi.mocked(getRobotsPreview).mockRejectedValueOnce(new Error('Preview unavailable'))
+    await select('lockdown')
+    expect(values['crawler.policy']).toBe('lockdown')
+    expect(row('seo_index').text()).not.toContain('Allowed')
+    expect(wrapper.get('[data-testid="effective-error"]').text()).toContain('Preview unavailable')
+    await wrapper.get('[data-testid="preview-retry"]').trigger('click'); await flushPromises()
+    expect(row('seo_index').text()).toContain('Blocked')
+  })
+  it('does not expose editable settings when the initial fetch fails', async () => {
+    vi.mocked(getInstanceSettings).mockRejectedValueOnce(new Error('Settings unavailable'))
+    mountPage(); await flushPromises()
+    expect(wrapper.text()).toContain('Settings unavailable')
+    expect(wrapper.findAll('[data-testid^="radio-card-"]')).toHaveLength(0)
+    await wrapper.get('[data-testid="settings-retry"]').trigger('click'); await flushPromises()
+    expect(wrapper.findAll('[data-testid^="radio-card-"]')).toHaveLength(5)
+  })
+  it('renders the exact server robots output and keeps canary available under Open', async () => {
+    values['crawler.policy']='open'; mountPage(); await flushPromises()
+    const robots = wrapper.findAll('button').find(b=>b.text().includes('robots.txt'))!
+    await robots.trigger('click')
+    expect(wrapper.get('pre').text()).toBe('# Server-generated open')
+    expect(wrapper.text()).toContain('Canary')
   })
 })

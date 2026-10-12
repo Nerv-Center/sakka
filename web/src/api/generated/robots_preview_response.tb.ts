@@ -17,11 +17,171 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
+TypeRegistry.Set(
+  "ExtendedOneOf",
+  (schema: any, value) =>
+    1 ===
+    schema.oneOf.reduce(
+      (acc: number, schema: any) => acc + (Value.Check(schema, value) ? 1 : 0),
+      0
+    )
+);
+
+const OneOf = <T extends TSchema[]>(
+  oneOf: [...T],
+  options: SchemaOptions = {}
+) =>
+  Type.Unsafe<Static<TUnion<T>>>({
+    ...options,
+    [Kind]: "ExtendedOneOf",
+    oneOf,
+  });
+
 export type RobotsPreviewResponse = Static<typeof RobotsPreviewResponse>;
 export const RobotsPreviewResponse = Type.Object(
-  { policy: Type.String(), robots_txt: Type.String() },
+  {
+    effective: Type.Object(
+      {
+        ai_403: Type.Boolean({
+          description: "Return 403 Forbidden to known AI scraper User-Agents.",
+        }),
+        ai_robots: Type.Boolean({
+          description:
+            "Publish advisory robots.txt `Disallow` directives for known AI crawlers.",
+        }),
+        ai_x_robots: Type.Boolean({
+          description:
+            "Send `X-Robots-Tag: noai, noimageai` header on public pages.",
+        }),
+        honeypot: Type.Boolean({
+          description:
+            "Enable invisible honeypot link — auto-ban IPs that follow it.",
+        }),
+        seo_index: Type.Boolean({
+          description:
+            "Allow search indexing; `false` publishes no-index rules and blocks known search UAs.",
+        }),
+        tarpit: Type.Boolean({
+          description:
+            "Delay responses already blocked by crawler policy and return junk HTML.",
+        }),
+      },
+      {
+        description:
+          "Resolved set of boolean flags that control crawler behavior.\n\nFor preset policies, these are derived deterministically from the enum.\nFor `Custom`, they are read from individual `crawler.*` DB settings.",
+      }
+    ),
+    policy: OneOf(
+      [
+        Type.Literal("open", {
+          description: "No restrictions. All bots welcome.",
+        }),
+        Type.Literal("standard", {
+          description:
+            "Publish advisory AI opt-outs in robots.txt and response headers. Allow search engines.",
+        }),
+        Type.Literal("restrictive", {
+          description:
+            "Add known-AI User-Agent blocking, honeypot detection, and a JavaScript check.",
+        }),
+        Type.Literal("lockdown", {
+          description:
+            "Request no indexing, block known crawler User-Agents, and delay blocked traffic.",
+        }),
+        Type.Literal("custom", {
+          description: "User-defined combination of individual flags.",
+        }),
+      ],
+      {
+        description:
+          "Controls how the site treats automated crawlers.\n\nStored in the `settings` table as `crawler.policy`.\nDefault: `Standard` (allow search indexing and publish advisory AI opt-outs).",
+      }
+    ),
+    robots_txt: Type.String(),
+  },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
+    $defs: {
+      CrawlerFlags: {
+        description:
+          "Resolved set of boolean flags that control crawler behavior.\n\nFor preset policies, these are derived deterministically from the enum.\nFor `Custom`, they are read from individual `crawler.*` DB settings.",
+        type: "object",
+        properties: {
+          ai_403: {
+            description:
+              "Return 403 Forbidden to known AI scraper User-Agents.",
+            type: "boolean",
+          },
+          ai_robots: {
+            description:
+              "Publish advisory robots.txt `Disallow` directives for known AI crawlers.",
+            type: "boolean",
+          },
+          ai_x_robots: {
+            description:
+              "Send `X-Robots-Tag: noai, noimageai` header on public pages.",
+            type: "boolean",
+          },
+          honeypot: {
+            description:
+              "Enable invisible honeypot link — auto-ban IPs that follow it.",
+            type: "boolean",
+          },
+          seo_index: {
+            description:
+              "Allow search indexing; `false` publishes no-index rules and blocks known search UAs.",
+            type: "boolean",
+          },
+          tarpit: {
+            description:
+              "Delay responses already blocked by crawler policy and return junk HTML.",
+            type: "boolean",
+          },
+        },
+        required: [
+          "seo_index",
+          "ai_robots",
+          "ai_403",
+          "ai_x_robots",
+          "honeypot",
+          "tarpit",
+        ],
+      },
+      CrawlerPolicy: {
+        description:
+          "Controls how the site treats automated crawlers.\n\nStored in the `settings` table as `crawler.policy`.\nDefault: `Standard` (allow search indexing and publish advisory AI opt-outs).",
+        oneOf: [
+          {
+            description: "No restrictions. All bots welcome.",
+            type: "string",
+            const: "open",
+          },
+          {
+            description:
+              "Publish advisory AI opt-outs in robots.txt and response headers. Allow search engines.",
+            type: "string",
+            const: "standard",
+          },
+          {
+            description:
+              "Add known-AI User-Agent blocking, honeypot detection, and a JavaScript check.",
+            type: "string",
+            const: "restrictive",
+          },
+          {
+            description:
+              "Request no indexing, block known crawler User-Agents, and delay blocked traffic.",
+            type: "string",
+            const: "lockdown",
+          },
+          {
+            description: "User-defined combination of individual flags.",
+            type: "string",
+            const: "custom",
+          },
+        ],
+      },
+    },
     $id: "RobotsPreviewResponse",
   }
 );

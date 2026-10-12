@@ -707,24 +707,11 @@ pub fn router(state: ApiState) -> Router {
         }))
         .layer(GovernorLayer::new(auth_governor.clone()));
 
-    // Read-only routes don't require auth
-    let public = Router::new()
-        .merge(auth_limited)
-        .merge(passkey_auth)
-        .merge(oidc_routes)
-        .route("/auth/oidc/providers", get(oidc::list_providers))
-        .route("/auth/bootstrap", get(auth::bootstrap_status))
-        .route("/auth/login-theme", get(auth::login_theme))
-        .route("/auth/invite-theme", get(auth::invite_theme))
-        .route("/health", get(|| async { (StatusCode::OK, "ok") }))
-        .route("/invite/{token}", get(invitations_handler::get_public))
-        // Serve stored preview HTML (60s-TTL token is the auth).
-        .route("/preview/html/{token}", get(preview_handler::get_preview))
+    // Anonymous content routes receive the same UA/IP policy as reader pages.
+    // Keep auth, admin and editor-control routes outside this layer.
+    let public_content = Router::new()
         .route("/posts", get(posts::list_all))
         .route("/spaces", get(spaces::list))
-        // Static section vocabulary for the space Portal editor. Must be a
-        // literal segment so it wins over the `{space}` param route below.
-        .route("/spaces/section-types", get(spaces::section_types))
         .route("/spaces/{space}", get(spaces::get_one))
         .route(
             "/spaces/{space}/categories",
@@ -746,6 +733,24 @@ pub fn router(state: ApiState) -> Router {
             "/users/{identity}",
             get(user_profile_handler::get_profile),
         )
+        .route("/tags", get(tags::list))
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::serve::crawler_guard::api_middleware));
+
+    // Read-only routes don't require auth
+    let public = Router::new()
+        .merge(auth_limited)
+        .merge(passkey_auth)
+        .merge(oidc_routes)
+        .route("/auth/oidc/providers", get(oidc::list_providers))
+        .route("/auth/bootstrap", get(auth::bootstrap_status))
+        .route("/auth/login-theme", get(auth::login_theme))
+        .route("/auth/invite-theme", get(auth::invite_theme))
+        .route("/health", get(|| async { (StatusCode::OK, "ok") }))
+        .route("/invite/{token}", get(invitations_handler::get_public))
+        // Serve stored preview HTML (60s-TTL token is the auth).
+        .route("/preview/html/{token}", get(preview_handler::get_preview))
+        .merge(public_content)
+        .route("/spaces/section-types", get(spaces::section_types))
         // NOTE: `/media` GET is intentionally NOT on the public router.
         // Anonymous callers used to receive a full filename listing — including
         // items marked private — because the handler enumerated the
@@ -753,7 +758,6 @@ pub fn router(state: ApiState) -> Router {
         // The listing endpoint is moved to the protected sub-router below
         // and filters results against `can_view_private_media`.
         .route("/media/backends", get(media::list_backends))
-        .route("/tags", get(tags::list))
         .route("/settings", get(settings::get_settings))
         .route("/themes", get(themes::list))
         .route("/themes/{name}/files", get(themes::list_files))
@@ -986,6 +990,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/firewall/log",            get(firewall_handler::get_connection_log))
         .route("/admin/firewall/move-to-allow",  post(firewall_handler::move_to_allow))
         .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
+        .route("/admin/crawlers/observation", get(crawlers_handler::observation_status))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
         .route("/admin/pages",                  get(pages_handler::list).post(pages_handler::create))
         .route("/admin/pages/templates",        get(pages_handler::list_templates))
@@ -2128,3 +2133,9 @@ mod local_identity_tests {
         assert_eq!(local_identity("alice", ""), "alice@localhost");
     }
 }
+
+#[cfg(all(test, feature = "sqlite"))]
+mod crawler_http_tests;
+
+#[cfg(all(test, feature = "sqlite"))]
+mod crawler_observation_tests;

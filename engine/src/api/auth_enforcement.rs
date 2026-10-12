@@ -727,7 +727,7 @@ struct TopLevelRoute {
 /// fails the build until a human classifies it here (or governs it under `/api`).
 ///
 /// Not listed here but pinned by the same test:
-///   - `GET crawlers::HONEYPOT_PATH` (`/.well-known/traffic-advice`) — a
+///   - `GET crawlers::HONEYPOT_PATH` (`/_sakka/crawler-trap`) — a
 ///     constant, not a string literal, so the textual route extraction cannot
 ///     see it; asserted separately. Deliberately public: it exists to be
 ///     crawled, and a hit only feeds the honeypot IP blocklist.

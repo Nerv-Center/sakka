@@ -1,3 +1,6 @@
+pub(crate) mod crawler_guard;
+pub(crate) mod crawler_observer;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -313,6 +316,10 @@ pub struct AppState {
     /// Cached crawler flags — refreshed every 60 s by the cleanup loop.
     /// Avoids 2 DB queries per public request (crawler_policy + honeypot check).
     pub crawler_cache: Arc<tokio::sync::RwLock<CrawlerCache>>,
+    /// Bound sleeping tarpit responses globally; saturation returns a cheap 403.
+    pub crawler_tarpit_slots: Arc<tokio::sync::Semaphore>,
+    pub collection_observer: Arc<sakka_security::crawlers::observation::CollectionObserver>,
+    pub crawler_identity: sakka_security::crawlers::identity::IdentityStore,
     /// Firewall database (allow/blocklist) — separate from the main content DB.
     pub firewall_pool: db::Pool,
     /// In-memory snapshot of firewall allow/blocklist rules, refreshed every
@@ -425,6 +432,9 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         ip_reputation: Arc::new(tokio::sync::RwLock::new(None)),
         ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
         rebuild_requested: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
+        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
+        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
         crawler_cache: Arc::new(tokio::sync::RwLock::new(CrawlerCache {
             flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard),
             honeypot_ips: Default::default(),
@@ -1055,6 +1065,9 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
             rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
             firewall_pool: firewall_pool.clone(),
+            crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
+        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
+        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
             crawler_cache: Arc::new(tokio::sync::RwLock::new(
                 CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
             )),
@@ -1093,6 +1106,11 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             let cache = CrawlerCache::load(&pool).await;
             *state.crawler_cache.write().await = cache;
         }
+
+        if let Err(error) = crawler_observer::refresh_config(&state).await {
+            tracing::warn!(%error, "could not load crawler observation configuration");
+        }
+        crawler_observer::spawn_workers(&state);
 
         // Load initial firewall snapshot from DB
         {
@@ -1432,7 +1450,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let has_token = state.api_token_hash.is_some();
         let robots_state = state.clone();
         let media_state = state.clone();
-        let crawler_cache = state.crawler_cache.clone();
+        let crawler_state = state.clone();
         // The firewall + general rate limit wrap the whole app (see
         // `apply_global_limits` below), so keep a handle to the state after
         // `router()` consumes it.
@@ -1543,87 +1561,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                     res
                 }
             }))
-            .layer(axum::middleware::from_fn(move |connect_info: axum::extract::ConnectInfo<std::net::SocketAddr>, req: Request, next: Next| {
-                let cache = crawler_cache.clone();
-                async move {
-                    // Read cached crawler flags (refreshed every 60s — zero DB queries)
-                    let cc = cache.read().await;
-                    let flags = cc.flags;
-
-                    // Skip bot checks for API and CMS routes
-                    let path = req.uri().path().to_owned();
-                    let is_public = !path.starts_with("/api/") && !path.starts_with("/_kanri");
-
-                    if is_public {
-                        // Resolve the real client IP (XFF-aware, same as the
-                        // firewall) so the honeypot blocklist matches on the
-                        // genuine client, not the reverse proxy in front of it.
-                        let ip = crate::api::client_ip::resolve(connect_info.0.ip(), req.headers()).to_string();
-
-                        // 1. Check honeypot blocklist (cached in-memory HashSet)
-                        if crawlers::honeypot_active(&flags) && cc.honeypot_ips.contains(&ip) {
-                            tracing::debug!(ip = %ip, "blocked by honeypot");
-                            drop(cc); // release read lock before async work
-                            if crawlers::should_tarpit(&flags) {
-                                return tarpit_response(&path).await;
-                            }
-                            return StatusCode::FORBIDDEN.into_response();
-                        }
-
-                        // 2. Check UA against known bot patterns
-                        let ua = req.headers()
-                            .get(header::USER_AGENT)
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("");
-
-                        if crawlers::should_block(&flags, ua) {
-                            tracing::debug!(ua, "blocked bot");
-                            drop(cc);
-                            if crawlers::should_tarpit(&flags) {
-                                return tarpit_response(&path).await;
-                            }
-                            return StatusCode::FORBIDDEN.into_response();
-                        }
-
-                        // 3. JS challenge: serve a tiny page that sets a cookie via JS.
-                        //    Blocks scrapers that don't execute JavaScript.
-                        if crawlers::js_challenge_active(&flags) && !crawlers::js_challenge_exempt(&path) {
-                            let has_cookie = req.headers()
-                                .get(header::COOKIE)
-                                .and_then(|v| v.to_str().ok())
-                                .is_some_and(|c| c.contains(crawlers::JS_CHALLENGE_COOKIE));
-
-                            if !has_cookie {
-                                tracing::debug!(path = %path, "serving JS challenge");
-                                drop(cc);
-                                let html = crawlers::js_challenge_page(&path);
-                                return (
-                                    StatusCode::OK,
-                                    [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                                    html,
-                                ).into_response();
-                            }
-                        }
-                    }
-
-                    // Drop the read lock before calling downstream handlers
-                    drop(cc);
-
-                    let mut res = next.run(req).await;
-
-                    // Add X-Robots-Tag header to public pages
-                    if is_public
-                        && let Some(tag) = crawlers::x_robots_tag(&flags)
-                            && let Ok(val) = HeaderValue::from_str(tag) {
-                                res.headers_mut().insert(
-                                    HeaderName::from_static("x-robots-tag"),
-                                    val,
-                                );
-                            }
-
-                    res
-                }
-            }))
+            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware))
             .layer(CompressionLayer::new())
             .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
             .layer(TraceLayer::new_for_http());
@@ -1911,17 +1849,16 @@ pub(crate) async fn can_view_private_media(
     }
 }
 
-/// Honeypot trap: any client hitting this is a confirmed bot.
-/// Humans never see this link (it's invisible via CSS).
+/// Dedicated hidden-link trap. Traversal is an automation signal, not proof
+/// of malicious intent. No standard protocol endpoint is used as a trap.
 /// Only records + blocks when honeypot is active.
-/// Otherwise returns an innocuous JSON response (the path looks
-/// like a real well-known endpoint, so it won't raise suspicion).
+/// Inactive policies do not record visits.
 async fn honeypot_trap(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     req: Request,
 ) -> impl IntoResponse {
-    let flags = resolve_crawler_flags(&state.pool).await;
+    let flags = state.crawler_cache.read().await.flags;
 
     if !crawlers::honeypot_active(&flags) {
         // Innocuous response — don't reveal this is a trap
@@ -1944,7 +1881,11 @@ async fn honeypot_trap(
     tracing::warn!(ip = %ip, ua = %ua, "honeypot trap triggered — IP auto-blocked");
 
     // Record in DB (persistent across restarts)
-    let _ = db::honeypot::record_hit(&state.pool, &ip, &ua).await;
+    if let Err(error) = db::honeypot::record_hit(&state.pool, &ip, &ua).await {
+        tracing::error!(%error, "could not persist honeypot hit");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    state.crawler_cache.write().await.honeypot_ips.insert(ip.clone());
 
     // Audit log
     let detail = format!("honeypot: ip={ip} ua={ua}");
