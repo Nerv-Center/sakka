@@ -90,6 +90,7 @@ proptest         = { workspace = true }
 tower            = { workspace = true }
 http-body-util   = { workspace = true }
 bytes            = "1"
+h2               = "0.4.20"
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { path = "crates/baitai-hub" }
