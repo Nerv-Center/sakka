@@ -94,6 +94,9 @@ tower            = { workspace = true }
 http-body-util   = { workspace = true }
 bytes            = "1"
 h2               = "0.4.20"
+event-listener   = "5.4"
+static_assertions = "1.1"
+sqlx             = { workspace = true, features = ["sqlite"] }
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
 baitai-hub       = { path = "crates/baitai-hub" }

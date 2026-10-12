@@ -6,6 +6,8 @@ mod builder;
 mod publication;
 #[cfg(test)]
 mod http2_regression;
+#[cfg(test)]
+mod dependency_regressions;
 mod layout_cascade;
 
 #[cfg(feature = "serve")]

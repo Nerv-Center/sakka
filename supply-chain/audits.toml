@@ -15,6 +15,90 @@ No new unsafe code, dependencies, features or build script. No blocking issue
 found in the delta. The archive checksum matches the locked package.
 """
 
+[[audits.aws-lc-rs]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "1.17.1 -> 1.18.1"
+notes = """
+Reviewed the published production delta from the existing 1.17.1 exemption;
+the baseline exemption is historical acceptance, not an audited baseline.
+Reviewed FFI capacities/aliasing, streaming cipher IV and output bounds,
+ECDH ownership/zeroization, HKDF/key-wrap lengths, RSA ownership/digest rejection,
+PQ signing/serialization and build/feature changes. The exact crate archive
+checksum and every extracted file were checked. No blocking issue identified
+in this delta. Five executable Windows MSVC probe tests passed on the actual
+AWS features (aws-lc-sys/prebuilt-nasm, defaults off), including all ML-KEM and
+ML-DSA levels, positive/negative AEAD scatter/gather, fragmented CBC padding,
+and SHA3 known answers. GCM-SIV's unsupported nonempty scatter suffix was tested
+as rejection. No full upstream suite, PQ known-answer/ACVP, other-platform,
+FIPS, side-channel or performance claim. Native aws-lc-sys needs its own delta
+coverage; this entry does not certify it or the historical native baseline.
+"""
+
+[[audits.aws-lc-sys]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.42.0 -> 0.45.0"
+notes = """
+Reviewed the meaningful published production delta from the existing 0.42.0
+exemption, including native crypto, PQ adapters/imports, assembly dispatch,
+generated bindings/prefixes and build selection. The baseline remains an
+exemption, not a full native audit. Reviewed CTS/AEAD/padded decryption bounds,
+PQ lengths/zeroization/nonce/error contracts, SHA3/Keccak separation, Windows
+entropy cleanup, ownership and CMake changes; no blocking issue identified.
+Exact archive contents checked; all 1946 packaged native files match the
+declared AWS-LC upstream commit. All 76 imported PQ C/header files match their
+declared upstream blobs; all 65 assembly imports and both monolithic C imports
+accounted for under the exact documented importer transformations/guards.
+Regenerated all 26 Windows ASM texts and rebuilt all 26 packaged NASM objects:
+byte-identical after normalizing only COFF timestamp and .file path metadata.
+Independently checked 100 Brainpool constants against RFC 5639. Five Windows
+MSVC wrapper/native probes passed with exact locked AWS versions/features.
+Upstream HOL/CBMC material was inspected, not rerun: do not infer independent
+formal or constant-time certification. Arithmetic bodies match 65 associated
+proof-source kernels, but 38 x86 proof copies have entry ENDBR64 absent from
+the AWS wrapper; exact machine-code/CET coverage is not claimed. No other OS/
+architecture runtime, full native suite, PQ known-answer/ACVP, FIPS, timing or
+benchmark coverage. Current Sakka builds bundled static crypto; alternate
+system-library provenance is outside the exercised configuration. This delta
+does not retrospectively certify the entire historically exempted baseline.
+"""
+
+[[audits.chacha20]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.10.1 -> 0.10.2"
+notes = """
+Reviewed the complete published source delta from the existing 0.10.1
+exemption; this does not audit that baseline. The SSE2 backend replaces an
+SSE4.1-only counter extraction with an SSE2 unaligned store of state words
+12-15. Checked both counter widths, state bounds and unchanged nonce words.
+No dependency, feature, test-vector or build-script change. Archive checksum
+verified. All 23 upstream RNG tests and seven cipher known-answer/seek tests
+passed with the SSE2 backend forced; one upstream offset test remains ignored.
+The compiler fingerprint confirms the forced-backend configuration. The host
+supports newer instructions; no SSE2-only hardware run is claimed. No blocking
+issue found in this delta.
+"""
+
+[[audits.event-listener]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "5.4.1 -> 5.4.2"
+notes = """
+Reviewed the complete published production delta from the existing 5.4.1
+exemption; this does not audit that baseline. StackSlot's Send/Sync bounds now
+require a Send tag. The std intrusive-list Mutex path used by SQLx is retained.
+The no_std slab and concurrent-queue dependency are replaced by a documented
+spinlock fallback; its acquire/release ordering and unlock-on-drop were
+reviewed. No new dependency or build script. Archive checksum verified.
+Sakka's negative Rc-tag thread-bound assertion fails on 5.4.1 and compiles on
+5.4.2; its SQLite pool cancellation, timeout, transaction and close-wakeup
+regression passes. All nine upstream notification tests and nine concurrency
+tests with cfg(loom) and the loom feature passed on Windows x86_64. No blocking
+issue found in the delta. Untested no_std runtime behavior is not certified.
+"""
+
 [[audits.h2]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -45,8 +129,8 @@ selection, HRR transcript handling, key zeroization and the provider-backed
 ML-DSA signer. No new unsafe code or blocking issue found in this source delta.
 New upstream regression tests were read, not executed. Package checksum matches
 the lockfile. This does not certify aws-lc-rs, aws-lc-sys or webpki updates:
-they require their own audit coverage. In particular the native AWS-LC review
-remains incomplete and its cargo-vet failure must remain visible.
+their coverage is recorded separately. The AWS-LC delta entries retain the
+historical baseline exemptions and state the native review and testing limits.
 """
 
 [[audits.wait-timeout]]
