@@ -1,5 +1,78 @@
 use super::*;
 
+fn write_visibility_site(project: &Path) -> (SiteConfig, PreloadedConfig) {
+    std::fs::write(project.join("sakka.toml"), "title = \"Visibility\"\nbase_url = \"\"\n").unwrap();
+    let mut spaces = HashMap::new();
+    for (slug, visibility) in [("visible", "public"), ("hidden", "unlisted"), ("secret", "private")] {
+        let directory = project.join("content").join(slug);
+        std::fs::create_dir_all(directory.join("category")).unwrap();
+        let metadata = format!("name = \"{slug}\"\nvisibility = \"{visibility}\"\n");
+        std::fs::write(directory.join("_space.toml"), &metadata).unwrap();
+        spaces.insert(slug.to_string(), toml::from_str(&metadata).unwrap());
+    }
+    for (space, slug, extra) in [
+        ("visible", "published", ""),
+        ("visible", "unlisted", "visibility = \"unlisted\"\n"),
+        ("visible", "private", "visibility = \"private\"\n"),
+        ("visible", "draft", "draft = true\n"),
+        ("visible", "future", "publish_at = \"2099-12-31T23:59:59Z\"\n"),
+        ("hidden", "hidden-post", ""),
+        ("secret", "secret-post", ""),
+    ] {
+        std::fs::write(
+            project.join("content").join(space).join("category").join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{slug}\"\ndate = \"2026-01-01\"\n{extra}---\nBody of {slug}"),
+        ).unwrap();
+    }
+    (SiteConfig::load(project).unwrap(), PreloadedConfig {
+        spaces,
+        categories: HashMap::new(),
+        structure_by_theme: HashMap::new(),
+    })
+}
+
+fn loaded_urls(graph: &ContentGraph) -> Vec<String> {
+    let mut urls: Vec<_> = graph.all_content().into_iter()
+        .map(|(id, _, _)| graph.url_path(id, "")).collect();
+    urls.sort();
+    urls
+}
+
+#[test]
+fn public_load_excludes_restricted_content_and_keeps_unlisted_urls() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (config, preloaded) = write_visibility_site(tmp.path());
+    for metadata in [None, Some(&preloaded)] {
+        let graph = ContentGraph::load(&tmp.path().join("content"), config.clone(), false, metadata).unwrap();
+        assert_eq!(loaded_urls(&graph), [
+            "/blogs/hidden/category/hidden-post/",
+            "/blogs/visible/category/published/",
+            "/blogs/visible/category/unlisted/",
+        ]);
+        for slug in ["private", "draft", "future", "secret-post"] {
+            assert!(graph.resolve_wikilink(slug).is_none(), "restricted content resolves: {slug}");
+        }
+    }
+}
+
+#[test]
+fn explicit_preview_load_retains_restricted_content() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (config, preloaded) = write_visibility_site(tmp.path());
+    for metadata in [None, Some(&preloaded)] {
+        let graph = ContentGraph::load(&tmp.path().join("content"), config.clone(), true, metadata).unwrap();
+        assert_eq!(loaded_urls(&graph), [
+            "/blogs/hidden/category/hidden-post/",
+            "/blogs/secret/category/secret-post/",
+            "/blogs/visible/category/draft/",
+            "/blogs/visible/category/future/",
+            "/blogs/visible/category/private/",
+            "/blogs/visible/category/published/",
+            "/blogs/visible/category/unlisted/",
+        ]);
+    }
+}
+
 /// A minimal but valid site for the load cache tests: the `sakka.toml`
 /// `SiteConfig::load` requires, plus one post two levels deep (space /
 /// category / post), which is where `load` looks for `.typ` bodies.

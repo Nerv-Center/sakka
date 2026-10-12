@@ -134,8 +134,10 @@ pub struct PreloadedConfig {
 }
 
 impl ContentGraph {
-    /// Load the content graph. If `preloaded` is Some, space/category metadata
-    /// comes from the DB instead of _space.toml / _category.toml files.
+    /// Load the content graph. Public loads exclude private spaces/posts,
+    /// drafts, and future posts; `include_drafts` explicitly enables previews.
+    /// If `preloaded` is Some, space/category metadata comes from the DB
+    /// instead of _space.toml / _category.toml files.
     pub fn load(
         content_dir: &Path,
         config: SiteConfig,
@@ -332,7 +334,7 @@ impl ContentGraph {
                         format!("Failed to parse frontmatter: {}", post_path.display())
                     })?;
 
-                    if frontmatter.draft && !include_drafts {
+                    if !include_drafts && (frontmatter.draft || frontmatter.visibility == "private") {
                         continue;
                     }
 
