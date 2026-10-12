@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
@@ -13,6 +13,8 @@ const props = defineProps<{
   post: PostEntry
   allTags: TagInfo[]
   saving: boolean
+  error?: boolean
+  colspan: number
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +31,10 @@ const editSticky = ref(props.post.sticky)
 const editDate = ref(props.post.date)
 const editLicense = ref(props.post.license ?? '')
 
+const titleInput = ref<HTMLInputElement | null>(null)
+const id = useId()
+
+const tagOptions = computed(() => props.allTags.map(tag => ({ name: tag.name, count: tag.count })))
 const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving)
 
 function buildPayload(): UpdatePost | null {
@@ -72,6 +78,7 @@ function buildPayload(): UpdatePost | null {
 }
 
 function handleSave() {
+  if (!canSave.value) return
   const payload = buildPayload()
   if (!payload) {
     emit('cancel')
@@ -81,7 +88,9 @@ function handleSave() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+  if (props.saving || e.defaultPrevented) return
   if (e.key === 'Escape') {
+    e.stopPropagation()
     emit('cancel')
   } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault()
@@ -89,93 +98,64 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => document.addEventListener('keydown', handleKeydown))
-onUnmounted(() => document.removeEventListener('keydown', handleKeydown))
+onMounted(() => titleInput.value?.focus())
 </script>
 
 <template>
-  <tr>
-    <td colspan="7" class="p-0">
-      <div class="px-5 py-3 bg-admin-accent-soft border-l-2 border-admin-accent space-y-3">
-        <!-- Row 1: Title + Summary -->
-        <div class="flex gap-3">
-          <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelTitle') }}</label>
-            <input
-              v-model="editTitle"
-              type="text"
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent"
-            >
+  <tr class="quick-edit-row">
+    <td :colspan="colspan">
+      <form class="quick-edit-form" :aria-label="t('content.postTable.quickEditTitle')" :aria-busy="saving" @submit.prevent="handleSave" @keydown="handleKeydown">
+        <fieldset :disabled="saving" class="quick-edit-fields">
+          <label class="quick-field" :for="`${id}-title`">{{ t('content.quickEditRow.labelTitle') }}
+            <input :id="`${id}-title`" ref="titleInput" v-model="editTitle" :aria-label="t('content.quickEditRow.labelTitle')" type="text" required>
+          </label>
+          <label class="quick-field" :for="`${id}-summary`">{{ t('content.quickEditRow.labelSummary') }}
+            <input :id="`${id}-summary`" v-model="editSummary" type="text" :placeholder="t('content.quickEditRow.summaryPlaceholder')">
+          </label>
+          <div class="quick-field quick-tags">
+            <span>{{ t('content.quickEditRow.labelTags') }}</span>
+            <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving" />
           </div>
-          <div class="flex-1 flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelSummary') }}</label>
-            <input
-              v-model="editSummary"
-              type="text"
-              :placeholder="t('content.quickEditRow.summaryPlaceholder')"
-              class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent placeholder:text-admin-muted"
-            >
+          <label class="quick-field" :for="`${id}-date`">{{ t('content.quickEditRow.labelDate') }}<DateInput :id="`${id}-date`" v-model="editDate" /></label>
+          <div class="quick-toggles">
+            <label>{{ t('content.quickEditRow.labelDraft') }}<ToggleSwitch v-model="editDraft" :aria-label="t('content.quickEditRow.labelDraft')" color="amber" :disabled="saving" /></label>
+            <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving" /></label>
           </div>
+          <div class="quick-field"><span :id="`${id}-license`">{{ t('content.quickEditRow.labelLicense') }}</span><LicensePicker v-model="editLicense" :aria-labelledby="`${id}-license`" size="small" :placeholder="t('content.quickEditRow.licenseDefault')" :disabled="saving" /></div>
+        </fieldset>
+        <div v-if="error" class="quick-error" role="alert"><span class="i-carbon-warning" aria-hidden="true" />{{ t('content.quickEditRow.saveFailed') }}</div>
+        <div class="quick-actions">
+          <router-link :to="`/write/${post.space}/${post.category}/${post.slug}`" :tabindex="saving ? -1 : undefined" :aria-disabled="saving || undefined" @click="saving && $event.preventDefault()">{{ t('content.quickEditRow.openFullEditor') }}</router-link>
+          <button type="button" class="btn-secondary" :disabled="saving" @click="emit('cancel')">{{ t('content.quickEditRow.cancel') }}</button>
+          <button type="submit" class="btn-primary" :disabled="!canSave">{{ saving ? t('content.quickEditRow.saving') : error ? t('content.quickEditRow.retry') : t('content.quickEditRow.save') }}</button>
         </div>
-
-        <!-- Row 2: Tags -->
-        <div class="flex flex-col gap-1">
-          <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelTags') }}</label>
-          <SearchSelect
-            v-model="editTags"
-            :options="(allTags as unknown as Record<string, string | number | boolean | null | undefined>[])"
-            label-key="name"
-            value-key="name"
-            secondary-key="count"
-            :placeholder="t('content.quickEditRow.tagPlaceholder')"
-            :multiple="true"
-            :creatable="true"
-          />
-        </div>
-
-        <!-- Row 3: Date + Toggles + Actions -->
-        <div class="flex items-end gap-4">
-          <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelDate') }}</label>
-            <DateInput v-model="editDate" />
-          </div>
-
-          <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelDraft') }}</label>
-            <ToggleSwitch v-model="editDraft" color="amber" />
-          </div>
-
-          <div class="flex items-center gap-2">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelSticky') }}</label>
-            <ToggleSwitch v-model="editSticky" />
-          </div>
-
-          <div class="flex flex-col gap-1 w-48">
-            <label class="text-xs font-medium text-admin-muted">{{ t('content.quickEditRow.labelLicense') }}</label>
-            <LicensePicker v-model="editLicense" size="small" :placeholder="t('content.quickEditRow.licenseDefault')" />
-          </div>
-
-          <div class="flex-1"></div>
-
-          <router-link
-            :to="`/editor/${post.space}/${post.category}/${post.slug}`"
-            class="text-xs text-admin-accent hover:text-admin-accent no-underline"
-          >
-            {{ t('content.quickEditRow.openFullEditor') }}
-          </router-link>
-
-          <button class="btn-secondary" @click="emit('cancel')">
-            {{ t('content.quickEditRow.cancel') }}
-          </button>
-          <button
-            class="btn-primary"
-            :disabled="!canSave"
-            @click="handleSave"
-          >
-            {{ saving ? t('content.quickEditRow.saving') : t('content.quickEditRow.save') }}
-          </button>
-        </div>
-      </div>
+      </form>
     </td>
   </tr>
 </template>
+
+<style scoped>
+.quick-edit-row > td { padding: 0; }
+.quick-edit-form { padding: 18px; border-left: 3px solid var(--admin-accent); background: var(--admin-accent-soft); color: var(--admin-fg); font-size: 12px; }
+.quick-edit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.quick-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--admin-muted); }
+.quick-field > input { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-surface); color: var(--admin-fg); font-size: 13px; }
+.quick-field :deep(.select-trigger) { min-height: 36px; }
+.quick-field :deep(> div), .quick-field :deep(.select-trigger) { max-width: 100%; }
+.quick-tags { grid-column: 1 / -1; }
+.quick-toggles { display: flex; align-items: end; gap: 22px; padding-bottom: 6px; }
+.quick-toggles label { display: flex; align-items: center; gap: 8px; }
+.quick-actions { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.quick-actions a { color: var(--admin-accent); text-decoration: none; margin-right: auto; }
+.quick-actions a:hover { text-decoration: underline; }
+.quick-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--admin-danger); border-radius: 6px; color: var(--admin-danger); margin-top: 14px; }
+.quick-edit-form :focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+@container post-table (max-width: 660px) {
+  .quick-edit-row, .quick-edit-row > td { display: block; width: 100%; }
+  .quick-edit-fields { grid-template-columns: minmax(0, 1fr); }
+  .quick-edit-form { padding: 16px; }
+  .quick-field > input, .quick-actions button { min-height: 44px; }
+  .quick-toggles { min-height: 44px; align-items: center; }
+  .quick-actions a { flex-basis: 100%; min-height: 36px; display: flex; align-items: center; }
+}
+</style>

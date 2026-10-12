@@ -665,7 +665,27 @@
       "unlistedTitle": "Unlisted",
       "quickEditTitle": "Quick edit",
       "moveTitle": "Move",
-      "trashTitle": "Move to Trash"
+      "trashTitle": "Move to Trash",
+      "columns": "Columns",
+      "columnCategory": "Category",
+      "selectedActions": "Selected posts",
+      "selectedCount": "{count} selected",
+      "clear": "Clear",
+      "selectAll": "Select all",
+      "selectAllPosts": "Select all posts",
+      "selectPost": "Select {title}",
+      "sort": "Sort posts",
+      "posts": "Posts",
+      "actions": "Actions",
+      "postActions": "Actions for {title}",
+      "expandPost": "Expand {title}",
+      "collapsePost": "Collapse {title}",
+      "sortModifiedNewest": "Modified: newest",
+      "sortModifiedOldest": "Modified: oldest",
+      "sortTitleAsc": "Title: A–Z",
+      "sortTitleDesc": "Title: Z–A",
+      "sortPublishedNewest": "Published: newest",
+      "sortPublishedOldest": "Published: oldest"
     },
     "quickEditRow": {
       "labelTitle": "Title",
@@ -681,7 +701,9 @@
       "openFullEditor": "Open full editor",
       "cancel": "Cancel",
       "saving": "Saving...",
-      "save": "Save"
+      "save": "Save",
+      "retry": "Retry",
+      "saveFailed": "Couldn’t save changes. Try again."
     }
   },
   "navigator": {

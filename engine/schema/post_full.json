@@ -39,7 +39,7 @@
       ]
     },
     "modified": {
-      "description": "Unix timestamp (seconds) of the last file modification. 0 = unknown.",
+      "description": "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
       "type": [
         "integer",
         "null"

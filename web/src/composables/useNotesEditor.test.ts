@@ -75,6 +75,13 @@ describe('useNotesEditor', () => {
     vi.restoreAllMocks()
   })
 
+  it('formats PostInfo.modified as Unix milliseconds', () => {
+    const { postModified, noteUpdatedAt } = useNotesEditor({ selectedSpace: ref(''), selectedCategory: ref('') })
+    expect(noteUpdatedAt.value).toBeNull()
+    postModified.value = 1791849600123
+    expect(noteUpdatedAt.value).toBe('2026-10-13T00:00:00.123Z')
+  })
+
   // ── notesCache.refresh() on space change ──────────────────────────────────
 
   it('calls notesCache.refresh() when selectedSpace becomes non-empty', async () => {

@@ -39,7 +39,8 @@ test.describe('Trash', () => {
       const row = page.locator('tr', { hasText: title })
       await expect(row).toBeVisible({ timeout: 10_000 })
 
-      await row.locator('button[title="Move to Trash"]').click()
+      await row.getByRole('button', { name: `Actions for ${title}` }).click()
+      await page.getByRole('dialog', { name: `Actions for ${title}` }).getByRole('button', { name: 'Move to Trash', exact: true }).click()
       await expect(page.getByText(/to trash\? You can restore/)).toBeVisible()
 
       const trashResponse = page.waitForResponse(

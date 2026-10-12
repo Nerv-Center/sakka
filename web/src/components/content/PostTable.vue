@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { useSelection } from '@/composables/useSelection'
 import { licenseName } from '@/data/licenses'
-import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import AnchoredPanel from '@/components/ui/AnchoredPanel.vue'
+import { DEFAULT_POST_COLUMNS, type PostColumn } from './post-columns'
+import { postStatus } from '@/utils/post-status'
+import { usePublicationClock } from '@/composables/usePublicationClock'
 import Badge from '@/components/ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
+
 
 const { t } = useI18n()
 const { formatDate } = useLocale()
@@ -19,7 +22,8 @@ const props = withDefaults(defineProps<{
   excludeTags?: string[]
   allTags: TagInfo[]
   spaceTypeMap?: Record<string, string>
-  quickEditSaving: boolean
+  savePost: (post: PostEntry, data: UpdatePost) => Promise<void>
+  columns?: PostColumn[]
   /** Enable tree mode — indented title column with expand/collapse */
   tree?: boolean
   /** Space-scoped view: show only the category in Location, drop the type badge. */
@@ -29,6 +33,7 @@ const props = withDefaults(defineProps<{
   excludeTags: () => [],
   tree: false,
   hideSpace: false,
+  columns: () => [...DEFAULT_POST_COLUMNS],
 })
 
 const emit = defineEmits<{
@@ -36,47 +41,15 @@ const emit = defineEmits<{
   move: [posts: PostEntry[]]
   delete: [posts: PostEntry[]]
   'toggle-include-tag': [tag: string]
-  update: [post: PostEntry, data: UpdatePost]
 }>()
 
-// --- Column visibility ---
-
-type ColumnKey = 'title' | 'location' | 'date' | 'modified' | 'status' | 'tags'
-
-const COLUMNS = computed<{ key: ColumnKey; label: string }[]>(() => [
-  { key: 'title', label: t('content.postTable.columnTitle') },
-  { key: 'location', label: t('content.postTable.columnLocation') },
-  { key: 'modified', label: t('content.postTable.columnModified') },
-  { key: 'date', label: t('content.postTable.columnPublished') },
-  { key: 'status', label: t('content.postTable.columnStatus') },
-  { key: 'tags', label: t('content.postTable.columnTags') },
-])
-
-const DEFAULT_VISIBLE: ColumnKey[] = ['title', 'location', 'modified', 'date', 'status', 'tags']
-
-function loadColumns(): Set<ColumnKey> {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.POST_COLUMNS)
-    if (raw) return new Set(JSON.parse(raw) as ColumnKey[])
-  } catch { /* ignore */ }
-  return new Set(DEFAULT_VISIBLE)
-}
-
-const visibleColumns = ref(loadColumns())
-const columnMenuOpen = ref(false)
-
-function toggleColumn(key: ColumnKey) {
-  // Title is always visible
-  if (key === 'title') return
-  const set = new Set(visibleColumns.value)
-  if (set.has(key)) set.delete(key)
-  else set.add(key)
-  visibleColumns.value = set
-  localStorage.setItem(STORAGE_KEYS.POST_COLUMNS, JSON.stringify([...set]))
-}
-
-function isVisible(key: ColumnKey) {
-  return visibleColumns.value.has(key)
+const publicationNow = usePublicationClock(() => props.posts)
+const isVisible = (key: PostColumn) => props.columns.includes(key)
+const columnCount = computed(() => 3 + props.columns.filter(key => key !== 'title').length)
+const locationLabel = computed(() => t(props.hideSpace ? 'content.postTable.columnCategory' : 'content.postTable.columnLocation'))
+const statusLabels = computed(() => ({ draft: t('content.postTable.statusDraft'), scheduled: t('content.postTable.statusScheduled'), published: t('content.postTable.statusPublished') }))
+function modifiedDate(post: PostEntry) {
+  return post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—'
 }
 
 // --- Tree building (only used when tree prop is true) ---
@@ -110,7 +83,7 @@ function buildTree(posts: PostEntry[]): TreeNode[] {
   }
 
   const alpha = (arr: PostEntry[]) =>
-    arr.slice().sort((a, b) => a.title.localeCompare(b.title))
+    arr.slice().sort((a, b) => a.title.localeCompare(b.title) * (sortDir.value === 'asc' ? 1 : -1))
 
   function makeNodes(parentKey: string | null): TreeNode[] {
     return alpha(childrenOf.get(parentKey) ?? []).map(post => ({
@@ -189,7 +162,7 @@ const childCount = computed(() => props.posts.length - rootCount.value)
 
 // --- Sort ---
 
-const sortBy = ref<'date' | 'title' | 'location' | 'modified'>(props.tree ? 'title' : 'date')
+const sortBy = ref<'date' | 'title' | 'location' | 'modified'>(props.tree ? 'title' : 'modified')
 const sortDir = ref<'asc' | 'desc'>(props.tree ? 'asc' : 'desc')
 
 /** Whether to actually render tree indentation (tree prop + sorted by title) */
@@ -250,335 +223,213 @@ function emitDeleteSelected() {
   if (toDelete.length > 0) emit('delete', toDelete)
 }
 
-// --- Quick edit ---
-
+// A rejected save leaves this row and its local field values mounted.
 const editingKey = ref<string | null>(null)
-
+const quickEditSaving = ref(false)
+const quickEditError = ref(false)
+let editTrigger: HTMLButtonElement | null = null
 function startQuickEdit(post: PostEntry) {
+  if (quickEditSaving.value) return
+  editTrigger = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null
+  quickEditError.value = false
   editingKey.value = postKey(post)
 }
-
-function handleQuickSave(post: PostEntry, data: UpdatePost) {
-  emit('update', post, data)
+async function closeQuickEdit() {
+  if (quickEditSaving.value) return
   editingKey.value = null
+  quickEditError.value = false
+  await nextTick()
+  editTrigger?.focus()
 }
-
-// Close column menu on outside click
-function closeColumnMenu() { columnMenuOpen.value = false }
-onMounted(() => {
-  document.addEventListener('click', closeColumnMenu)
-  // Initialize tree expanded state
-  if (props.tree && tree.value.length > 0) {
-    expanded.value = new Set(allParentKeys(tree.value))
+async function handleQuickSave(post: PostEntry, data: UpdatePost) {
+  if (quickEditSaving.value) return
+  quickEditSaving.value = true
+  quickEditError.value = false
+  try {
+    await props.savePost(post, data)
+    quickEditSaving.value = false
+    await closeQuickEdit()
+  } catch {
+    quickEditError.value = true
+  } finally {
+    quickEditSaving.value = false
   }
+}
+const mobileSort = computed({
+  get: () => `${sortBy.value}:${sortDir.value}`,
+  set: (value: string) => {
+    const [key, direction] = value.split(':')
+    if (key === 'title' || key === 'modified' || key === 'date' || key === 'location') sortBy.value = key
+    sortDir.value = direction === 'asc' ? 'asc' : 'desc'
+  },
 })
-onBeforeUnmount(() => document.removeEventListener('click', closeColumnMenu))
+function sortLabel(key: typeof sortBy.value) {
+  return sortBy.value === key ? (sortDir.value === 'asc' ? 'ascending' : 'descending') : 'none'
+}
+const sortColumns = computed(() => [
+  { key: 'title' as const, label: showTree.value ? t('content.postTable.columnPage') : t('content.postTable.columnTitle') },
+  ...(isVisible('location') ? [{ key: 'location' as const, label: locationLabel.value }] : []),
+  ...(isVisible('modified') ? [{ key: 'modified' as const, label: t('content.postTable.columnModified') }] : []),
+  ...(isVisible('date') ? [{ key: 'date' as const, label: t('content.postTable.columnPublished') }] : []),
+])
+watch(() => props.posts, posts => {
+  if (editingKey.value && !posts.some(post => postKey(post) === editingKey.value) && !quickEditSaving.value) editingKey.value = null
+})
+onMounted(() => { if (props.tree) expandAll() })
 </script>
 
 <template>
-  <BulkActionBar v-if="selected.size > 0" :count="selected.size" @clear="clearSelection">
-    <button
-      class="px-2.5 py-1 text-xs rounded-md bg-admin-surface/15 hover:bg-admin-surface/25 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
-      @click="emitMoveSelected"
-    >
-      <div class="i-carbon-move text-xs" />
-      {{ t('content.postTable.move') }}
-    </button>
-    <button
-      class="px-2.5 py-1 text-xs rounded-md bg-red-500/80 hover:bg-red-500 cursor-pointer transition-colors border-none flex items-center gap-1 text-white"
-      @click="emitDeleteSelected"
-    >
-      <div class="i-carbon-trash-can text-xs" />
-      {{ t('content.postTable.trash') }}
-    </button>
-  </BulkActionBar>
-
-  <!-- Table -->
-  <div class="bg-admin-surface rounded-lg ring-1 ring-admin-border overflow-hidden">
-
-    <!-- Tree controls (tree mode only) -->
-    <div v-if="showTree" class="flex items-center gap-3 px-4 py-2 border-b border-admin-border text-xs">
-      <button
-        class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
-        @click="expandAll"
-      >{{ t('content.postTable.expandAll') }}</button>
-      <button
-        class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer underline underline-offset-2"
-        @click="collapseAll"
-      >{{ t('content.postTable.collapseAll') }}</button>
-      <span class="text-admin-muted">{{ t('content.postTable.treeSummary', { total: posts.length, root: rootCount, children: childCount }) }}</span>
+  <div class="post-table-container">
+    <div v-if="selected.size" class="post-selection" role="group" :aria-label="t('content.postTable.selectedActions')">
+      <strong aria-live="polite">{{ t('content.postTable.selectedCount', { count: selected.size }) }}</strong>
+      <button type="button" :disabled="quickEditSaving" @click="emitMoveSelected"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.move') }}</button>
+      <button type="button" :disabled="quickEditSaving" @click="emitDeleteSelected"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trash') }}</button>
+      <button type="button" class="selection-clear" @click="clearSelection">{{ t('content.postTable.clear') }}</button>
     </div>
-
-    <table class="w-full text-sm">
-      <thead>
-        <tr class="border-b border-admin-border bg-admin-accent-soft">
-          <th class="py-2.5 px-3 w-8">
-            <input
-              type="checkbox"
-              :checked="allSelected"
-              class="accent-admin-accent cursor-pointer"
-              @change="toggleSelectAll"
-            >
-          </th>
-          <th
-            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
-            :class="showTree ? 'min-w-70' : 'w-[30%]'"
-            @click="toggleSort('title')"
-          >
-            {{ showTree ? t('content.postTable.columnPage') : t('content.postTable.columnTitle') }}
-            <div v-if="sortBy === 'title'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
-          </th>
-          <th
-            v-if="isVisible('location')"
-            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
-            @click="toggleSort('location')"
-          >
-            {{ t('content.postTable.columnLocation') }}
-            <div v-if="sortBy === 'location'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
-          </th>
-          <th
-            v-if="isVisible('modified')"
-            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
-            @click="toggleSort('modified')"
-          >
-            {{ t('content.postTable.columnModified') }}
-            <div v-if="sortBy === 'modified'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
-          </th>
-          <th
-            v-if="isVisible('date')"
-            class="text-left py-2.5 px-4 font-medium text-admin-muted cursor-pointer select-none hover:text-admin-fg transition-colors whitespace-nowrap"
-            @click="toggleSort('date')"
-          >
-            {{ t('content.postTable.columnPublished') }}
-            <div v-if="sortBy === 'date'" :class="sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down'" class="inline-block text-admin-accent text-[10px] ml-0.5 align-middle" />
-            <div v-else class="i-carbon-arrows-vertical inline-block text-admin-muted text-[10px] ml-0.5 align-middle" />
-          </th>
-          <th v-if="isVisible('status')" class="text-left py-2.5 px-4 font-medium text-admin-muted">{{ t('content.postTable.columnStatus') }}</th>
-          <th v-if="isVisible('tags')" class="text-left py-2.5 px-4 font-medium text-admin-muted">{{ t('content.postTable.columnTags') }}</th>
-          <th class="w-12">
-            <!-- Column visibility dropdown -->
-            <div class="relative">
-              <button
-                class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-                :title="t('content.postTable.toggleColumnsTitle')"
-                @click.stop="columnMenuOpen = !columnMenuOpen"
-              >
-                <div class="i-carbon-column text-sm"></div>
-              </button>
-              <div
-                v-if="columnMenuOpen"
-                class="absolute right-0 top-full mt-1 bg-admin-surface rounded-lg shadow-lg border border-admin-border py-1 z-50 min-w-36"
-                @click.stop
-              >
-                <label
-                  v-for="col in COLUMNS"
-                  :key="col.key"
-                  class="flex items-center gap-2 px-3 py-1.5 text-xs text-admin-muted hover:bg-admin-accent-soft cursor-pointer select-none"
-                  :class="col.key === 'title' ? 'opacity-50 cursor-not-allowed' : ''"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="isVisible(col.key)"
-                    :disabled="col.key === 'title'"
-                    class="accent-admin-accent"
-                    @change="toggleColumn(col.key)"
-                  >
-                  {{ col.label }}
-                </label>
-              </div>
-            </div>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <template v-for="post in sortedPosts" :key="postKey(post)">
-        <tr
-          class="border-b border-admin-border hover:bg-admin-accent-soft transition-colors group"
-          :class="[
-            selected.has(postKey(post)) ? 'bg-admin-accent-soft' : '',
-            editingKey === postKey(post) ? 'bg-admin-accent-soft' : '',
-          ]"
-        >
-          <td class="py-2.5 px-3">
-            <input
-              type="checkbox"
-              :checked="selected.has(postKey(post))"
-              class="accent-admin-accent cursor-pointer"
-              @change="toggleSelect(post)"
-            >
-          </td>
-
-          <!-- Title / Page column -->
-          <td class="py-2.5 px-4">
-            <div v-if="showTree" class="flex items-center">
-              <!-- Tree guides for ancestor levels -->
-              <template v-if="treeRowMap.has(postKey(post))">
-                <template v-for="(showPipe, gi) in treeRowMap.get(postKey(post))!.guides" :key="'g' + gi">
-                  <div class="w-5 shrink-0 self-stretch relative">
-                    <div v-if="showPipe" class="absolute left-2.5 top-0 bottom-0 w-px bg-admin-border" />
+    <div class="post-table-surface">
+      <div v-if="showTree" class="tree-controls">
+        <button type="button" @click="expandAll">{{ t('content.postTable.expandAll') }}</button>
+        <button type="button" @click="collapseAll">{{ t('content.postTable.collapseAll') }}</button>
+        <span>{{ t('content.postTable.treeSummary', { total: posts.length, root: rootCount, children: childCount }) }}</span>
+      </div>
+      <div class="post-mobile-tools">
+        <label class="check-hit"><input type="checkbox" :checked="allSelected" :indeterminate="selected.size > 0 && !allSelected" @change="toggleSelectAll">{{ t('content.postTable.selectAll') }}</label>
+        <select v-model="mobileSort" :aria-label="t('content.postTable.sort')">
+          <option value="modified:desc">{{ t('content.postTable.sortModifiedNewest') }}</option>
+          <option value="modified:asc">{{ t('content.postTable.sortModifiedOldest') }}</option>
+          <option value="title:asc">{{ t('content.postTable.sortTitleAsc') }}</option>
+          <option value="title:desc">{{ t('content.postTable.sortTitleDesc') }}</option>
+          <option value="date:desc">{{ t('content.postTable.sortPublishedNewest') }}</option>
+          <option value="date:asc">{{ t('content.postTable.sortPublishedOldest') }}</option>
+          <option value="location:asc">{{ locationLabel }}: A–Z</option>
+          <option value="location:desc">{{ locationLabel }}: Z–A</option>
+        </select>
+      </div>
+      <div class="post-table-scroll">
+        <table role="table" :aria-label="t('content.postTable.posts')" :class="{ 'has-published': isVisible('date') }">
+          <thead><tr>
+            <th class="select-cell"><label class="check-hit"><input type="checkbox" :aria-label="t('content.postTable.selectAllPosts')" :checked="allSelected" :indeterminate="selected.size > 0 && !allSelected" @change="toggleSelectAll"></label></th>
+            <th v-for="column in sortColumns" :key="column.key" :class="`${column.key}-cell`" scope="col" :aria-sort="sortLabel(column.key)">
+              <span class="mobile-heading">{{ column.label }}</span>
+              <button type="button" class="sort-button" @click="toggleSort(column.key)">{{ column.label }}<span :class="sortBy === column.key ? sortDir === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down' : 'i-carbon-arrows-vertical'" aria-hidden="true" /></button>
+            </th>
+            <th v-if="isVisible('status')" class="status-cell" scope="col">{{ t('content.postTable.columnStatus') }}</th>
+            <th v-if="isVisible('tags')" class="tags-cell" scope="col">{{ t('content.postTable.columnTags') }}</th>
+            <th class="actions-cell" scope="col"><span class="sr-only">{{ t('content.postTable.actions') }}</span></th>
+          </tr></thead>
+          <tbody>
+            <template v-for="post in sortedPosts" :key="postKey(post)">
+              <tr class="post-row" :class="{ 'post-row--selected': selected.has(postKey(post)), 'post-row--editing': editingKey === postKey(post) }">
+                <td class="select-cell"><label class="check-hit"><input type="checkbox" :aria-label="t('content.postTable.selectPost', { title: post.title })" :checked="selected.has(postKey(post))" @change="toggleSelect(post)"></label></td>
+                <td class="title-cell">
+                  <div class="post-title-content" :style="showTree ? { paddingInlineStart: `${Math.min(treeRowMap.get(postKey(post))?.depth ?? 0, 6) * 16}px` } : undefined">
+                    <button v-if="showTree && treeRowMap.get(postKey(post))?.hasChildren" type="button" class="tree-toggle" :aria-expanded="expanded.has(postKey(post))" :aria-label="t(expanded.has(postKey(post)) ? 'content.postTable.collapsePost' : 'content.postTable.expandPost', { title: post.title })" @click="toggleExpand(post)"><span class="i-carbon-chevron-right" :class="{ 'rotate-90': expanded.has(postKey(post)) }" aria-hidden="true" /></button>
+                    <div class="post-copy">
+                      <router-link class="post-title" :to="`/write/${post.space}/${post.category}/${post.slug}`" @click.exact.prevent="emit('open', post)">{{ post.title }}</router-link>
+                      <div v-if="post.summary" class="post-summary">{{ post.summary }}</div>
+                    </div>
                   </div>
-                </template>
-
-                <!-- Current level connector -->
-                <div v-if="treeRowMap.get(postKey(post))!.depth > 0" class="w-5 shrink-0 self-stretch relative">
-                  <div
-                    class="absolute left-2.5 top-0 w-px bg-admin-border"
-                    :class="treeRowMap.get(postKey(post))!.isLastChild ? 'h-1/2' : 'h-full'"
-                  />
-                  <div class="absolute left-2.5 top-1/2 w-2.5 h-px bg-admin-border" />
-                </div>
-
-                <!-- Expand/collapse toggle or leaf spacer -->
-                <button
-                  v-if="treeRowMap.get(postKey(post))!.hasChildren"
-                  class="w-5 h-5 flex items-center justify-center rounded cursor-pointer border-none bg-transparent text-admin-muted hover:bg-admin-accent-soft hover:text-admin-fg transition-colors shrink-0 mr-1"
-                  @click.stop="toggleExpand(post)"
-                >
-                  <div
-                    class="i-carbon-chevron-right text-[10px] transition-transform duration-150"
-                    :class="expanded.has(postKey(post)) ? 'rotate-90 text-admin-accent' : ''"
-                  />
-                </button>
-                <div v-else class="w-5 shrink-0 mr-1" />
-
-                <!-- Page icon -->
-                <div
-                  class="i-carbon-document text-xs shrink-0 mr-2"
-                  :class="treeRowMap.get(postKey(post))!.hasChildren ? 'text-admin-accent' : 'text-admin-muted'"
-                />
-              </template>
-
-              <!-- Title content (tree mode) -->
-              <div class="min-w-0">
-                <button
-                  class="text-left font-medium text-admin-fg hover:text-admin-accent transition-colors bg-transparent border-none cursor-pointer p-0 truncate block max-w-md"
-                  @click="emit('open', post)"
-                >{{ post.title }}</button>
-                <div v-if="post.summary" class="text-xs text-admin-muted mt-0.5 truncate max-w-lg">
-                  {{ post.summary }}
-                </div>
-              </div>
-            </div>
-
-            <!-- Title content (flat mode) -->
-            <template v-else>
-              <button
-                class="text-left font-medium text-admin-fg hover:text-admin-accent transition-colors bg-transparent border-none cursor-pointer p-0"
-                @click="emit('open', post)"
-              >
-                {{ post.title }}
-              </button>
-              <div v-if="post.summary" class="text-xs text-admin-muted mt-0.5 truncate max-w-80">
-                {{ post.summary }}
-              </div>
+                </td>
+                <td class="location-cell" :class="{ 'column-hidden': !isVisible('location') }"><span class="post-category">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</span><Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge></td>
+                <td class="modified-cell" :class="{ 'column-hidden': !isVisible('modified') }"><span class="mobile-label">{{ t('content.postTable.columnModified') }}</span><time>{{ modifiedDate(post) }}</time></td>
+                <td v-if="isVisible('date')" class="date-cell"><time>{{ post.draft ? '—' : formatDate(post.date) }}</time></td>
+                <td class="status-cell" :class="{ 'column-hidden': !isVisible('status') }">
+                  <div class="post-status">
+                    <Badge dot :variant="postStatus(post, publicationNow)">{{ statusLabels[postStatus(post, publicationNow)] }}</Badge>
+                    <span class="mobile-category">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</span>
+                    <Badge v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'" class="mobile-type" :variant="spaceTypeMap[post.space]!" size="xs">{{ spaceTypeMap[post.space] }}</Badge>
+                    <Badge v-if="post.sticky" variant="pinned" size="xs">{{ t('content.postTable.pinned') }}</Badge>
+                    <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs">{{ t('content.postTable.unlisted') }}</Badge>
+                    <span v-if="post.license" class="post-license" :title="post.license"><span class="i-carbon-license" aria-hidden="true" />{{ licenseName(post.license) }}</span>
+                  </div>
+                </td>
+                <td class="tags-cell" :class="{ 'column-hidden': !isVisible('tags') }"><div class="post-tags"><button v-for="tag in post.tags" :key="tag" type="button" class="post-tag" :aria-pressed="includeTags.includes(tag)" :class="includeTags.includes(tag) ? 'post-tag--inc' : excludeTags.includes(tag) ? 'post-tag--exc' : ''" @click="emit('toggle-include-tag', tag)">{{ tag }}</button></div></td>
+                <td class="actions-cell">
+                  <AnchoredPanel :label="t('content.postTable.postActions', { title: post.title })" icon-only :disabled="quickEditSaving">
+                    <template #trigger><span class="i-carbon-overflow-menu-horizontal" aria-hidden="true" /></template>
+                    <template #default="{ close }">
+                      <button type="button" class="panel-option" @click="close(); startQuickEdit(post)"><span class="i-carbon-edit" aria-hidden="true" />{{ t('content.postTable.quickEditTitle') }}</button>
+                      <button type="button" class="panel-option" @click="close(); emit('move', [post])"><span class="i-carbon-move" aria-hidden="true" />{{ t('content.postTable.moveTitle') }}</button>
+                      <button type="button" class="panel-option panel-danger" @click="close(); emit('delete', [post])"><span class="i-carbon-trash-can" aria-hidden="true" />{{ t('content.postTable.trashTitle') }}</button>
+                    </template>
+                  </AnchoredPanel>
+                </td>
+              </tr>
+              <QuickEditRow v-if="editingKey === postKey(post)" :post="post" :all-tags="allTags" :saving="quickEditSaving" :error="quickEditError" :colspan="columnCount" @save="data => handleQuickSave(post, data)" @cancel="closeQuickEdit" />
             </template>
-          </td>
-
-          <td v-if="isVisible('location')" class="py-2.5 px-4">
-            <div class="font-mono text-xs text-admin-muted">{{ hideSpace ? post.category : `${post.space}/${post.category}` }}</div>
-            <Badge
-              v-if="!hideSpace && spaceTypeMap?.[post.space] && spaceTypeMap[post.space] !== 'blog'"
-              :variant="spaceTypeMap[post.space]!"
-              size="xs"
-              class="mt-0.5"
-            >{{ spaceTypeMap[post.space] }}</Badge>
-          </td>
-          <td v-if="isVisible('modified')" class="py-2.5 px-4 text-admin-muted">
-            {{ post.modified && post.modified > 0 ? formatDate(new Date(post.modified).toISOString().slice(0, 10)) : '—' }}
-          </td>
-          <td v-if="isVisible('date')" class="py-2.5 px-4 text-admin-muted">
-            {{ post.draft ? '—' : formatDate(post.date) }}
-          </td>
-          <td v-if="isVisible('status')" class="py-2.5 px-4">
-            <div class="flex items-center gap-1 flex-wrap">
-              <Badge
-                dot
-                :variant="post.draft ? 'draft' : post.publish_at && new Date(post.publish_at) > new Date() ? 'scheduled' : 'published'"
-              >{{ post.draft ? t('content.postTable.statusDraft') : post.publish_at && new Date(post.publish_at) > new Date() ? t('content.postTable.statusScheduled') : t('content.postTable.statusPublished') }}</Badge>
-              <Badge v-if="post.sticky" variant="pinned" size="xs" :title="t('content.postTable.pinnedTitle')">{{ t('content.postTable.pinned') }}</Badge>
-              <Badge v-if="post.visibility === 'unlisted'" variant="unlisted" size="xs" :title="t('content.postTable.unlistedTitle')">{{ t('content.postTable.unlisted') }}</Badge>
-              <span v-if="post.license" class="inline-flex items-center gap-0.5 text-[10px] text-admin-muted" :title="post.license">
-                <div class="i-carbon-license text-[10px]"></div>
-                {{ licenseName(post.license) }}
-              </span>
-            </div>
-          </td>
-          <td v-if="isVisible('tags')" class="py-2.5 px-4">
-            <div class="flex flex-wrap gap-1">
-              <button
-                v-for="tag in post.tags"
-                :key="tag"
-                class="post-tag"
-                :class="includeTags.includes(tag) ? 'post-tag--inc' : excludeTags.includes(tag) ? 'post-tag--exc' : ''"
-                @click="emit('toggle-include-tag', tag)"
-              >{{ tag }}</button>
-            </div>
-          </td>
-          <td class="py-2.5 px-4 text-right">
-            <div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button
-                class="text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-                :class="editingKey === postKey(post) ? 'text-admin-accent bg-admin-accent-soft opacity-100!' : ''"
-                @click="editingKey === postKey(post) ? editingKey = null : startQuickEdit(post)"
-                :title="t('content.postTable.quickEditTitle')"
-              >
-                <div class="i-carbon-edit text-sm"></div>
-              </button>
-              <button
-                class="text-admin-muted hover:text-admin-accent bg-transparent border-none cursor-pointer p-1 rounded hover:bg-admin-accent-soft transition-colors"
-                @click.stop="emit('move', [post])"
-                :title="t('content.postTable.moveTitle')"
-              >
-                <div class="i-carbon-move text-sm"></div>
-              </button>
-              <button
-                class="text-admin-muted hover:text-red-500 bg-transparent border-none cursor-pointer p-1 rounded hover:bg-red-50 transition-colors"
-                @click.stop="emit('delete', [post])"
-                :title="t('content.postTable.trashTitle')"
-              >
-                <div class="i-carbon-trash-can text-sm"></div>
-              </button>
-            </div>
-          </td>
-        </tr>
-        <QuickEditRow
-          v-if="editingKey === postKey(post)"
-          :post="post"
-          :all-tags="allTags"
-          :saving="quickEditSaving"
-          @save="data => handleQuickSave(post, data)"
-          @cancel="editingKey = null"
-        />
-        </template>
-      </tbody>
-    </table>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* Distinctive tag chips — accent #pills (was muted plain text). Include /
-   exclude states reuse the status tokens; color-mix keeps them readable in
-   both light and dark. */
-.post-tag {
-  display: inline-flex; align-items: center;
-  padding: 2px 8px 2px 7px; border-radius: 6px;
-  font-size: 11.5px; line-height: 1.4; cursor: pointer; transition: 0.12s;
-  background: var(--admin-accent-soft); color: var(--admin-accent);
-  border: 1px solid color-mix(in srgb, var(--admin-accent) 22%, transparent);
-}
-.post-tag::before { content: "#"; opacity: 0.55; margin-right: 1px; }
+.post-table-container { min-width: 0; container: post-table / inline-size; }
+.post-table-surface { background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 8px; }
+.post-table-scroll { overflow-x: auto; border-radius: inherit; }
+table { width: 100%; min-width: 730px; table-layout: fixed; border-collapse: collapse; font-size: 13px; color: var(--admin-fg); }
+table.has-published { min-width: 840px; }
+th { text-align: left; height: 43px; padding: 0 10px; color: var(--admin-muted); font-size: 12px; font-weight: 500; background: var(--admin-accent-soft); }
+td { padding: 14px 10px; vertical-align: middle; }
+.post-row { border-top: 1px solid var(--admin-border); }
+.post-row:hover, .post-row--selected, .post-row--editing { background: var(--admin-accent-soft); }
+.select-cell { width: 40px; padding: 0; }
+.location-cell { width: 90px; overflow-wrap: anywhere; }
+.modified-cell, .date-cell { width: 110px; color: var(--admin-muted); font-size: 12px; white-space: nowrap; }
+.status-cell { width: 112px; }
+.tags-cell { width: 114px; }
+.actions-cell { width: 48px; padding: 4px; }
+.check-hit { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 40px; gap: 8px; cursor: pointer; }
+input[type=checkbox] { accent-color: var(--admin-accent); width: 14px; height: 14px; cursor: pointer; }
+.sort-button { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.sort-button span { width: 12px; height: 12px; }
+.sort-button:hover, th[aria-sort=ascending], th[aria-sort=descending] { color: var(--admin-accent); }
+.post-title-content { display: flex; align-items: start; gap: 4px; }
+.post-copy { min-width: 0; }
+.post-title { color: var(--admin-fg); text-decoration: none; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.post-title:hover { color: var(--admin-accent); }
+.post-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--admin-muted); }
+.post-category { font-family: var(--font-mono, monospace); font-size: 11px; color: var(--admin-muted); }
+.post-status, .post-tags { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.post-license { display: inline-flex; align-items: center; gap: 3px; color: var(--admin-muted); font-size: 10px; }
+.post-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--admin-border); border-radius: 6px; background: var(--admin-accent-soft); font-size: 12px; }
+.post-selection button, .tree-controls button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--admin-fg); cursor: pointer; min-height: 32px; }
+.selection-clear { margin-left: auto; }
+.tree-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 12px; color: var(--admin-muted); font-size: 12px; }
+.tree-toggle { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; min-height: 24px; border: 0; border-radius: 4px; background: none; color: var(--admin-muted); cursor: pointer; }
+.post-mobile-tools, .mobile-label, .mobile-category, .mobile-type, .mobile-heading, .column-hidden { display: none; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.post-tag { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; padding: 2px 8px 2px 7px; border-radius: 6px; font-size: 11.5px; line-height: 1.4; cursor: pointer; background: var(--admin-accent-soft); color: var(--admin-accent); border: 1px solid color-mix(in srgb, var(--admin-accent) 22%, transparent); }
+.post-tag::before { content: "#"; opacity: .65; margin-right: 1px; }
 .post-tag:hover { border-color: var(--admin-accent); }
-.post-tag--inc {
-  background: color-mix(in srgb, var(--admin-success) 16%, transparent);
-  color: var(--admin-success);
-  border-color: color-mix(in srgb, var(--admin-success) 40%, transparent);
-}
-.post-tag--exc {
-  background: color-mix(in srgb, var(--admin-danger) 16%, transparent);
-  color: var(--admin-danger);
-  border-color: color-mix(in srgb, var(--admin-danger) 40%, transparent);
+.post-tag--inc { background: color-mix(in srgb, var(--admin-success) 16%, transparent); color: var(--admin-success); border-color: color-mix(in srgb, var(--admin-success) 40%, transparent); }
+.post-tag--exc { background: color-mix(in srgb, var(--admin-danger) 16%, transparent); color: var(--admin-danger); border-color: color-mix(in srgb, var(--admin-danger) 40%, transparent); }
+@container post-table (max-width: 660px) {
+  .post-table-scroll { overflow: visible; }
+  table, table.has-published { display: block; min-width: 0; }
+  thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  thead .sort-button, thead .check-hit { display: none; }
+  .mobile-heading { display: inline; }
+  tbody { display: block; }
+  .post-mobile-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 10px; color: var(--admin-muted); font-size: 12px; }
+  .post-mobile-tools select { min-height: 44px; max-width: 100%; border: 0; background: var(--admin-surface); color: var(--admin-fg); font: inherit; }
+  .post-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 7px 3px; padding: 12px 5px; }
+  td { display: block; width: auto; padding: 0; min-width: 0; }
+  .select-cell { grid-column: 1; grid-row: 1 / span 4; width: auto; }
+  .check-hit { min-width: 44px; min-height: 44px; }
+  .title-cell { grid-column: 2; grid-row: 1; padding-top: 10px; }
+  .status-cell { display: block; grid-column: 2; grid-row: 2; width: auto; }
+  .modified-cell { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 2; grid-row: 3; width: auto; font-size: 11px; }
+  .tags-cell { display: block; grid-column: 2; grid-row: 4; width: auto; }
+  .actions-cell { grid-column: 3; grid-row: 1; width: auto; padding: 0; }
+  .actions-cell :deep(.anchored-trigger) { width: 44px; height: 44px; }
+  .mobile-label, .mobile-category, .mobile-type { display: inline; }
+  .mobile-category { color: var(--admin-muted); font-family: var(--font-mono, monospace); font-size: 11px; overflow-wrap: anywhere; }
+  .location-cell, .date-cell { display: none; }
+  .post-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+  .post-tag { min-height: 28px; }
+  .post-selection button { min-height: 44px; }
+  .tree-toggle { min-height: 44px; margin-top: -10px; }
 }
 </style>

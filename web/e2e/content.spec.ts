@@ -34,7 +34,7 @@ test.describe('Content', () => {
   test('click post title navigates to editor', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
-    await page.getByRole('button', { name: 'Hello World' }).click()
+    await page.getByRole('link', { name: 'Hello World' }).click()
     await expect(page).toHaveURL(/\/_kanri\/write\/example\/general\/hello-world/)
   })
 
@@ -70,16 +70,15 @@ test.describe('Content', () => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Hello World')).toBeVisible()
 
-    // Click Title header to sort ascending
-    await page.locator('th:has-text("Title")').click()
-    await expect(page.locator('th:has-text("Title") .i-carbon-arrow-up')).toBeVisible()
+    const titleHeader = page.getByRole('columnheader', { name: 'Title' })
+    const sortTitle = titleHeader.getByRole('button', { name: 'Title' })
+    await sortTitle.click()
+    await expect(titleHeader).toHaveAttribute('aria-sort', 'ascending')
 
-    // Click again to sort descending
-    await page.locator('th:has-text("Title")').click()
-    await expect(page.locator('th:has-text("Title") .i-carbon-arrow-down')).toBeVisible()
+    await sortTitle.click()
+    await expect(titleHeader).toHaveAttribute('aria-sort', 'descending')
 
-    // Note: with a single post, sort direction doesn't change visible order.
-    // This test verifies the sort indicator toggles correctly.
+    // With one post, direction is exposed by the header rather than row order.
   })
 
   test('tag filter modal include/exclude cycling', async ({ page }) => {

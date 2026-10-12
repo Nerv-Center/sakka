@@ -33,7 +33,7 @@ import PostsPanel from './PostsPanel.vue'
 import OverviewPanel from './OverviewPanel.vue'
 import WritePanel from './WritePanel.vue'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
-import { listAllPosts, listSpacePosts, listReadablePosts, listSpaces, listTags } from '@/api/client'
+import { listAllPosts, listSpacePosts, listReadablePosts, listSpaces, listTags, updatePost } from '@/api/client'
 
 enableAutoUnmount(afterEach)
 
@@ -152,4 +152,35 @@ describe('OverviewPanel data source', () => {
     expect(values[0]).toBe('2') // Posts
     expect(values[1]).toBe('1') // Drafts — impossible via the drafts-excluding public feed
   })
+})
+
+
+describe('PostsPanel publication filtering', () => {
+  it('keeps future scheduled posts out of Published and offers a Scheduled filter', async () => {
+    const scheduled = { ...post('scheduled', false), publish_at: '2999-01-01T00:00:00Z' }
+    vi.mocked(listSpacePosts).mockResolvedValue([post('published', false), post('draft', true), scheduled] as never)
+    const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+    await flushPromises()
+    const filters = w.findComponent(ContentFilterBar)
+    filters.vm.$emit('update:filterStatus', 'published')
+    await flushPromises()
+    expect(w.findComponent({ name: 'PostTable' }).props('posts').map((p: { slug: string }) => p.slug)).toEqual(['published'])
+    expect(filters.props('statusOptions')).toContainEqual({ name: 'Scheduled', slug: 'scheduled' })
+    filters.vm.$emit('update:filterStatus', 'scheduled')
+    await flushPromises()
+    expect(w.findComponent({ name: 'PostTable' }).props('posts').map((p: { slug: string }) => p.slug)).toEqual(['scheduled'])
+  })
+})
+
+
+it('preserves milliseconds from the update response without changing the date', async () => {
+  const entry = { ...post('edited', true), modified: 1791763200000 }
+  vi.mocked(listSpacePosts).mockResolvedValue([entry] as never)
+  vi.mocked(updatePost).mockResolvedValue({ ...entry, title: 'Saved', modified: 1791849600000 } as never)
+  const w = mount(PostsPanel, { props: { scope: SPACE, canWrite: true }, global: { plugins: [router], stubs } })
+  await flushPromises()
+  const table = w.findComponent({ name: 'PostTable' })
+  await table.props('savePost')(entry, { title: 'Saved' })
+  await flushPromises()
+  expect(table.props('posts')[0].modified).toBe(1791849600000)
 })

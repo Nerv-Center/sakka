@@ -51,9 +51,10 @@ test.describe('Move posts', () => {
     await page.goto('/_kanri/posts')
     await expect(page.getByText('Move Test Post')).toBeVisible({ timeout: 10_000 })
 
-    // Click the move icon for the test post row
+    // Open the post's actions, then choose Move.
     const row = page.locator('tr', { hasText: 'Move Test Post' })
-    await row.locator('button[title="Move"]').click()
+    await row.getByRole('button', { name: 'Actions for Move Test Post' }).click()
+    await page.getByRole('dialog', { name: 'Actions for Move Test Post' }).getByRole('button', { name: 'Move', exact: true }).click()
 
     // Move modal should appear
     const modal = page.locator('.fixed')
@@ -70,7 +71,9 @@ test.describe('Move posts', () => {
     await modal.locator('button', { hasText: /^Move$/ }).click()
 
     // Post should now show the new location in the table
-    await expect(row.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
+    const location = row.locator('.post-category')
+    await expect(location).toHaveText(`example/${TARGET_CAT}`, { timeout: 5000 })
+    await expect(location).toBeVisible()
 
     // Confirm the move persisted server-side (round-trip readback).
     const movedRes = await apiFetch(`/spaces/example/${TARGET_CAT}/posts/${slug}`)
@@ -100,10 +103,10 @@ test.describe('Move posts', () => {
     await rowA.locator('input[type="checkbox"]').check()
     await rowB.locator('input[type="checkbox"]').check()
 
-    // BulkActionBar is teleported to body — find it by the "selected" count text
-    const actionBar = page.locator('.fixed', { hasText: 'selected' })
+    const actionBar = page.getByRole('group', { name: 'Selected posts' })
     await expect(actionBar).toBeVisible({ timeout: 5000 })
-    await actionBar.locator('button', { hasText: 'Move' }).first().click()
+    await expect(actionBar).toContainText('2 selected')
+    await actionBar.getByRole('button', { name: 'Move', exact: true }).click()
 
     // Move modal should show count
     const modal = page.locator('.fixed')
@@ -118,8 +121,10 @@ test.describe('Move posts', () => {
     await modal.locator('button', { hasText: /^Move$/ }).click()
 
     // Both should now show new location
-    await expect(rowA.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
-    await expect(rowB.getByText(`example/${TARGET_CAT}`)).toBeVisible({ timeout: 5000 })
+    for (const row of [rowA, rowB]) {
+      await expect(row.locator('.post-category')).toHaveText(`example/${TARGET_CAT}`, { timeout: 5000 })
+      await expect(row.locator('.post-category')).toBeVisible()
+    }
 
     // Confirm both moves persisted server-side.
     for (const slug of [slugA, slugB]) {

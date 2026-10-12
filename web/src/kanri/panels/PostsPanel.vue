@@ -9,7 +9,7 @@
  * behaviour lives in one shape. /admin/posts renders this via PostsPage
  * (house); /s/:space/posts renders it via SpaceView (space scope).
  */
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
@@ -22,6 +22,10 @@ import { useSpaceRole } from '@/composables/useSpaceRole'
 import ContentFilterBar from '@/components/content/ContentFilterBar.vue'
 import TagFilterModal from '@/components/TagFilterModal.vue'
 import PostTable from '@/components/content/PostTable.vue'
+import PostColumns from '@/components/content/PostColumns.vue'
+import { usePostColumns } from '@/components/content/post-columns'
+import { postStatus } from '@/utils/post-status'
+import { usePublicationClock } from '@/composables/usePublicationClock'
 import NotesList from '@/components/content/NotesList.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -40,10 +44,24 @@ const { t } = useI18n()
 const router = useRouter()
 
 const posts = ref<PostEntry[]>([])
+const publicationNow = usePublicationClock(() => posts.value)
 const spaces = ref<SpaceInfo[]>([])
 const allTags = ref<TagInfo[]>([])
 const loading = ref(true)
 const error = ref('')
+const columns = usePostColumns()
+const postsRoot = ref<HTMLElement | null>(null)
+const compact = ref(false)
+let sizeObserver: ResizeObserver | undefined
+onMounted(() => {
+  if (!postsRoot.value || typeof ResizeObserver === 'undefined') return
+  sizeObserver = new ResizeObserver(entries => {
+    const width = entries[0]?.contentRect.width
+    if (width) compact.value = width <= 660
+  })
+  sizeObserver.observe(postsRoot.value)
+})
+onBeforeUnmount(() => sizeObserver?.disconnect())
 
 async function load() {
   loading.value = true
@@ -122,6 +140,7 @@ const statusOptions = computed(() => [
   { name: t('kanri.panels.postsPanel.allStatus'), slug: '' },
   { name: t('kanri.panels.postsPanel.published'), slug: 'published' },
   { name: t('kanri.panels.postsPanel.draft'), slug: 'draft' },
+  { name: t('content.postTable.statusScheduled'), slug: 'scheduled' },
 ])
 
 // Tag list for the modal (name + count over the loaded posts).
@@ -147,8 +166,7 @@ const filteredPosts = computed(() => posts.value.filter(p => {
       || p.tags.some(t => t.toLowerCase().includes(q)))) return false
   }
   if (filterCategory.value.length && !filterCategory.value.includes(p.category)) return false
-  if (filterStatus.value === 'published' && p.draft) return false
-  if (filterStatus.value === 'draft' && !p.draft) return false
+  if (filterStatus.value && postStatus(p, publicationNow.value) !== filterStatus.value) return false
   if (!scopeSlug.value && filterType.value && spaceTypeMap.value[p.space] !== filterType.value) return false
   if (includeTags.value.length && !p.tags.some(t => includeTags.value.includes(t))) return false
   if (excludeTags.value.length && p.tags.some(t => excludeTags.value.includes(t))) return false
@@ -218,20 +236,19 @@ async function executeMove(targetSpace: string, targetCategory: string) {
   finally { moveLoading.value = false }
 }
 
-const quickEditSaving = ref(false)
-async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
-  quickEditSaving.value = true
-  try {
-    const updated = await updatePost(post.space, post.category, post.slug, data)
-    const idx = posts.value.findIndex(p => postKey(p) === postKey(post))
-    if (idx !== -1) posts.value[idx] = { ...posts.value[idx]!, ...updated }
-  } catch (e) { error.value = toErrorMessage(e, 'Update failed') }
-  finally { quickEditSaving.value = false }
+async function handleQuickUpdate(post: PostEntry, data: UpdatePost): Promise<void> {
+  const updated = await updatePost(post.space, post.category, post.slug, data)
+  const idx = posts.value.findIndex(p => postKey(p) === postKey(post))
+  if (idx !== -1) {
+    // Single-post responses use Unix seconds; list responses use DB milliseconds.
+    // Preserve the list's unit when merging the update response.
+    posts.value[idx] = { ...posts.value[idx]!, ...updated }
+  }
 }
 </script>
 
 <template>
-  <div class="posts">
+  <div ref="postsRoot" class="posts">
     <div class="posts-head">
       <div class="posts-count" data-testid="kanri-posts-count">{{ countLabel }}</div>
       <button
@@ -249,15 +266,21 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       v-model:filter-type="filterType"
       v-model:include-tags="includeTags"
       v-model:exclude-tags="excludeTags"
+      :compact="compact"
       :space-options="spaceOptions"
       :category-options="categoryOptions"
       :status-options="statusOptions"
       :show-space="!scope"
       :show-type="!scope"
       @open-tag-filter="showTagFilter = true"
-    />
+    >
+      <template v-if="!isNotes && !compact" #actions><PostColumns v-model="columns" :hide-space="!!scope" /></template>
+    </ContentFilterBar>
 
-    <ErrorBanner v-if="error" :message="error" :dismissible="false" />
+    <div v-if="error" class="posts-error">
+      <ErrorBanner :message="error" :dismissible="false" />
+      <button class="btn-secondary" type="button" @click="load">{{ t('content.quickEditRow.retry') }}</button>
+    </div>
     <LoadingPlaceholder v-if="loading" :text="t('kanri.panels.postsPanel.loadingPosts')" />
     <EmptyState v-else-if="!filteredPosts.length && !error">
       <template v-if="!posts.length">{{ t('kanri.panels.postsPanel.noPostsYet') }}</template>
@@ -268,13 +291,13 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       v-else-if="isNotes"
       :posts="filteredPosts"
       :all-tags="allTags"
-      :quick-edit-saving="quickEditSaving"
+      :quick-edit-saving="false"
       @open="openPost"
       @move="movingPosts = $event"
       @delete="deleteAction.request($event)"
     />
     <PostTable
-      v-else
+      v-else-if="filteredPosts.length"
       :posts="filteredPosts"
       :tree="isWiki"
       :include-tags="includeTags"
@@ -282,12 +305,12 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
       :all-tags="allTags"
       :space-type-map="spaceTypeMap"
       :hide-space="!!scope"
-      :quick-edit-saving="quickEditSaving"
+      :save-post="handleQuickUpdate"
+      :columns="columns"
       @open="openPost"
       @move="movingPosts = $event"
       @delete="deleteAction.request($event)"
       @toggle-include-tag="toggleIncludeTag"
-      @update="handleQuickUpdate"
     />
 
     <TagFilterModal
@@ -327,7 +350,9 @@ async function handleQuickUpdate(post: PostEntry, data: UpdatePost) {
 </template>
 
 <style scoped>
-.posts { padding: 22px 28px; }
+.posts { padding: 22px 28px; min-width: 0; container: posts / inline-size; }
+.posts-error { margin-bottom: 16px; }
+@media (max-width: 600px) { .posts { padding: 18px 12px; } }
 .posts-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .posts-count { font-size: 12px; color: var(--admin-muted); }
 .posts-new {

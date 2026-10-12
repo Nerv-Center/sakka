@@ -70,7 +70,7 @@ pub struct PostInfo {
     license: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cover: Option<String>,
-    /// Unix timestamp (seconds) of the last file modification. 0 = unknown.
+    /// Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     modified: Option<i64>,
     /// Most recent contributor whose `public_contributions` is true (or a
@@ -143,18 +143,14 @@ fn serialize_post(fm: &Frontmatter, body: &str) -> Result<String, toml::ser::Err
     fm.serialize_with_body(body)
 }
 
-/// Read a `.typ` file's mtime as a unix-seconds i64. Returns `None` when the
+/// Read a `.typ` file's mtime as Unix milliseconds. Returns `None` when the
 /// file is missing, the mtime is unreadable, or it predates the unix epoch.
 /// Used by single-post handlers (get_one, create, update, etc.) to fill the
 /// `modified` field on the response — the list endpoint pulls this from the
 /// DB row's `file_mtime` column, but single-post reads parse straight from
 /// disk and need to read the metadata themselves.
 fn read_post_mtime(path: &std::path::Path) -> Option<i64> {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
+    sakka_db::posts::file_mtime_ms(path).ok().filter(|mtime| *mtime > 0)
 }
 
 fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
@@ -1652,3 +1648,6 @@ fn parse_wikilink_slugs(source: &str) -> Vec<(String, String)> {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod modified_tests;

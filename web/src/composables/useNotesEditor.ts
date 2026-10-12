@@ -102,10 +102,10 @@ export function useNotesEditor(opts: UseNotesEditorOptions) {
 
   // ── Note head timestamp ──────────────────────────────────────────────────
   const postModified = ref<number | null>(null)
-  // Notes-mode last-edited timestamp (epoch seconds from post.modified). null for new notes.
+  // Notes-mode last-edited timestamp (Unix milliseconds from post.modified). null for new notes.
   const noteUpdatedAt = computed<string | null>(() => {
     const m = postModified.value
-    return m ? new Date(m * 1000).toISOString() : null
+    return m ? new Date(m).toISOString() : null
   })
 
   // ── Navigator open state ─────────────────────────────────────────────────

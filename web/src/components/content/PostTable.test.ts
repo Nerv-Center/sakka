@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+import PostTable from './PostTable.vue'
+import type { PostEntry } from '@/api/types'
+
+vi.mock('@/composables/useLocale', () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }))
+enableAutoUnmount(afterEach)
+const post = (slug: string, modified: number): PostEntry => ({
+  slug, title: slug, summary: 'A useful summary', space: 'example', category: 'general', date: '2026-01-01',
+  modified, tags: ['sakka'], draft: false, sticky: false, content_type: 'post', publish_at: null,
+  visibility: 'public', parent_category: null, parent_slug: null, license: null, cover: null, last_editor: null,
+})
+const first = post('First', 1000)
+const second = post('Second', 2000)
+function render(savePost = vi.fn().mockResolvedValue(undefined), extra = {}) {
+  return mount(PostTable, { attachTo: document.body,
+    props: { posts: [first, second], allTags: [], quickEditSaving: false, savePost, ...extra },
+    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+      stubs: { RouterLink: { template: '<a><slot /></a>' }, LicensePicker: true, SearchSelect: true } },
+  })
+}
+beforeEach(() => vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() }))
+afterEach(() => vi.unstubAllGlobals())
+
+describe('PostTable interactions', () => {
+  it('defaults to most recently modified and exposes keyboard sorting with aria-sort', async () => {
+    const w = render()
+    expect(w.findAll('tbody > tr')[0]!.text()).toContain('Second')
+    const title = w.findAll('th').find(th => th.text().includes('Title'))!
+    await title.get('button').trigger('click')
+    expect(title.attributes('aria-sort')).toBe('ascending')
+    expect(w.findAll('tbody > tr')[0]!.text()).toContain('First')
+    expect(w.findAll('th').some(th => th.text().includes('Published'))).toBe(false)
+  })
+  it('labels selection and reports a partially selected list', async () => {
+    const w = render()
+    await w.get('input[aria-label="Select First"]').setValue(true)
+    const all = w.get<HTMLInputElement>('input[aria-label="Select all posts"]')
+    expect(all.element.indeterminate).toBe(true)
+    expect(w.text()).toContain('1 selected')
+    await all.setValue(true)
+    expect(w.text()).toContain('2 selected')
+  })
+  it('keeps edits through pending and failed saves, retries, and closes only on success', async () => {
+    let reject!: (reason: Error) => void
+    const save = vi.fn().mockImplementationOnce(() => new Promise<void>((_, no) => { reject = no }))
+      .mockResolvedValueOnce(undefined)
+    const w = render(save)
+    await w.get('button[aria-label="Actions for First"]').trigger('click')
+    await flushPromises()
+    const edit = [...document.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'Quick edit')!
+    edit.click()
+    await flushPromises()
+    await w.get('input[aria-label="Title"]').setValue('Edited title')
+    await w.get('form').trigger('submit')
+    expect(w.get<HTMLInputElement>('input[aria-label="Title"]').element.value).toBe('Edited title')
+    reject(new Error('Unavailable'))
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Couldn’t save changes')
+    expect(w.get<HTMLInputElement>('input[aria-label="Title"]').element.value).toBe('Edited title')
+    expect(w.get('button[type="submit"]').text()).toBe('Retry')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(first, { title: 'Edited title' })
+    expect(w.find('form').exists()).toBe(false)
+  })
+  it('preserves wiki hierarchy and selection when collapsed', async () => {
+    const parent = { ...first, title: 'Parent' }
+    const child = { ...second, title: 'Child', parent_slug: first.slug }
+    const w = render(undefined, { posts: [parent, child], tree: true })
+    await flushPromises()
+    expect(w.findAll('tbody > tr').map(r => r.text())).toHaveLength(2)
+    await w.get('button[aria-label="Collapse Parent"]').trigger('click')
+    expect(w.findAll('tbody > tr')).toHaveLength(1)
+    await w.get('button[aria-label="Expand Parent"]').trigger('click')
+    expect(w.findAll('tbody > tr')).toHaveLength(2)
+  })
+})
+
+
+it('updates a Scheduled badge when its publication time arrives', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
+    const w = render(undefined, { posts: [{ ...first, publish_at: '2026-10-12T00:01:00Z' }] })
+    expect(w.get('tbody').text()).toContain('Scheduled')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(w.get('tbody').text()).toContain('Published')
+    expect(w.get('tbody').text()).not.toContain('Scheduled')
+    w.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})

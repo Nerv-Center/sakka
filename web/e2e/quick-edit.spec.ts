@@ -43,15 +43,16 @@ async function openQuickEdit(page: Page) {
   await expect(page.getByText('Quick Edit Test')).toBeVisible({ timeout: 10_000 })
 
   const row = page.locator('tr', { has: page.getByText('Quick Edit Test', { exact: true }) })
-  await row.locator('button[title="Quick edit"]').click()
+  await row.getByRole('button', { name: 'Actions for Quick Edit Test', exact: true }).click()
+  await page.getByRole('button', { name: 'Quick edit', exact: true }).click()
 }
 
 function quickEditTitleInput(page: Page) {
-  return page.locator('div:has(> label:text-is("Title")) > input')
+  return page.getByRole('textbox', { name: 'Title', exact: true })
 }
 
 test.describe('Quick Edit', () => {
-  test('pencil icon opens inline edit row', async ({ page }) => {
+  test('row action menu opens inline edit row', async ({ page }) => {
     await openQuickEdit(page)
 
     const titleInput = quickEditTitleInput(page)
@@ -90,7 +91,7 @@ test.describe('Quick Edit', () => {
 
     await page.getByText('Open full editor').click()
 
-    // The link targets /editor/<...>, which 301-redirects to the /write room.
+    // The link opens the full writing view.
     await expect(page).toHaveURL(new RegExp(`/_kanri/write/example/general/${SLUG}`))
   })
 })

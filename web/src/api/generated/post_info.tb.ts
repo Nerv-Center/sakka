@@ -59,12 +59,12 @@ export const PostInfo = Type.Object(
       Type.Union([
         Type.Number({
           description:
-            "Unix timestamp (seconds) of the last file modification. 0 = unknown.",
+            "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
           format: "int64",
         }),
         Type.Null({
           description:
-            "Unix timestamp (seconds) of the last file modification. 0 = unknown.",
+            "Unix timestamp (milliseconds) of the last file modification. Omitted when unknown.",
           format: "int64",
         }),
       ])

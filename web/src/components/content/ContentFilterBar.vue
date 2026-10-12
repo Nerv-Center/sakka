@@ -12,7 +12,9 @@ withDefaults(defineProps<{
   /** Space scope hides + locks the Space filter (and the cross-space Type filter). */
   showSpace?: boolean
   showType?: boolean
+  compact?: boolean
 }>(), {
+  compact: undefined,
   showSpace: true,
   showType: true,
 })
@@ -68,9 +70,14 @@ function clearAllFilters() {
 <template>
   <FilterBar
     v-model:search="search"
+    :compact="compact"
+    expandable="never"
+    search-class="w-60 max-w-full"
+    :placeholder="t('content.filterBar.searchPlaceholder')"
     :expanded-placeholder="t('content.filterBar.searchPlaceholder')"
     class="mb-6"
   >
+    <template v-if="$slots.actions" #actions><slot name="actions" /></template>
     <template #filters>
       <!-- Location -->
       <SearchSelect v-if="showSpace" v-model="filterSpace" :options="spaceOptions" :placeholder="t('content.filterBar.space')" icon="i-carbon-folder" />
@@ -126,9 +133,9 @@ function clearAllFilters() {
         >-{{ tag }}</FilterPill>
         <FilterPill
           v-if="filterStatus"
-          :color="filterStatus === 'draft' ? 'amber' : 'emerald'"
+          :color="filterStatus === 'draft' ? 'amber' : filterStatus === 'scheduled' ? 'indigo' : 'emerald'"
           @remove="clearFilter('status')"
-        >{{ filterStatus }}</FilterPill>
+        >{{ statusOptions.find(option => option.slug === filterStatus)?.name ?? filterStatus }}</FilterPill>
         <FilterPill v-if="showType && filterType" @remove="clearFilter('type')">{{ filterType }}</FilterPill>
         <button
           class="text-xs text-admin-muted hover:text-admin-fg bg-transparent border-none cursor-pointer"
