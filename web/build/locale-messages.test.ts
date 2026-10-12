@@ -1,0 +1,134 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { createI18n } from 'vue-i18n'
+import { createServer, type ViteDevServer } from 'vite'
+import { compileLocale, localeMessages } from './locale-messages'
+
+function messages(source: object, production = true): Record<string, unknown> {
+  return runInNewContext(compileLocale(JSON.stringify(source), 'en.json', production).replace('export default resource', 'resource'))
+}
+
+const servers: ViteDevServer[] = []
+const directories: string[] = []
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map(server => server.close()))
+  await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+})
+
+async function fixture() {
+  const root = await mkdtemp(resolve(tmpdir(), 'sakka-locale-'))
+  directories.push(root)
+  const locales = resolve(root, 'locales')
+  await mkdir(locales)
+  const locale = resolve(locales, 'en.json')
+  await writeFile(locale, '{"hello":"Hello {name}"}')
+  await writeFile(resolve(root, 'ordinary.json'), '{"hello":"Hello {name}"}')
+  const events: string[] = []
+  const server = await createServer({ configFile: false, root, plugins: [localeMessages(locales), { name: 'observe-hot-updates', hotUpdate({ type }) { events.push(type) } }], server: { watch: { ignored: ['**/*'] } }, logLevel: 'error' })
+  servers.push(server)
+  return { root, locales, locale, server, events }
+}
+
+describe('locale precompilation', () => {
+  it('precompiles messages to AST resources rather than shipping source strings', () => {
+    const compiled = messages({ greeting: 'Hello {name}' })
+    expect(compiled.greeting).toBeTypeOf('object')
+  })
+
+  it.each([true, false])('retains interpolation, plurals, links and escaped literals (production %s)', production => {
+    const en = messages({ named: 'Hello {name}', list: 'Hello {0}', plural: 'none | one | {n} items', linked: '@.upper:target', target: 'linked', literal: "admin{'@'}example.com {'{'}ok{'}'}" }, production)
+    const i18n = createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, fr: {} } })
+    expect(i18n.global.t('named', { name: 'Ada' })).toBe('Hello Ada')
+    expect(i18n.global.t('list', ['Ada'])).toBe('Hello Ada')
+    expect([0, 1, 2].map(n => i18n.global.t('plural', { n }, n))).toEqual(['none', 'one', '2 items'])
+    expect(i18n.global.t('linked')).toBe('LINKED')
+    expect(i18n.global.t('literal')).toBe('admin@example.com {ok}')
+    i18n.global.locale.value = 'fr'
+    expect(i18n.global.t('named', { name: 'Ada' })).toBe('Hello Ada')
+  })
+
+  it('preserves every real English locale key as a compiled message', () => {
+    const source = JSON.parse(readFileSync(new URL('../src/i18n/locales/en.json', import.meta.url), 'utf8'))
+    const compiled = messages(source)
+    let leaves = 0
+    function visit(raw: Record<string, unknown>, ast: Record<string, unknown>) {
+      expect(Object.keys(ast)).toEqual(Object.keys(raw))
+      for (const [key, value] of Object.entries(raw)) {
+        if (typeof value === 'string') {
+          expect(ast[key]).toBeTypeOf('object')
+          leaves++
+        } else visit(value as Record<string, unknown>, ast[key] as Record<string, unknown>)
+      }
+    }
+    visit(source, compiled)
+    expect(leaves).toBe(2849)
+  })
+
+  it.each(['invalid @literal', '<script>alert(1)</script>'])('rejects unsafe or invalid messages: %s', message => {
+    expect(() => messages({ bad: message })).toThrow(/en.json: bad:/)
+  })
+
+  it('rejects malformed JSON', () => {
+    expect(() => compileLocale('{oops', 'en.json', true)).toThrow()
+  })
+})
+
+describe('Vite locale loader', () => {
+  it('compiles locale JSON through the real Vite pipeline and leaves other JSON and raw queries untouched', async () => {
+    const { server } = await fixture()
+    const compiled = await server.transformRequest('/locales/en.json')
+    expect(runInNewContext(compiled!.code.replace('export default resource', 'resource')).hello).toBeTypeOf('object')
+    expect(compiled?.code).toContain('resource')
+    const ordinary = await server.transformRequest('/ordinary.json')
+    expect(ordinary?.code).toContain('Hello {name}')
+    const raw = await server.transformRequest('/locales/en.json?raw')
+    expect(raw?.code).toContain('Hello {name}')
+  })
+
+  it('does not compile a sibling directory with a matching prefix', async () => {
+    const { root, server } = await fixture()
+    await mkdir(resolve(root, 'locales-extra'))
+    await writeFile(resolve(root, 'locales-extra/en.json'), '{"hello":"Hello {name}"}')
+    expect((await server.transformRequest('/locales-extra/en.json'))?.code).toContain('Hello {name}')
+  })
+
+  it('invalidates the virtual locale module on source edits and reloads its changed messages', async () => {
+    const { locale, server } = await fixture()
+    await server.transformRequest('/locales/en.json')
+    const module = [...server.environments.client.moduleGraph.idToModuleMap.values()].find(entry => entry.id?.startsWith('\0sakka-locale:'))
+    expect(module).toBeDefined()
+    await writeFile(locale, '{"hello":"Changed {name}"}')
+    const invalidate = vi.spyOn(server.environments.client.moduleGraph, 'invalidateModule')
+    server.watcher.emit('change', locale)
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith(module))
+    expect((await server.transformRequest('/locales/en.json'))?.code).toContain('Changed ')
+    expect((await server.transformRequest('/locales/en.json'))?.code).not.toContain('Hello ')
+  })
+  it('invalidates deleted locale files instead of returning their cached messages', async () => {
+    const { locale, server, events } = await fixture()
+    await server.transformRequest('/locales/en.json')
+    await rm(locale)
+    server.watcher.emit('unlink', locale)
+    await vi.waitFor(() => expect(events).toContain('delete'))
+    await expect(server.transformRequest('/locales/en.json')).rejects.toThrow(/ENOENT/)
+  })
+
+  it('loads newly recreated locale files after unlink and add events', async () => {
+    const { locale, server, events } = await fixture()
+    await server.transformRequest('/locales/en.json')
+    await rm(locale)
+    server.watcher.emit('unlink', locale)
+    await vi.waitFor(() => expect(events).toContain('delete'))
+    await writeFile(locale, '{"hello":"Recreated {name}"}')
+    server.watcher.emit('add', locale)
+    await vi.waitFor(() => expect(events).toContain('create'))
+    const compiled = await server.transformRequest('/locales/en.json')
+    expect(compiled?.code).toContain('Recreated ')
+    expect(compiled?.code).not.toContain('Hello ')
+  })
+})
