@@ -1000,12 +1000,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/crawlers/robots-preview", get(crawlers_handler::robots_preview))
         .route("/admin/crawlers/observation", get(crawlers_handler::observation_status))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
-        .route("/admin/pages",                  get(pages_handler::list).post(pages_handler::create))
-        .route("/admin/pages/templates",        get(pages_handler::list_templates))
-        .route("/admin/pages/{slug}",
-            get(pages_handler::get_one)
-            .put(pages_handler::update)
-            .delete(pages_handler::delete))
+        .merge(pages_handler::routes())
         .route("/auth/password",                 axum::routing::put(password_handler::change_password_handler))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))

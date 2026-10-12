@@ -1,3 +1,6 @@
+mod routes;
+pub use routes::routes;
+
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
