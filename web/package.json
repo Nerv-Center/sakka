@@ -71,7 +71,7 @@
     "happy-dom": "^20.9.0",
     "highlight.js": "^11.11.1",
     "schema2typebox": "1.7.8",
-    "stylelint": "^17.5.0",
+    "stylelint": "https://codeload.github.com/stylelint/stylelint/tar.gz/e84551ceb60a293edc4532d1c7c4baaf17983542",
     "stylelint-config-standard": "^40.0.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.63.0",
@@ -90,5 +90,8 @@
       "ws@>=8.0.0 <8.20.1": ">=8.20.1",
       "js-yaml": ">=4.2.0"
     }
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   }
 }

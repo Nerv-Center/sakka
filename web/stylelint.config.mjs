@@ -2,6 +2,8 @@
 export default {
   extends: ['stylelint-config-standard'],
   rules: {
+    // Upstream split value syntax checks from property/value compatibility.
+    'value-no-invalid': true,
     // Modern CSS features
     'at-rule-no-unknown': [true, {
       ignoreAtRules: ['layer', 'apply', 'mixin'],

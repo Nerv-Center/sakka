@@ -59,7 +59,13 @@ filesystems.
 
 ## Development
 
-Requires: Rust 1.89+, Node.js 22+, [`just`](https://just.systems/) (task runner)
+Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just.systems/) (task runner)
+
+CSS linting temporarily pins an official Stylelint development commit to remove
+its vulnerable `braces` dependency. The pin retains the existing CSS rules;
+`web/build/stylelint.test.ts` checks their behavior and file selection. Replace
+it with a published release when that release passes those checks. Installation
+does not require the dependency's development scripts.
 
 Install `just` once: `cargo install just`, or `scoop install just` (Windows),
 `brew install just` (macOS), or your distro's package.

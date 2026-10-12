@@ -50,7 +50,7 @@ steps:
     commands:
       - corepack enable
       - cd web
-      - pnpm install --frozen-lockfile
+      - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm audit --audit-level moderate
       - pnpm test
       # API-contract staleness gate (TS half): regenerate the TypeBox contracts
@@ -120,7 +120,7 @@ steps:
       - tinymist --version
       - corepack enable
       - cd web
-      - pnpm install --frozen-lockfile
+      - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm exec playwright install --with-deps chromium
       - pnpm run test:e2e --workers=2
     depends_on: [build-amd64]
