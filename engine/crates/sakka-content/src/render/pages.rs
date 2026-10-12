@@ -16,6 +16,9 @@ use super::templates::TemplateEngine;
 
 use crate::config::NavLink;
 
+mod cards;
+use cards::{PostCard, post_card, all_public_posts};
+
 mod articles;
 use articles::{PostView, post_view_from_content};
 pub use articles::render_post_page;
@@ -133,20 +136,6 @@ struct SectionView {
     /// renders. Empty for non-hero sections (which use `posts`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     items: Vec<FeaturedItem>,
-}
-
-/// Lightweight post card for home page sections (no body/toc).
-#[derive(Serialize, Clone)]
-struct PostCard {
-    title: String,
-    date: String,
-    summary: String,
-    url: String,
-    cover: String,
-    read_time: usize,
-    space_name: String,
-    space_type: String,
-    tags: Vec<String>,
 }
 
 /// A surface-agnostic hero feed item — a post OR a blog projects into this one
@@ -866,49 +855,6 @@ pub fn render_notes_directory(engine: &TemplateEngine, graph: &ContentGraph, the
     ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
     ctx.insert("card_style_default", &theme_default_card_style(themes_dir, theme));
     engine.render(theme, "notes_directory.html", &ctx)
-}
-
-fn post_card(graph: &ContentGraph, cid: ContentId) -> PostCard {
-    let data = graph.content(cid);
-    let url = graph.url_path(cid, &graph.config().base_url);
-    let (cat_id, _) = graph.parent_category(cid);
-    let (_, space) = graph.parent_space_of_category(cat_id);
-    let raw_html = data.compiled_html.as_deref().unwrap_or_default();
-    PostCard {
-        title: data.frontmatter.title.clone(),
-        date: data.frontmatter.date.clone(),
-        summary: data.frontmatter.summary.clone().unwrap_or_default(),
-        url,
-        cover: data.frontmatter.cover.as_deref()
-            .map(|c| format!("/media/{}", c))
-            .unwrap_or_default(),
-        read_time: read_time(raw_html),
-        space_name: space.config.name.clone(),
-        space_type: space.config.space_type.clone(),
-        tags: data.frontmatter.tags.clone(),
-    }
-}
-
-/// Collect all public posts across all spaces, sorted by date descending.
-fn all_public_posts(graph: &ContentGraph) -> Vec<ContentId> {
-    let mut posts: Vec<(ContentId, &str)> = graph
-        .all_content()
-        .into_iter()
-        .filter_map(|(cid, space_id, _)| {
-            let space = graph.space(space_id);
-            if !space.config.is_public() {
-                return None;
-            }
-            let data = graph.content(cid);
-            if data.frontmatter.visibility == "public" {
-                Some((cid, data.frontmatter.date.as_str()))
-            } else {
-                None
-            }
-        })
-        .collect();
-    posts.sort_by(|a, b| b.1.cmp(a.1));
-    posts.into_iter().map(|(cid, _)| cid).collect()
 }
 
 /// The hero feed for the HOME, by source. Visibility-safe by construction: it
