@@ -1,3 +1,5 @@
+pub mod build;
+
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
@@ -409,66 +411,27 @@ pub struct LayoutOverrides {
 }
 
 pub async fn layout_overrides(pool: &Pool) -> LayoutOverrides {
-    let int = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok());
-    let boolean = |v: Option<String>| v.map(|s| s.trim() == "true");
-    LayoutOverrides {
-        max_width:      int(get(pool, LAYOUT_MAX_WIDTH).await.ok().flatten()),
-        sticky_nav:     boolean(get(pool, LAYOUT_STICKY_NAV).await.ok().flatten()),
-        grid_min_width: int(get(pool, LAYOUT_GRID_MIN_WIDTH).await.ok().flatten()),
-        grid_max_columns: int(get(pool, LAYOUT_GRID_MAX_COLUMNS).await.ok().flatten()),
-        post_follows_page: boolean(get(pool, LAYOUT_POST_FOLLOWS_PAGE).await.ok().flatten()),
-        post_width:     int(get(pool, LAYOUT_POST_WIDTH).await.ok().flatten()),
-        toc:            get(pool, LAYOUT_TOC).await.ok().flatten(),
-        show_tags:      boolean(get(pool, LAYOUT_SHOW_TAGS).await.ok().flatten()),
-        show_date:      boolean(get(pool, LAYOUT_SHOW_DATE).await.ok().flatten()),
-        show_author:    boolean(get(pool, LAYOUT_SHOW_AUTHOR).await.ok().flatten()),
-    }
+    build::layout_overrides(pool).await.unwrap_or_default()
 }
 
 pub async fn home_sections(pool: &Pool) -> String {
-    get(pool, HOME_SECTIONS)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| r#"[{"type":"spaces"}]"#.to_string())
+    build::home_sections(pool).await.unwrap_or_else(|_| build::DEFAULT_HOME_SECTIONS.into())
 }
 
 pub async fn crawler_policy(pool: &Pool) -> String {
-    get(pool, CRAWLER_POLICY)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "standard".to_string())
+    build::crawler_policy(pool).await.unwrap_or_else(|_| "standard".into())
 }
 
 /// Load all `crawler.*` settings needed for custom flag resolution.
 /// Returns a map of key→value for the crawler namespace.
 pub async fn crawler_custom_flags(pool: &Pool) -> HashMap<String, String> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        crate::sq("SELECT key, value FROM settings WHERE key LIKE 'crawler.%'")
-    )
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-    rows.into_iter().collect()
+    build::crawler_custom_flags(pool).await.unwrap_or_default()
 }
 
 /// Get or auto-generate the canary secret (site-specific key for watermarking).
 /// Generated once on first access, then persisted in the settings table.
 pub async fn canary_secret(pool: &Pool) -> String {
-    if let Ok(Some(secret)) = get(pool, CANARY_SECRET).await
-        && !secret.is_empty() {
-            return secret;
-        }
-    // Auto-generate a random secret
-    use rand::RngExt;
-    let secret: String = rand::rng()
-        .sample_iter(&rand::distr::Alphanumeric)
-        .take(48)
-        .map(char::from)
-        .collect();
-    let _ = set(pool, CANARY_SECRET, &secret).await;
-    secret
+    build::canary_secret(pool).await.unwrap_or_else(|_| build::new_canary_secret())
 }
 
 pub async fn custom_snippets(pool: &Pool) -> String {
@@ -483,44 +446,7 @@ pub async fn custom_snippets(pool: &Pool) -> String {
 /// If `site.custom_snippets` is already populated, returns it as-is.
 /// Otherwise, creates snippets from legacy values and clears the legacy keys.
 pub async fn custom_snippets_migrated(pool: &Pool) -> String {
-    let existing = custom_snippets(pool).await;
-    if existing != "[]" && !existing.is_empty() {
-        return existing;
-    }
-
-    let legacy_css = custom_css(pool).await;
-    let legacy_js = custom_js(pool).await;
-    if legacy_css.is_empty() && legacy_js.is_empty() {
-        return "[]".to_string();
-    }
-
-    let mut snippets = Vec::new();
-    if !legacy_css.is_empty() {
-        snippets.push(serde_json::json!({
-            "id": uuid::Uuid::new_v4().to_string(),
-            "name": "Legacy CSS",
-            "type": "css",
-            "code": legacy_css,
-            "enabled": true,
-            "sort_order": 0
-        }));
-    }
-    if !legacy_js.is_empty() {
-        snippets.push(serde_json::json!({
-            "id": uuid::Uuid::new_v4().to_string(),
-            "name": "Legacy JS",
-            "type": "js",
-            "code": legacy_js,
-            "enabled": true,
-            "sort_order": 1
-        }));
-    }
-
-    let json = serde_json::to_string(&snippets).unwrap_or_else(|_| "[]".to_string());
-    let _ = set(pool, SITE_CUSTOM_SNIPPETS, &json).await;
-    let _ = set(pool, SITE_CUSTOM_CSS, "").await;
-    let _ = set(pool, SITE_CUSTOM_JS, "").await;
-    json
+    build::custom_snippets_migrated(pool).await.unwrap_or_else(|_| "[]".into())
 }
 
 pub async fn custom_js(pool: &Pool) -> String {

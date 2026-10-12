@@ -466,7 +466,7 @@ async fn regression_spoiler_fixture_escapes_reveal_label() {
         &serde_json::json!({"reveal_label": r#"<img src=x onerror=alert(1)>"#}),
     ).await.unwrap();
 
-    let resp = spoiler_fixture(&state).await.unwrap();
+    let resp = spoiler_fixture(&state, None).await.unwrap();
     let body_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000).await.unwrap();
     let html = String::from_utf8_lossy(&body_bytes);
 
@@ -544,4 +544,78 @@ fn test_cards_no_longer_has_shape() {
     assert!(keys.contains(&"depth"));
     assert!(keys.contains(&"borders"));
     assert!(keys.contains(&"image_style"));
+}
+
+fn publish_preview_assets(output: &std::path::Path, files: &[&str]) {
+    let generation = crate::publication::BuildGeneration::begin(output).unwrap();
+    std::fs::write(generation.path().join("index.html"), "published homepage").unwrap();
+    let assets = generation.path().join("static/preview");
+    std::fs::create_dir_all(&assets).unwrap();
+    for filename in files {
+        std::fs::write(assets.join(filename), b"fixture asset").unwrap();
+    }
+    generation.publish().unwrap();
+}
+
+async fn fixture_html(state: Arc<AppState>, name: &str) -> String {
+    let response = fixture(State(state), Path(name.to_string())).await.unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1_000_000).await.unwrap();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+#[tokio::test]
+async fn fixture_images_follow_active_generation_and_ignore_legacy_output() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    publish_preview_assets(&state.output_dir, &["venus.jpg"]);
+    let legacy = state.output_dir.join("static/preview");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("goyo.jpg"), b"legacy only").unwrap();
+
+    let html = fixture_html(state.clone(), "carousel").await;
+    assert!(html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "fixture must recognize an image existing only in the active generation");
+    assert!(!html.contains(r#"<img src="/static/preview/goyo.jpg""#),
+        "fixture must not recognize a legacy-only image");
+
+    publish_preview_assets(&state.output_dir, &[]);
+    std::fs::write(legacy.join("venus.jpg"), b"legacy only").unwrap();
+    let html = fixture_html(state, "carousel").await;
+    assert!(!html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "fixture must not use a previous generation or legacy output image");
+}
+
+#[tokio::test]
+async fn fixture_videos_follow_active_generation_and_ignore_legacy_output() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    publish_preview_assets(&state.output_dir, &["bbb.mp4"]);
+    let html = fixture_html(state.clone(), "spoiler").await;
+    assert!(html.contains(r#"<video src="/static/preview/bbb.mp4""#),
+        "fixture must recognize a video existing only in the active generation");
+
+    publish_preview_assets(&state.output_dir, &[]);
+    let legacy = state.output_dir.join("static/preview");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("bbb.mp4"), b"legacy only").unwrap();
+    let html = fixture_html(state, "spoiler").await;
+    assert!(!html.contains(r#"<video src="/static/preview/bbb.mp4""#),
+        "fixture must not use a previous generation or legacy output video");
+    assert!(html.contains("bbb.mp4 not found"), "missing video retains its placeholder");
+}
+
+#[tokio::test]
+async fn fixture_spoiler_uses_placeholder_for_legacy_only_image_in_every_mode() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    publish_preview_assets(&state.output_dir, &[]);
+    let legacy = state.output_dir.join("static/preview");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("venus.jpg"), b"legacy only").unwrap();
+
+    let html = fixture_html(state, "spoiler").await;
+    assert!(!html.contains(r#"<img src="/static/preview/venus.jpg""#),
+        "all spoiler modes must use the existing placeholder for a legacy-only image");
+    assert!(html.contains("Image preview"), "missing image retains its placeholder");
 }

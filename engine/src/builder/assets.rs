@@ -23,14 +23,13 @@ pub(super) fn copy_theme_static_assets(
     output_dir: &Path,
     default_theme: &str,
 ) -> Result<()> {
-    let all_themes: Vec<String> = std::fs::read_dir(themes_dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut all_themes = Vec::new();
+    for entry in std::fs::read_dir(themes_dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            if let Ok(name) = entry.file_name().into_string() { all_themes.push(name); }
+        }
+    }
     for theme_name in &all_themes {
         let theme_dir = themes_dir.join(theme_name);
         let static_dir = theme_dir.join("static");
@@ -81,11 +80,11 @@ pub(super) fn copy_theme_static_assets(
         // Auto-generate @font-face rules from font files and inject into
         // the output style.css.  This means themes never need hardcoded
         // @font-face blocks — just drop a .woff2 in static/fonts/.
-        inject_font_faces(&out_themed);
-        inject_theme_identity(themes_dir, theme_name, &out_themed);
+        inject_font_faces(&out_themed)?;
+        inject_theme_identity(themes_dir, theme_name, &out_themed)?;
         if theme_name == default_theme {
-            inject_font_faces(&output_dir.join("static"));
-            inject_theme_identity(themes_dir, theme_name, &output_dir.join("static"));
+            inject_font_faces(&output_dir.join("static"))?;
+            inject_theme_identity(themes_dir, theme_name, &output_dir.join("static"))?;
         }
     }
     Ok(())
@@ -115,11 +114,12 @@ pub(super) fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
 // Walks the output static directory and minifies .js and .css files
 // in-place. Source files in themes/ remain readable; only output is minified.
 
-pub(super) fn minify_static_assets(static_dir: &Path) {
+pub(super) fn minify_static_assets(static_dir: &Path) -> Result<()> {
     if !static_dir.exists() {
-        return;
+        return Ok(());
     }
-    minify_static_dir(static_dir);
+    minify_static_dir(static_dir)?;
+    Ok(())
 }
 
 /// Pre-compress static assets with Brotli and Gzip for zero-cost serving.
@@ -127,53 +127,47 @@ pub(super) fn minify_static_assets(static_dir: &Path) {
 /// tower-http's ServeDir with `.precompressed_br()` / `.precompressed_gzip()`
 /// will serve `file.br` or `file.gz` when the client accepts it, avoiding
 /// any runtime compression overhead.
-pub(super) fn precompress_static_assets(output_dir: &Path) {
+pub(super) fn precompress_static_assets(output_dir: &Path) -> Result<()> {
     let extensions = ["html", "css", "js", "json", "svg", "xml", "txt"];
-    let min_size = 1024; // skip files under 1KB — compression overhead > savings
+    let min_size = 1024; // Small files need compression only when replacing existing variants.
 
-    for entry in walkdir::WalkDir::new(output_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-    {
+    for entry in walkdir::WalkDir::new(output_dir) {
+        let entry = entry?;
+        if !entry.file_type().is_file() { continue; }
         let path = entry.path();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if !extensions.contains(&ext) {
             continue;
         }
-        let Ok(data) = std::fs::read(path) else { continue };
-        if data.len() < min_size {
+        let data = std::fs::read(path)?;
+        if data.len() < min_size
+            && !path.with_extension(format!("{ext}.br")).try_exists()?
+            && !path.with_extension(format!("{ext}.gz")).try_exists()?
+        {
             continue;
         }
-        write_precompressed_variants(path, &data);
+        write_precompressed_variants(path, &data)?;
     }
+    Ok(())
 }
 
 /// Write Brotli + Gzip variants of `data` alongside `path` (`path.ext.br` /
 /// `path.ext.gz`). Shared by the full precompression pass and the
 /// post-injection refresh so both use identical codec settings.
-pub(super) fn write_precompressed_variants(path: &Path, data: &[u8]) {
+pub(super) fn write_precompressed_variants(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
-
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-
-    // Brotli (quality 6 — good ratio without slow encode)
     let br_path = path.with_extension(format!("{ext}.br"));
-    if let Ok(mut file) = std::fs::File::create(&br_path) {
-        let mut encoder = brotli::CompressorWriter::new(&mut file, 4096, 6, 22);
-        if encoder.write_all(data).is_err() || encoder.flush().is_err() {
-            let _ = std::fs::remove_file(&br_path);
-        }
-    }
-
-    // Gzip (level 6 — default balance)
+    let mut file = std::fs::File::create(&br_path)?;
+    let mut reader = brotli::CompressorReader::new(std::io::Cursor::new(data), 4096, 6, 22);
+    std::io::copy(&mut reader, &mut file)?;
+    file.flush()?;
     let gz_path = path.with_extension(format!("{ext}.gz"));
-    if let Ok(file) = std::fs::File::create(&gz_path) {
-        let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::new(6));
-        if encoder.write_all(data).is_err() || encoder.finish().is_err() {
-            let _ = std::fs::remove_file(&gz_path);
-        }
-    }
+    let file = std::fs::File::create(&gz_path)?;
+    let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::new(6));
+    encoder.write_all(data)?;
+    encoder.finish()?;
+    Ok(())
 }
 
 /// Refresh a rewritten file's precompressed variants — but only those that
@@ -182,13 +176,14 @@ pub(super) fn write_precompressed_variants(path: &Path, data: &[u8]) {
 /// `.precompressed_gzip()` keeps serving the pre-rewrite bytes (e.g. page HTML
 /// from before background/decoration script injection) to every client that
 /// accepts compression — which is every real browser.
-pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) {
+pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) -> Result<()> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let br = path.with_extension(format!("{ext}.br"));
     let gz = path.with_extension(format!("{ext}.gz"));
     if br.exists() || gz.exists() {
-        write_precompressed_variants(path, data);
+        write_precompressed_variants(path, data)?;
     }
+    Ok(())
 }
 
 /// Refresh precompressed variants for the shared CSS/JS assets that are appended
@@ -199,51 +194,55 @@ pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) {
 pub(super) async fn refresh_appended_static_variants(output_dir: &Path) -> Result<()> {
     let static_dir = output_dir.join("static");
     let mut targets = vec![static_dir.join("style.css"), static_dir.join("custom.js")];
-    if let Ok(entries) = std::fs::read_dir(static_dir.join("themes")) {
-        for entry in entries.flatten() {
+    if static_dir.join("themes").try_exists()? {
+        for entry in std::fs::read_dir(static_dir.join("themes"))? {
+            let entry = entry?;
             let theme_style = entry.path().join("style.css");
             if theme_style.is_file() {
                 targets.push(theme_style);
             }
         }
     }
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || -> Result<()> {
         for path in &targets {
-            if let Ok(data) = std::fs::read(path) {
-                refresh_precompressed_variants(path, &data);
+            if path.try_exists()? {
+                let data = std::fs::read(path)?;
+                refresh_precompressed_variants(path, &data)?;
             }
         }
+        Ok(())
     })
     .await
-    .map_err(|e| anyhow::anyhow!("static variant refresh task failed: {e}"))?;
+    .map_err(|e| anyhow::anyhow!("static variant refresh task failed: {e}"))??;
     Ok(())
 }
 
-pub(super) fn minify_static_dir(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
+pub(super) fn minify_static_dir(dir: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            minify_static_dir(&path);
+            minify_static_dir(&path)?;
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             match ext {
-                "js" => minify_js_file(&path),
-                "css" => minify_css_file(&path),
+                "js" => minify_js_file(&path)?,
+                "css" => minify_css_file(&path)?,
                 _ => {}
             }
         }
     }
+    Ok(())
 }
 
 /// Minify a JavaScript file in-place using oxc (parse → minify → codegen).
 /// Falls back to comment/whitespace stripping if oxc fails to parse.
-pub(super) fn minify_js_file(path: &Path) {
+pub(super) fn minify_js_file(path: &Path) -> Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".min.js") {
-        return;
+        return Ok(());
     }
-    let Ok(source) = std::fs::read(path) else { return };
-    let Ok(source_text) = std::str::from_utf8(&source) else { return };
+    let source = std::fs::read(path)?;
+    let source_text = std::str::from_utf8(&source)?;
 
     // Parse → minify → codegen via oxc
     let allocator = oxc::allocator::Allocator::default();
@@ -268,16 +267,17 @@ pub(super) fn minify_js_file(path: &Path) {
             .code;
 
         if !code.is_empty() && code.len() < source.len() {
-            let _ = std::fs::write(path, code.as_bytes());
-            return;
+            std::fs::write(path, code.as_bytes())?;
+            return Ok(());
         }
     }
 
     // Fallback: strip comments and collapse whitespace
     let stripped = strip_js_comments(source_text);
     if stripped.len() < source.len() {
-        let _ = std::fs::write(path, stripped.as_bytes());
+        std::fs::write(path, stripped.as_bytes())?;
     }
+    Ok(())
 }
 
 /// Strip JS comments and collapse whitespace while preserving string literals.
@@ -359,19 +359,20 @@ pub(super) fn strip_js_comments(input: &str) -> String {
 /// each one names a construct browsers silently drop (an early-terminated
 /// comment, a selector typo) — a build should be loud about those instead of
 /// shipping the mangled bytes.
-pub(super) fn minify_css_file(path: &Path) {
+pub(super) fn minify_css_file(path: &Path) -> Result<()> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.ends_with(".min.css") {
-        return;
+        return Ok(());
     }
-    let Ok(source) = std::fs::read_to_string(path) else { return };
+    let source = std::fs::read_to_string(path)?;
     let result = sakka_css::minify(&source);
     for warning in &result.warnings {
         eprintln!("warning: {}: {}", path.display(), warning);
     }
     if result.css.len() < source.len() {
-        let _ = std::fs::write(path, result.css.as_bytes());
+        std::fs::write(path, result.css.as_bytes())?;
     }
+    Ok(())
 }
 
 // ── Font-face generation ─────────────────────────────────────────────
@@ -416,16 +417,17 @@ pub(super) fn strip_font_face_blocks(css: &str) -> String {
 }
 
 /// Generate @font-face CSS rules from font files in a directory.
-pub(super) fn generate_font_faces(fonts_dir: &Path) -> String {
+pub(super) fn generate_font_faces(fonts_dir: &Path) -> Result<String> {
     use crate::api::themes::font_meta_from_filename;
 
     if !fonts_dir.exists() {
-        return String::new();
+        return Ok(String::new());
     }
 
     let mut faces = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(fonts_dir) {
-        for entry in entries.flatten() {
+    {
+        for entry in std::fs::read_dir(fonts_dir)? {
+            let entry = entry?;
             let path = entry.path();
             if !path.is_file() {
                 continue;
@@ -448,37 +450,34 @@ pub(super) fn generate_font_faces(fonts_dir: &Path) -> String {
     }
 
     if faces.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
 
     faces.sort(); // deterministic output
-    faces.join("\n\n") + "\n\n"
+    Ok(faces.join("\n\n") + "\n\n")
 }
 
 /// Inject auto-generated @font-face into a theme's output style.css.
-pub(super) fn inject_font_faces(static_out_dir: &Path) {
+pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
     let fonts_dir = static_out_dir.join("fonts");
-    let font_css = generate_font_faces(&fonts_dir);
+    let font_css = generate_font_faces(&fonts_dir)?;
     if font_css.is_empty() {
-        return;
+        return Ok(());
     }
 
     let style_path = static_out_dir.join("style.css");
     if !style_path.exists() {
-        return;
+        return Ok(());
     }
 
-    let Ok(existing) = std::fs::read_to_string(&style_path) else {
-        return;
-    };
+    let existing = std::fs::read_to_string(&style_path)?;
 
     // Strip existing @font-face blocks then prepend generated ones
     let stripped = strip_font_face_blocks(&existing);
     let result = format!("{}{}", font_css, stripped);
 
-    if let Err(e) = std::fs::write(&style_path, result) {
-        tracing::warn!("Failed to inject @font-face into {}: {}", style_path.display(), e);
-    }
+    std::fs::write(&style_path, result)?;
+    Ok(())
 }
 
 /// Append a theme's full identity layer to `out_dir/style.css`:
@@ -492,21 +491,19 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) {
 ///    that must survive static-file overlay (i.e. it lives in the theme root,
 ///    not in static/).
 ///
-/// All steps are graceful: a missing file, an unreadable file, or a malformed
-/// tokens.json each produce a `tracing::warn!` and skip that step without
-/// touching the output.
-pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir: &Path) {
+/// Missing optional identity files and malformed tokens retain their existing
+/// fallback behavior. Filesystem failures abort publication.
+pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir: &Path) -> Result<()> {
     let theme_dir = themes_dir.join(theme_name);
     let mut appended = String::new();
 
     // ── 1. Token CSS ──────────────────────────────────────────────────────
     let tokens_path = theme_dir.join("tokens.json");
-    if let Ok(theme_json) = std::fs::read_to_string(&tokens_path) {
+    if let Some(theme_json) = optional_text(&tokens_path)? {
         let inherits = sakka_content::render::templates::theme_inherits(&theme_dir);
-        let base_json_opt = inherits.as_deref().and_then(|base_name| {
-            let base_tokens = themes_dir.join(base_name).join("tokens.json");
-            std::fs::read_to_string(&base_tokens).ok()
-        });
+        let base_json_opt = inherits.as_deref()
+            .map(|name| optional_text(&themes_dir.join(name).join("tokens.json")))
+            .transpose()?.flatten();
         let result = match base_json_opt {
             Some(ref base_json) => {
                 sakka_content::render::tokens::emit_css(base_json, Some(&theme_json))
@@ -525,34 +522,34 @@ pub(super) fn inject_theme_identity(themes_dir: &Path, theme_name: &str, out_dir
 
     // ── 2. Structural skin (identity.css in theme root) ───────────────────
     let skin_path = theme_dir.join("identity.css");
-    if let Ok(skin_css) = std::fs::read_to_string(&skin_path) {
+    if let Some(skin_css) = optional_text(&skin_path)? {
         appended.push('\n');
         appended.push_str(&skin_css);
     }
 
     if appended.is_empty() {
-        return;
+        return Ok(());
     }
 
     let style_path = out_dir.join("style.css");
-    let Ok(existing) = std::fs::read_to_string(&style_path) else { return };
-    if let Err(e) = std::fs::write(
-        &style_path,
-        format!("{existing}\n/* identity */\n{appended}"),
-    ) {
-        tracing::warn!(
-            "failed to append identity to {}: {}",
-            style_path.display(),
-            e
-        );
-    }
+    let Some(existing) = optional_text(&style_path)? else { return Ok(()) };
+    std::fs::write(&style_path, format!("{existing}\n/* identity */\n{appended}"))?;
+    Ok(())
 }
 
-pub(super) fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Result<()> {
+/// Copy root assets and included-space assets without changing their URL paths.
+pub(super) fn copy_content_assets(
+    content_dir: &Path,
+    output_dir: &Path,
+    included_spaces: &std::collections::HashSet<&str>,
+) -> Result<()> {
     if !content_dir.exists() {
         return Ok(());
     }
-    for entry in walkdir::WalkDir::new(content_dir) {
+    for entry in walkdir::WalkDir::new(content_dir).into_iter().filter_entry(|entry| {
+        entry.depth() != 1 || !entry.file_type().is_dir()
+            || entry.file_name().to_str().is_some_and(|name| included_spaces.contains(name))
+    }) {
         let entry = entry?;
         let path = entry.path();
 
@@ -575,4 +572,12 @@ pub(super) fn copy_content_assets(content_dir: &Path, output_dir: &Path) -> Resu
         std::fs::copy(path, dest)?;
     }
     Ok(())
+}
+
+fn optional_text(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }

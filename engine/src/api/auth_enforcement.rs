@@ -709,7 +709,7 @@ fn every_served_route_is_governed() {
 
 // ── Top-level serve.rs router coverage ───────────────────────────────
 
-/// A route registered on serve.rs's TOP-LEVEL `app` router — the surface
+/// A route registered on serve/bootstrap.rs's TOP-LEVEL `app` router — the surface
 /// OUTSIDE the `/api` nest. These routes sit in front of `auth_middleware` /
 /// `enforce_policy` entirely, so each one must carry a written justification
 /// for why it is safe without session governance.
@@ -782,16 +782,16 @@ const TOP_LEVEL_APP_ROUTES: &[TopLevelRoute] = &[
     },
 ];
 
-/// Slice serve.rs down to the region that builds the top-level routing
+/// Slice serve/bootstrap.rs down to the region that builds the top-level routing
 /// surface: from the `crawler_routes` builder through the `app` builder's
 /// route section, ending at the app's first `.layer(` call. Both markers are
-/// `expect`ed — if serve.rs is restructured, this test fails loudly instead of
+/// `expect`ed — if serve/bootstrap.rs is restructured, this test fails loudly instead of
 /// silently scanning the wrong region.
 fn serve_rs_top_level_region() -> &'static str {
-    let source = include_str!("../serve.rs");
+    let source = include_str!("../serve/bootstrap.rs");
     let start = source
         .find("let crawler_routes = Router::new()")
-        .expect("serve.rs must build `crawler_routes` — update serve_rs_top_level_region()");
+        .expect("serve/bootstrap.rs must build `crawler_routes` — update serve_rs_top_level_region()");
     let end = start
         + source[start..]
             .find(".layer(")
@@ -799,7 +799,7 @@ fn serve_rs_top_level_region() -> &'static str {
     &source[start..end]
 }
 
-/// serve.rs's TOP-LEVEL `app` router must serve EXACTLY the routes classified
+/// serve/bootstrap.rs's TOP-LEVEL `app` router must serve EXACTLY the routes classified
 /// in `TOP_LEVEL_APP_ROUTES` (plus the honeypot constant, asserted here).
 ///
 /// This closes the last enumeration gap: `all_routes_covered` and friends
@@ -816,10 +816,10 @@ fn serve_rs_top_level_region() -> &'static str {
 /// `.route(` / `Router::new()` / `.merge(` / `.nest(` / `.fallback_service(`
 /// across the WHOLE file) catch what a literal-string scan cannot — routes
 /// with constant paths, routes appended after the `.layer(` chain, or a new
-/// router built elsewhere in serve.rs.
+/// router built elsewhere in serve/bootstrap.rs.
 #[test]
 fn top_level_app_router_is_exactly_allowlisted() {
-    let source = include_str!("../serve.rs");
+    let source = include_str!("../serve/bootstrap.rs");
     let region = serve_rs_top_level_region();
 
     // 0. Documentation honesty: an allowlist entry without a reason is an
@@ -883,7 +883,7 @@ fn top_level_app_router_is_exactly_allowlisted() {
     assert_eq!(
         source.matches("Router::new()").count(),
         2,
-        "serve.rs must build exactly two routers (crawler_routes + app); a new \
+        "serve/bootstrap.rs must build exactly two routers (crawler_routes + app); a new \
          router is an ungoverned routing surface until classified by this gate"
     );
     assert_eq!(

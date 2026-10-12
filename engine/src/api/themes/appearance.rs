@@ -406,16 +406,14 @@ pub(crate) async fn resolve_scope_map(
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
     let assigned: std::collections::HashMap<String, String> =
         sakka_db::theme_assignments::get_all(pool)
-            .await
-            .unwrap_or_default()
+            .await?
             .into_iter()
             .collect();
     let default_theme = sakka_db::theme_assignments::get_default(pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
+        .await?;
 
     let mut scopes = vec!["default".to_string(), "homepage".to_string()];
-    for r in sakka_db::spaces::list(pool).await.unwrap_or_default() {
+    for r in sakka_db::spaces::list(pool).await? {
         scopes.push(format!("space.{}", r.slug));
     }
 
@@ -442,8 +440,7 @@ pub(crate) async fn resolve_scope_map(
         }
     }
     let overrides = sakka_db::theme_configs::get_many_for_key(pool, key, &pairs)
-        .await
-        .unwrap_or_default();
+        .await?;
 
     let mut out = serde_json::Map::new();
     for (scope, theme) in scope_theme {
@@ -981,4 +978,11 @@ mod tests {
             "a scope with CSS-unsafe strings must be dropped from the emitted config",
         );
     }
+    #[tokio::test]
+    async fn resolve_scope_map_propagates_database_failure() {
+        let pool = sakka_db::init_in_memory().await.unwrap();
+        pool.close().await;
+        assert!(resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY).await.is_err());
+    }
+
 }

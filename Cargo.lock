@@ -5415,6 +5415,7 @@ dependencies = [
  "uuid",
  "walkdir",
  "webauthn-rs",
+ "winapi-util",
  "zeroize",
  "zip",
 ]

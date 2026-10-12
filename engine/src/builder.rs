@@ -6,11 +6,11 @@ mod markup;
 mod og_images;
 mod queue;
 mod render;
+mod pipeline;
 
-pub use enrichment::{append_component_vars_pub, build_async, write_custom_snippets_pub};
-pub(crate) use enrichment::resolve_structure_by_theme;
+pub use enrichment::build_async;
 pub use queue::BuildQueue;
-pub use render::build;
+pub use pipeline::build;
 
 #[cfg(test)]
 mod tests;

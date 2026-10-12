@@ -99,6 +99,8 @@ async fn build_async_survives_a_dangling_theme_assignment() {
     let result = build_async(tmp.path().to_path_buf(), out_dir.clone(), false, pool).await;
     assert!(result.is_ok(), "a dangling theme_assignments row must not fail the build: {result:?}");
 
+    let snapshot = crate::publication::Snapshot::open(&out_dir).unwrap();
+    let out_dir = snapshot.path();
     let index_html = fs::read_to_string(out_dir.join("blogs").join("kernel").join("index.html"))
         .expect("the space with a dangling assignment must still render");
     assert!(
@@ -135,7 +137,7 @@ async fn resolve_space_theme_dangling_assignment_falls_back_card_default_too() {
 
     let mut cache = std::collections::HashMap::new();
     let (theme, card_default, notice) =
-        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await;
+        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await.unwrap();
 
     assert_eq!(
         theme.as_deref(), Some("vanilla-base"),
@@ -164,7 +166,7 @@ async fn resolve_space_theme_live_assignment_is_used_as_is() {
 
     let mut cache = std::collections::HashMap::new();
     let (theme, card_default, notice) =
-        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await;
+        resolve_space_theme(&pool, &themes_dir, "space.kernel", "vanilla-base", &mut cache).await.unwrap();
 
     assert_eq!(theme.as_deref(), Some("vanilla-base"));
     assert_eq!(card_default.as_deref(), Some("dominant"));
@@ -182,7 +184,7 @@ fn inject_theme_tokens_appends_identity_vars() {
     let (themes_dir, out_dir) =
         setup_base_only_theme(&tmp, tokens_json, original_css);
 
-    inject_theme_identity(&themes_dir, "mybase", &out_dir);
+    inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
 
@@ -211,7 +213,7 @@ fn inject_theme_tokens_noop_when_no_tokens_json() {
     let original_css = ":root{--fg:#000;}";
     fs::write(out_dir.join("style.css"), original_css).unwrap();
 
-    inject_theme_identity(&themes_dir, "bare", &out_dir);
+    inject_theme_identity(&themes_dir, "bare", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
     assert_eq!(result, original_css, "style.css must be unchanged when no tokens.json");
@@ -230,7 +232,7 @@ fn inject_theme_tokens_emitted_block_comes_after_existing() {
     let (themes_dir, out_dir) =
         setup_base_only_theme(&tmp, tokens_json, original_css);
 
-    inject_theme_identity(&themes_dir, "mybase", &out_dir);
+    inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
 
@@ -263,7 +265,7 @@ fn inject_theme_tokens_output_survives_minify() {
     let (themes_dir, out_dir) =
         setup_base_only_theme(&tmp, tokens_json, ":root{--bg:#fff;}");
 
-    inject_theme_identity(&themes_dir, "mybase", &out_dir);
+    inject_theme_identity(&themes_dir, "mybase", &out_dir).unwrap();
 
     let css = fs::read_to_string(out_dir.join("style.css")).unwrap();
     let result = sakka_css::minify(&css);
@@ -294,7 +296,7 @@ fn inject_theme_tokens_graceful_on_malformed_tokens() {
     fs::write(out_dir.join("style.css"), original_css).unwrap();
 
     // Must not panic
-    inject_theme_identity(&themes_dir, "broken", &out_dir);
+    inject_theme_identity(&themes_dir, "broken", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
     assert_eq!(
@@ -335,7 +337,7 @@ fn inject_theme_identity_emits_base_plus_delta() {
     fs::create_dir_all(&out_dir).unwrap();
     fs::write(out_dir.join("style.css"), ":root{}").unwrap();
 
-    inject_theme_identity(&themes_dir, "child", &out_dir);
+    inject_theme_identity(&themes_dir, "child", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
 
@@ -371,7 +373,7 @@ fn inject_theme_identity_appends_skin() {
     fs::create_dir_all(&out_dir).unwrap();
     fs::write(out_dir.join("style.css"), ":root{}").unwrap();
 
-    inject_theme_identity(&themes_dir, "skinned", &out_dir);
+    inject_theme_identity(&themes_dir, "skinned", &out_dir).unwrap();
 
     let result = fs::read_to_string(out_dir.join("style.css")).unwrap();
     assert!(
@@ -426,7 +428,7 @@ async fn structure_resolution_overlays_default_scope_override() {
     let pool = sakka_db::init_in_memory().await.unwrap();
 
     // No override yet → manifest defaults surface (chrome=on, scanlines=on).
-    let resolved = resolve_structure_by_theme(project_dir, &pool).await;
+    let resolved = resolve_structure_by_theme(project_dir, &pool).await.unwrap();
     let termo = resolved.get("termo").expect("structured theme present");
     assert_eq!(termo.get("chrome").map(String::as_str), Some("on"));
     assert_eq!(termo.get("scanlines").map(String::as_str), Some("on"));
@@ -443,7 +445,7 @@ async fn structure_resolution_overlays_default_scope_override() {
     .await
     .unwrap();
 
-    let resolved = resolve_structure_by_theme(project_dir, &pool).await;
+    let resolved = resolve_structure_by_theme(project_dir, &pool).await.unwrap();
     let termo = resolved.get("termo").unwrap();
     assert_eq!(
         termo.get("chrome").map(String::as_str), Some("off"),

@@ -8,7 +8,6 @@ use crate::builder::ThemeExclusion;
 use crate::builder::assets::copy_content_assets;
 use crate::builder::assets::copy_theme_static_assets;
 use crate::builder::assets::minify_static_assets;
-use crate::builder::assets::precompress_static_assets;
 use crate::builder::markup::extract_wikilink_targets;
 use crate::builder::markup::finalize_card_videos;
 use crate::builder::markup::generate_search_index;
@@ -48,7 +47,7 @@ pub(super) fn resolve_default_theme(
     Ok(cfg.theme().to_string())
 }
 
-pub fn build(
+pub(super) fn render_into(
     project_dir: &Path,
     output_dir: &Path,
     include_drafts: bool,
@@ -86,7 +85,7 @@ pub fn build(
     let media_config = config.media.clone();
 
     // Pre-build hooks
-    run_hooks(&hooks.pre_build, "pre_build", project_dir)?;
+    run_hooks(&hooks.pre_build, "pre_build", project_dir, output_dir)?;
 
     println!("Loading content...");
     let mut graph = ContentGraph::load(&content_dir, config, include_drafts, preloaded)?;
@@ -180,6 +179,8 @@ pub fn build(
         }
     }
 
+    anyhow::ensure!(errors == 0, "Failed to compile {errors} content item(s)");
+
     // Wikilink resolution pass: replace `href="__wikilink:SLUG"` placeholders
     // with real URLs now that the full content graph is built. Only posts
     // containing the marker are processed — posts without wikilinks are skipped
@@ -258,11 +259,8 @@ pub fn build(
         .map(|(theme, reason)| ThemeExclusion { theme, reason })
         .collect();
 
-    // Clean and create output directory
-    if output_dir.exists() {
-        std::fs::remove_dir_all(output_dir)
-            .with_context(|| format!("Failed to clean output dir: {}", output_dir.display()))?;
-    }
+    // Production callers provide a fresh stage. Keep any files produced by
+    // pre-build hooks in that same stage.
     std::fs::create_dir_all(output_dir)?;
 
     println!("Rendering pages...");
@@ -313,7 +311,8 @@ pub fn build(
             std::fs::create_dir_all(&dir)?;
             let page_path = format!("/{slug}");
             std::fs::write(dir.join("index.html"), bar(&p.body, None, None, &page_path))?;
-        } else if let Ok(html) = pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body) {
+        } else {
+            let html = pages::render_page(&templates, &graph, &p.title, &p.mode, &p.body)?;
             let dir = output_dir.join(slug);
             std::fs::create_dir_all(&dir)?;
             let page_path = format!("/{slug}");
@@ -328,7 +327,11 @@ pub fn build(
         ("notes", pages::render_notes_directory),
     ];
     for (kind, render_fn) in directory_renderers {
-        if let Ok(html) = render_fn(&templates, &graph, &themes_dir) {
+        let has_spaces = graph.public_spaces().iter().any(|(_, space)| {
+            type_prefix(&space.config.space_type) == *kind
+        });
+        if has_spaces {
+            let html = render_fn(&templates, &graph, &themes_dir)?;
             let dir = output_dir.join(kind);
             std::fs::create_dir_all(&dir)?;
             std::fs::write(dir.join("index.html"), bar(&html, None, None, &format!("/{kind}")))?;
@@ -463,21 +466,19 @@ pub fn build(
 
     // Minify JS/CSS in output static directories (skipped for watcher rebuilds)
     if minify {
-        minify_static_assets(&output_dir.join("static"));
-        precompress_static_assets(output_dir);
+        minify_static_assets(&output_dir.join("static"))?;
     }
 
-    // Copy content assets (non-.typ files)
-    copy_content_assets(&content_dir, output_dir)?;
-
-    // Post-build hooks
-    run_hooks(&hooks.post_build, "post_build", project_dir)?;
+    // Keep root assets and use the same included spaces as rendering.
+    // Traversing excluded private spaces would publish their assets.
+    let included_spaces = graph.spaces().into_iter()
+        .map(|(_, space)| space.slug.as_str()).collect();
+    copy_content_assets(&content_dir, output_dir, &included_spaces)?;
 
     println!(
-        "\nBuild complete: {} compiled, {} cached, {} errors",
+        "\nRender complete: {} compiled, {} cached, {} errors",
         compiled, cached_hits, errors
     );
-    println!("Output: {}", output_dir.display());
     if !theme_exclusions.is_empty() {
         println!(
             "{} theme exclusion(s) — content assigned to these fell back to the default theme:",
@@ -491,20 +492,28 @@ pub fn build(
     Ok(BuildReport { theme_exclusions })
 }
 
-pub(super) fn run_hooks(hooks: &[String], label: &str, project_dir: &Path) -> Result<()> {
+pub(super) fn run_hooks(hooks: &[String], label: &str, project_dir: &Path, output_dir: &Path) -> Result<()> {
+    if hooks.is_empty() { return Ok(()); }
+    let output_dir = crate::builder::pipeline::tool_path(output_dir)?;
     for cmd in hooks {
         println!("  [{}] {}", label, cmd);
-        let status = if cfg!(windows) {
+        #[cfg(windows)]
+        let status = {
+            use std::os::windows::process::CommandExt;
+            // cmd.exe parses a shell command, not a normal Windows argv item.
+            // Ordinary argument escaping changes embedded quotes into literals.
             std::process::Command::new("cmd")
-                .args(["/C", cmd])
+                .raw_arg(format!("/D /S /C \"{cmd}\""))
                 .current_dir(project_dir)
-                .status()
-        } else {
-            std::process::Command::new("sh")
-                .args(["-c", cmd])
-                .current_dir(project_dir)
+                .env("SAKKA_OUTPUT_DIR", &output_dir)
                 .status()
         };
+        #[cfg(not(windows))]
+        let status = std::process::Command::new("sh")
+            .args(["-c", cmd])
+            .current_dir(project_dir)
+            .env("SAKKA_OUTPUT_DIR", &output_dir)
+            .status();
         let status = status
             .with_context(|| format!("{} hook failed to start: {}", label, cmd))?;
         if !status.success() {

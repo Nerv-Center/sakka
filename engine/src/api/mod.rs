@@ -2086,7 +2086,7 @@ mod tests {
     /// escape out of the media directory.
     #[test]
     fn regression_serve_media_canonicalizes_paths() {
-        let src = include_str!("../serve.rs");
+        let src = include_str!("../serve/handlers.rs");
         let fn_start = src.find("async fn serve_media").expect("serve_media must exist");
         let fn_end = src[fn_start + 1..].find("\nasync fn ").or_else(|| src[fn_start + 1..].find("\nfn "))
             .map_or(src.len(), |p| p + fn_start + 1);

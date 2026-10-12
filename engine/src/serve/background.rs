@@ -2,15 +2,15 @@
 
 use crate::serve::*;
 
-pub(super) fn start(state: &Arc<AppState>, project_dir: &PathBuf, output_dir: &PathBuf, pool: &db::Pool, watch: bool, variant_cache_max_bytes: u64) {
+pub(super) fn start(state: &Arc<AppState>, project_dir: &PathBuf, pool: &db::Pool, watch: bool, variant_cache_max_bytes: u64) {
         // Set up file watcher
         if watch {
             let proj = project_dir.clone();
-            let out = output_dir.clone();
+            let queue = state.build_queue.clone();
             let watcher_pool = pool.clone();
             let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || {
-                if let Err(e) = crate::watcher::watch_and_rebuild(&proj, &out, watcher_pool, handle) {
+                if let Err(e) = crate::watcher::watch_and_rebuild(&proj, queue, watcher_pool, handle) {
                     tracing::error!("File watcher error: {}", e);
                 }
             });
@@ -19,7 +19,7 @@ pub(super) fn start(state: &Arc<AppState>, project_dir: &PathBuf, output_dir: &P
         // Scheduled post checker: every 60s, publish due scheduled posts
         {
             let proj = project_dir.clone();
-            let out = output_dir.clone();
+            let queue = state.build_queue.clone();
             let sched_pool = pool.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs(60));
@@ -37,7 +37,7 @@ pub(super) fn start(state: &Arc<AppState>, project_dir: &PathBuf, output_dir: &P
                             format!("Publish {} scheduled post(s)", count),
                         ).await;
                         tracing::info!("Published {} scheduled post(s), rebuilding...", count);
-                        match builder::build_async(proj.clone(), out.clone(), false, sched_pool.clone()).await {
+                        match queue.build().await {
                             Ok(report) => {
                                 tracing::info!("Scheduled rebuild complete.");
                                 for ex in &report.theme_exclusions {

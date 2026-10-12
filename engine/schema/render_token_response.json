@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RenderTokenResponse",
-  "description": "Single-use preview token for a render-to-token request.",
+  "description": "Short-lived preview token for a rendered homepage.",
   "type": "object",
   "properties": {
     "token": {

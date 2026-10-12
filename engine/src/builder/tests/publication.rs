@@ -1,0 +1,286 @@
+//! Publication regressions exercise the public build entrypoints.
+
+use super::*;
+use crate::publication::{BuildGeneration, Snapshot};
+
+fn project() -> TempDir {
+    let tmp = TempDir::new().unwrap();
+    fs::write(tmp.path().join("sakka.toml"), "title = \"Test\"\nbase_url = \"https://example.com\"\n").unwrap();
+    crate::commands::restore_default_theme(tmp.path()).unwrap();
+    fs::create_dir_all(tmp.path().join("content/blog/misc")).unwrap();
+    tmp
+}
+
+fn seed(output: &Path) -> Snapshot {
+    let stage = BuildGeneration::begin(output).unwrap();
+    fs::write(stage.path().join("index.html"), "previous complete site").unwrap();
+    stage.publish().unwrap();
+    Snapshot::open(output).unwrap()
+}
+
+fn sync_build(project: &Path, output: &Path) -> anyhow::Result<crate::builder::BuildReport> {
+    crate::builder::build(project, output, false,
+        &sakka_db::settings::SiteOverrides::default(), "", "[]", &[], None,
+        false, None, &std::collections::HashMap::new())
+}
+
+fn hooks(project: &Path, command: &str) {
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new().append(true).open(project.join("sakka.toml")).unwrap();
+    writeln!(file, "\n[hooks]\npost_build = [{}]", serde_json::to_string(command).unwrap()).unwrap();
+}
+
+#[test]
+fn compilation_failure_retains_previous_generation() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    fs::write(tmp.path().join("content/blog/misc/broken.typ"),
+        "---\ntitle = \"Broken\"\ndate = \"2026-01-01\"\n---\n#unknown_function()").unwrap();
+    let result = sync_build(tmp.path(), &output);
+    assert!(result.is_err(), "a compilation failure must fail the entire build");
+    let after = Snapshot::open(&output).unwrap();
+    assert_eq!(before.path(), after.path());
+    assert_eq!(fs::read_to_string(after.path().join("index.html")).unwrap(), "previous complete site");
+}
+
+#[test]
+fn post_hook_failure_retains_previous_generation() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    hooks(tmp.path(), if cfg!(windows) { "exit /b 7" } else { "exit 7" });
+    assert!(sync_build(tmp.path(), &output).is_err());
+    assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
+}
+
+#[tokio::test]
+async fn async_publish_includes_enrichment_before_one_post_hook() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    let pool = sakka_db::init_in_memory().await.unwrap();
+    sakka_db::settings::set(&pool, sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+        r#"[{"enabled":true,"type":"css","name":"publication","code":".publication-marker { color: red; }"}]"#)
+        .await.unwrap();
+    let command = if cfg!(windows) {
+        r#"findstr /C:"publication-marker" "%SAKKA_OUTPUT_DIR%\static\style.css" >nul && echo complete>>"%SAKKA_OUTPUT_DIR%\hook.txt""#
+    } else {
+        r#"grep -q publication-marker "$SAKKA_OUTPUT_DIR/static/style.css" && echo complete >> "$SAKKA_OUTPUT_DIR/hook.txt""#
+    };
+    hooks(tmp.path(), command);
+    let result = crate::builder::build_async(tmp.path().into(), output.clone(), false, pool).await;
+    assert!(result.is_ok(), "enrichment must finish before the post hook: {result:?}");
+    let after = Snapshot::open(&output).unwrap();
+    assert_ne!(after.path(), before.path());
+    assert!(fs::read_to_string(after.path().join("static/style.css")).unwrap().contains("publication-marker"));
+    assert_eq!(fs::read_to_string(after.path().join("hook.txt")).unwrap().lines().count(), 1);
+    assert_eq!(fs::read_to_string(before.path().join("index.html")).unwrap(), "previous complete site");
+}
+
+#[test]
+fn failed_precompression_retains_previous_generation() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    let static_dir = tmp.path().join("themes/vanilla-base/static");
+    fs::write(static_dir.join("blocked.txt"), "compress this output ".repeat(150)).unwrap();
+    fs::create_dir(static_dir.join("blocked.txt.br")).unwrap();
+    let result = crate::builder::build(tmp.path(), &output, false,
+        &sakka_db::settings::SiteOverrides::default(), "", "[]", &[], None,
+        true, None, &std::collections::HashMap::new());
+    assert!(result.is_err(), "failed compressed output must fail publication");
+    assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
+}
+
+#[test]
+fn required_directory_render_failure_retains_previous_generation() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    fs::write(tmp.path().join("themes/vanilla-base/blogs_directory.html"),
+        "{{ missing_required_value }}").unwrap();
+    let result = sync_build(tmp.path(), &output);
+    assert!(result.is_err(), "render failure must not silently omit a required directory");
+    assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
+}
+
+#[tokio::test]
+async fn request_during_active_build_survives_waiter_cancellation() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    use std::time::Duration;
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let before = seed(&output);
+    let pool = sakka_db::init_in_memory().await.unwrap();
+    let command = if cfg!(windows) {
+        fs::write(tmp.path().join("queue-hook.ps1"), r#"
+$ErrorActionPreference = 'Stop'
+if (!(Test-Path -LiteralPath 'hook.started')) {
+    Set-Content -LiteralPath 'hook.started' -Value 'started'
+    $limit = [DateTime]::UtcNow.AddSeconds(20)
+    while (!(Test-Path -LiteralPath 'hook.release')) {
+        if ([DateTime]::UtcNow -gt $limit) { exit 8 }
+        Start-Sleep -Milliseconds 10
+    }
+}
+Add-Content -LiteralPath 'hook.calls' -Value 'done'
+"#).unwrap();
+        "powershell -NoProfile -NonInteractive -File queue-hook.ps1"
+    } else {
+        fs::write(tmp.path().join("queue-hook.sh"), r#"
+if [ ! -f hook.started ]; then
+    echo started > hook.started
+    attempts=0
+    while [ ! -f hook.release ]; do
+        attempts=$((attempts + 1))
+        [ "$attempts" -lt 2000 ] || exit 8
+        sleep 0.01
+    done
+fi
+echo done >> hook.calls
+"#).unwrap();
+        "sh queue-hook.sh"
+    };
+    hooks(tmp.path(), command);
+    let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool.clone());
+    let first_queue = queue.clone();
+    let first = tokio::spawn(async move { first_queue.build().await });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !tmp.path().join("hook.started").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("first build reaches its post hook");
+    first.abort();
+    assert_eq!(Snapshot::open(&output).unwrap().path(), before.path());
+    sakka_db::settings::set(&pool, sakka_db::settings::SITE_CUSTOM_SNIPPETS,
+        r#"[{"enabled":true,"type":"css","code":".later-request { color: blue; }"}]"#)
+        .await.unwrap();
+    let mut later = Box::pin(queue.build());
+    poll_fn(|cx| {
+        assert!(later.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    }).await;
+    fs::write(tmp.path().join("hook.release"), "release").unwrap();
+    tokio::time::timeout(Duration::from_secs(30), later).await.unwrap().unwrap();
+    let after = Snapshot::open(&output).unwrap();
+    assert!(fs::read_to_string(after.path().join("static/style.css")).unwrap().contains("later-request"));
+    assert_eq!(fs::read_to_string(tmp.path().join("hook.calls")).unwrap().lines().count(), 2);
+}
+
+#[test]
+fn pre_hook_output_survives_rendering_into_its_fresh_stage() {
+    use std::io::Write;
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let command = if cfg!(windows) {
+        r#"echo prebuilt>"%SAKKA_OUTPUT_DIR%\prehook.txt""#
+    } else {
+        r#"echo prebuilt > "$SAKKA_OUTPUT_DIR/prehook.txt""#
+    };
+    let mut file = fs::OpenOptions::new().append(true).open(tmp.path().join("sakka.toml")).unwrap();
+    writeln!(file, "\n[hooks]\npre_build = [{}]", serde_json::to_string(command).unwrap()).unwrap();
+    drop(file);
+    sync_build(tmp.path(), &output).unwrap();
+    let snapshot = Snapshot::open(&output).unwrap();
+    assert_eq!(fs::read_to_string(snapshot.path().join("prehook.txt")).unwrap().trim(), "prebuilt");
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn public_queue_never_serves_drafts_future_posts_or_private_spaces() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    let (tmp, output, pool) = privacy_project().await;
+    // This is the same public entrypoint used by startup and subsequent rebuilds.
+    let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool);
+    queue.build().await.unwrap();
+    for (url, expected) in [
+        ("/blogs/blog/misc/published/index.html", StatusCode::OK),
+        ("/blogs/blog/misc/draft/index.html", StatusCode::NOT_FOUND),
+        ("/blogs/blog/misc/future/index.html", StatusCode::NOT_FOUND),
+        ("/blogs/blog/misc/private-post/index.html", StatusCode::NOT_FOUND),
+        ("/blogs/secret/misc/private/index.html", StatusCode::NOT_FOUND),
+        ("/secret/misc/secret.txt", StatusCode::NOT_FOUND),
+        ("/blogs/secret/index.html", StatusCode::NOT_FOUND),
+    ] {
+        let response = crate::publication::serve(output.clone(),
+            Request::builder().uri(url).body(Body::empty()).unwrap()).await;
+        assert_eq!(response.status(), expected, "unexpected visibility for {url}");
+        let body = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap();
+        let text = std::str::from_utf8(&body).unwrap();
+        if expected == StatusCode::OK { assert!(text.contains("PublishedVisible")); }
+        for secret in ["DraftSecret", "FutureSecret", "PrivatePostSecret", "PrivateSpaceSecret", "PrivateAssetSecret"] {
+            assert!(!text.contains(secret), "{url} leaked {secret}");
+        }
+    }
+    for url in ["/feed.xml", "/search-index.json"] {
+        let response = crate::publication::serve(output.clone(),
+            Request::builder().uri(url).body(Body::empty()).unwrap()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap();
+        let text = std::str::from_utf8(&body).unwrap();
+        assert!(text.contains("PublishedVisible"), "{url} omitted the published post");
+        for secret in ["DraftSecret", "FutureSecret", "PrivatePostSecret", "PrivateSpaceSecret", "PrivateAssetSecret"] {
+            assert!(!text.contains(secret), "{url} leaked {secret}");
+        }
+    }
+}
+
+#[cfg(feature = "serve")]
+async fn privacy_project() -> (TempDir, PathBuf, sakka_db::Pool) {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    let pool = sakka_db::init_in_memory().await.unwrap();
+    for (slug, visibility) in [("blog", "public"), ("secret", "private")] {
+        sakka_db::spaces::insert(&pool, &sakka_db::spaces::SpaceRow {
+            slug: slug.into(), name: slug.into(), description: None,
+            theme: None, space_type: "blog".into(), layout: None,
+            sections_json: None, cover: None, cover_remix_id: None,
+            visibility: visibility.into(), default_visibility: None,
+            default_license: None, sort_order: 0, backend_name: None,
+            git_remote: None, cover_video: None, card_label: None,
+            accent_color: None, card_source: None, card_animation: None,
+        }).await.unwrap();
+    }
+    for (space, slug, title, flags) in [
+        ("blog", "published", "PublishedVisible", ""),
+        ("blog", "draft", "DraftSecret", "draft = true\n"),
+        ("blog", "future", "FutureSecret", "publish_at = \"2099-01-01T00:00:00Z\"\n"),
+        ("blog", "private-post", "PrivatePostSecret", "visibility = \"private\"\n"),
+        ("secret", "private", "PrivateSpaceSecret", ""),
+    ] {
+        let dir = tmp.path().join("content").join(space).join("misc");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{slug}.typ")),
+            format!("---\ntitle = \"{title}\"\ndate = \"2026-01-01\"\n{flags}---\n= {title}")).unwrap();
+    }
+    fs::write(tmp.path().join("content/secret/misc/secret.txt"), "PrivateAssetSecret").unwrap();
+    fs::write(tmp.path().join("content/blog/misc/public.txt"), "PublishedAssetVisible").unwrap();
+    fs::write(tmp.path().join("content/logo.png"), "PublishedRootAssetVisible").unwrap();
+    (tmp, output, pool)
+}
+
+#[cfg(feature = "serve")]
+#[tokio::test]
+async fn public_queue_does_not_copy_private_space_assets() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    let (tmp, output, pool) = privacy_project().await;
+    let queue = crate::builder::BuildQueue::new(tmp.path().into(), output.clone(), pool);
+    queue.build().await.unwrap();
+    for (url, expected, expected_body) in [
+        ("/blog/misc/public.txt", StatusCode::OK, Some("PublishedAssetVisible")),
+        ("/logo.png", StatusCode::OK, Some("PublishedRootAssetVisible")),
+        ("/secret/misc/secret.txt", StatusCode::NOT_FOUND, None),
+    ] {
+        let response = crate::publication::serve(output.clone(),
+            Request::builder().uri(url).body(Body::empty()).unwrap()).await;
+        assert_eq!(response.status(), expected, "unexpected asset visibility for {url}");
+        let body = axum::body::to_bytes(response.into_body(), 2 * 1024 * 1024).await.unwrap();
+        let text = std::str::from_utf8(&body).unwrap();
+        if let Some(expected_body) = expected_body { assert_eq!(text, expected_body); }
+        assert!(!text.contains("PrivateAssetSecret"));
+    }
+}

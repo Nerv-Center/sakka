@@ -30,6 +30,33 @@ sakka build
 
 The CMS is at `http://localhost:4444/_kanri/`. First visit prompts you to create an admin account.
 
+## Build output and static deployment
+
+Sakka builds into a new folder under `public/.sakka-public/generations/`.
+After rendering, build hooks and compression succeed, it atomically replaces
+`public/.sakka-public/current.json` to select that generation. The server keeps
+serving the previous build until this switch. A failed build leaves it active.
+Each response retains its generation until the response finishes.
+
+`sakka build` prints the active generation folder as `Output:`. To deploy to an
+external web server or CDN, copy **the contents of that folder**, using your
+host's atomic deployment procedure. Do not serve or upload the entire `public/`
+folder: it contains build metadata and older output. Uploaded media remains
+separate in `media/` and needs its existing storage or server configuration.
+
+The store keeps the current generation, the previous generation and generations
+still used by active responses. Later builds reclaim abandoned builds and older,
+unused generations. On the first build after upgrading, existing plain `public/`
+output is imported; the original files are preserved but no longer updated.
+
+Build hooks receive the staging folder through `SAKKA_OUTPUT_DIR`. Write generated
+files there; hooks that write directly to `public/` must be updated. Sakka cannot
+isolate arbitrary changes made by operator-supplied shell commands.
+
+The switch covers individual requests, not all requests made during a browser
+visit. It does not provide power-loss durability or guarantees for network
+filesystems.
+
 ## Development
 
 Requires: Rust 1.89+, Node.js 22+, [`just`](https://just.systems/) (task runner)
@@ -87,7 +114,7 @@ Most settings are manageable via the CMS dashboard. See the admin UI at `/_kanri
 content/          # Typst source files (spaces/categories/posts)
 themes/           # Theme CSS + templates
 media/            # Uploaded media files
-public/           # Built output (gitignored)
+public/           # Managed build generations (gitignored)
 engine/           # Rust backend (workspace: sakka-db, sakka-content, sakka-media, ...)
 web/              # Vue 3 CMS frontend
 sakka.toml        # Site configuration

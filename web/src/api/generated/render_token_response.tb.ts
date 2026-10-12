@@ -22,7 +22,7 @@ export const RenderTokenResponse = Type.Object(
   { token: Type.String() },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    description: "Single-use preview token for a render-to-token request.",
+    description: "Short-lived preview token for a rendered homepage.",
     $id: "RenderTokenResponse",
   }
 );

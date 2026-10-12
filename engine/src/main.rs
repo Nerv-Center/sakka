@@ -3,6 +3,7 @@ mod cache;
 mod cli;
 mod commands;
 mod builder;
+mod publication;
 #[cfg(test)]
 mod http2_regression;
 mod layout_cascade;

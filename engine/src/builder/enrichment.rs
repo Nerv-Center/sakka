@@ -6,7 +6,9 @@ use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
-use crate::builder::render::build;
+use crate::builder::render::render_into;
+use crate::builder::pipeline;
+use crate::publication::BuildGeneration;
 use crate::builder::render::resolve_default_theme;
 use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
 use std::collections::HashMap;
@@ -38,10 +40,10 @@ pub(super) async fn resolve_space_theme(
     scope: &str,
     default_theme: &str,
     card_default_by_theme: &mut std::collections::HashMap<String, Option<String>>,
-) -> (Option<String>, Option<String>, Option<ThemeExclusion>) {
-    let (space_theme, notice) = match sakka_db::theme_assignments::resolve(pool, scope).await {
-        Ok(slug) if themes_dir.join(&slug).is_dir() => (Some(slug), None),
-        Ok(slug) => {
+) -> Result<(Option<String>, Option<String>, Option<ThemeExclusion>)> {
+    let (space_theme, notice) = match sakka_db::theme_assignments::resolve(pool, scope).await? {
+        slug if themes_dir.join(&slug).is_dir() => (Some(slug), None),
+        slug => {
             let reason = format!(
                 "theme assignment for scope '{scope}' points to missing theme '{slug}'; falling back to default theme '{default_theme}'"
             );
@@ -49,7 +51,6 @@ pub(super) async fn resolve_space_theme(
             let notice = ThemeExclusion { theme: slug.clone(), reason };
             (Some(default_theme.to_string()), Some(notice))
         }
-        Err(_) => (None, None),
     };
 
     // The effective theme's default card style — the theme-default card
@@ -60,7 +61,7 @@ pub(super) async fn resolve_space_theme(
         Some(v) => v.clone(),
         None => {
             let v = sakka_db::theme_configs::get(pool, &eff_theme, "component", "cards")
-                .await.ok().flatten()
+                .await?
                 .and_then(|cfg| cfg.get("image_style").and_then(|s| s.as_str()).map(String::from))
                 .or_else(|| {
                     sakka_content::render::manifest::ThemeManifest::load(&themes_dir.join(&eff_theme))
@@ -72,41 +73,54 @@ pub(super) async fn resolve_space_theme(
         }
     };
 
-    (space_theme, theme_card_default, notice)
+    Ok((space_theme, theme_card_default, notice))
 }
 
-/// Async version: loads DB overrides, runs the full build on the blocking
-/// thread pool, then appends component CSS vars to the output style.css.
+/// Publishes only after input loading, rendering, enrichment, and hooks finish.
+/// Caller cancellation leaves the owned pipeline running to completion.
 pub async fn build_async(
     project_dir: PathBuf,
     output_dir: PathBuf,
     include_drafts: bool,
     pool: sakka_db::Pool,
 ) -> Result<BuildReport> {
+    // The task owns the writer lock through all filesystem work even if its
+    // caller stops waiting. The renderer thread owns it while rendering.
+    tokio::spawn(async move {
+        let generation = pipeline::begin(output_dir).await?;
+        build_in_generation(project_dir, generation, include_drafts, pool).await
+    }).await?
+}
+
+pub(super) async fn build_in_generation(
+    project_dir: PathBuf,
+    generation: BuildGeneration,
+    include_drafts: bool,
+    pool: sakka_db::Pool,
+) -> Result<BuildReport> {
+    let output_dir = generation.path().to_path_buf();
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
-    let active_theme = sakka_db::theme_assignments::get_default(&pool)
-        .await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
-    let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await;
+    let active_theme = sakka_db::theme_assignments::get_default(&pool).await?;
+    let spoiler_labels_json = build_spoiler_labels_json(&pool, &active_theme).await?;
     // Home sections are instance data (settings), not theme data.
-    let home_sections = sakka_db::settings::home_sections(&pool).await;
+    let home_sections = sakka_db::settings::build::home_sections(&pool).await?;
     // Read canary secret + policy to decide whether to inject canary tokens
-    let policy_str = sakka_db::settings::crawler_policy(&pool).await;
+    let policy_str = sakka_db::settings::build::crawler_policy(&pool).await?;
     let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy_str);
     let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
-        let settings = sakka_db::settings::crawler_custom_flags(&pool).await;
+        let settings = sakka_db::settings::build::crawler_custom_flags(&pool).await?;
         sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
     } else {
         sakka_security::crawlers::CrawlerFlags::from_policy(policy)
     };
     let canary = if sakka_security::crawlers::canary_active(&flags) {
-        Some(sakka_db::settings::canary_secret(&pool).await)
+        Some(sakka_db::settings::build::canary_secret(&pool).await?)
     } else {
         None
     };
     // Custom nav links — instance data (settings), not theme data.
-    if let Ok(Some(json)) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await {
+    if let Some(json) = sakka_db::settings::get(&pool, sakka_db::settings::NAV_LINKS).await? {
         if !json.is_empty() && json != "[]" {
             if let Ok(links) = serde_json::from_str::<Vec<sakka_content::config::NavLink>>(&json) {
                 overrides.nav_links = Some(links);
@@ -116,7 +130,7 @@ pub async fn build_async(
 
     // Standalone pages
     let standalone_pages: Vec<PageData> = {
-        let rows = sakka_db::pages::list_full(&pool).await.unwrap_or_default();
+        let rows = sakka_db::pages::list_full(&pool).await?;
         rows.into_iter().map(|r| PageData {
             slug: r.slug,
             title: r.title,
@@ -130,7 +144,7 @@ pub async fn build_async(
     // Resolve each on-disk theme's structural-variant values (manifest defaults
     // ⊕ its `"structure"` default-scope override) so per-scope structure
     // overrides reach the rendered site as `<body data-<key>="<value>">`.
-    let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await;
+    let structure_by_theme = resolve_structure_by_theme(&project_dir, &pool).await?;
 
     let themes_dir = project_dir.join("themes");
     // Computed once here so a dangling space assignment (below) falls back
@@ -149,7 +163,7 @@ pub async fn build_async(
         use sakka_content::content::space::SpaceConfig;
         use sakka_content::content::category::CategoryConfig;
 
-        let space_rows = sakka_db::spaces::list(&pool).await.unwrap_or_default();
+        let space_rows = sakka_db::spaces::list(&pool).await?;
         let mut spaces = std::collections::HashMap::new();
         let mut categories = std::collections::HashMap::new();
         // theme -> its cards `image_style` (the theme-default card style),
@@ -162,7 +176,7 @@ pub async fn build_async(
                 .and_then(|json| serde_json::from_str(json).ok());
             // Resolve cover focal point from linked remix.
             let cover_focal = if let Some(rid) = sr.cover_remix_id {
-                sakka_db::media_remixes::get(&pool, rid).await.ok().flatten()
+                sakka_db::media_remixes::get(&pool, rid).await?
                     .and_then(|r| {
                         let t: serde_json::Value = serde_json::from_str(&r.transforms).ok()?;
                         t.get("focal")?.as_str().map(|s| s.to_string())
@@ -176,7 +190,7 @@ pub async fn build_async(
             // dangling — see `resolve_space_theme`'s own doc comment.
             let scope = format!("space.{}", sr.slug);
             let (space_theme, theme_card_default, notice) =
-                resolve_space_theme(&pool, &themes_dir, &scope, &default_theme, &mut card_default_by_theme).await;
+                resolve_space_theme(&pool, &themes_dir, &scope, &default_theme, &mut card_default_by_theme).await?;
             if let Some(notice) = notice {
                 dangling_notices.push(notice);
             }
@@ -202,7 +216,7 @@ pub async fn build_async(
                 backend_name: sr.backend_name.clone(),
             });
 
-            let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await.unwrap_or_default();
+            let cat_rows = sakka_db::categories::list(&pool, &sr.slug).await?;
             for cr in cat_rows {
                 categories.insert((sr.slug.clone(), cr.slug.clone()), CategoryConfig {
                     name: cr.name,
@@ -218,9 +232,7 @@ pub async fn build_async(
 
     // Which videos have baitai-encoded variants (filename -> av1 exists). Read
     // from completed video jobs so the build can prefer AV1 / normalized MP4.
-    let video_variants = sakka_db::baitai_jobs::video_variant_manifest(&pool)
-        .await
-        .unwrap_or_default();
+    let video_variants = sakka_db::baitai_jobs::video_variant_manifest(&pool).await?;
 
     // Run the build on a dedicated thread (not tokio's blocking pool) so
     // preview compilations and other spawn_blocking tasks aren't starved.
@@ -230,11 +242,12 @@ pub async fn build_async(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = build(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants);
-            let _ = tx.send(result);
+            let result = render_into(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants);
+            let _ = tx.send((generation, result));
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
-    let mut report = rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))??;
+    let (generation, result) = rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
+    let mut report = result?;
     // Dangling-assignment notices, discovered during preload above, come
     // first — chronologically earlier than any exclusion `build()`'s own
     // `load_lenient` pass finds while actually loading templates.
@@ -265,6 +278,7 @@ pub async fn build_async(
     #[cfg(feature = "analytics")]
     inject_analytics(&project_dir, &output_dir)?;
 
+    tokio::task::spawn_blocking(move || pipeline::finish(&project_dir, generation, minify)).await??;
     Ok(report)
 }
 
@@ -288,10 +302,9 @@ pub(super) fn inject_analytics(project_dir: &Path, output_dir: &Path) -> Result<
 
     // Walk all .html files in output and inject
     for entry in walkdir::WalkDir::new(output_dir)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "html"))
     {
+        let entry = entry?;
+        if !entry.path().extension().is_some_and(|ext| ext == "html") { continue; }
         let path = entry.path();
         let html = std::fs::read_to_string(path)?;
         if html.contains("</head>") {
@@ -367,13 +380,14 @@ pub(super) async fn inject_script_into_all_html(dir: &Path, script_tag: &str, ma
     // Regenerate stale precompressed variants off the async executor
     // (Brotli/Gzip encoding is CPU-bound).
     if !rewritten.is_empty() {
-        tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || -> Result<()> {
             for (path, bytes) in &rewritten {
-                refresh_precompressed_variants(path, bytes);
+                refresh_precompressed_variants(path, bytes)?;
             }
+            Ok(())
         })
         .await
-        .map_err(|e| anyhow::anyhow!("precompress refresh task failed: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("precompress refresh task failed: {e}"))??;
     }
 
     Ok(())
@@ -414,24 +428,22 @@ pub(super) async fn inject_deco_layers(
 ///
 /// Priority: custom translations (reveal_translations) > single reveal_label
 /// wrapped in {"en": label} > default translations.
-pub(super) async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> String {
+pub(super) async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str) -> Result<String> {
     let spoiler = sakka_db::theme_configs::get(pool, theme, "component", "spoiler")
-        .await
-        .ok()
-        .flatten()
+        .await?
         .unwrap_or_default();
 
     if let Some(json) = spoiler.get("reveal_translations").and_then(|v| v.as_str())
         && !json.is_empty() && json != "{}" {
-            return json.to_string();
+            return Ok(json.to_string());
         }
 
     if let Some(label) = spoiler.get("reveal_label").and_then(|v| v.as_str())
         && !label.is_empty() {
-            return serde_json::json!({"en": label}).to_string();
+            return Ok(serde_json::json!({"en": label}).to_string());
         }
 
-    default_spoiler_labels_json()
+    Ok(default_spoiler_labels_json())
 }
 
 /// Resolve every on-disk theme's structural-variant values for the build.
@@ -446,21 +458,20 @@ pub(super) async fn build_spoiler_labels_json(pool: &sakka_db::Pool, theme: &str
 /// A theme with no declared structure and no override contributes nothing (an
 /// empty map → no `<body>` attributes); a missing or malformed manifest /
 /// override degrades to the defaults rather than aborting the build.
-pub(crate) async fn resolve_structure_by_theme(
+pub(super) async fn resolve_structure_by_theme(
     project_dir: &Path,
     pool: &sakka_db::Pool,
-) -> HashMap<String, std::collections::BTreeMap<String, String>> {
+) -> Result<HashMap<String, std::collections::BTreeMap<String, String>>> {
     use sakka_content::render::manifest::ThemeManifest;
 
     let themes_dir = project_dir.join("themes");
-    let theme_names: Vec<String> = std::fs::read_dir(&themes_dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut theme_names = Vec::new();
+    for entry in std::fs::read_dir(&themes_dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            if let Ok(name) = entry.file_name().into_string() { theme_names.push(name); }
+        }
+    }
 
     let mut out = HashMap::new();
     for theme in theme_names {
@@ -473,8 +484,8 @@ pub(crate) async fn resolve_structure_by_theme(
 
         // Overlay the site-wide ("default" scope) override; absent / malformed
         // → keep the manifest defaults.
-        if let Ok(Some(v)) =
-            sakka_db::theme_configs::get(pool, &theme, "default", "structure").await
+        if let Some(v) =
+            sakka_db::theme_configs::get(pool, &theme, "default", "structure").await?
             && let Ok(delta) =
                 serde_json::from_value::<std::collections::BTreeMap<String, String>>(v)
         {
@@ -487,7 +498,7 @@ pub(crate) async fn resolve_structure_by_theme(
             out.insert(theme, values);
         }
     }
-    out
+    Ok(out)
 }
 
 /// Layer a theme's manifest component defaults UNDER its DB config: DB keys
@@ -517,10 +528,6 @@ pub(super) fn merge_component_cfg(
 /// built static/style.css. Idempotent — safe to call on every build.
 /// `themes_dir` is the project themes directory (manifests provide each
 /// theme's layout posture defaults).
-pub async fn append_component_vars_pub(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
-    append_component_vars(output_dir, themes_dir, pool).await
-}
-
 pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, pool: &sakka_db::Pool) -> Result<()> {
     use sakka_db::settings as s;
     use crate::api::components::pattern_to_css;
@@ -537,14 +544,12 @@ pub(super) async fn append_component_vars(output_dir: &Path, themes_dir: &Path, 
     // One shared instance-override snapshot; each theme below resolves its
     // own posture (instance override → its manifest [layout] → builtin), so
     // no theme inherits another theme's look by accident.
-    let layout_ov = s::layout_overrides(pool).await;
+    let layout_ov = s::build::layout_overrides(pool).await?;
 
     // ── Per-theme component vars ─────────────────────────────────────
     // Collect all themes from assignments + the default.
-    let default_theme = sakka_db::theme_assignments::get_default(pool).await
-        .unwrap_or_else(|_| "vanilla-base".to_string());
-    let all_assignments = sakka_db::theme_assignments::get_all(pool).await
-        .unwrap_or_default();
+    let default_theme = sakka_db::theme_assignments::get_default(pool).await?;
+    let all_assignments = sakka_db::theme_assignments::get_all(pool).await?;
     let mut themes: std::collections::BTreeSet<String> = all_assignments.into_iter()
         .map(|(_, t)| t).collect();
     themes.insert(default_theme.clone());
@@ -726,9 +731,9 @@ pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Re
     }
 
     let themes_static = output_dir.join("static").join("themes");
-    if themes_static.exists()
-        && let Ok(entries) = std::fs::read_dir(&themes_static) {
-            for entry in entries.flatten() {
+    if themes_static.try_exists()? {
+            for entry in std::fs::read_dir(&themes_static)? {
+                let entry = entry?;
                 let theme_style = entry.path().join("style.css");
                 if theme_style.exists() {
                     let mut file = tokio::fs::OpenOptions::new()
@@ -745,7 +750,7 @@ pub(super) async fn append_custom_css(output_dir: &Path, custom_css: &str) -> Re
 /// Parse the snippets JSON, filter enabled ones, sort, and separate CSS from JS.
 /// Returns `(css_block, js_block)`. JS block is empty if `allow_js` is false.
 pub(super) async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: bool) -> Result<(String, String)> {
-    let json = sakka_db::settings::custom_snippets_migrated(pool).await;
+    let json = sakka_db::settings::build::custom_snippets_migrated(pool).await?;
     let snippets: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
 
     let mut css_parts = Vec::new();
@@ -774,16 +779,5 @@ pub(super) async fn resolve_custom_snippets(pool: &sakka_db::Pool, allow_js: boo
 pub(super) async fn write_custom_js(output_dir: &Path, custom_js: &str) -> Result<()> {
     let js_path = output_dir.join("static").join("custom.js");
     tokio::fs::write(&js_path, custom_js).await?;
-    Ok(())
-}
-
-/// Public entry point for watcher: resolve snippets and write CSS + JS.
-pub async fn write_custom_snippets_pub(output_dir: &Path, pool: &sakka_db::Pool, project_dir: &Path) -> Result<()> {
-    let config = sakka_content::config::SiteConfig::load(project_dir)?;
-    let (css_block, js_block) = resolve_custom_snippets(pool, config.security.allow_custom_js).await?;
-    if !css_block.is_empty() {
-        append_custom_css(output_dir, &css_block).await?;
-    }
-    write_custom_js(output_dir, &js_block).await?;
     Ok(())
 }

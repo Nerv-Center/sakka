@@ -191,15 +191,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
             tracing::warn!("Failed to write sakka.typ stub (non-fatal): {}", e);
         }
 
-        // Run initial build (uses DB overrides after seeding above).
+        // Startup and later rebuilds share the same public-only input policy.
+        let build_queue = crate::builder::BuildQueue::new(
+            project_dir.clone(), output_dir.clone(), pool.clone(),
+        );
         tracing::info!("Building site...");
-        // Release builds precompress + minify the static output on startup so
-        // production serves compressed assets; debug (dev) builds skip the cost
-        // for fast iteration. Incremental rebuilds then keep the precompressed
-        // variants fresh via the refresh in the injectors + custom-asset writers.
-        match builder::build_async(
-            project_dir.clone(), output_dir.clone(), !cfg!(debug_assertions), pool.clone(),
-        ).await {
+        match build_queue.build().await {
             Ok(report) => {
                 for ex in &report.theme_exclusions {
                     tracing::warn!("Startup build: theme '{}' excluded ({})", ex.theme, ex.reason);
@@ -483,11 +480,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 project_dir.clone(),
                 std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
             ),
-            build_queue: crate::builder::BuildQueue::new(
-                project_dir.clone(),
-                output_dir.clone(),
-                pool.clone(),
-            ),
+            build_queue,
             baitai_events: tokio::sync::broadcast::channel(256).0,
         });
 
@@ -544,7 +537,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
         *state.ip_reputation.write().await = ip_reputation_checker;
 
-        background::start(&state, &project_dir, &output_dir, &pool, watch, variant_cache_max_bytes);
+        background::start(&state, &project_dir, &pool, watch, variant_cache_max_bytes);
 
         let has_token = state.api_token_hash.is_some();
         let robots_state = state.clone();
@@ -557,10 +550,10 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         let api_routes = api::router(state);
 
         // Serve static files, falling back to 404.html for missing paths
-        let fallback = ServeDir::new(&output_dir)
-            .precompressed_br()
-            .precompressed_gzip()
-            .not_found_service(ServeFile::new(output_dir.join("404.html")));
+        let public_output = output_dir.clone();
+        let fallback = axum::routing::any(move |request: Request| {
+            crate::publication::serve(public_output.clone(), request)
+        });
 
         // Serve media files directly from media/ directory
         let media_dir = project_dir.join("media");

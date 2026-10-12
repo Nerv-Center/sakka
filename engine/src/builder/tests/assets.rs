@@ -20,7 +20,7 @@ async fn inject_refreshes_stale_precompressed_variants() {
 
     // Simulate a prior `precompress_static_assets` pass: variants compress
     // the PRE-injection HTML (no script tag).
-    write_precompressed_variants(&page, pre.as_bytes());
+    write_precompressed_variants(&page, pre.as_bytes()).unwrap();
     assert!(page.with_extension("html.gz").exists());
     assert!(page.with_extension("html.br").exists());
 
@@ -100,7 +100,7 @@ async fn refresh_appended_static_variants_updates_style_css() {
     // Precompressed at "build time", before custom CSS is appended.
     let before = format!("body{{color:#000}}{}", "/* pad */".repeat(200));
     fs::write(&style, &before).unwrap();
-    write_precompressed_variants(&style, before.as_bytes());
+    write_precompressed_variants(&style, before.as_bytes()).unwrap();
 
     // Custom CSS appended after precompression.
     let after = format!("{before}\n/* custom */\n.x{{color:red}}");
@@ -231,7 +231,7 @@ fn minify_static_skips_min_files() {
     let content = "var x  =  1; // should not change";
     fs::write(&js, content).unwrap();
 
-    minify_js_file(&js);
+    minify_js_file(&js).unwrap();
 
     assert_eq!(fs::read_to_string(&js).unwrap(), content);
 }
@@ -242,7 +242,7 @@ fn minify_css_file_works_on_real_file() {
     let css = tmp.path().join("test.css");
     fs::write(&css, "/* comment */\nbody { margin: 0; }\n").unwrap();
 
-    minify_css_file(&css);
+    minify_css_file(&css).unwrap();
 
     let result = fs::read_to_string(&css).unwrap();
     assert!(!result.contains("comment"));
@@ -305,4 +305,24 @@ mod proptests {
             prop_assert!(out.contains(&content), "string content lost: {}", out);
         }
     }
+}
+
+#[test]
+fn final_compression_refreshes_existing_variants_after_file_shrinks() {
+    use std::io::Read;
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("index.html");
+    let before = "old content ".repeat(150);
+    fs::write(&path, &before).unwrap();
+    write_precompressed_variants(&path, before.as_bytes()).unwrap();
+    fs::write(&path, "final hook output").unwrap();
+    crate::builder::assets::precompress_static_assets(tmp.path()).unwrap();
+    let mut gzip = flate2::read::GzDecoder::new(fs::File::open(path.with_extension("html.gz")).unwrap());
+    let mut decoded = String::new();
+    gzip.read_to_string(&mut decoded).unwrap();
+    assert_eq!(decoded, "final hook output");
+    let mut brotli = brotli::Decompressor::new(fs::File::open(path.with_extension("html.br")).unwrap(), 4096);
+    decoded.clear();
+    brotli.read_to_string(&mut decoded).unwrap();
+    assert_eq!(decoded, "final hook output");
 }

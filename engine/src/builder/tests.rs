@@ -16,7 +16,7 @@ use crate::builder::enrichment::resolve_structure_by_theme;
 use crate::builder::markup::generate_search_index;
 use crate::builder::markup::resolve_wikilinks_in_html;
 use crate::builder::markup::rewrite_video_variants;
-use crate::builder::render::build;
+use crate::builder::render::render_into as build;
 use sakka_content::compiler::typst_compiler::compile_typst;
 use sakka_content::config::SiteConfig;
 use sakka_content::content::graph::ContentGraph;
@@ -231,3 +231,5 @@ fn write_theme_with_structure(themes_dir: &Path, name: &str) {
     )
     .unwrap();
 }
+
+mod publication;

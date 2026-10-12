@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::path::Path as FsPath;
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
@@ -39,11 +40,31 @@ pub async fn fixture(
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
+    // Pin one generation while assembling all fixture assets. Resolve the
+    // snapshot and acquire its cross-process locks off the async worker.
+    let output = state.output_dir.clone();
+    let snapshot = tokio::task::spawn_blocking(move || crate::publication::Snapshot::open(&output))
+        .await
+        .map_err(|error| ApiError::internal(format!("Fixture task failed: {error}")))?;
+    let snapshot = match snapshot {
+        Ok(snapshot) => Some(snapshot),
+        Err(error) => {
+            if error.downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            {
+                tracing::debug!(error = %error, "No public generation available for component fixture assets");
+            } else {
+                tracing::error!(error = %format!("{error:#}"), "Cannot read public generation for component fixture assets");
+            }
+            None
+        }
+    };
+    let output = snapshot.as_ref().map(|snapshot| snapshot.path());
     match name.as_str() {
-        "spoiler"  => spoiler_fixture(&state).await,
-        "carousel" => carousel_fixture(&state).await,
-        "compare"  => compare_fixture(&state).await,
-        "figure"   => figure_fixture(&state).await,
+        "spoiler"  => spoiler_fixture(&state, output).await,
+        "carousel" => carousel_fixture(&state, output).await,
+        "compare"  => compare_fixture(&state, output).await,
+        "figure"   => figure_fixture(&state, output).await,
         "cards"    => cards_fixture(&state).await,
         _ => Err(ApiError::not_found(format!("unknown component: {name}"))),
     }
@@ -51,13 +72,9 @@ pub async fn fixture(
 
 // ── Preview asset helpers ────────────────────────────────────────────────────
 
-/// Base directory for preview assets (relative to server working directory).
-const PREVIEW_DIR: &str = "public/static/preview";
-
 /// Returns an `<img>` tag if the file exists, otherwise a gradient placeholder.
-fn preview_img(filename: &str, alt: &str, gradient: &str, label: &str) -> String {
-    let path = std::path::Path::new(PREVIEW_DIR).join(filename);
-    if path.exists() {
+fn preview_img(output: Option<&FsPath>, filename: &str, alt: &str, gradient: &str, label: &str) -> String {
+    if output.is_some_and(|root| root.join("static/preview").join(filename).exists()) {
         format!(r#"<img src="/static/preview/{filename}" alt="{alt}">"#)
     } else {
         format!(
@@ -67,9 +84,8 @@ fn preview_img(filename: &str, alt: &str, gradient: &str, label: &str) -> String
 }
 
 /// Returns a `<video>` tag if the file exists, otherwise a placeholder div.
-fn preview_video(filename: &str) -> String {
-    let path = std::path::Path::new(PREVIEW_DIR).join(filename);
-    if path.exists() {
+fn preview_video(output: Option<&FsPath>, filename: &str) -> String {
+    if output.is_some_and(|root| root.join("static/preview").join(filename).exists()) {
         format!(
             r#"<video src="/static/preview/{filename}" muted playsinline controls></video>"#
         )
@@ -129,7 +145,7 @@ async fn load_component_config<'a>(
     Ok(cfg)
 }
 
-pub(super) async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiError> {
+pub(super) async fn spoiler_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("spoiler").expect("spoiler is always in COMPONENTS");
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
@@ -153,10 +169,11 @@ pub(super) async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiErr
     let censor_blur = cfg.get("censor_blur").map(|s| s.as_str()).unwrap_or("1.5");
 
     let img_venus = preview_img(
+        output,
         "venus.jpg", "The Birth of Venus (Botticelli)",
         "linear-gradient(135deg,#667eea,#764ba2)", "Image preview",
     );
-    let vid_bbb = preview_video("bbb.mp4");
+    let vid_bbb = preview_video(output, "bbb.mp4");
 
     let html = format!(r#"<!DOCTYPE html>
 <html lang="en">
@@ -280,7 +297,7 @@ pub(super) async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiErr
     <input type="checkbox" id="s5" class="sp-toggle">
     <div class="sp-wrap">
       <div class="sp-body">
-        <img src="/static/preview/venus.jpg" alt="The Birth of Venus (Botticelli)">
+        {img_venus}
       </div>
       <label for="s5" class="sp-btn sp-btn-dark"><span class="sp-btn-label">{reveal_label}</span></label>
     </div>
@@ -329,7 +346,7 @@ pub(super) async fn spoiler_fixture(state: &AppState) -> Result<Response, ApiErr
         .into_response())
 }
 
-async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
+async fn carousel_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("carousel").expect("carousel is always in COMPONENTS");
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
@@ -341,10 +358,12 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
     let object_fit = cfg.get("object_fit").map(|s| s.as_str()).unwrap_or("contain");
 
     let slide1 = preview_img(
+        output,
         "venus.jpg", "Slide 1",
         "linear-gradient(135deg,#43e97b,#38f9d7)", "Slide 1",
     );
     let slide2 = preview_img(
+        output,
         "goyo.jpg", "Slide 2",
         "linear-gradient(135deg,#667eea,#764ba2)", "Slide 2",
     );
@@ -412,7 +431,7 @@ async fn carousel_fixture(state: &AppState) -> Result<Response, ApiError> {
         .into_response())
 }
 
-async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
+async fn compare_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("compare").expect("compare is always in COMPONENTS");
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
@@ -422,10 +441,12 @@ async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
     let labels = cfg.get("show_labels").map(|s| s.as_str()).unwrap_or("true");
 
     let before = preview_img(
+        output,
         "venus.jpg", "Before",
         "linear-gradient(135deg,#667eea,#764ba2)", "Before",
     );
     let after = preview_img(
+        output,
         "goyo.jpg", "After",
         "linear-gradient(135deg,#43e97b,#38f9d7)", "After",
     );
@@ -490,7 +511,7 @@ async fn compare_fixture(state: &AppState) -> Result<Response, ApiError> {
 
 // ── Figure fixture ───────────────────────────────────────────────────────────
 
-async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
+async fn figure_fixture(state: &AppState, output: Option<&FsPath>) -> Result<Response, ApiError> {
     let def = find_component("figure").expect("figure is always in COMPONENTS");
     let theme = resolve_theme(&state.pool, None).await;
     let cfg = load_component_config(&state.pool, &theme, def).await?;
@@ -499,10 +520,12 @@ async fn figure_fixture(state: &AppState) -> Result<Response, ApiError> {
     let caption_align = cfg.get("caption_align").map(|s| s.as_str()).unwrap_or("center");
 
     let img1 = preview_img(
+        output,
         "venus.jpg", "A landscape photo",
         "linear-gradient(135deg,#43e97b,#38f9d7)", "Image 1",
     );
     let img2 = preview_img(
+        output,
         "goyo.jpg", "A portrait photo",
         "linear-gradient(135deg,#667eea,#764ba2)", "Image 2",
     );

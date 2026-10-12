@@ -171,7 +171,7 @@ pub(super) fn generate_og_images(
                 cache.og_hashes.insert(cache_key, og_hash);
             }
             Err(e) => {
-                eprintln!("  Warning: og:image generation failed: {}", e);
+                return Err(e);
             }
         }
     }
@@ -247,7 +247,7 @@ pub(super) fn generate_og_images(
                 cache.og_hashes.insert(cache_key, og_hash);
                 spaces_generated += 1;
             }
-            Err(e) => eprintln!("  Warning: space og:image failed for {}: {}", space.slug, e),
+            Err(e) => return Err(e),
         }
     }
 
@@ -258,7 +258,7 @@ pub(super) fn generate_og_images(
             std::fs::write(output_dir.join("og-image.png"), png)?;
         }
         Err(e) => {
-            eprintln!("  Warning: site og:image generation failed: {}", e);
+            return Err(e);
         }
     }
 
