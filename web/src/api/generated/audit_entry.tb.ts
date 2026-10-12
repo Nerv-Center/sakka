@@ -33,6 +33,16 @@ export const AuditEntry = Type.Object(
         Type.Null({ format: "int64" }),
       ])
     ),
+    username: Type.Optional(
+      Type.Union([
+        Type.String({
+          description: "Current username, when the account still exists.",
+        }),
+        Type.Null({
+          description: "Current username, when the account still exists.",
+        }),
+      ])
+    ),
   },
   { $schema: "https://json-schema.org/draft/2020-12/schema", $id: "AuditEntry" }
 );

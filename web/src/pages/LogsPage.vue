@@ -7,8 +7,8 @@
  * source-specific mapping lives in web/src/logs/adapters.ts and all row
  * rendering lives in web/src/logs/LogFeed.vue.
  */
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
@@ -20,11 +20,12 @@ import { LOG_CATEGORIES, categoryLabelKey } from '@/logs/logEntry'
 import type { LogEntry, LogCategory, LogAction } from '@/logs/logEntry'
 import { auditToLogEntries, connectionLogToLogEntries, honeypotToLogEntries, encodeToLogEntries } from '@/logs/adapters'
 import type { TranslateFn } from '@/logs/adapters'
-import { listAudit, getConnectionLog, listHoneypot, listBaitaiJobs, moveBlockToAllow } from '@/api/client'
+import { listAudit, getConnectionLog, listHoneypot, listBaitaiJobs, moveBlockToAllow, unblockHoneypot } from '@/api/client'
 import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 
 // vue-i18n's `t` carries many overloads; narrow it to the shape the pure
@@ -32,21 +33,46 @@ const router = useRouter()
 const tr: TranslateFn = (key, named) => (named ? t(key, named) : t(key))
 
 // ── Load: four independent sources merged into one list ─────────────────────
-// Each source is caught individually so a single dead endpoint degrades to
-// an empty slice instead of blanking the whole page — Promise.all would
-// otherwise reject as soon as any one of the four rejects.
+// Each source is caught individually so one dead endpoint does not blank the
+// whole page. Honeypot failure is retained separately because that source has
+// a user-facing retry workflow; the other feeds keep their existing behavior.
 
-const allEntries = ref<LogEntry[]>([])
+const auditEntries = ref<LogEntry[]>([])
+const firewallEntries = ref<LogEntry[]>([])
+const honeypotEntries = ref<LogEntry[]>([])
+const encodeEntries = ref<LogEntry[]>([])
+const allEntries = computed(() => [
+  ...auditEntries.value,
+  ...firewallEntries.value,
+  ...honeypotEntries.value,
+  ...encodeEntries.value,
+])
 const error = ref('')
+const honeypotError = ref('')
+const honeypotLoading = ref(false)
+
+async function loadHoneypot(): Promise<void> {
+  honeypotLoading.value = true
+  try {
+    const response = await listHoneypot(500)
+    honeypotEntries.value = honeypotToLogEntries(response, tr)
+    honeypotError.value = ''
+  } catch (e: unknown) {
+    const prefix = t('pages.logsPage.honeypotLoadFailed')
+    const detail = toErrorMessage(e, '')
+    honeypotError.value = detail ? `${prefix}: ${detail}` : prefix
+  } finally {
+    honeypotLoading.value = false
+  }
+}
 
 const { loading } = usePageLoad(async () => {
-  const [audit, firewall, honeypot, encode] = await Promise.all([
-    listAudit(500, 0).then(auditToLogEntries).catch(() => []),
-    getConnectionLog(1, 500).then(r => connectionLogToLogEntries(r, tr)).catch(() => []),
-    listHoneypot(500).then(r => honeypotToLogEntries(r, tr)).catch(() => []),
-    listBaitaiJobs(500).then(r => encodeToLogEntries(r, tr)).catch(() => []),
+  await Promise.all([
+    listAudit(500, 0).then(entries => { auditEntries.value = auditToLogEntries(entries, tr) }).catch(() => {}),
+    getConnectionLog(1, 500).then(response => { firewallEntries.value = connectionLogToLogEntries(response, tr) }).catch(() => {}),
+    loadHoneypot(),
+    listBaitaiJobs(500).then(response => { encodeEntries.value = encodeToLogEntries(response, tr) }).catch(() => {}),
   ])
-  allEntries.value = [...audit, ...firewall, ...honeypot, ...encode]
 }, error)
 
 // ── Filters ───────────────────────────────────────────────────────────────
@@ -54,9 +80,42 @@ const { loading } = usePageLoad(async () => {
 const DAY_MS = 86_400_000
 
 const severities = ref<string[]>([])
-const categories = ref<string[]>([])
-const timeWindow = ref('7')
-const search = ref('')
+const categoryKeys = new Set<string>(LOG_CATEGORIES.map(category => category.key))
+
+function categoriesFromQuery(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : [value]
+  return [...new Set(raw
+    .flatMap(item => typeof item === 'string' ? item.split(',') : [])
+    .filter(category => categoryKeys.has(category)))]
+}
+
+function sameCategories(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+const categories = ref<string[]>(categoriesFromQuery(route.query.category))
+const timeWindow = ref(categories.value.length === 1 && categories.value[0] === 'honeypot' ? '30' : '7')
+const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
+
+watch(() => route.query.search, value => {
+  search.value = typeof value === 'string' ? value : ''
+})
+
+watch(() => route.query.category, (value) => {
+  const next = categoriesFromQuery(value)
+  if (!sameCategories(categories.value, next)) categories.value = next
+})
+
+watch(categories, (next) => {
+  const current = categoriesFromQuery(route.query.category)
+  if (sameCategories(current, next)) return
+  void router.replace({
+    query: {
+      ...route.query,
+      category: next.length > 0 ? next.join(',') : undefined,
+    },
+  })
+}, { deep: true })
 
 const severityOptions = computed(() => [
   { value: 'info', label: t('pages.logsPage.severityInfo') },
@@ -64,10 +123,6 @@ const severityOptions = computed(() => [
   { value: 'warning', label: t('pages.logsPage.severityWarning') },
   { value: 'error', label: t('pages.logsPage.severityError') },
 ])
-
-const categoryOptions = computed(() =>
-  LOG_CATEGORIES.map(c => ({ value: c.key, label: t(categoryLabelKey(c.key)), icon: c.icon })),
-)
 
 const timeWindowOptions = computed(() => [
   { value: '1', label: t('pages.logsPage.window1d') },
@@ -88,7 +143,8 @@ const filtered = computed<LogEntry[]>(() => {
       (sevs.length === 0 || sevs.includes(e.severity)) &&
       (cats.length === 0 || cats.includes(e.category)) &&
       e.at >= cutoff &&
-      (q === '' || e.actor.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q)),
+      (q === '' || e.actor.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q) ||
+        e.detail.some(field => `${field.key} ${field.value}`.toLowerCase().includes(q))),
     )
     .sort((a, b) => b.at - a.at)
 })
@@ -122,17 +178,37 @@ function clearCategoryFilter() {
 // ── Actions ───────────────────────────────────────────────────────────────
 
 const actionError = ref('')
+const pendingHoneypotIps = ref(new Set<string>())
+const pendingEntryIds = computed(() => [...pendingHoneypotIps.value].map(ip => `honeypot:${ip}`))
+
+function setHoneypotPending(ip: string, pending: boolean) {
+  const next = new Set(pendingHoneypotIps.value)
+  if (pending) next.add(ip)
+  else next.delete(ip)
+  pendingHoneypotIps.value = next
+}
 
 async function onAction({ action, entry }: { action: LogAction; entry: LogEntry }) {
+  if (action.type === 'unblock-honeypot' && pendingHoneypotIps.value.has(action.ip)) return
   actionError.value = ''
   if (action.type === 'move-to-allowlist') {
     try {
       await moveBlockToAllow(action.ip)
       // Optimistic drop — the row just left the blocklist, no need to
       // re-fetch all four sources for one row's departure.
-      allEntries.value = allEntries.value.filter(e => e.id !== entry.id)
+      firewallEntries.value = firewallEntries.value.filter(e => e.id !== entry.id)
     } catch (e: unknown) {
       actionError.value = toErrorMessage(e, 'Failed to move to allowlist')
+    }
+  } else if (action.type === 'unblock-honeypot') {
+    setHoneypotPending(action.ip, true)
+    try {
+      await unblockHoneypot(action.ip)
+      await loadHoneypot()
+    } catch (e: unknown) {
+      actionError.value = toErrorMessage(e, 'Failed to unblock honeypot IP')
+    } finally {
+      setHoneypotPending(action.ip, false)
     }
   } else if (action.type === 'link') {
     router.push(action.to)
@@ -146,18 +222,40 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
     :count="t('pages.logsPage.count', { n: allEntries.length })"
   />
 
-  <div class="flex-1 overflow-y-auto p-8">
+  <div data-testid="logs-content" class="flex-1 overflow-y-auto p-4 sm:p-8">
     <LoadingPlaceholder v-if="loading" :text="t('pages.logsPage.loading')" />
     <ErrorBanner v-else-if="error" :message="error" @dismiss="error = ''" />
 
     <template v-else>
       <ErrorBanner v-if="actionError" data-testid="logs-action-error" :message="actionError" @dismiss="actionError = ''" />
 
+      <div v-if="honeypotError" data-testid="honeypot-load-error" class="mb-4">
+        <ErrorBanner :message="honeypotError" :dismissible="false" />
+        <button
+          type="button"
+          data-testid="honeypot-retry"
+          class="btn-secondary text-xs"
+          :disabled="honeypotLoading"
+          @click="loadHoneypot"
+        >{{ t('settings.row.retry') }}</button>
+      </div>
+
+      <div
+        v-if="honeypotLoading"
+        data-testid="honeypot-loading"
+        role="status"
+        class="mb-4 flex items-center gap-2 text-sm text-admin-muted"
+      >
+        <span class="i-carbon-renew animate-spin" aria-hidden="true" />
+        {{ t('pages.logsPage.loadingHoneypot') }}
+      </div>
+
       <!-- Count strip: per-category totals, doubles as a quick category filter -->
-      <div class="grid grid-cols-5 gap-2 mb-4">
+      <div data-testid="logs-count-grid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2 mb-4">
         <button
           type="button"
           data-testid="count-tile-all"
+          :aria-pressed="categories.length === 0"
           class="rounded-lg p-3 text-left transition-colors cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
           :class="categories.length === 0 ? 'bg-admin-accent-soft ring-admin-accent' : 'bg-admin-surface ring-admin-border hover:ring-admin-muted'"
           @click="clearCategoryFilter"
@@ -171,6 +269,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
           :key="cat.key"
           type="button"
           :data-testid="`count-tile-${cat.key}`"
+          :aria-pressed="categories.includes(cat.key)"
           class="rounded-lg p-3 text-left transition-colors cursor-pointer border-none ring-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent"
           :class="categories.includes(cat.key) ? 'bg-admin-accent-soft ring-admin-accent' : 'bg-admin-surface ring-admin-border hover:ring-admin-muted'"
           @click="toggleCategory(cat.key)"
@@ -187,7 +286,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
         </button>
       </div>
 
-      <!-- Filter bar: one MultiSelect per multi-valued dimension, one OptionSelect for the single-valued time window -->
+      <!-- Category selection lives in the count tiles above. -->
       <div class="flex items-center gap-2 flex-wrap bg-admin-surface border border-admin-border rounded-lg p-2.5 mb-4">
         <span class="text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-1">{{ t('pages.logsPage.filter') }}</span>
         <MultiSelect
@@ -195,12 +294,6 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
           :options="severityOptions"
           :placeholder="t('pages.logsPage.severity')"
           :all-label="t('pages.logsPage.allSeverities')"
-        />
-        <MultiSelect
-          v-model="categories"
-          :options="categoryOptions"
-          :placeholder="t('pages.logsPage.category')"
-          :all-label="t('pages.logsPage.allCategories')"
         />
         <OptionSelect
           v-model="timeWindow"
@@ -220,7 +313,7 @@ async function onAction({ action, entry }: { action: LogAction; entry: LogEntry 
         </div>
       </div>
 
-      <LogFeed :entries="filtered" @action="onAction" />
+      <LogFeed :entries="filtered" :pending-entry-ids="pendingEntryIds" @action="onAction" />
     </template>
   </div>
 </template>

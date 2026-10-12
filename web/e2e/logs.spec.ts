@@ -1,4 +1,4 @@
-// Unified Logs page e2e — merged feed render, severity/category MultiSelect
+// Unified Logs page e2e — merged feed render, severity and category
 // filters, row expansion, and the firewall row's move-to-allowlist round-trip.
 //
 // Seeds one row per source so every assertion is grounded in real data
@@ -71,7 +71,7 @@ test.describe('Unified Logs page', () => {
       hits: 3,
     }])
 
-    // Honeypot: rounds out all four categories; honeypot rows carry no action.
+    // Honeypot: rounds out all four categories and provides an unblock action.
     seedHoneypotHits([{
       ip: HONEYPOT_IP,
       user_agent: 'e2e-test-bot/1.0',
@@ -86,35 +86,32 @@ test.describe('Unified Logs page', () => {
     await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
 
-    await expect(page.getByTestId('log-row').filter({ hasText: FIREWALL_IP })).toBeVisible()
-    await expect(page.getByTestId('log-row').filter({ hasText: HONEYPOT_IP })).toBeVisible()
-    await expect(page.getByTestId('log-row').filter({ hasText: ENCODE_FILE })).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: FIREWALL_IP })).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: HONEYPOT_IP })).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: ENCODE_FILE })).toBeVisible()
     // The worker bootstrap raises this same ceiling once already, plus our
     // own beforeAll call above — at least one row is guaranteed, hence .first().
-    await expect(page.getByTestId('log-row').filter({ hasText: 'role_ceiling set to space-admin' }).first()).toBeVisible()
+    await expect(page.locator('[data-row-key]').filter({ hasText: 'role_ceiling set to space-admin' }).first()).toBeVisible()
 
-    // Severity + category MultiSelect triggers, plus the time-window
-    // OptionSelect — all three share the `.select-trigger` class.
-    await expect(page.locator('.select-trigger')).toHaveCount(3)
+    // Only severity and time window use dropdowns; category tiles are the sole category control.
+    await expect(page.locator('.select-trigger')).toHaveCount(2)
   })
 
-  // ── Test 2: severity + category MultiSelect filters, AND semantics ──────────
+  // ── Test 2: severity dropdown + category tiles, AND semantics ──────────
 
-  test('severity and category MultiSelect filters narrow the feed with AND semantics', async ({ page }) => {
+  test('severity and category tiles narrow the feed with AND semantics', async ({ page }) => {
     await page.goto(LOGS)
     await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
 
-    const rows = page.getByTestId('log-row')
+    const rows = page.locator('[data-row-key]')
     // Search narrows to just the seeded firewall row so every count below is
     // exact regardless of what a sibling spec sharing this worker's DB
     // leaves behind (the audit/encode categories are not immune to that).
     await page.getByTestId('filter-search').fill(FIREWALL_IP)
     await expect(rows).toHaveCount(1)
 
-    // [severity, category] — the time-window OptionSelect is the 3rd trigger.
     const severityTrigger = page.locator('.select-trigger').nth(0)
-    const categoryTrigger = page.locator('.select-trigger').nth(1)
 
     // Severity=Warning excludes it — reason 'reputation' maps to 'error'.
     await severityTrigger.click()
@@ -132,18 +129,39 @@ test.describe('Unified Logs page', () => {
 
     // Category=Honeypot excludes it even though severity still matches —
     // proves the two dimensions compose with AND, not just each in isolation.
-    await categoryTrigger.click()
-    await page.getByTestId('ms-option').filter({ hasText: 'Honeypot' }).click()
-    await categoryTrigger.click() // close
+    await page.getByTestId('count-tile-honeypot').click()
     await expect(rows).toHaveCount(0)
 
     // Category=Firewall -> the row reappears.
-    await categoryTrigger.click()
-    await page.getByTestId('ms-option').filter({ hasText: 'Honeypot' }).click() // untoggle
-    await page.getByTestId('ms-option').filter({ hasText: 'Firewall' }).click() // toggle on
-    await categoryTrigger.click() // close
+    await page.getByTestId('count-tile-honeypot').click() // untoggle
+    await page.getByTestId('count-tile-firewall').click() // toggle on
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText(FIREWALL_IP)
+  })
+
+  test('category tiles allow keyboard multi-selection and All resets the categories', async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.setViewportSize({ width: 493, height: 1000 })
+    await page.goto(LOGS)
+    const firewall = page.getByTestId('count-tile-firewall')
+    const honeypot = page.getByTestId('count-tile-honeypot')
+    const all = page.getByTestId('count-tile-all')
+    await firewall.focus()
+    await page.keyboard.press('Space')
+    await honeypot.focus()
+    await page.keyboard.press('Enter')
+    await expect(firewall).toHaveAttribute('aria-pressed', 'true')
+    await expect(honeypot).toHaveAttribute('aria-pressed', 'true')
+    await expect(all).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('[data-row-key]')).toHaveCount(2)
+    await expect(page.locator('.select-trigger')).toHaveCount(2)
+    await page.screenshot({ path: testInfo.outputPath('logs-category-tiles.png') })
+    await all.click()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await expect(firewall).toHaveAttribute('aria-pressed', 'false')
+    await expect(honeypot).toHaveAttribute('aria-pressed', 'false')
+    await expect(page).toHaveURL(/\/admin\/logs$/)
+    await expect(page.locator('[data-row-key]').filter({ hasText: ENCODE_FILE })).toBeVisible()
   })
 
   // ── Test 3: row expansion reveals detail fields ──────────────────────────────
@@ -154,13 +172,13 @@ test.describe('Unified Logs page', () => {
     await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
 
     await page.getByTestId('filter-search').fill(FIREWALL_IP)
-    const row = page.getByTestId('log-row')
+    const row = page.locator('[data-row-key]')
     await expect(row).toHaveCount(1)
     await expect(row).toHaveAttribute('aria-expanded', 'false')
 
     // Collapsed: the detail region doesn't exist yet (v-if unmounts it, not
-    // just hides it) — the sibling detail <div> that follows an expanded row.
-    const detail = page.locator('[data-testid="log-row"][aria-expanded="true"] + div')
+    // just hides it) — the shared detail region inside the expanded table row.
+    const detail = page.locator('[data-testid="log-detail"]')
     await expect(detail).toHaveCount(0)
 
     await row.click()
@@ -186,11 +204,11 @@ test.describe('Unified Logs page', () => {
     await expect(page.getByText('Loading logs...')).not.toBeVisible({ timeout: 10_000 })
 
     await page.getByTestId('filter-search').fill(FIREWALL_IP)
-    const row = page.getByTestId('log-row')
+    const row = page.locator('[data-row-key]')
     await expect(row).toHaveCount(1)
     await row.click()
 
-    const actionBtn = page.locator('[data-testid="log-row"][aria-expanded="true"] + div').getByTestId('log-action')
+    const actionBtn = page.locator('[data-testid="log-detail"]').getByTestId('log-action')
     const moveResp = page.waitForResponse(r =>
       r.url().includes('/firewall/move-to-allow') && r.request().method() === 'POST',
     )

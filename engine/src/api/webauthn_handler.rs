@@ -281,10 +281,28 @@ pub async fn authenticate_finish(
         let _ = sakka_db::passkeys::update_last_used(&state.pool, row_id, user.id).await;
     }
 
+    finish_verified_passkey_login(&state, &user, ip.as_deref()).await
+}
+
+/// Apply sign-in policy and issue a session only after WebAuthn verification.
+/// Kept separate from the credential ceremony so policy/session behavior can
+/// be exercised with real database state without manufacturing credentials.
+async fn finish_verified_passkey_login(
+    state: &AppState,
+    user: &sakka_db::users::UserRow,
+    ip: Option<&str>,
+) -> Result<axum::response::Response, ApiError> {
     // --- MAC zone check ---
     let mac_config = sakka_db::mac::load_config(&state.pool).await.unwrap_or_default();
-    let zone = classify_ip(ip.as_deref().unwrap_or("0.0.0.0"));
-    match mac_config.evaluate(user.id, &user.role, zone) {
+    let zone = classify_ip(ip.unwrap_or("0.0.0.0"));
+    // Passkeys share the same non-local admin MFA floor as password and OIDC.
+    // In particular, a per-user Exempt override cannot bypass the floor.
+    let decision = super::auth::enforce_admin_wan_mfa(
+        mac_config.evaluate(user.id, &user.role, zone),
+        &user.role,
+        zone,
+    );
+    match decision {
         MacDecision::Deny => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -335,7 +353,7 @@ pub async fn authenticate_finish(
     let cookie = session_cookie(&token, state.is_https);
     Ok((
         [(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap())],
-        Json(LoginResult::Success(build_auth_response(token, &user))),
+        Json(LoginResult::Success(build_auth_response(token, user))),
     ).into_response())
 }
 
@@ -438,6 +456,75 @@ mod tests {
             }
         }"#)
         .expect("dummy PublicKeyCredential should parse")
+    }
+
+    // The credential has already been verified at this boundary. These tests
+    // exercise the real policy lookup and session issuance, not WebAuthn crypto.
+    async fn policy_user(state: &AppState, role: sakka_db::users::Role) -> sakka_db::users::UserRow {
+        let id = sakka_db::users::create(&state.pool, "policy-user", "unused-test-hash", role).await.unwrap();
+        sakka_db::users::find_by_id(&state.pool, id).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn passkey_admin_nonlocal_mfa_floor_blocks_unenrolled_accounts() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
+        for mfa in [MfaRequirement::Optional, MfaRequirement::Exempt] {
+            let mut config = sakka_auth::mac::MacConfig::default();
+            let mut zones = sakka_auth::mac::ZonePolicies::default();
+            zones.lan.mfa = mfa;
+            zones.wan.mfa = mfa;
+            config.users.insert(user.id, zones);
+            sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+            for ip in ["10.0.0.20", "203.0.113.20"] {
+                let result = finish_verified_passkey_login(&state, &user, Some(ip)).await;
+                assert!(matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))),
+                    "admin with {mfa:?} at {ip} must not receive a session without MFA enrollment");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn passkey_admin_nonlocal_mfa_floor_challenges_enrolled_accounts() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
+        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP").await.unwrap();
+        let response = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await.unwrap();
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let body = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["needs_totp"], true);
+        assert!(payload["mfa_token"].as_str().is_some());
+        assert_eq!(state.mfa_pending.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn passkey_local_admin_and_regular_user_keep_configured_access() {
+        for (role, ip) in [(sakka_db::users::Role::Admin, "127.0.0.1"), (sakka_db::users::Role::User, "203.0.113.20")] {
+            let tmp = TempDir::new().unwrap();
+            let state = make_state(tmp.path()).await;
+            let user = policy_user(&state, role).await;
+            let response = finish_verified_passkey_login(&state, &user, Some(ip)).await.unwrap();
+            assert!(response.headers().get(header::SET_COOKIE).is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn passkey_blocked_zone_still_denies_an_enrolled_admin() {
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let user = policy_user(&state, sakka_db::users::Role::Admin).await;
+        sakka_db::totp::set_secret(&state.pool, user.id, "JBSWY3DPEHPK3PXP").await.unwrap();
+        let mut config = sakka_auth::mac::MacConfig::default();
+        let mut zones = sakka_auth::mac::ZonePolicies::default();
+        zones.wan.allowed = false;
+        config.users.insert(user.id, zones);
+        sakka_db::mac::save_config(&state.pool, &config).await.unwrap();
+        let result = finish_verified_passkey_login(&state, &user, Some("203.0.113.20")).await;
+        assert!(matches!(result, Err(ApiError(axum::http::StatusCode::FORBIDDEN, _))));
+        assert!(state.mfa_pending.lock().await.is_empty());
     }
 
     // --- authenticate_start ---

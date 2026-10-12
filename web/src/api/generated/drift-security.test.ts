@@ -92,8 +92,14 @@ describe('HoneypotListResponse (listHoneypot)', () => {
 })
 
 describe('AuditEntry (listAudit)', () => {
+  it('validates resolved usernames and allows missing identities', () => {
+    const entry = { id: 1, action: 'user.login', created_at: 1700000000 }
+    expect(Value.Check(AuditEntry, { ...entry, username: 'alice' })).toBe(true)
+    expect(Value.Check(AuditEntry, { ...entry, username: null })).toBe(true)
+    expect(Value.Check(AuditEntry, { ...entry, username: 3 })).toBe(false)
+  })
   const valid = {
-    id: 1, user_id: 2, action: 'post.delete', resource_type: 'post',
+    id: 1, user_id: 2, username: 'alice', action: 'post.delete', resource_type: 'post',
     resource_id: 'blog/general/hello', detail: 'deleted by admin',
     ip_addr: '203.0.113.1', created_at: 1700000000,
   }

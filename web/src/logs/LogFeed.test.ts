@@ -22,12 +22,12 @@ describe('LogFeed', () => {
   it('hides detail until the row is expanded, then shows the typed fields', async () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })
     expect(w.text()).not.toContain('92')
-    await w.find('[data-testid="log-row"]').trigger('click')
+    await w.find('[data-row-key]').trigger('click')
     expect(w.text()).toContain('score'); expect(w.text()).toContain('92')
   })
   it('emits action with the entry when an action button is clicked', async () => {
     const w = mount(LogFeed, { props: { entries: [entry] } })
-    await w.find('[data-testid="log-row"]').trigger('click')
+    await w.find('[data-row-key]').trigger('click')
     await w.find('[data-testid="log-action"]').trigger('click')
     expect(w.emitted('action')![0]).toEqual([{ action: entry.actions[0], entry }])
   })
@@ -38,5 +38,30 @@ describe('LogFeed', () => {
   it('localizes the relative timestamp', () => {
     const w = mount(LogFeed, { props: { entries: [{ ...entry, at: Date.now() - 5 * 60_000 }] } })
     expect(w.text()).toContain('5m ago')
+  })
+})
+
+describe('LogFeed table layout', () => {
+  it('labels the shared table columns and exposes severity as text', () => {
+    const w = mount(LogFeed, { props: { entries: [entry] } })
+    expect(w.findAll('thead th').map(cell => cell.text())).toEqual([
+      'Time', 'Severity', 'Category', 'User / source', 'Message',
+    ])
+    expect(w.get('tbody').text()).toContain('Error')
+  })
+})
+
+describe('LogFeed sorting and expansion', () => {
+  it('keeps details on their entry when sort order changes', async () => {
+    const older = { ...entry, id: 'firewall:8', at: entry.at - 60000, summary: 'Older entry' }
+    const w = mount(LogFeed, { props: { entries: [older, entry] } })
+    expect(w.findAll('[data-row-key]')[0]!.attributes('data-row-key')).toBe(entry.id)
+    await w.get('[data-row-key="firewall:9"] button').trigger('click')
+    expect(w.get('[data-row-key="firewall:9"] + tr').text()).toContain('92')
+    await w.get('thead th button').trigger('click') // desc -> original input order
+    await w.get('thead th button').trigger('click') // ascending
+    expect(w.findAll('[data-row-key]')[0]!.attributes('data-row-key')).toBe(older.id)
+    expect(w.get('[data-row-key="firewall:9"] + tr').text()).toContain('92')
+    expect(w.get('[data-row-key="firewall:8"]').attributes('aria-expanded')).toBe('false')
   })
 })

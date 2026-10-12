@@ -837,16 +837,7 @@ export interface MySpacePermission {
 
 // --- Audit ---
 
-export interface AuditEntry {
-  id: number
-  user_id?: number | null
-  action: string
-  resource_type?: string | null
-  resource_id?: string | null
-  detail?: string | null
-  ip_addr?: string | null
-  created_at: number
-}
+export type { AuditEntry } from './generated/audit_entry.tb'
 
 // --- Standalone Pages ---
 

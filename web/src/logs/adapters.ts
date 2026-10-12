@@ -8,6 +8,10 @@
  * LogEntry and interprets LogAction descriptors.
  */
 import type { AuditEntry, ConnectionLogResponse, HoneypotListResponse, BaitaiJobsResponse } from '@/api/types'
+import type { CrawlerObservation } from '@/api/types'
+import { CrawlerObservation as CrawlerObservationSchema } from '@/api/generated'
+import { FormatRegistry } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
 import { toMillis } from './logEntry'
 import type { LogEntry, LogDetailField, LogSeverity } from './logEntry'
 
@@ -17,10 +21,120 @@ import type { LogEntry, LogDetailField, LogSeverity } from './logEntry'
  *  with vue-i18n's `t(key)` and `t(key, named)` call shapes. */
 export type TranslateFn = (key: string, named?: Record<string, unknown>) => string
 
-export function auditToLogEntries(rows: AuditEntry[]): LogEntry[] {
+function isIpv4(value: string): boolean {
+  const parts = value.split('.')
+  return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+}
+
+function isIpv6(value: string): boolean {
+  if (!value.includes(':') || /[[\]/\s%]/.test(value)) return false
+  try {
+    return new URL(`http://[${value}]/`).hostname.startsWith('[')
+  } catch {
+    return false
+  }
+}
+
+// schemars uses the single `ip` format for Rust's IpAddr. TypeBox does not
+// ship that format, so register it before validating generated audit detail.
+if (!FormatRegistry.Has('ip')) {
+  FormatRegistry.Set('ip', value => typeof value === 'string' && (isIpv4(value) || isIpv6(value)))
+}
+
+function parseCrawlerObservation(detail: string | null | undefined): CrawlerObservation | null {
+  if (!detail) return null
+  try {
+    const value: unknown = JSON.parse(detail)
+    return Value.Check(CrawlerObservationSchema, value) ? value as CrawlerObservation : null
+  } catch {
+    return null
+  }
+}
+
+function formatMiB(bytes: number): string {
+  const value = bytes / (1024 * 1024)
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+function observationMeasure(finding: CrawlerObservation, t: TranslateFn): { count: string; limit: string } {
+  switch (finding.reason) {
+    case 'requests': return { count: t('pages.logsPage.observation.requests', { count: finding.counts.requests }), limit: t('pages.logsPage.observation.requests', { count: finding.limits.requests }) }
+    case 'documents': return { count: t('pages.logsPage.observation.documents', { count: finding.counts.documents }), limit: t('pages.logsPage.observation.documents', { count: finding.limits.documents }) }
+    case 'bytes': return { count: t('pages.logsPage.observation.bytes', { count: formatMiB(finding.counts.bytes) }), limit: t('pages.logsPage.observation.bytes', { count: formatMiB(finding.limits.bytes) }) }
+    case 'concurrent': return { count: t('pages.logsPage.observation.concurrent', { count: finding.counts.concurrent }), limit: t('pages.logsPage.observation.concurrent', { count: finding.limits.concurrent }) }
+    default: return { count: '', limit: '' }
+  }
+}
+
+function auditActor(row: AuditEntry, t: TranslateFn): string {
+  if (row.user_id != null) {
+    return row.username ? `@${row.username}` : t('pages.logsPage.userById', { id: row.user_id })
+  }
+  // NULL also covers anonymous requests and accounts removed since the event.
+  return row.ip_addr || t('pages.logsPage.noRecordedUser')
+}
+
+function observationLogEntry(row: AuditEntry, finding: CrawlerObservation, t: TranslateFn): LogEntry {
+  let summary: string
+  if (finding.reason === 'unverified_crawler') {
+    summary = t('pages.logsPage.observation.unverifiedCrawler')
+  } else if (finding.reason === 'tracking_capacity') {
+    summary = t('pages.logsPage.observation.trackingCapacity')
+  } else {
+    const measure = observationMeasure(finding, t)
+    summary = t('pages.logsPage.observation.thresholdExceeded', {
+      scope: t(`pages.logsPage.observation.scopes.${finding.scope}`),
+      count: measure.count,
+      limit: measure.limit,
+      minutes: Math.max(1, Math.round(finding.window_seconds / 60)),
+    })
+  }
+
+  const identityStatus = t(`pages.logsPage.observation.identityStatuses.${finding.identity.status}`)
+  const identity = finding.identity.provider
+    ? t('pages.logsPage.observation.identityProvider', {
+      status: identityStatus,
+      provider: t(`pages.logsPage.observation.providers.${finding.identity.provider}`),
+    })
+    : identityStatus
+  const detail: LogDetailField[] = [
+    { key: 'action', value: row.action },
+    { key: 'scope', value: finding.scope },
+    { key: 'ip', value: finding.ip },
+    { key: 'requests', value: `${finding.counts.requests} / ${finding.limits.requests}` },
+    { key: 'bytes', value: `${formatMiB(finding.counts.bytes)} MiB / ${formatMiB(finding.limits.bytes)} MiB` },
+    { key: 'concurrent', value: `${finding.counts.concurrent} / ${finding.limits.concurrent}` },
+    { key: 'window', value: `${finding.window_seconds}s` },
+    { key: 'identity', value: identity },
+  ]
+  if (finding.scope !== 'network' && finding.scope !== 'instance') {
+    detail.splice(4, 0, { key: 'documents', value: `${finding.counts.documents} / ${finding.limits.documents}` })
+  }
+  if (finding.account_id != null) detail.push({ key: 'user_id', value: String(finding.account_id) })
+
+  return {
+    id: `audit:${row.id}`,
+    at: toMillis(row.created_at),
+    category: 'audit',
+    severity: 'info',
+    actor: finding.account_id == null ? finding.ip
+      : row.user_id === finding.account_id ? auditActor(row, t)
+      : t('pages.logsPage.userById', { id: finding.account_id }),
+    summary,
+    detail,
+    actions: [],
+  }
+}
+
+export function auditToLogEntries(rows: AuditEntry[], t: TranslateFn): LogEntry[] {
   return rows.map((row): LogEntry => {
+    if (row.action === 'crawler.observation') {
+      const finding = parseCrawlerObservation(row.detail)
+      if (finding) return observationLogEntry(row, finding, t)
+    }
     const resource = `${row.resource_type ?? ''} ${row.resource_id ?? ''}`.trim()
     const detail: LogDetailField[] = []
+    if (row.user_id != null) detail.push({ key: 'user_id', value: String(row.user_id) })
     if (resource) detail.push({ key: 'resource', value: resource })
     if (row.ip_addr) detail.push({ key: 'ip', value: row.ip_addr })
     if (row.detail) detail.push({ key: 'detail', value: row.detail })
@@ -35,7 +149,7 @@ export function auditToLogEntries(rows: AuditEntry[]): LogEntry[] {
       at: toMillis(row.created_at),
       category: 'audit',
       severity: 'info',
-      actor: row.user_id != null ? `#${row.user_id}` : 'system',
+      actor: auditActor(row, t),
       summary,
       detail,
       actions: [],
@@ -97,8 +211,9 @@ export function honeypotToLogEntries(res: HoneypotListResponse, t: TranslateFn):
       { key: 'user_agent', value: row.user_agent },
       { key: 'hits', value: String(row.hits) },
       { key: 'first_seen', value: formatUtcDateTime(row.first_seen) },
+      { key: 'last_seen', value: formatUtcDateTime(row.last_seen) },
     ],
-    actions: [],
+    actions: [{ type: 'unblock-honeypot', ip: row.ip }],
   }))
 }
 

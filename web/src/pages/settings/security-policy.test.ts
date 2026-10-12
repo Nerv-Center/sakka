@@ -23,8 +23,16 @@ describe('MAC policy serialization', () => {
     wan: { allowed: wanAllowed, mfa: 'required' },
   })
 
-  it('parses invalid input as an empty config', () => {
-    expect(parseMacConfig('{bad')).toEqual({ roles: {}, users: {} })
+  it.each(['{bad', 'null', '[]', '{"roles":[]}', '{"roles":{"admin":{"wan":{"mfa":"bad"}}}}'])('rejects an unreadable policy instead of presenting defaults: %s', raw => {
+    expect(() => parseMacConfig(raw)).toThrow()
+  })
+
+  it('normalizes missing zone fields to the server defaults', () => {
+    expect(parseMacConfig('{"roles":{"admin":{"local":{"mfa":"required"}}}}').roles.admin).toEqual({
+      local: { allowed: true, mfa: 'required' },
+      lan: { allowed: true, mfa: 'optional' },
+      wan: { allowed: true, mfa: 'optional' },
+    })
   })
 
   it('builds a detached whole-blob snapshot for roles and users', () => {

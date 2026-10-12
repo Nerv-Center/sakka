@@ -7,6 +7,7 @@ config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocal
 
 vi.mock('@/api/client', () => ({
   getSettings: vi.fn(),
+  listUsers: vi.fn(),
   patchInstanceSettings: vi.fn(),
   patchUserSettings: vi.fn(),
   patchSpaceSettings: vi.fn(),
@@ -56,6 +57,7 @@ async function expandAdmin(wrapper: ReturnType<typeof mount>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(client.listUsers).mockResolvedValue([{ id: 42, username: 'test-user', role: 'user' }] as never)
   vi.mocked(client.getSettings).mockResolvedValue({
     config: {}, themes: [], runtime_settings: { 'security.mac_config': JSON.stringify(persisted) },
   } as never)
@@ -186,4 +188,94 @@ describe('SecuritySettings — whole-policy commits', () => {
     expect(document.querySelector('[data-testid="confirm-modal-confirm"]')).toBeNull()
     expect(client.patchInstanceSettings).not.toHaveBeenCalled()
   })
+})
+
+
+describe('SecuritySettings — accurate and recoverable policy display', () => {
+  it.each([undefined, '{}', '{"roles":{"admin":{"local":{"mfa":"required"}}}}'])('matches server defaults for missing policy fields: %s', async raw => {
+    vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: { 'security.mac_config': raw } } as never)
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+    for (const zone of ['local', 'lan', 'wan']) {
+      expect(wrapper.get(`[data-role="admin"][data-zone="${zone}"] [role="switch"]`).attributes('aria-checked')).toBe('true')
+    }
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it.each(['{bad', '{"roles":{"admin":{"wan":{"allowed":"false"}}}}'])('blocks editing an unreadable stored policy: %s', async raw => {
+    vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: { 'security.mac_config': raw } } as never)
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="security-add-override"]').exists()).toBe(false)
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be read')
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('shows a retry instead of editable defaults after loading fails', async () => {
+    vi.mocked(client.getSettings).mockRejectedValueOnce(new Error('Policy unavailable'))
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="security-add-override"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Policy unavailable')
+    await wrapper.get('[data-testid="security-load-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="security-add-override"]').exists()).toBe(true)
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+  })
+
+  it('keeps unrelated stored roles when editing a visible role', async () => {
+    const stored = { ...persisted, roles: { ...persisted.roles, legacy: persisted.roles.user } }
+    vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: { 'security.mac_config': JSON.stringify(stored) } } as never)
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+    await wrapper.get('[data-role="admin"][data-zone="local"] [role="switch"]').trigger('click')
+    await flushPromises()
+    const patch = vi.mocked(client.patchInstanceSettings).mock.calls[0]![0] as Record<string, string>
+    expect(JSON.parse(patch['security.mac_config']!).roles.legacy).toEqual(stored.roles.legacy)
+  })
+
+  it('puts internet warnings on the affected role and user override', async () => {
+    const stored = structuredClone(persisted)
+    stored.users[42].wan = { allowed: true, mfa: 'exempt' }
+    vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: { 'security.mac_config': JSON.stringify(stored) } } as never)
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-role-panel="user"]').text()).toContain('Internet sign-in does not require MFA')
+    expect(wrapper.get('[data-role-panel="admin"]').text()).not.toContain('Internet sign-in does not require MFA')
+    expect(wrapper.get('[data-user-id="42"]').text()).toContain('MFA is skipped for internet sign-in')
+    expect(wrapper.text()).not.toContain('Privileged roles')
+  })
+
+  it('confirms a weaker MFA selection and preserves the old selection on cancel', async () => {
+    const wrapper = await mountPage()
+    await expandAdmin(wrapper)
+    const picker = wrapper.get('[data-user-id="42"] [data-zone="local"]').findComponent({ name: 'SearchSelect' })
+    await picker.vm.$emit('update:modelValue', 'optional')
+    await flushPromises()
+    expect(document.body.textContent).toContain('Reduce protection?')
+    expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+    document.querySelector<HTMLElement>('[data-testid="confirm-modal-cancel"]')!.click()
+    await flushPromises()
+    expect(picker.props('modelValue')).toBe('required')
+  })
+})
+
+
+it('shows enforced admin MFA without rewriting the stored policy', async () => {
+  vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: {} } as never)
+  const wrapper = await mountPage()
+  const lan = wrapper.get('[data-role="admin"][data-zone="lan"]')
+  expect(lan.text()).toContain('Always required for site admins')
+  expect(lan.findComponent({ name: 'SearchSelect' }).exists()).toBe(false)
+  expect(client.patchInstanceSettings).not.toHaveBeenCalled()
+})
+
+it('applies the admin MFA floor to an account override too', async () => {
+  vi.mocked(client.listUsers).mockResolvedValue([{ id: 42, username: 'test-admin', role: 'admin' }] as never)
+  const stored = structuredClone(persisted)
+  stored.users[42].wan = { allowed: true, mfa: 'exempt' }
+  vi.mocked(client.getSettings).mockResolvedValue({ runtime_settings: { 'security.mac_config': JSON.stringify(stored) } } as never)
+  const wrapper = await mountPage()
+  const wan = wrapper.get('[data-user-id="42"] [data-zone="wan"]')
+  expect(wan.text()).toContain('Always required for site admins')
+  expect(wan.findComponent({ name: 'SearchSelect' }).exists()).toBe(false)
+  expect(wrapper.get('[data-user-id="42"]').text()).not.toContain('MFA is skipped')
 })

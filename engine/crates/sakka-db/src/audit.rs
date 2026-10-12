@@ -6,6 +6,8 @@ use super::Pool;
 pub struct AuditRow {
     pub id:            i64,
     pub user_id:       Option<i64>,
+    /// Current username resolved when reading, not a historical name snapshot.
+    pub username:      Option<String>,
     pub action:        String,
     pub resource_type: Option<String>,
     pub resource_id:   Option<String>,
@@ -83,7 +85,7 @@ pub async fn log(
 /// List all events, newest first. Use `limit`/`offset` for pagination.
 pub async fn list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        crate::sq("SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2"),
+        crate::sq("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.created_at DESC, a.id DESC LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
     .bind(offset)
@@ -99,9 +101,9 @@ pub async fn list_for_user(
     offset:  i64,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        crate::sq("SELECT * FROM audit_log
-         WHERE user_id = $1
-         ORDER BY created_at DESC, id DESC
+        crate::sq("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+         WHERE a.user_id = $1
+         ORDER BY a.created_at DESC, a.id DESC
          LIMIT $2 OFFSET $3"),
     )
     .bind(user_id)
@@ -118,9 +120,9 @@ pub async fn list_for_resource(
     resource_id:   &str,
 ) -> Result<Vec<AuditRow>> {
     let rows = sqlx::query_as::<_, AuditRow>(
-        crate::sq("SELECT * FROM audit_log
-         WHERE resource_type = $1 AND resource_id = $2
-         ORDER BY created_at DESC, id DESC"),
+        crate::sq("SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+         WHERE a.resource_type = $1 AND a.resource_id = $2
+         ORDER BY a.created_at DESC, a.id DESC"),
     )
     .bind(resource_type)
     .bind(resource_id)
@@ -144,6 +146,34 @@ pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64> 
 mod tests {
     use super::*;
     use crate::init_in_memory;
+
+
+    #[tokio::test]
+    async fn test_audit_identity_all_read_paths_and_deleted_users() {
+        let pool = init_in_memory().await.unwrap();
+        let uid = make_user(&pool, "alice").await;
+        log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("hello"), None, None).await.unwrap();
+        log(&pool, None, actions::USER_LOGIN_FAIL, None, None, None, Some("203.0.113.5")).await.unwrap();
+
+        let all = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all[0].username.is_none());
+        assert_eq!(all[1].username.as_deref(), Some("alice"));
+        let user = list_for_user(&pool, uid, 10, 0).await.unwrap();
+        assert_eq!(user.len(), 1);
+        assert_eq!(user[0].username.as_deref(), Some("alice"));
+        let resource = list_for_resource(&pool, "post", "hello").await.unwrap();
+        assert_eq!(resource.len(), 1);
+        assert_eq!(resource[0].username.as_deref(), Some("alice"));
+
+        // Deleting an account must not drop its audit events through the join.
+        crate::users::delete(&pool, uid).await.unwrap();
+        let all = list(&pool, 10, 0).await.unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all[1].user_id.is_none());
+        assert!(all[1].username.is_none());
+        assert_eq!(list_for_resource(&pool, "post", "hello").await.unwrap().len(), 1);
+    }
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)

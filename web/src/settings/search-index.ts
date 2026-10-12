@@ -114,7 +114,7 @@ const HUB_SECTION_LABELS: Record<string, string> = {
   git: 'Versions',
   media: 'Media',
   integrations: 'Integrations',
-  security: 'Security',
+  security: 'Authentication',
   'bot-protection': 'Bot Protection',
 }
 

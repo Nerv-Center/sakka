@@ -17,6 +17,7 @@ export interface LogDetailField { key: string; value: string }
 /** Descriptor the page turns into a button/link — adapters never call the API. */
 export type LogAction =
   | { type: 'move-to-allowlist'; ip: string }
+  | { type: 'unblock-honeypot'; ip: string }
   | { type: 'link'; label: string; to: string }
 
 export interface LogEntry {

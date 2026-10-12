@@ -38,19 +38,50 @@ export function lowersProtection(before: ZonePolicy, after: ZonePolicy): boolean
   return false
 }
 
-export function parseMacConfig(raw: string | undefined): MacConfig {
-  if (!raw) return { roles: {}, users: {} }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed === 'object' && parsed !== null) {
-      const obj = parsed as Record<string, unknown>
-      return {
-        roles: (typeof obj.roles === 'object' && obj.roles !== null ? obj.roles : {}) as Record<string, ZonePolicies>,
-        users: (typeof obj.users === 'object' && obj.users !== null ? obj.users : {}) as Record<string, ZonePolicies>,
+/** Match serde defaults in sakka-auth::mac, rather than inventing a UI policy. */
+export function defaultZonePolicies(): ZonePolicies {
+  return {
+    local: { allowed: true, mfa: 'optional' },
+    lan: { allowed: true, mfa: 'optional' },
+    wan: { allowed: true, mfa: 'optional' },
+  }
+}
+
+function policyObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid authentication policy')
+  return value as Record<string, unknown>
+}
+
+function parsePolicyMap(value: unknown): Record<string, ZonePolicies> {
+  const source = value === undefined ? {} : policyObject(value)
+  return Object.fromEntries(Object.entries(source).map(([key, raw]) => {
+    const entry = policyObject(raw)
+    const policies = defaultZonePolicies()
+    for (const zone of ['local', 'lan', 'wan'] as const) {
+      if (entry[zone] === undefined) continue
+      const policy = policyObject(entry[zone])
+      if (policy.allowed !== undefined) {
+        if (typeof policy.allowed !== 'boolean') throw new Error('Invalid authentication policy')
+        policies[zone].allowed = policy.allowed
+      }
+      if (policy.mfa !== undefined) {
+        if (policy.mfa !== 'optional' && policy.mfa !== 'required' && policy.mfa !== 'exempt') throw new Error('Invalid authentication policy')
+        policies[zone].mfa = policy.mfa
       }
     }
-  } catch { /* Invalid stored JSON falls back to the safe page defaults. */ }
-  return { roles: {}, users: {} }
+    return [key, policies]
+  }))
+}
+
+export function parseMacConfig(raw: string | undefined): MacConfig {
+  if (raw === undefined) return { roles: {}, users: {} }
+  const obj = policyObject(JSON.parse(raw))
+  return { roles: parsePolicyMap(obj.roles), users: parsePolicyMap(obj.users) }
+}
+
+/** Mirror the server's non-local admin MFA floor without changing stored values. */
+export function hasEnforcedMfa(role: string | undefined, zone: keyof ZonePolicies): boolean {
+  return role === 'admin' && zone !== 'local'
 }
 
 function cloneZonePolicies(src: ZonePolicies): ZonePolicies {

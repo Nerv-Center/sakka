@@ -19,6 +19,8 @@ pub struct AuditQuery {
 pub struct AuditEntry {
     pub id:            i64,
     pub user_id:       Option<i64>,
+    /// Current username, when the account still exists.
+    pub username:      Option<String>,
     pub action:        String,
     pub resource_type: Option<String>,
     pub resource_id:   Option<String>,
@@ -32,6 +34,7 @@ impl From<sakka_db::audit::AuditRow> for AuditEntry {
         AuditEntry {
             id:            r.id,
             user_id:       r.user_id,
+            username:      r.username,
             action:        r.action,
             resource_type: r.resource_type,
             resource_id:   r.resource_id,
