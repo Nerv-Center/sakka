@@ -14,7 +14,10 @@ import type { SpaceInfo } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useAdminTheme } from '@/composables/useAdminTheme'
 import { useShellNav } from './useShellNav'
-import { HOUSE_DOMAINS, spaceViewPath } from './shell-nav-map'
+import { spaceViewPath } from './shell-nav-map'
+import { buildShellSearch } from './shell-search'
+import SearchPalette from './SearchPalette.vue'
+import WorkspaceNavigation from './WorkspaceNavigation.vue'
 
 const { t } = useI18n()
 
@@ -30,6 +33,8 @@ onMounted(async () => {
 
 const { shell, spacePerm, goView, goDomain } = useShellNav(user)
 
+const isVisualEditor = computed(() => ['layout', 'portal'].includes(shell.value.view))
+
 const isAdmin = computed(() => user.value?.role === 'admin')
 const activeSpace = computed(() => spaces.value.find(s => s.slug === shell.value.space) || null)
 const roleChip = computed(() => {
@@ -44,6 +49,14 @@ const roleChip = computed(() => {
 function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }
 function goSpace(slug: string) { router.push(spaceViewPath(slug, 'overview')) }
 function goSettings() { router.push('/admin/settings') }
+function _handleNewSpace() {
+  if (isAdmin.value) void router.push({ path: '/admin/spaces', query: { create: 'space' } })
+}
+function _onSpaceCreated(space: SpaceInfo) {
+  const index = spaces.value.findIndex(s => s.slug === space.slug)
+  if (index === -1) spaces.value.push(space)
+  else spaces.value[index] = space
+}
 
 // Account menu (profile + sign out), anchored to the rail account button.
 const acctMenuOpen = ref(false)
@@ -70,43 +83,23 @@ function cycleMode() {
   setMode(order[(order.indexOf(themeMode.value) + 1) % order.length]!)
 }
 
-// ⌘K launcher ---------------------------------------------------------------
-const query = ref('')
-interface JumpItem { kind: 'house' | 'space'; id: string; label: string; hint: string; go: () => void }
-const jumpItems = computed<JumpItem[]>(() => {
-  const items: JumpItem[] = []
-  for (const d of shell.value.tabs)
-    for (const g of d.groups)
-      for (const v of g.views)
-        items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push(v.path) } })
-  // Account pages (profile, MFA) carry no domain tabs; still let the launcher
-  // reach the house. Admins get the full house views; non-admins — whose house
-  // views are all admin-only — get a single Home entry to their /home landing.
-  if (!shell.value.tabs.length) {
-    if (isAdmin.value) {
-      for (const d of HOUSE_DOMAINS)
-        for (const g of d.groups)
-          for (const v of g.views)
-            items.push({ kind: 'house', id: 'g-' + v.id, label: v.label, hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push(v.path) } })
-    } else {
-      items.push({ kind: 'house', id: 'home', label: t('kanri.shell.hybridShell.launcherHome'), hint: t('kanri.shell.hybridShell.launcherHintInstance'), go: () => { closeLauncher(); router.push('/home') } })
-    }
-  }
-  for (const s of spaces.value)
-    items.push({ kind: 'space', id: s.slug, label: s.name, hint: '/' + s.slug, go: () => { goSpace(s.slug); closeLauncher() } })
-  return items
-})
-const filteredJump = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  if (!q) return jumpItems.value
-  return jumpItems.value.filter(it => it.label.toLowerCase().includes(q) || it.hint.toLowerCase().includes(q))
-})
-function openLauncher() { launcherOpen.value = true; query.value = '' }
+// One search surface for fields, pages, and reader-visible spaces.
+const searchItems = computed(() => buildShellSearch({ nav: shell.value, isAdmin: isAdmin.value, spaces: spaces.value }, t))
+function openLauncher() { acctMenuOpen.value = false; launcherOpen.value = true }
 function closeLauncher() { launcherOpen.value = false }
+function _handleSearchNavigate(path: string) { closeLauncher(); router.push(path) }
 
-function onKey(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (launcherOpen.value) closeLauncher(); else openLauncher() }
-  else if (e.key === 'Escape') closeLauncher()
+function onKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.repeat) return
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    if (launcherOpen.value) closeLauncher(); else openLauncher()
+  } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !launcherOpen.value) {
+    const target = event.target
+    if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
+    event.preventDefault()
+    openLauncher()
+  }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -134,7 +127,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         {{ spaceInitial(s) }}
       </button>
 
-      <button class="kanri-rail-add" :title="t('kanri.shell.hybridShell.railNewSpaceTitle')" data-testid="kanri-rail-new"><span class="i-carbon-add"></span></button>
+      <button v-if="isAdmin" class="kanri-rail-add" :title="t('kanri.shell.hybridShell.railNewSpaceTitle')"
+        :aria-label="t('kanri.shell.hybridShell.railNewSpaceTitle')" data-testid="kanri-rail-new" @click="_handleNewSpace">
+        <span class="i-carbon-add" aria-hidden="true"></span>
+      </button>
 
       <div class="kanri-rail-foot">
         <button
@@ -142,7 +138,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           data-testid="kanri-rail-theme" @click="cycleMode"
         ><span :class="themeIcon"></span></button>
         <button
-          class="kanri-rail-gear" :class="{ on: $route.path.startsWith('/admin/settings') }"
+          v-if="isAdmin" class="kanri-rail-gear" :class="{ on: shell.level === 'global' && shell.domain === 'admin' }"
           :title="t('kanri.shell.hybridShell.railSettingsTitle')" data-testid="kanri-rail-settings"
           @click="goSettings"
         ><span class="i-carbon-settings"></span></button>
@@ -217,55 +213,30 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             v-for="tab in shell.tabs" :key="tab.id"
             class="kanri-tab" :class="{ on: shell.domain === tab.id }"
             :data-testid="`kanri-tab-${tab.id}`"
+            :aria-current="shell.domain === tab.id ? 'page' : undefined"
             @click="goDomain(tab)"
           ><span :class="tab.icon"></span>{{ tab.label }}</button>
         </nav>
       </header>
 
       <!-- body: grouped sub-nav + the routed page -->
-      <div class="kanri-body">
-        <nav v-if="shell.subnav.length" class="kanri-subnav" :aria-label="t('kanri.shell.hybridShell.subnavAriaLabel')">
-          <template v-for="g in shell.subnav" :key="g.title">
-            <div class="kanri-subnav-sec">{{ g.title }}</div>
-            <button
-              v-for="v in g.views" :key="v.id"
-              class="kanri-subnav-item" :class="{ on: shell.view === v.id }"
-              :data-testid="`kanri-view-${v.id}`"
-              @click="goView(v.path)"
-            ><span :class="v.icon"></span>{{ v.label }}</button>
-          </template>
-        </nav>
-        <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll }"><RouterView /></main>
-      </div>
+      <WorkspaceNavigation class="kanri-body"
+        :groups="shell.subnav" :active-id="shell.view"
+        :label="t('kanri.shell.hybridShell.subnavAriaLabel')"
+        :always-horizontal="shell.view === 'layout'"
+        @navigate="goView">
+        <main class="kanri-surface" :class="{ 'own-scroll': $route.meta.ownScroll || isVisualEditor }">
+          <RouterView v-slot="{ Component, route }">
+            <component :is="Component" v-on="route.meta.atom === 'spaces' ? { 'space-created': _onSpaceCreated } : {}" />
+          </RouterView>
+        </main>
+      </WorkspaceNavigation>
     </div>
 
     <!-- account-menu click-away scrim -->
     <div v-if="acctMenuOpen" class="kanri-acct-scrim" @click="acctMenuOpen = false"></div>
 
-    <!-- ⌘K launcher -->
-    <div v-if="launcherOpen" class="kanri-launcher-scrim" @click="closeLauncher">
-      <div class="kanri-launcher" @click.stop>
-        <div class="kanri-launcher-input">
-          <span class="i-carbon-search"></span>
-          <input
-            v-model="query" autofocus
-            :placeholder="t('kanri.shell.hybridShell.launcherPlaceholder')" data-testid="kanri-launcher-input"
-          />
-          <kbd class="kanri-kbd">esc</kbd>
-        </div>
-        <div class="kanri-launcher-list">
-          <button
-            v-for="it in filteredJump" :key="it.id"
-            class="kanri-launcher-row" @click="it.go"
-          >
-            <span class="kanri-launcher-glyph">{{ it.kind === 'house' ? 'さ' : it.label.charAt(0).toUpperCase() }}</span>
-            <span class="kanri-launcher-label">{{ it.label }}</span>
-            <span class="kanri-launcher-hint">{{ it.hint }}</span>
-          </button>
-          <div v-if="!filteredJump.length" class="kanri-launcher-empty">{{ t('kanri.shell.hybridShell.launcherEmpty', { query }) }}</div>
-        </div>
-      </div>
-    </div>
+    <SearchPalette v-if="launcherOpen" :items="searchItems" :context="shell" @close="closeLauncher" @navigate="_handleSearchNavigate" />
   </div>
 </template>
 
@@ -371,50 +342,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 .kanri-tab:hover { color: var(--admin-fg); }
 .kanri-tab.on { color: var(--admin-accent); border-bottom-color: var(--admin-accent); }
 
-/* ---- body + sub-nav + surface ---- */
-.kanri-body { display: flex; flex: 1; min-height: 0; }
-.kanri-subnav { width: 208px; flex: 0 0 208px; border-right: 1px solid var(--admin-border);
-  background: var(--admin-surface); padding: 12px 10px; overflow: auto; }
-.kanri-subnav-sec { font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
-  color: var(--admin-muted); margin: 14px 8px 6px; }
-.kanri-subnav-sec:first-child { margin-top: 4px; }
-.kanri-subnav-item { display: flex; align-items: center; gap: 9px; width: 100%;
-  padding: 7px 9px; border: 0; border-radius: 7px; background: transparent;
-  color: var(--admin-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
-.kanri-subnav-item:hover { background: var(--admin-accent-soft); }
-.kanri-subnav-item.on { background: var(--admin-accent-soft); color: var(--admin-accent); font-weight: 600; }
-.kanri-surface { flex: 1; min-height: 0; overflow: auto; }
+/* ---- routed surface ---- */
+.kanri-surface { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 /* own-scroll pages (editors, the media grid) root themselves on a
    `flex-1 … overflow-*` element, so the surface must be a flex column with a
    bounded height — otherwise flex-1 collapses, the page's inner scroll never
    activates, and this overflow:hidden surface just clips the overflow. */
 .kanri-surface.own-scroll { overflow: hidden; display: flex; flex-direction: column; }
-
-/* ---- launcher ---- */
-.kanri-launcher-scrim {
-  position: fixed; inset: 0; background: rgba(13,34,64,.18); backdrop-filter: blur(3px);
-  z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh;
-}
-.kanri-launcher {
-  width: min(560px, 92vw); background: var(--admin-surface);
-  border: 1px solid var(--admin-border); border-radius: 14px;
-  box-shadow: 0 30px 80px rgba(13,34,64,.3); overflow: hidden;
-}
-.kanri-launcher-input { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--admin-border); }
-.kanri-launcher-input input { flex: 1; border: none; outline: none; background: transparent; font-size: 16px; color: var(--admin-fg); }
-.kanri-launcher-list { max-height: 46vh; overflow: auto; padding: 8px; }
-.kanri-launcher-row {
-  width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px;
-  border-radius: 7px; background: transparent; border: none; cursor: pointer; text-align: left;
-}
-.kanri-launcher-row:hover { background: var(--admin-accent-soft); }
-.kanri-launcher-glyph {
-  width: 24px; height: 24px; border-radius: 5px; background: var(--admin-accent-soft);
-  display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--admin-accent);
-}
-.kanri-launcher-label { flex: 1; font-size: 14.5px; }
-.kanri-launcher-hint { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; color: var(--admin-muted); }
-.kanri-launcher-empty { padding: 28px; text-align: center; color: var(--admin-muted); }
 
 /* ---- account menu ---- */
 .kanri-rail-acct-wrap { position: relative; }
@@ -437,12 +371,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 }
 .kanri-acct-item:hover { background: var(--admin-accent-soft); }
 
-/* The permanent 66px scope rail remains the stable way to switch contexts.
-   Below tablet width the two secondary navigation bands flow above the
-   routed surface instead of consuming another fixed 208px column. */
+/* Compact header; workspace navigation owns its own width budget. */
 @media (max-width: 760px) {
   .kanri-head { padding-inline: 12px; }
-  .kanri-head-top { gap: 8px; }
+  .kanri-head-top { gap: 8px; flex-wrap: wrap; }
   .kanri-ctx { gap: 9px; }
   .kanri-ctx-title { font-size: 17px; }
   .kanri-ctx-sub { font-size: 12px; }
@@ -459,39 +391,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
   .kanri-tabs {
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-color: var(--admin-border) var(--admin-surface);
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
   }
   .kanri-tab { flex: 0 0 auto; }
-
-  .kanri-body {
-    flex-direction: column;
-    min-width: 0;
-  }
-  .kanri-subnav {
-    width: auto;
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 7px 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: thin;
-    border-right: 0;
-    border-bottom: 1px solid var(--admin-border);
-  }
-  .kanri-subnav-sec {
-    flex: 0 0 auto;
-    margin: 0 4px 0 8px;
-  }
-  .kanri-subnav-sec:first-child { margin-top: 0; }
-  .kanri-subnav-item {
-    flex: 0 0 auto;
-    width: auto;
-    white-space: nowrap;
-  }
-  .kanri-surface { min-width: 0; }
+}
+@media (max-width: 480px) {
+  .kanri-ctx { flex: 1; min-width: 0; }
+  .kanri-ctx-title-row { flex-wrap: wrap; gap: 4px 7px; }
+  .kanri-ctx-sub { display: none; }
+  .kanri-jump { margin-top: 0; }
+  .kanri-tabs { gap: 0; }
+  .kanri-tab { flex: 1; justify-content: center; padding-inline: 4px; letter-spacing: .05em; }
+  .kanri-tab > span { display: none; }
 }
 </style>

@@ -25,7 +25,7 @@ const isStacked = () => stacked.includes(props.field.field_type)
 </script>
 
 <template>
-  <div class="field" :class="{ 'field-style': isStacked() }">
+  <div class="field" :class="{ 'field-style': isStacked(), 'field-number': field.field_type === 'number' }">
     <span v-if="field.field_type !== 'boolean'" class="field-label">{{ field.label }}</span>
     <FieldRenderer
       :field="field"
@@ -39,8 +39,12 @@ const isStacked = () => stacked.includes(props.field.field_type)
 </template>
 
 <style scoped>
-.field { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.field-style { flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 5px; }
+.field { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+/* Stacked galleries must not inherit the inline fields' wrapping. A wrapping
+ * column makes intrinsic grid/aspect-ratio sizing inflate the cards' height. */
+.field-style { flex-basis: 100%; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 5px; }
+.field-number { flex-basis: 100%; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
+.field-number :deep(.num-stepper) { width: min(100%, 12rem); }
 .field-label { font-size: 11px; color: var(--admin-muted); }
 .field-hint { flex-basis: 100%; margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--admin-muted); }
 .field :deep(.field-input) {

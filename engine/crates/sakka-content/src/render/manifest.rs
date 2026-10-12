@@ -141,6 +141,9 @@ pub struct LayoutDefaults {
     #[serde(default)] pub max_width: Option<i64>,
     #[serde(default)] pub sticky_nav: Option<bool>,
     #[serde(default)] pub grid_min_width: Option<i64>,
+    /// Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.
+    #[serde(default)] pub grid_max_columns: Option<i64>,
+    #[serde(default)] pub post_follows_page: Option<bool>,
     #[serde(default)] pub post_width: Option<i64>,
     #[serde(default)] pub toc: Option<String>,
     #[serde(default)] pub show_tags: Option<bool>,

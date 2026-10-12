@@ -111,15 +111,19 @@ describe('SectionsEditor field groups', () => {
 })
 
 describe('SectionsEditor', () => {
-  it('renders a row per section with an add chip per type', () => {
+  it('opens the available section types from the Add section toolbar', async () => {
     const w = mountEditor()
     expect(w.findAll('[data-testid="portal-section-row"]')).toHaveLength(1)
+    expect(w.find('[data-testid="portal-add-hero"]').exists()).toBe(false)
+    await w.get('[data-testid="portal-add-section"]').trigger('click')
     expect(w.find('[data-testid="portal-add-hero"]').exists()).toBe(true)
     expect(w.find('[data-testid="portal-add-posts"]').exists()).toBe(true)
   })
-  it('add chip appends a section and emits update:modelValue', async () => {
+  it('choosing a type appends a section and closes the picker', async () => {
     const w = mountEditor()
+    await w.get('[data-testid="portal-add-section"]').trigger('click')
     await w.find('[data-testid="portal-add-hero"]').trigger('click')
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
     const emitted = w.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
     const last = emitted!.at(-1)![0] as unknown[]
@@ -416,4 +420,18 @@ describe('SectionsEditor posts-body scope guard', () => {
     expect(w.findComponent(FieldRenderer).exists()).toBe(true)
     w.unmount()
   })
+})
+
+
+it('read-only section editors retain the preview and disclosure access without emitting edits', async () => {
+  const wrapper = mountEditor({ readonly: true })
+  await flushPromises()
+  expect(wrapper.findAll('iframe')).toHaveLength(2)
+  expect(wrapper.get('[data-testid="portal-add-section"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('[data-testid="portal-add-section"]').trigger('click')
+  const field = wrapper.findComponent(FieldRenderer)
+  if (field.exists()) field.vm.$emit('update', 'list')
+  await flushPromises()
+  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  wrapper.unmount()
 })

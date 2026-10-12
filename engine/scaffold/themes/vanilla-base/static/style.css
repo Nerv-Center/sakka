@@ -445,8 +445,8 @@ main {
 /* Home */
 .space-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--grid-min-width), 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--grid-min-width)), 1fr));
+    gap: var(--grid-gap, 1rem);
     margin-top: 2rem;
 }
 /* Card-display grid variants — the container's card_style sets the grid shape.
@@ -467,7 +467,7 @@ main {
    unruly — e.g. glass's absolute body, chapter's tall cover). */
 
 /* magazine — first card featured (2x2), the rest fill the auto grid */
-.space-grid[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(var(--grid-min-width), 1fr)); }
+.space-grid[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--grid-min-width)), 1fr)); }
 .space-grid[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
 @media (width <= 48rem) {
     .space-grid[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; }
@@ -1476,7 +1476,7 @@ pre:hover .code-copy { opacity: 100%; }
 /* Post cards — grid layout for index pages */
 .post-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     gap: 1.5rem;
 }
 .post-card {
@@ -1535,7 +1535,7 @@ pre:hover .code-copy { opacity: 100%; }
 }
 
 /* ── Home POST-section layout arrangements (data-layout on .post-cards) ──────── */
-.post-cards[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
+.post-cards[data-layout="magazine"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
 .post-cards[data-layout="magazine"] > :first-child { grid-column: span 2; grid-row: span 2; }
 .post-cards[data-layout="magazine"] > :first-child .post-card-cover img { height: 16rem; }
 @media (width <= 48rem) { .post-cards[data-layout="magazine"] > :first-child { grid-column: auto; grid-row: auto; } }
@@ -1615,7 +1615,7 @@ pre:hover .code-copy { opacity: 100%; }
    `.item-*` slots reproduce the old `.post-card` chrome without a body wrapper. */
 .section--grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     gap: 1.5rem;
 }
 .section--grid .section-item {
@@ -3274,7 +3274,7 @@ table.sortable th:hover { background: var(--border); }
 }
 .dir-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     gap: 1rem;
 }
 .dir-search {

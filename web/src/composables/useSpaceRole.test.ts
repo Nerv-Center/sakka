@@ -17,6 +17,7 @@ function makePublicPerm(overrides: Partial<MySpacePermission> = {}): MySpacePerm
     role: null,
     can_read: true,
     can_write: false,
+    can_customize: false,
     ...overrides,
   }
 }

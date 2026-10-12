@@ -4,6 +4,10 @@
   "description": "Response body for `GET /spaces/:space/permissions/me`.",
   "type": "object",
   "properties": {
+    "can_customize": {
+      "description": "Whether the caller may change presentation settings for this space.",
+      "type": "boolean"
+    },
     "can_read": {
       "description": "Convenience flag: caller can read posts in this space per the locked model.\nTrue when the space is public/unlisted OR when the caller has any per-space role.",
       "type": "boolean"
@@ -31,7 +35,8 @@
   "required": [
     "space_visibility",
     "can_read",
-    "can_write"
+    "can_write",
+    "can_customize"
   ],
   "$defs": {
     "SpaceRole": {

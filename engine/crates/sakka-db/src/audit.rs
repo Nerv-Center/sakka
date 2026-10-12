@@ -52,6 +52,7 @@ pub mod actions {
     pub const INVITE_CREATE:        &str = "invite.create";
     pub const INVITE_REDEEM:        &str = "invite.redeem";
     pub const SPACE_CEILING_UPDATE: &str = "space.role_ceiling_update";
+    pub const SPACE_CUSTOMIZATION_POLICY_UPDATE: &str = "space.customization_policy_update";
 }
 
 #[allow(clippy::too_many_arguments)]

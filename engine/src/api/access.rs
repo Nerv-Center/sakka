@@ -103,6 +103,21 @@ pub async fn user_space_role(
     Ok(perm.and_then(|p| SpaceRole::from_str(&p.role)))
 }
 
+/// Whether the caller may change a space's presentation settings.
+///
+/// System admins always retain this capability. A per-space space-admin has
+/// it only while the instance-admin-owned policy allows delegation.
+pub async fn can_customize_space(
+    state: &AppState,
+    auth_user: &AuthUser,
+    space_slug: &str,
+    role: Option<SpaceRole>,
+) -> bool {
+    is_system_admin(auth_user)
+        || (role == Some(SpaceRole::SpaceAdmin)
+            && sakka_db::settings::space_admin_customization_allowed(&state.pool, space_slug).await)
+}
+
 /// Returns `true` when the caller can READ a space, without erroring on denial.
 ///
 /// Rules (per the locked RBAC model):

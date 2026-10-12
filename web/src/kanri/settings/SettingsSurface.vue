@@ -11,8 +11,11 @@ import LoadingPlaceholder from '@/components/ui/LoadingPlaceholder.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
 import { toErrorMessage } from '@/utils/error'
+import { isForbidden } from '@/api/http-error'
 
-const props = defineProps<{ scope: SpaceInfo }>()
+const props = withDefaults(defineProps<{ scope: SpaceInfo; area: 'settings' | 'customize'; canCustomize?: boolean }>(), { canCustomize: false })
+const emit = defineEmits<{ 'permission-denied': [] }>()
+function _handleFailure(cause: unknown) { if (isForbidden(cause)) emit('permission-denied') }
 const { t } = useI18n()
 const loading = ref(true)
 const error = ref('')
@@ -65,26 +68,27 @@ async function commitDescription(next: unknown) {
   <div class="settings-surface">
     <div class="ss-head">
       <div>
-        <h2 class="ss-title">{{ t('kanri.settings.settingsSurface.title') }}</h2>
-        <span class="ss-badge" data-testid="settings-scope-badge">SPACE · {{ props.scope.name }}</span>
+        <h2 class="ss-title">{{ area === 'customize' ? 'Identity & appearance' : 'Access & publishing' }}</h2>
       </div>
     </div>
     <LoadingPlaceholder v-if="loading" :text="t('kanri.settings.settingsSurface.loading')" />
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
-      <SectionCard title="Identity" class="ss-section">
-        <SettingRow key-name="name" :scope="scopeRef" :initial-value="values.name" />
-        <SettingRow key-name="description" :scope="scopeRef" :initial-value="values.description" :commit-fn="commitDescription" multiline />
-        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" />
+      <SectionCard v-if="area === 'customize'" title="Identity" class="ss-section">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="name" :scope="scopeRef" :initial-value="values.name" />
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="description" :scope="scopeRef" :initial-value="values.description" :commit-fn="commitDescription" multiline />
       </SectionCard>
-      <SectionCard title="Appearance" class="ss-section">
-        <SettingRow key-name="theme" :scope="scopeRef" :initial-value="values.theme" inherits-from="site.default_theme" :instance-default="instanceValues['site.default_theme']" commit-mode="atomic">
+      <SectionCard v-if="area === 'customize'" title="Appearance" class="ss-section">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="theme" :scope="scopeRef" :initial-value="values.theme" inherits-from="site.default_theme" :instance-default="instanceValues['site.default_theme']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <SearchSelect :model-value="String(value ?? '')" :options="themeOptions" :disabled="disabled" :clearable="false" size="sm" class="w-80 max-w-full" v-bind="controlAttrs" @update:model-value="commit($event as string)" />
           </template>
         </SettingRow>
       </SectionCard>
-      <SectionCard title="Content" class="ss-section">
+      <SectionCard v-if="area === 'settings'" title="Access" class="ss-section">
+        <SettingRow key-name="visibility" :scope="scopeRef" :initial-value="values.visibility" commit-mode="atomic" />
+      </SectionCard>
+      <SectionCard v-if="area === 'settings'" title="Publishing" class="ss-section">
         <SettingRow key-name="default_visibility" :scope="scopeRef" :initial-value="values.default_visibility" inherits-from="site.default_visibility" :instance-default="instanceValues['site.default_visibility']" commit-mode="atomic" />
         <SettingRow key-name="default_license" :scope="scopeRef" :initial-value="values.default_license" inherits-from="site.default_license" :instance-default="instanceValues['site.default_license']" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
@@ -102,6 +106,5 @@ async function commitDescription(next: unknown) {
 .settings-surface { padding: 24px 28px; max-width: 720px; }
 .ss-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
 .ss-title { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; color: var(--admin-fg); }
-.ss-badge { display: inline-block; margin-top: 6px; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--admin-accent); border: 1px solid var(--admin-border); border-radius: 999px; padding: 2px 9px; }
 .ss-section { margin-bottom: 18px; }
 </style>

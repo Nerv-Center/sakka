@@ -22,8 +22,10 @@ export const LayoutState = Type.Object(
   {
     inherited: Type.Object(
       {
+        grid_max_columns: Type.Number({ format: "int64" }),
         grid_min_width: Type.Number({ format: "int64" }),
         max_width: Type.Number({ format: "int64" }),
+        post_follows_page: Type.Boolean(),
         post_width: Type.Number({ format: "int64" }),
         show_author: Type.Boolean(),
         show_date: Type.Boolean(),
@@ -35,6 +37,17 @@ export const LayoutState = Type.Object(
     ),
     sources: Type.Object(
       {
+        grid_max_columns: Type.Union(
+          [
+            Type.Literal("instance"),
+            Type.Literal("theme"),
+            Type.Literal("builtin"),
+          ],
+          {
+            description:
+              "Where a resolved value came from — the visible-source leg of the cascade.",
+          }
+        ),
         grid_min_width: Type.Union(
           [
             Type.Literal("instance"),
@@ -47,6 +60,17 @@ export const LayoutState = Type.Object(
           }
         ),
         max_width: Type.Union(
+          [
+            Type.Literal("instance"),
+            Type.Literal("theme"),
+            Type.Literal("builtin"),
+          ],
+          {
+            description:
+              "Where a resolved value came from — the visible-source leg of the cascade.",
+          }
+        ),
+        post_follows_page: Type.Union(
           [
             Type.Literal("instance"),
             Type.Literal("theme"),
@@ -128,8 +152,10 @@ export const LayoutState = Type.Object(
     ),
     values: Type.Object(
       {
+        grid_max_columns: Type.Number({ format: "int64" }),
         grid_min_width: Type.Number({ format: "int64" }),
         max_width: Type.Number({ format: "int64" }),
+        post_follows_page: Type.Boolean(),
         post_width: Type.Number({ format: "int64" }),
         show_author: Type.Boolean(),
         show_date: Type.Boolean(),
@@ -149,8 +175,10 @@ export const LayoutState = Type.Object(
         description: "The effective layout for one theme, after the cascade.",
         type: "object",
         properties: {
+          grid_max_columns: { type: "integer", format: "int64" },
           grid_min_width: { type: "integer", format: "int64" },
           max_width: { type: "integer", format: "int64" },
+          post_follows_page: { type: "boolean" },
           post_width: { type: "integer", format: "int64" },
           show_author: { type: "boolean" },
           show_date: { type: "boolean" },
@@ -162,7 +190,9 @@ export const LayoutState = Type.Object(
           "max_width",
           "sticky_nav",
           "grid_min_width",
+          "grid_max_columns",
           "post_width",
+          "post_follows_page",
           "toc",
           "show_tags",
           "show_date",
@@ -173,6 +203,12 @@ export const LayoutState = Type.Object(
         description: "Per-field provenance, parallel to [`EffectiveLayout`].",
         type: "object",
         properties: {
+          grid_max_columns: {
+            description:
+              "Where a resolved value came from — the visible-source leg of the cascade.",
+            type: "string",
+            enum: ["instance", "theme", "builtin"],
+          },
           grid_min_width: {
             description:
               "Where a resolved value came from — the visible-source leg of the cascade.",
@@ -180,6 +216,12 @@ export const LayoutState = Type.Object(
             enum: ["instance", "theme", "builtin"],
           },
           max_width: {
+            description:
+              "Where a resolved value came from — the visible-source leg of the cascade.",
+            type: "string",
+            enum: ["instance", "theme", "builtin"],
+          },
+          post_follows_page: {
             description:
               "Where a resolved value came from — the visible-source leg of the cascade.",
             type: "string",
@@ -226,7 +268,9 @@ export const LayoutState = Type.Object(
           "max_width",
           "sticky_nav",
           "grid_min_width",
+          "grid_max_columns",
           "post_width",
+          "post_follows_page",
           "toc",
           "show_tags",
           "show_date",

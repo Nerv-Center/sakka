@@ -29,6 +29,7 @@ use sakka_content::config::SiteConfig;
 use super::settings_manifest::{
     find, validate_patch, SettingFlag, SettingScope, SettingType, Store, ValidatedEntry, MANIFEST,
 };
+use super::access::{can_customize_space, user_space_role};
 use super::auth::AuthUser;
 use super::ApiError;
 use crate::serve::AppState;
@@ -826,6 +827,14 @@ pub async fn patch_space_settings(
     Json(patch): Json<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<Json<PatchResponse>, ApiError> {
     let entries = validate_patch(SettingScope::Space, &patch).map_err(ApiError::bad_request)?;
+    if entries.iter().any(|entry| entry.def.has(SettingFlag::Presentation)) {
+        let role = user_space_role(&state, &auth_user, &space).await?;
+        if !can_customize_space(&state, &auth_user, &space, role).await {
+            return Err(ApiError::forbidden(
+                "Space customization is disabled by the instance administrator",
+            ));
+        }
+    }
     let restart_keys = apply_patch(&state, ScopeRef::Space(&space), entries).await?;
 
     // Space settings (theme, name, sections, cover, ...) shape the rendered
@@ -1455,6 +1464,25 @@ mod http_tests {
         AuthUser { id: user_id, username: "real-admin".to_string(), role: "admin".to_string() }
     }
 
+    async fn real_space_admin_auth(state: &AppState, space: &str) -> AuthUser {
+        let user_id = sakka_db::users::create(
+            &state.pool,
+            "real-space-admin",
+            "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
+            sakka_db::users::Role::User,
+        )
+        .await
+        .unwrap();
+        sakka_db::permissions::set(&state.pool, user_id, space, "space-admin")
+            .await
+            .unwrap();
+        AuthUser {
+            id: user_id,
+            username: "real-space-admin".to_string(),
+            role: "user".to_string(),
+        }
+    }
+
     // ── instance scope ──────────────────────────────────────────────
 
     #[tokio::test]
@@ -1809,6 +1837,119 @@ mod http_tests {
             .await.unwrap();
         assert_eq!(read.0.values["description"], serde_json::json!("d"));
         assert!(read.0.values.get("default_license").is_none());
+    }
+
+    #[tokio::test]
+    async fn locked_space_admin_mixed_reset_is_forbidden_without_any_side_effect() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+        let auth_user = real_space_admin_auth(&state, "blog").await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_customization_key("blog"),
+            "false",
+        )
+        .await
+        .unwrap();
+
+        let mut config = SiteConfig::load(&state.project_dir).unwrap();
+        config.git.enabled = true;
+        config.save(&state.project_dir).unwrap();
+
+        let err = patch_space_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Path("blog".to_string()),
+            Json(patch_body(&[
+                ("description", serde_json::Value::Null),
+                ("visibility", serde_json::json!("private")),
+            ])),
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN);
+        let row = sakka_db::spaces::get(&state.pool, "blog")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.description.as_deref(), Some("Old desc"));
+        assert_eq!(row.visibility, "public");
+        assert!(
+            sakka_db::audit::list(&state.pool, 10, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !tmp.path().join(".git").exists(),
+            "denied patch must not reach the commit queue"
+        );
+    }
+
+    #[tokio::test]
+    async fn locked_space_admin_can_write_non_presentation_settings() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+        let auth_user = real_space_admin_auth(&state, "blog").await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_customization_key("blog"),
+            "false",
+        )
+        .await
+        .unwrap();
+
+        let response = patch_space_settings(
+            State(state.clone()),
+            Extension(auth_user),
+            Path("blog".to_string()),
+            Json(patch_body(&[
+                ("visibility", serde_json::json!("unlisted")),
+                ("default_license", serde_json::Value::Null),
+            ])),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            response.0.settings.values["visibility"],
+            serde_json::json!("unlisted")
+        );
+        assert!(response.0.settings.values.get("default_license").is_none());
+    }
+
+    #[tokio::test]
+    async fn system_admin_can_customize_when_space_policy_is_locked() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state = admin_state(tmp.path()).await;
+        seed_space(&state, "blog").await;
+        sakka_db::settings::set(
+            &state.pool,
+            &sakka_db::settings::space_customization_key("blog"),
+            "false",
+        )
+        .await
+        .unwrap();
+
+        let response = patch_space_settings(
+            State(state),
+            Extension(admin_auth()),
+            Path("blog".to_string()),
+            Json(patch_body(&[(
+                "description",
+                serde_json::json!("system override"),
+            )])),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            response.0.settings.values["description"],
+            serde_json::json!("system override"),
+        );
     }
 
     /// The legacy per-space handler (`spaces.rs`'s `update_settings`) maps

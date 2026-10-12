@@ -63,6 +63,7 @@ import {
   ThemeResponse as InvitationThemeSchema,
   PublicInvitationResponse as PublicInvitationSchema,
   SpaceInfo as SpaceInfoSchema,
+  AdminSpaceSummary as AdminSpaceSummarySchema,
   PostFull as PostFullSchema,
   UserProfileResponse as UserProfileResponseSchema,
   UpdateProfileResponse as UpdateProfileResponseSchema,
@@ -138,6 +139,8 @@ import {
   CanaryVerifyResponse as CanaryVerifyResponseSchema,
   AuditEntry as AuditEntrySchema,
   MySpacePermission as MySpacePermissionSchema,
+  SpaceCustomizationPolicy as SpaceCustomizationPolicySchema,
+  InvitePolicyResponse as InvitePolicyResponseSchema,
   PermissionEntry as PermissionEntrySchema,
   SpaceMemberEntry as SpaceMemberSchema,
   SharedUser as SharedUserSchema,
@@ -245,6 +248,10 @@ async function request(
 }
 
 // --- Spaces ---
+
+export function listAdminSpaces() {
+  return request('/admin/spaces', {}, Type.Array(AdminSpaceSummarySchema))
+}
 
 export function listSpaces(): Promise<SpaceInfo[]> {
   return request('/spaces', {}, Type.Array(SpaceInfoSchema))
@@ -2068,6 +2075,8 @@ export interface LayoutValues {
   max_width: number
   sticky_nav: boolean
   grid_min_width: number
+  grid_max_columns: number
+  post_follows_page: boolean
   post_width: number
   toc: string
   show_tags: boolean

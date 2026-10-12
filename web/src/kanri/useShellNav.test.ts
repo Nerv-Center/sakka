@@ -7,7 +7,7 @@ const READER = { value: { role: 'user' } } as any
 describe('deriveShell', () => {
   it('derives domain/view from an admin route', () => {
     const r = deriveShell('/admin/themes', undefined, ADMIN)
-    expect(r.domain).toBe('admin'); expect(r.view).toBe('themes'); expect(r.level).toBe('global')
+    expect(r.domain).toBe('customize'); expect(r.view).toBe('themes'); expect(r.level).toBe('global')
   })
   it('exposes the active domain group sub-nav', () => {
     const r = deriveShell('/admin/themes', undefined, ADMIN)
@@ -29,13 +29,13 @@ describe('deriveShell', () => {
   })
 
   // --- space level ---
-  it('space route: manage always shown; write/admin gated by per-space role', () => {
+  it('space route: Manage always shown; Customize and Settings gated by per-space role', () => {
     const editor = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_write: true } as any)
-    expect(editor.tabs.map(t => t.id)).toEqual(['write', 'manage'])   // no admin (not space-admin)
+    expect(editor.tabs.map(t => t.id)).toEqual(['manage'])   // no admin (not space-admin)
     const reader = deriveShell('/s/alpha/posts', undefined, READER, { role: 'reader', can_write: false } as any)
     expect(reader.tabs.map(t => t.id)).toEqual(['manage'])             // read-only: manage only
     const spaceAdmin = deriveShell('/s/alpha/settings', undefined, READER, { role: 'space-admin', can_write: true } as any)
-    expect(spaceAdmin.tabs.map(t => t.id)).toEqual(['write', 'manage', 'admin'])
+    expect(spaceAdmin.tabs.map(t => t.id)).toEqual(['manage', 'customize', 'admin'])
   })
   it('space view paths resolve to /s/<space>/<view>', () => {
     const r = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_write: true } as any)
@@ -46,12 +46,27 @@ describe('deriveShell', () => {
   })
   it('system admin sees all space domains regardless of spacePerm', () => {
     const r = deriveShell('/s/alpha/settings', undefined, ADMIN, null)
-    expect(r.tabs.map(t => t.id)).toEqual(['write', 'manage', 'admin'])
+    expect(r.tabs.map(t => t.id)).toEqual(['manage', 'customize', 'admin'])
   })
-  it('house behavior unchanged: admin route still resolves admin domain', () => {
+  it('historical themes URL now selects Customize', () => {
     const r = deriveShell('/admin/themes', undefined, ADMIN)
-    expect(r.domain).toBe('admin'); expect(r.view).toBe('themes')
+    expect(r.domain).toBe('customize'); expect(r.view).toBe('themes')
     const themes = r.subnav.flatMap(g => g.views).find(v => v.id === 'themes')
     expect(themes!.path).toBe('/admin/themes')   // house path stays absolute
+  })
+})
+
+describe('space writing and locked customization', () => {
+  it('shows Write only to a writer, under Manage', () => {
+    const views = (can_write: boolean) => deriveShell('/s/a/posts', undefined, READER,
+      { role: 'reader', can_read: true, can_write, can_customize: false, space_visibility: 'public' }).subnav.flatMap(g => g.views).map(v => v.id)
+    expect(views(false)).not.toContain('write')
+    expect(views(true)).toContain('write')
+  })
+  it('keeps Customize visible to a locked space admin', () => {
+    const r = deriveShell('/s/a/customize', undefined, READER,
+      { role: 'space-admin', can_read: true, can_write: true, can_customize: false, space_visibility: 'public' })
+    expect(r.domain).toBe('customize')
+    expect(r.tabs.map(t => t.label)).toEqual(['Manage', 'Customize', 'Settings'])
   })
 })

@@ -28,7 +28,6 @@ vi.mock('@/api/client', () => ({
 }))
 
 import HybridShell from './HybridShell.vue'
-import hybridShellSource from './HybridShell.vue?raw'
 import { listSpaces, getMySpacePermission } from '@/api/client'
 
 enableAutoUnmount(afterEach)
@@ -57,9 +56,11 @@ function makeRouter(path: string, atom?: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/admin/spaces', component: Stub, meta: { atom: 'spaces' } },
       { path: '/admin/dashboard', component: Stub, meta: { atom: 'dashboard' } },
       { path: '/admin/themes',    component: Stub, meta: { atom: 'themes' } },
       { path: '/admin/posts',     component: Stub, meta: { atom: 'posts' } },
+      { path: '/admin/settings/general', component: Stub, meta: { atom: 'settings' } },
       // Space routes — no atom; resolveNav uses the /s/ pattern.
       { path: '/s/:space/:view',  component: Stub },
       { path: '/s/:space',        component: Stub },
@@ -93,15 +94,15 @@ beforeEach(() => {
 })
 
 describe('HybridShell', () => {
-  it('turns the fixed subnav into a horizontal strip on narrow viewports', () => {
-    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-body\s*\{[^}]*flex-direction:\s*column/)
-    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-subnav\s*\{[^}]*overflow-x:\s*auto/)
-    expect(hybridShellSource).toMatch(/@media \(max-width: 760px\)[\s\S]*\.kanri-subnav-item\s*\{[^}]*flex:\s*0 0 auto/)
+  it('retains named navigation groups for Settings', async () => {
+    const wrapper = await mountShell('/admin/settings/general', 'settings')
+    const groups = wrapper.get('[aria-label="Views"]').findAll('[role="group"]')
+    expect(groups.map(group => group.attributes('aria-label'))).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
   })
 
   it('keeps the compact narrow-screen launcher button accessible by name', async () => {
     const wrapper = await mountShell('/admin/dashboard')
-    expect(wrapper.get('[data-testid="kanri-jump"]').attributes('aria-label')).toBe('Jump to anything')
+    expect(wrapper.get('[data-testid="kanri-jump"]').attributes('aria-label')).toBe('Search…')
   })
 
   it('renders the scope rail with the real spaces', async () => {
@@ -208,5 +209,138 @@ describe('HybridShell', () => {
     const chip = wrapper.find('[data-testid="kanri-role-chip"]')
     expect(chip.exists()).toBe(true)
     expect(chip.text()).toBe('instance admin')
+  })
+})
+
+describe('scoped settings shell', () => {
+  it('does not repeat a single group title beside the same navigation choices', async () => {
+    const wrapper = await mountShell('/admin/settings/appearance', 'settings')
+    expect(wrapper.get('[aria-label="Views"]').text().match(/Appearance/g)).toHaveLength(1)
+    expect(wrapper.get('[data-testid="kanri-view-appearance"]').attributes('aria-current')).toBe('page')
+  })
+
+  it('uses one search control across Customize and Settings', async () => {
+    for (const path of ['/admin/themes', '/admin/settings/security']) {
+      const wrapper = await mountShell(path, 'settings')
+      expect(wrapper.find('[data-testid="settings-search-input"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-testid="kanri-jump"]')).toHaveLength(1)
+      expect(wrapper.findAll('.kanri-subnav')).toHaveLength(1)
+      expect(wrapper.findAll('.kanri-tab').map(tab => tab.text())).toEqual(['Manage', 'Customize', 'Settings'])
+      wrapper.unmount()
+    }
+  })
+  it('labels the instance settings shortcut explicitly and hides it from non-admins', async () => {
+    const admin = await mountShell('/s/alpha/posts')
+    expect(admin.get('[data-testid="kanri-rail-settings"]').attributes('title')).toBe('Instance settings')
+    admin.unmount()
+    user.value.role = 'user'
+    const member = await mountShell('/s/alpha/posts')
+    expect(member.find('[data-testid="kanri-rail-settings"]').exists()).toBe(false)
+  })
+})
+
+
+describe('unified shell search', () => {
+  it('finds a setting from Manage and opens its exact field', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    await wrapper.get('[data-testid="kanri-launcher-input"]').setValue('base url')
+    const result = wrapper.get('.kanri-launcher-row')
+    expect(result.text()).toContain('Base URL')
+    expect(result.text()).toContain('Instance · Settings · General')
+    const push = vi.spyOn(wrapper.vm.$router, 'push')
+    await result.trigger('click')
+    expect(push).toHaveBeenCalledWith('/admin/settings/general#base_url')
+    expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(false)
+  })
+
+  it('keeps pages and spaces in the same live results', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    const input = wrapper.get('[data-testid="kanri-launcher-input"]')
+    await input.setValue('firewall')
+    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Firewall')
+    await input.setValue('beta')
+    const result = wrapper.get('.kanri-launcher-row')
+    expect(result.text()).toContain('Beta')
+    const push = vi.spyOn(wrapper.vm.$router, 'push')
+    await result.trigger('click')
+    expect(push).toHaveBeenCalledWith('/s/beta/overview')
+  })
+
+  it('ranks the current space and area first while retaining instance results', async () => {
+    const wrapper = await mountShell('/s/alpha/customize')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    const input = wrapper.get('[data-testid="kanri-launcher-input"]')
+    await input.setValue('theme')
+    expect(wrapper.findAll('.kanri-launcher-row')[0]!.text()).toContain('Alpha · Customize')
+    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Instance · Customize')
+    await input.setValue('base url')
+    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Base URL')
+  })
+
+  it('keeps locked space settings findable without exposing instance settings to a space admin', async () => {
+    user.value.role = 'user'
+    vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'space-admin', can_write: true, can_customize: false } as never)
+    const wrapper = await mountShell('/s/alpha/customize')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    const input = wrapper.get('[data-testid="kanri-launcher-input"]')
+    await input.setValue('theme')
+    expect(wrapper.get('.kanri-launcher-list').text()).toContain('Theme')
+    expect(wrapper.get('.kanri-launcher-list').text()).not.toContain('Instance')
+    await input.setValue('base url')
+    expect(wrapper.findAll('.kanri-launcher-row')).toHaveLength(0)
+  })
+
+  it('does not offer restricted fields to a space reader', async () => {
+    user.value.role = 'user'
+    vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'reader', can_write: false, can_customize: false } as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    await wrapper.get('[data-testid="kanri-launcher-input"]').setValue('theme')
+    expect(wrapper.findAll('.kanri-launcher-row')).toHaveLength(0)
+  })
+
+  it('opens the same palette with slash while leaving editable controls alone', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    for (const element of [document.createElement('input'), document.createElement('textarea'), document.createElement('select'), document.createElement('div')]) {
+      if (element.tagName === 'DIV') element.setAttribute('contenteditable', '')
+      document.body.append(element)
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }))
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(false)
+      element.remove()
+    }
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', cancelable: true }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="kanri-launcher-input"]').exists()).toBe(true)
+  })
+
+  it('supports arrow selection and Enter, and resets selection when the query changes', async () => {
+    const wrapper = await mountShell('/admin/dashboard')
+    await wrapper.get('[data-testid="kanri-jump"]').trigger('click')
+    const input = wrapper.get('[data-testid="kanri-launcher-input"]')
+    await input.setValue('theme')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(1)
+    await input.setValue('base url')
+    expect(wrapper.get('[aria-selected="true"]').text()).toContain('Base URL')
+    const push = vi.spyOn(wrapper.vm.$router, 'push')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(push).toHaveBeenCalledWith('/admin/settings/general#base_url')
+  })
+})
+
+describe('space creation rail shortcut', () => {
+  it('opens the existing creation form from any scope', async () => {
+    const wrapper = await mountShell('/s/alpha/overview')
+    const push = vi.spyOn(wrapper.vm.$router, 'push')
+    await wrapper.get('[data-testid="kanri-rail-new"]').trigger('click')
+    expect(push).toHaveBeenCalledWith({ path: '/admin/spaces', query: { create: 'space' } })
+  })
+  it('does not offer instance-only creation to a space admin', async () => {
+    user.value.role = 'user'
+    const wrapper = await mountShell('/s/alpha/overview')
+    expect(wrapper.find('[data-testid="kanri-rail-new"]').exists()).toBe(false)
   })
 })

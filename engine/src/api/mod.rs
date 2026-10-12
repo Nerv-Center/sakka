@@ -154,6 +154,7 @@ pub mod password_handler;
 pub mod post_access_handler;
 pub mod post_contributors_handler;
 pub mod post_shares_handler;
+pub mod space_customization_policy_handler;
 pub mod space_invite_policy_handler;
 pub mod space_role_handler;
 pub mod theme_assignments_handler;
@@ -1021,8 +1022,13 @@ pub fn router(state: ApiState) -> Router {
         // role a space-admin may grant, via a direct permission PUT
         // (permissions_handler::check_role_ceiling) or an invite token
         // (invitations_handler::create_for_space) — both share this ceiling.
+        .route("/admin/spaces", get(space_customization_policy_handler::list_admin_spaces))
         .route("/admin/spaces/{space}/invite-policy",
-               axum::routing::put(space_invite_policy_handler::set_invite_policy))
+               get(space_invite_policy_handler::get_invite_policy)
+               .put(space_invite_policy_handler::set_invite_policy))
+        .route("/admin/spaces/{space}/customization-policy",
+               get(space_customization_policy_handler::get_customization_policy)
+               .put(space_customization_policy_handler::set_customization_policy))
         // Space members — list (share suggestions, writers) + invite-by-username
         // (space-admin). The handlers gate themselves per-space.
         .route("/spaces/{space}/members",

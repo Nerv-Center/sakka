@@ -40,7 +40,7 @@ const DRAFT_TITLE = 'Home Hero E2E DRAFT ONLY 13579'
  *  The portal-add-hero chip (rendered by SectionsEditor) is injected only
  *  after the async usePageLoad call completes and SectionsEditor mounts. */
 async function waitForPortalLoaded(page: Page) {
-  await expect(page.getByTestId('portal-add-hero')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('portal-add-section')).toBeVisible({ timeout: 10_000 })
 }
 
 /** Click Save and wait for the PUT /api/portal/config response to complete.
@@ -49,7 +49,7 @@ async function clickSaveAndWait(page: Page) {
   const resp = page.waitForResponse(
     r => r.url().includes('/portal/config') && r.request().method() === 'PUT',
   )
-  await page.locator('.btn-primary').click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await resp
 }
 
@@ -81,6 +81,7 @@ test.describe('Home Hero', { tag: '@heavy' }, () => {
 
     // Add the catalog hero section type — SectionsEditor renders the add chip
     // with testid portal-add-hero.
+    await page.getByTestId('portal-add-section').click()
     await page.getByTestId('portal-add-hero').click()
     // A new section row for the hero type must now be present.
     await expect(page.getByTestId('portal-section-row').last()).toBeVisible()

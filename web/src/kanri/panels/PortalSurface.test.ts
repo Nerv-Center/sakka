@@ -21,7 +21,7 @@ vi.mock('./SectionsEditor.vue', () => ({
   default: {
     name: 'SectionsEditor',
     props: ['scope', 'modelValue', 'sectionTypes', 'posts', 'heroModes', 'theme', 'brand',
-      'previewHeader', 'presets', 'expandPreset'],
+      'previewHeader', 'presets', 'expandPreset', 'readonly'],
     emits: ['update:modelValue'],
     template: '<div data-testid="sections-editor-stub" />',
   },
@@ -67,7 +67,7 @@ async function mountSurface(scope: SpaceInfo, fetched: SpaceInfo = scope, catalo
     { config: { default_theme: 'vanilla-base' } } as never,
   )
   const wrapper = mount(PortalSurface, {
-    props: { scope },
+    props: { scope, canCustomize: true },
   })
   await flushPromises()
   return wrapper
@@ -179,5 +179,32 @@ describe('PortalSurface — save', () => {
     })
     // The save response re-snapshots state — no longer dirty.
     expect(wrapper.find('[data-testid="portal-save"]').attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('portal customization permission', () => {
+  it('keeps the preview but disables edits and saves when customization is locked', async () => {
+    const wrapper = await mountSurface(makeSpace())
+    const editor = wrapper.getComponent({ name: 'SectionsEditor' })
+    editor.vm.$emit('update:modelValue', [{ type: 'masthead' }])
+    await wrapper.setProps({ canCustomize: false })
+    expect(editor.props('readonly')).toBe(true)
+    expect(wrapper.get('[data-testid="portal-save"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('instance administrator')
+    await wrapper.get('[data-testid="portal-save"]').trigger('click')
+    await flushPromises()
+    expect(updateSpaceSettings).not.toHaveBeenCalled()
+  })
+  it('requests permission refresh on a rejected save without discarding sections', async () => {
+    const wrapper = await mountSurface(makeSpace())
+    const editor = wrapper.getComponent({ name: 'SectionsEditor' })
+    editor.vm.$emit('update:modelValue', [{ type: 'masthead' }])
+    await flushPromises()
+    vi.mocked(updateSpaceSettings).mockRejectedValueOnce(Object.assign(new Error('Restricted'), { status: 403 }))
+    await wrapper.get('[data-testid="portal-save"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('permission-denied')).toHaveLength(1)
+    expect(editor.props('modelValue')).toEqual([{ type: 'masthead' }])
+    expect(wrapper.text()).toContain('Restricted')
   })
 })

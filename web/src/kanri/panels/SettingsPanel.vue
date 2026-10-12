@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useSettingAnchor } from '@/settings/useSettingAnchor'
+const root = ref<HTMLElement | null>(null)
+useSettingAnchor(root)
 /**
  * Space Settings tab. For a space-admin (or instance admin), renders the
- * row-based identity, inherited defaults and presentation controls for this
+ * access and inherited publishing defaults for this
  * space. A non-manager sees a read-only note.
  *
  * Instance admins also see a cross-link to the global-admin space console for
@@ -11,7 +15,6 @@
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/composables/useAuth'
 import SettingsSurface from '@/kanri/settings/SettingsSurface.vue'
-import PresentationSection from '@/kanri/settings/PresentationSection.vue'
 import type { SpaceInfo } from '@/api/types'
 
 const props = defineProps<{ space: SpaceInfo; canManage: boolean }>()
@@ -20,10 +23,9 @@ const { isAdmin } = useAuth()
 </script>
 
 <template>
-  <div class="settings">
+  <div ref="root" class="settings">
     <template v-if="canManage">
-      <SettingsSurface :scope="props.space" />
-      <PresentationSection :space="props.space" />
+      <SettingsSurface :scope="props.space" area="settings" />
       <!-- System-admin only: cross-link to the infra/lifecycle console. -->
       <!-- A space-admin who is not a system admin has no business on that route. -->
       <div v-if="isAdmin" class="console-link-wrap">

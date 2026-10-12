@@ -10,6 +10,7 @@ export interface SettingsSection {
 export const settingsSections: SettingsSection[] = [
   { id: 'identity', label: 'Identity & language', icon: 'i-carbon-identification', component: () => import('./IdentitySettings.vue') },
   { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette', component: () => import('./AppearanceSettings.vue') },
+  { id: 'space-permissions', label: 'Space permissions', icon: 'i-carbon-unlocked', component: () => import('./SpacePermissionsSettings.vue') },
   {
     id: 'general',
     label: 'General',

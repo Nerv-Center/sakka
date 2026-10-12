@@ -24,6 +24,10 @@
       "description": "The effective layout for one theme, after the cascade.",
       "type": "object",
       "properties": {
+        "grid_max_columns": {
+          "type": "integer",
+          "format": "int64"
+        },
         "grid_min_width": {
           "type": "integer",
           "format": "int64"
@@ -31,6 +35,9 @@
         "max_width": {
           "type": "integer",
           "format": "int64"
+        },
+        "post_follows_page": {
+          "type": "boolean"
         },
         "post_width": {
           "type": "integer",
@@ -56,7 +63,9 @@
         "max_width",
         "sticky_nav",
         "grid_min_width",
+        "grid_max_columns",
         "post_width",
+        "post_follows_page",
         "toc",
         "show_tags",
         "show_date",
@@ -67,10 +76,16 @@
       "description": "Per-field provenance, parallel to [`EffectiveLayout`].",
       "type": "object",
       "properties": {
+        "grid_max_columns": {
+          "$ref": "#/$defs/Source"
+        },
         "grid_min_width": {
           "$ref": "#/$defs/Source"
         },
         "max_width": {
+          "$ref": "#/$defs/Source"
+        },
+        "post_follows_page": {
           "$ref": "#/$defs/Source"
         },
         "post_width": {
@@ -96,7 +111,9 @@
         "max_width",
         "sticky_nav",
         "grid_min_width",
+        "grid_max_columns",
         "post_width",
+        "post_follows_page",
         "toc",
         "show_tags",
         "show_date",

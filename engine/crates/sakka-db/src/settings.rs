@@ -59,6 +59,9 @@ pub const LAYOUT_MAX_WIDTH:       &str = "layout.max_width";
 pub const LAYOUT_STICKY_NAV:      &str = "layout.sticky_nav";
 pub const LAYOUT_GRID_MIN_WIDTH:  &str = "layout.grid_min_width";
 
+pub const LAYOUT_GRID_MAX_COLUMNS: &str = "layout.grid_max_columns";
+pub const LAYOUT_POST_FOLLOWS_PAGE: &str = "layout.post_follows_page";
+
 // Layout config keys — posts
 pub const LAYOUT_POST_WIDTH:      &str = "layout.post_width";
 pub const LAYOUT_TOC:             &str = "layout.toc";
@@ -302,6 +305,24 @@ pub fn space_invite_key(space_slug: &str, leaf: &str) -> String {
     format!("space.{space_slug}.{leaf}")
 }
 
+/// Build the per-space customization policy key.
+pub fn space_customization_key(space_slug: &str) -> String {
+    format!("space.{space_slug}.allow_space_admins")
+}
+
+/// Whether a space-admin may change this space's presentation settings.
+///
+/// A missing key preserves the historical behavior and allows customization.
+/// A malformed stored value fails closed rather than accidentally restoring
+/// authority through a corrupt or manually-edited setting.
+pub async fn space_admin_customization_allowed(pool: &Pool, space_slug: &str) -> bool {
+    match get(pool, &space_customization_key(space_slug)).await {
+        Ok(None) => true,
+        Ok(Some(value)) => value.trim().parse::<bool>().unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
 /// Read a cascade value: per-space override -> global default -> `fallback`.
 async fn cascade_get(
     pool:        &Pool,
@@ -378,7 +399,9 @@ pub struct LayoutOverrides {
     pub max_width: Option<i64>,
     pub sticky_nav: Option<bool>,
     pub grid_min_width: Option<i64>,
+    pub grid_max_columns: Option<i64>,
     pub post_width: Option<i64>,
+    pub post_follows_page: Option<bool>,
     pub toc: Option<String>,
     pub show_tags: Option<bool>,
     pub show_date: Option<bool>,
@@ -392,6 +415,8 @@ pub async fn layout_overrides(pool: &Pool) -> LayoutOverrides {
         max_width:      int(get(pool, LAYOUT_MAX_WIDTH).await.ok().flatten()),
         sticky_nav:     boolean(get(pool, LAYOUT_STICKY_NAV).await.ok().flatten()),
         grid_min_width: int(get(pool, LAYOUT_GRID_MIN_WIDTH).await.ok().flatten()),
+        grid_max_columns: int(get(pool, LAYOUT_GRID_MAX_COLUMNS).await.ok().flatten()),
+        post_follows_page: boolean(get(pool, LAYOUT_POST_FOLLOWS_PAGE).await.ok().flatten()),
         post_width:     int(get(pool, LAYOUT_POST_WIDTH).await.ok().flatten()),
         toc:            get(pool, LAYOUT_TOC).await.ok().flatten(),
         show_tags:      boolean(get(pool, LAYOUT_SHOW_TAGS).await.ok().flatten()),
@@ -853,6 +878,32 @@ mod invite_policy_tests {
     async fn role_ceiling_defaults_to_editor() {
         let pool = init_in_memory().await.unwrap();
         assert_eq!(invite_role_ceiling(&pool, "tech").await, "editor");
+    }
+
+    #[tokio::test]
+    async fn customization_policy_defaults_true_is_space_scoped_and_fails_closed() {
+        let pool = init_in_memory().await.unwrap();
+
+        assert!(space_admin_customization_allowed(&pool, "tech").await);
+
+        set(&pool, &space_customization_key("tech"), "false")
+            .await
+            .unwrap();
+        assert!(!space_admin_customization_allowed(&pool, "tech").await);
+        assert!(space_admin_customization_allowed(&pool, "cooking").await);
+
+        set(&pool, &space_customization_key("tech"), "true")
+            .await
+            .unwrap();
+        assert!(space_admin_customization_allowed(&pool, "tech").await);
+
+        set(&pool, &space_customization_key("tech"), "not-a-boolean")
+            .await
+            .unwrap();
+        assert!(
+            !space_admin_customization_allowed(&pool, "tech").await,
+            "malformed persisted policy must fail closed"
+        );
     }
 
     #[tokio::test]

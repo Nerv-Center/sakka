@@ -1,0 +1,116 @@
+import { test, expect } from './fixtures'
+
+const url = '/_kanri/admin/settings/space-permissions'
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.put('/api/admin/spaces/example/invite-policy', { data: { role_ceiling: 'editor' } })).ok()).toBe(true)
+  expect((await request.put('/api/admin/spaces/example/customization-policy', { data: { allow_space_admins: true } })).ok()).toBe(true)
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`space role guide and shared dropdown fit narrow screens in ${theme}`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    await page.goto(url)
+    await expect(page.getByTestId('space-role-guide').locator('dt')).toHaveText(['Reader', 'Author', 'Editor', 'Space admin'])
+    await expect(page.getByTestId('space-role-guide')).toContainText('Same writing permissions as Author today.')
+    await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author, Editor.')
+    const picker = page.getByRole('button', { name: 'Highest assignable role', exact: true })
+
+    for (const width of [1100, 540, 390, 320]) {
+      await page.setViewportSize({ width, height: 1100 })
+      const panel = page.getByTestId('space-permissions-settings')
+      const layout = await panel.evaluate(el => {
+        const bounds = el.getBoundingClientRect()
+        return { width: el.clientWidth, scroll: el.scrollWidth, overflowing: [...el.querySelectorAll('*')].filter(child => child.getBoundingClientRect().right > bounds.right + 1).slice(0, 8).map(child => ({ tag: child.tagName, class: child.className, width: child.getBoundingClientRect().width })) }
+      })
+      expect(layout.scroll <= layout.width, JSON.stringify({ viewport: width, layout })).toBe(true)
+      await picker.click()
+      const list = page.getByRole('listbox', { name: 'Highest assignable role', exact: true })
+      await expect(list.getByRole('option')).toHaveText(['Reader', 'Author', 'Editor', 'Space admin'])
+      const bounds = await list.boundingBox()
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+      await page.keyboard.press('Escape')
+      await expect(picker).toBeFocused()
+      if (width === 540 || width === 1100) {
+        await page.getByTestId('space-permissions-settings').screenshot({ path: testInfo.outputPath(`space-permissions-${theme}-${width}.png`) })
+      }
+    }
+    const contrast = await page.getByTestId('space-role-guide').locator('dd').first().evaluate(el => {
+      const canvas = document.createElement('canvas').getContext('2d')!
+      const lum = (color: string) => {
+        canvas.fillStyle = color
+        canvas.fillRect(0, 0, 1, 1)
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+        return r! * 0.2126 + g! * 0.7152 + b! * 0.0722
+      }
+      const fg = lum(getComputedStyle(el).color)
+      const bg = lum(getComputedStyle(el.closest('.bg-admin-surface')!).backgroundColor)
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+    })
+    expect(contrast).toBeGreaterThanOrEqual(4.5)
+  })
+}
+
+test('keyboard role selection persists, Undo restores it, and rejected writes can retry', async ({ page, request }) => {
+  await page.goto(url)
+  const row = page.locator('[data-setting-id="space-role-ceiling"]')
+  const picker = row.getByRole('button', { name: 'Highest assignable role', exact: true })
+  await picker.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(row).toHaveAttribute('data-state', 'saved')
+  await expect(picker).toBeFocused()
+  await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author.')
+  expect((await (await request.get('/api/admin/spaces/example/invite-policy')).json()).role_ceiling).toBe('author')
+  await row.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(picker).toHaveText('Editor')
+  expect((await (await request.get('/api/admin/spaces/example/invite-policy')).json()).role_ceiling).toBe('editor')
+
+  let fail = true
+  await page.route('**/api/admin/spaces/example/invite-policy', async route => {
+    if (route.request().method() === 'PUT' && fail) {
+      fail = false
+      return route.fulfill({ status: 503, json: { error: 'Role policy unavailable' } })
+    }
+    return route.continue()
+  })
+  await picker.click()
+  await page.getByRole('option', { name: 'Reader', exact: true }).click()
+  await expect(row).toContainText('Role policy unavailable')
+  await expect(picker).toHaveText('Editor')
+  await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author, Editor.')
+  await row.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(row).toHaveAttribute('data-state', 'saved')
+  await expect(picker).toHaveText('Reader')
+  await page.reload()
+  await expect(picker).toHaveText('Reader')
+})
+
+test('switching spaces loads the correct policy and writes only to that space', async ({ page, request }) => {
+  const name = `Private policy ${Date.now()}`
+  const created = await request.post('/api/spaces', { data: { name, space_type: 'blog', visibility: 'private' } })
+  expect(created.ok()).toBe(true)
+  const { slug } = await created.json()
+  expect((await request.put(`/api/admin/spaces/${slug}/invite-policy`, { data: { role_ceiling: 'reader' } })).ok()).toBe(true)
+  expect((await request.put(`/api/admin/spaces/${slug}/customization-policy`, { data: { allow_space_admins: false } })).ok()).toBe(true)
+  await page.goto(url)
+  await page.locator('#policy-space').getByRole('button', { name: 'Space', exact: true }).click()
+  await page.getByRole('option', { name, exact: true }).click()
+  const picker = page.getByRole('button', { name: 'Highest assignable role', exact: true })
+  await expect(picker).toHaveText('Reader')
+  const toggle = page.getByRole('switch', { name: 'Allow space admins to customize', exact: true })
+  await expect(toggle).not.toBeChecked()
+  await expect(page.getByText('Site admins only', { exact: true })).toBeVisible()
+  await toggle.click()
+  await expect(page.locator('[data-setting-id="allow-space-customization"]')).toHaveAttribute('data-state', 'saved')
+  await expect(page.getByText('Delegated to space admins', { exact: true })).toBeVisible()
+  await picker.click()
+  await page.getByRole('option', { name: 'Author', exact: true }).click()
+  await expect(page.locator('[data-setting-id="space-role-ceiling"]')).toHaveAttribute('data-state', 'saved')
+  expect((await (await request.get(`/api/admin/spaces/${slug}/invite-policy`)).json()).role_ceiling).toBe('author')
+  expect((await (await request.get('/api/admin/spaces/example/invite-policy')).json()).role_ceiling).toBe('editor')
+  expect((await (await request.get(`/api/admin/spaces/${slug}/customization-policy`)).json()).allow_space_admins).toBe(true)
+})

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   getSettings, listSpaces, listCategories,
@@ -19,6 +19,8 @@ import { usePageLoad } from '@/composables/usePageLoad'
 import { toErrorMessage } from '@/utils/error'
 
 const router = useRouter()
+const route = useRoute()
+const emit = defineEmits<{ 'space-created': [space: SpaceInfo] }>()
 const { t } = useI18n()
 
 const spaces = ref<SpaceInfo[]>([])
@@ -26,7 +28,11 @@ const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
 const themes = ref<string[]>([])
 const defaultTheme = ref('vanilla-base')
 
-const showNewSpace = ref(false)
+const showNewSpace = computed({
+  get: () => route.query.create === 'space',
+  set: open => { void router.replace({ query: { ...route.query, create: open ? 'space' : undefined } }) },
+})
+const nameInput = ref<HTMLInputElement | null>(null)
 const newSpaceName = ref('')
 const newSpaceTheme = ref('')
 const creatingSpace = ref(false)
@@ -47,6 +53,13 @@ const { loading } = usePageLoad(async () => {
   }
 }, error)
 
+watch([showNewSpace, loading], async ([open, busy]) => {
+  if (open && !busy) {
+    await nextTick()
+    nameInput.value?.focus()
+  }
+}, { immediate: true })
+
 async function handleSpaceThemeChange(slug: string, theme: string) {
   try {
     const updated = await updateSpace(slug, { theme })
@@ -57,8 +70,8 @@ async function handleSpaceThemeChange(slug: string, theme: string) {
   }
 }
 
-async function handleCreateSpace() {
-  if (!newSpaceName.value.trim()) return
+async function _handleCreateSpace() {
+  if (!newSpaceName.value.trim() || creatingSpace.value) return
   creatingSpace.value = true
   error.value = ''
   try {
@@ -67,6 +80,7 @@ async function handleCreateSpace() {
       theme: newSpaceTheme.value || undefined,
     })
     spaces.value.push(sb)
+    emit('space-created', sb)
     spaceCategories.value[sb.slug] = []
     newSpaceName.value = ''
     newSpaceTheme.value = ''
@@ -85,7 +99,7 @@ const themeOptions = computed(() => [
 </script>
 
 <template>
-  <PageHeader :title="t('pages.spacesPage.title')" :count="t('pages.spacesPage.count', { n: spaces.length })">
+  <PageHeader class="flex-wrap" :title="t('pages.spacesPage.title')" :count="t('pages.spacesPage.count', { n: spaces.length })">
     <template #actions>
       <button
         class="btn-primary flex items-center gap-1.5"
@@ -97,7 +111,7 @@ const themeOptions = computed(() => [
     </template>
   </PageHeader>
 
-  <div class="flex-1 overflow-y-auto p-8">
+  <div class="flex-1 overflow-y-auto p-4 sm:p-8">
     <LoadingPlaceholder v-if="loading" :text="t('pages.spacesPage.loading')" />
 
     <template v-else>
@@ -105,33 +119,35 @@ const themeOptions = computed(() => [
         <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
 
         <!-- New space form -->
-        <div v-if="showNewSpace" class="mb-4 p-3 bg-admin-surface rounded-md">
-          <div class="flex items-end gap-3">
-            <div class="flex-1">
-              <FormField :label="t('pages.spacesPage.form.labelName')">
+        <form v-if="showNewSpace" class="mb-4 p-3 bg-admin-surface rounded-md" @submit.prevent="_handleCreateSpace">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div class="flex-1 min-w-0">
+              <FormField v-slot="{ id }" :label="t('pages.spacesPage.form.labelName')">
                 <input
+                  :id="id"
+                  ref="nameInput"
                   v-model="newSpaceName"
+                  :disabled="creatingSpace"
                   type="text"
                   :placeholder="t('pages.spacesPage.form.namePlaceholder')"
                   class="input-base"
-                  @keydown.enter="handleCreateSpace"
                 >
               </FormField>
             </div>
-            <div class="w-36">
+            <div class="w-full sm:w-36">
               <FormField :label="t('pages.spacesPage.form.labelTheme')">
-                <SearchSelect v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault')" />
+                <SearchSelect :aria-label="t('pages.spacesPage.form.labelTheme')" :disabled="creatingSpace" v-model="newSpaceTheme" :options="themeOptions" :placeholder="t('pages.spacesPage.form.siteDefault')" />
               </FormField>
             </div>
             <button
               class="btn-primary"
               :disabled="!newSpaceName.trim() || creatingSpace"
-              @click="handleCreateSpace"
+              type="submit"
             >
               {{ t('pages.spacesPage.form.create') }}
             </button>
           </div>
-        </div>
+        </form>
 
         <!-- Space list -->
         <SectionCard>

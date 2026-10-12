@@ -7,6 +7,13 @@
 // (read-only) — so the test first creates a WRITABLE copy to author into.
 import { test, expect } from './fixtures'
 
+test.afterEach(async ({ request }) => {
+  for (const slug of ['cardtest', 'cardsizetest']) {
+    const response = await request.delete(`/api/themes/${slug}`)
+    expect(response.ok() || response.status() === 404).toBe(true)
+  }
+})
+
 test('author a Chapter-like card, see it in the catalog, and persist it', async ({ page, baseURL }) => {
   // vanilla-base is the read-only built-in; author into a writable copy.
   const created = await page.request.post(`${baseURL}/api/themes`, {
@@ -111,10 +118,14 @@ test('the preview frame fits a tall card and shrinks for a short one (no scroll)
   const geom = () =>
     page.evaluate(() => {
       const frame = document.querySelector('.card-frame') as HTMLElement | null
+      const canvas = frame?.parentElement as HTMLElement | null
       const iframe = document.querySelector('.card-iframe') as HTMLIFrameElement | null
       const body = iframe?.contentDocument?.body
       return {
         frameH: frame ? Math.round(frame.getBoundingClientRect().height) : 0,
+        frameTarget: frame?.style.height ?? '',
+        frameMaxH: frame ? getComputedStyle(frame).maxHeight : '',
+        canvasH: canvas ? Math.round(canvas.getBoundingClientRect().height) : 0,
         contentH: body ? body.scrollHeight : 0,
         iframeClientH: iframe ? iframe.clientHeight : 0,
       }
@@ -122,17 +133,26 @@ test('the preview frame fits a tall card and shrinks for a short one (no scroll)
 
   // Portrait (3:4): a tall card. The frame must grow to wrap it with no overflow.
   await page.getByRole('button', { name: /Portrait/ }).click()
-  await expect.poll(async () => (await geom()).frameH, { timeout: 10000 }).toBeGreaterThan(450)
-  const portrait = await geom()
-  // No overflow: the content fits inside the iframe viewport (the +8 buffer means
-  // contentH is never larger than the frame).
-  expect(portrait.contentH).toBeLessThanOrEqual(portrait.iframeClientH + 1)
+  let portrait = await geom()
+  await expect.poll(async () => {
+    portrait = await geom()
+    return {
+      ...portrait,
+      fits: portrait.frameH > 450 && portrait.contentH <= portrait.iframeClientH + 1,
+    }
+  }, { timeout: 10000 }).toMatchObject({ fits: true })
 
   // Landscape (16:9): a short card. The frame must SHRINK back — the ratchet bug
   // would have kept it at the portrait height with the card stranded in empty space.
   await page.getByRole('button', { name: /Landscape/ }).click()
-  await expect.poll(async () => (await geom()).frameH, { timeout: 10000 }).toBeLessThan(400)
-  const landscape = await geom()
-  expect(landscape.frameH).toBeLessThan(portrait.frameH - 100)
-  expect(landscape.contentH).toBeLessThanOrEqual(landscape.iframeClientH + 1)
+  let landscape = await geom()
+  await expect.poll(async () => {
+    landscape = await geom()
+    return {
+      ...landscape,
+      fits: landscape.frameH < 400
+        && landscape.frameH < portrait.frameH - 100
+        && landscape.contentH <= landscape.iframeClientH + 1,
+    }
+  }, { timeout: 10000 }).toMatchObject({ fits: true })
 })

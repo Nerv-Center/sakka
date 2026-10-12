@@ -684,7 +684,8 @@
   },
   {
     "flags": [
-      "required"
+      "required",
+      "presentation"
     ],
     "key": "name",
     "legacy_field": "name",
@@ -695,7 +696,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "description",
     "legacy_field": "description",
     "scope": "space",
@@ -722,7 +725,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "inherits_instance": "site.default_theme",
     "key": "theme",
     "legacy_field": "theme",
@@ -759,7 +764,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "layout",
     "legacy_field": "layout",
     "scope": "space",
@@ -769,7 +776,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "sections",
     "legacy_field": "sections",
     "scope": "space",
@@ -779,7 +788,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "cover",
     "legacy_field": "cover",
     "scope": "space",
@@ -789,7 +800,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "cover_remix_id",
     "legacy_field": "cover_remix_id",
     "scope": "space",
@@ -799,7 +812,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "cover_video",
     "legacy_field": "cover_video",
     "scope": "space",
@@ -809,7 +824,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "card_label",
     "legacy_field": "card_label",
     "scope": "space",
@@ -819,7 +836,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "accent_color",
     "legacy_field": "accent_color",
     "scope": "space",
@@ -829,7 +848,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "card_source",
     "legacy_field": "card_source",
     "scope": "space",
@@ -839,7 +860,9 @@
     }
   },
   {
-    "flags": [],
+    "flags": [
+      "presentation"
+    ],
     "key": "card_animation",
     "legacy_field": "card_animation",
     "scope": "space",

@@ -32,7 +32,9 @@ pub struct EffectiveLayout {
     pub max_width: i64,
     pub sticky_nav: bool,
     pub grid_min_width: i64,
+    pub grid_max_columns: i64,
     pub post_width: i64,
+    pub post_follows_page: bool,
     pub toc: String,
     pub show_tags: bool,
     pub show_date: bool,
@@ -45,7 +47,9 @@ pub struct LayoutSources {
     pub max_width: Source,
     pub sticky_nav: Source,
     pub grid_min_width: Source,
+    pub grid_max_columns: Source,
     pub post_width: Source,
+    pub post_follows_page: Source,
     pub toc: Source,
     pub show_tags: Source,
     pub show_date: Source,
@@ -70,6 +74,12 @@ pub fn resolve_layout(
     let (sticky_nav, s_sn) = leg(ov.sticky_nav, theme.and_then(|l| l.sticky_nav), BUILTIN_STICKY_NAV);
     let (grid_min_width, s_gw) =
         leg(ov.grid_min_width, theme.and_then(|l| l.grid_min_width), BUILTIN_GRID_MIN_WIDTH);
+    // Keep existing uncapped grids and independent body widths unchanged.
+    let (grid_max_columns, s_gc) = leg(
+        ov.grid_max_columns.filter(|v| (0..=6).contains(v)),
+        theme.and_then(|l| l.grid_max_columns).filter(|v| (0..=6).contains(v)), 0);
+    let (post_follows_page, s_pf) = leg(
+        ov.post_follows_page, theme.and_then(|l| l.post_follows_page), false);
     let (post_width, s_pw) = leg(ov.post_width, theme.and_then(|l| l.post_width), BUILTIN_POST_WIDTH);
     let (toc, s_toc) = leg(
         ov.toc.clone(),
@@ -86,6 +96,8 @@ pub fn resolve_layout(
             max_width,
             sticky_nav,
             grid_min_width,
+            grid_max_columns,
+            post_follows_page,
             post_width,
             toc,
             show_tags,
@@ -96,6 +108,8 @@ pub fn resolve_layout(
             max_width: s_mw,
             sticky_nav: s_sn,
             grid_min_width: s_gw,
+            grid_max_columns: s_gc,
+            post_follows_page: s_pf,
             post_width: s_pw,
             toc: s_toc,
             show_tags: s_tags,
@@ -108,15 +122,24 @@ pub fn resolve_layout(
 /// The CSS block the builder appends for one theme — extracted pure so the
 /// emission is testable without a filesystem.
 pub fn layout_css(l: &EffectiveLayout) -> String {
+    let body_width = if l.post_follows_page { "100%".to_owned() } else { format!("{}rem", l.post_width) };
     let mut css = format!(
         "\n/* layout vars — auto-generated */\n\
          :root {{\n\
          \t--max-width: {}rem;\n\
          \t--grid-min-width: {}rem;\n\
-         \t--post-width: {}rem;\n\
+         \t--post-width: {};\n\
          }}\n",
-        l.max_width, l.grid_min_width, l.post_width
+        l.max_width, l.grid_min_width, body_width
     );
+    if l.grid_max_columns > 0 {
+        // Only regular space-card grids: section-specific arrangements own
+        // their columns and spans. The gap variable is shared with the base grid.
+        css.push_str(&format!(
+            ".space-grid:not(.space-grid--minimal):not([data-layout]), .space-grid:not(.space-grid--minimal)[data-layout=\"cards\"] {{ grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--grid-min-width, 16rem), calc((100% - {} * var(--grid-gap, 1rem)) / {}))), 1fr)); }}\n",
+            l.grid_max_columns - 1, l.grid_max_columns
+        ));
+    }
     if l.sticky_nav {
         // Stick the HEADER, not the nav: .site-nav is .site-header's only
         // child, so sticky on it has zero travel and never engages.
@@ -150,6 +173,8 @@ mod tests {
             max_width: Some(60),
             sticky_nav: Some(true),
             grid_min_width: None,
+            grid_max_columns: None,
+            post_follows_page: None,
             post_width: None,
             toc: Some("none".into()),
             show_tags: Some(false),

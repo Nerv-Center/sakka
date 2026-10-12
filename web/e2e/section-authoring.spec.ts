@@ -8,6 +8,11 @@
 // (read-only) — so the test first creates a WRITABLE copy to author into.
 import { test, expect } from './fixtures'
 
+test.afterEach(async ({ request }) => {
+  const response = await request.delete('/api/themes/sectiontest')
+  expect(response.ok() || response.status() === 404).toBe(true)
+})
+
 test('author an Editorial-like section, see it in the catalog, and persist it', async ({ page, baseURL }) => {
   // vanilla-base is the read-only built-in; author into a writable copy.
   const created = await page.request.post(`${baseURL}/api/themes`, {

@@ -333,10 +333,14 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/permissions",             auth: SpaceAdmin },
     RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
     RoutePolicy { method: Method::DELETE, path: "/admin/spaces/{space}/permissions/{user_id}",   auth: SpaceAdmin },
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces",                                 auth: Admin },
     // Invite delegation ceiling: system admin ONLY — unlike the permissions
     // routes above (SpaceAdmin), a space-admin must not self-escalate their
     // own space's ceiling, so this stays at the instance tier.
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/invite-policy",           auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/invite-policy",           auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/spaces/{space}/customization-policy",    auth: Admin },
+    RoutePolicy { method: Method::PUT,    path: "/admin/spaces/{space}/customization-policy",    auth: Admin },
     // GET /spaces/{space}/members: HandlerGated (conditional: system admins bypass require_space_write
     // inline; handler is not a simple single-gate case).
     RoutePolicy { method: Method::GET,    path: "/spaces/{space}/members",                       auth: HandlerGated("space-write or admin bypass") },

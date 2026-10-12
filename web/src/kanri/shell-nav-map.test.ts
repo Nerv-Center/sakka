@@ -9,7 +9,7 @@ import { settingsSections } from '@/pages/settings/sections'
 describe('resolveNav (house level)', () => {
   it('maps an atom route to its domain + view + group', () => {
     expect(resolveNav('/admin/themes', undefined)).toEqual(
-      { level: 'global', domain: 'admin', view: 'themes', group: 'appearance' })
+      { level: 'global', domain: 'customize', view: 'themes', group: 'appearance' })
   })
   it('maps a non-grouped Manage atom', () => {
     expect(resolveNav('/admin/posts', 'posts')).toMatchObject(
@@ -17,15 +17,15 @@ describe('resolveNav (house level)', () => {
   })
   it('treats any /admin/themes/* sub-route as the themes view', () => {
     expect(resolveNav('/admin/themes/vanilla-base/style', undefined)).toMatchObject(
-      { domain: 'admin', view: 'themes', group: 'appearance' })
+      { domain: 'customize', view: 'themes', group: 'appearance' })
   })
   it('returns null for an unmapped path (caller falls back)', () => {
     expect(resolveNav('/totally-unmapped', undefined)).toBeNull()
   })
-  it('HOUSE_DOMAINS lists manage then admin, each with grouped views', () => {
-    expect(HOUSE_DOMAINS.map(d => d.id)).toEqual(['manage', 'admin'])
+  it('HOUSE_DOMAINS lists Manage, Customize, Settings, each with grouped views', () => {
+    expect(HOUSE_DOMAINS.map(d => d.id)).toEqual(['manage', 'customize', 'admin'])
     const admin = HOUSE_DOMAINS.find(d => d.id === 'admin')!
-    expect(admin.groups.map(g => g.title)).toEqual(['Appearance', 'Access', 'Defense', 'Site'])
+    expect(admin.groups.map(g => g.title)).toEqual(['Configuration', 'Access', 'Security', 'Operations'])
   })
 })
 
@@ -34,7 +34,7 @@ describe('every admin-bundle atom has a shell nav home', () => {
   // a theme's component configs — it belongs under the theme workspace
   // (/admin/themes/:slug/components), not as a global rail entry. The
   // /admin/components route still resolves; it is just no longer in the rail.
-  const NAV_EXCLUDED = new Set<string>(['components'])
+  const NAV_EXCLUDED = new Set<string>(['components', 'settings'])
 
   const navIds = new Set(
     HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views.map(v => v.id))),
@@ -103,8 +103,8 @@ describe('resolveNav (space level)', () => {
   it('defaults to overview when no view segment', () => {
     expect(resolveNav('/s/alpha', undefined)).toMatchObject({ level: 'space', view: 'overview', space: 'alpha' })
   })
-  it('puts write in the write domain', () => {
-    expect(resolveNav('/s/alpha/write', undefined)).toMatchObject({ domain: 'write', view: 'write' })
+  it('keeps the writing route within Manage', () => {
+    expect(resolveNav('/s/alpha/write', undefined)).toMatchObject({ domain: 'manage', view: 'write' })
   })
   it('puts settings in the admin domain', () => {
     expect(resolveNav('/s/alpha/settings', undefined)).toMatchObject({ domain: 'admin', view: 'settings' })
@@ -121,8 +121,8 @@ describe('spaceViewPath', () => {
   it('builds /s/<space>/<view>', () => {
     expect(spaceViewPath('alpha', 'media')).toBe('/s/alpha/media')
   })
-  it('SPACE_DOMAINS lists write, manage, admin', () => {
-    expect(SPACE_DOMAINS.map(d => d.id)).toEqual(['write', 'manage', 'admin'])
+  it('SPACE_DOMAINS lists Manage, Customize, Settings', () => {
+    expect(SPACE_DOMAINS.map(d => d.id)).toEqual(['manage', 'customize', 'admin'])
   })
   it('SPACE_DOMAINS admin group includes settings and members', () => {
     const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
@@ -135,15 +135,15 @@ describe('spaceViewPath', () => {
 })
 
 describe('space portal view', () => {
-  it('SPACE_DOMAINS admin group includes the portal view', () => {
-    const admin = SPACE_DOMAINS.find(d => d.id === 'admin')!
-    const ids = admin.groups.flatMap(g => g.views.map(v => v.id))
+  it('SPACE_DOMAINS Customize group includes the portal view', () => {
+    const customize = SPACE_DOMAINS.find(d => d.id === 'customize')!
+    const ids = customize.groups.flatMap(g => g.views.map(v => v.id))
     expect(ids).toContain('portal')
   })
 
-  it('resolveNav maps /s/tech/portal to the space admin domain', () => {
+  it('resolveNav maps /s/tech/portal to the space Customize domain', () => {
     const nav = resolveNav('/s/tech/portal', undefined)
-    expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'portal', space: 'tech' })
+    expect(nav).toMatchObject({ level: 'space', domain: 'customize', view: 'portal', space: 'tech' })
   })
 })
 
@@ -157,5 +157,25 @@ describe('space invitations view', () => {
   it('resolveNav maps /s/tech/invitations to the space admin domain', () => {
     const nav = resolveNav('/s/tech/invitations', undefined)
     expect(nav).toMatchObject({ level: 'space', domain: 'admin', view: 'invitations', space: 'tech' })
+  })
+})
+
+describe('direct settings sections', () => {
+  it.each([
+    ['identity', 'customize', 'identity'],
+    ['appearance', 'customize', 'appearance'],
+    ['branding', 'customize', 'branding'],
+    ['general', 'admin', 'general'],
+    ['content', 'admin', 'content'],
+    ['media', 'admin', 'media-settings'],
+    ['bot-protection', 'admin', 'bot-protection'],
+    ['space-permissions', 'admin', 'space-permissions'],
+  ])('resolves %s to its own area and sidebar item', (section, domain, view) => {
+    expect(resolveNav(`/admin/settings/${section}`, 'settings')).toMatchObject({ domain, view })
+  })
+
+  it('uses the same visible area names in both scopes', () => {
+    for (const domains of [HOUSE_DOMAINS, SPACE_DOMAINS])
+      expect(domains.map(d => d.label)).toEqual(['Manage', 'Customize', 'Settings'])
   })
 })

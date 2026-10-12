@@ -23,8 +23,11 @@
  * props this editor has no controls for (full_bleed, background_image,
  * background_color on the section wrapper) survive a round-trip.
  */
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEditorPanes } from '@/composables/useEditorPanes'
+import EditorViewSwitch from '@/components/ui/EditorViewSwitch.vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import type { SpaceInfo, SpaceSection, SpaceSectionTypeDef, PostEntry } from '@/api/types'
 import { heroPreview, renderHomePreview } from '@/api/client'
 import { escHtml } from '@/kanri/portal/esc'
@@ -51,6 +54,7 @@ interface FieldDef {
 const props = withDefaults(defineProps<{
   /** null = instance/home; a SpaceInfo = that space's portal. */
   scope: SpaceInfo | null
+  readonly?: boolean
   /** v-model the section list (controlled — the shell owns persistence). */
   modelValue: SpaceSection[]
   sectionTypes: SpaceSectionTypeDef[]
@@ -96,6 +100,9 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ (e: 'update:modelValue', v: SpaceSection[]): void }>()
 
 const { t } = useI18n()
+const { editorRoot, compact, activePane, showControls, showPreview } = useEditorPanes()
+const sectionScroll = ref<HTMLElement | null>(null)
+const addPickerOpen = ref(false)
 
 // ── Field grouping ───────────────────────────────────────────────────
 /** Partition a section's fields (type fields + shared layout fields) by the
@@ -142,6 +149,7 @@ function groupOpen(i: number, g: FieldGroup, sec: SpaceSection): boolean {
 // ── Controlled mutation ──────────────────────────────────────────────
 /** Every edit produces a fresh array and emits it; the shell holds the truth. */
 function commit(next: SpaceSection[]) {
+  if (props.readonly) return
   emit('update:modelValue', next)
 }
 
@@ -150,7 +158,9 @@ function typeDef(name: string): SpaceSectionTypeDef | undefined {
 }
 
 // ── Section list editing (CRUD) ──────────────────────────────────────
-function addSection(typeName: string) {
+async function addSection(typeName: string) {
+  if (props.readonly || !typeDef(typeName)) return
+  const newIndex = props.modelValue.length
   const sec: SpaceSection = { type: typeName }
   const fields = [...(typeDef(typeName)?.fields ?? []), ...props.layoutFields]
   for (const f of fields) {
@@ -158,6 +168,15 @@ function addSection(typeName: string) {
   }
   pendingImmediate.value = true
   commit([...props.modelValue, sec])
+  addPickerOpen.value = false
+  await nextTick()
+  // The parent owns v-model. Focus only after it has accepted the added row.
+  const scroller = sectionScroll.value
+  const row = scroller?.querySelectorAll<HTMLElement>('[data-testid="portal-section-row"]').item(newIndex)
+  if (!scroller || !row) return
+  row.focus({ preventScroll: true })
+  // Scroll this pane only; preserve the preview and outer workspace positions.
+  scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12
 }
 
 function removeSection(i: number) {
@@ -502,14 +521,25 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="sections-editor">
-    <div class="editor-col">
+  <div ref="editorRoot" class="sections-editor" :class="{ 'sections-editor-compact': compact }">
+    <EditorViewSwitch v-if="compact" v-model="activePane" />
+    <div class="sections-body">
+    <div v-show="showControls" class="editor-col" data-testid="editor-controls">
+      <div class="section-toolbar">
+        <h2 class="section-toolbar-title">{{ t('kanri.panels.sectionsEditor.sections') }} <span class="section-count">{{ modelValue.length }}</span></h2>
+        <button type="button" class="btn-primary add-section-button" data-testid="portal-add-section"
+          :disabled="readonly || !sectionTypes.length" aria-haspopup="dialog" @click="addPickerOpen = true">
+          <span class="i-carbon-add" aria-hidden="true"></span>{{ t('kanri.panels.sectionsEditor.addSection') }}
+        </button>
+      </div>
+      <div ref="sectionScroll" class="editor-scroll" data-testid="portal-section-scroll">
       <div class="sections" data-testid="portal-sections">
         <div
           v-for="(sec, i) in modelValue"
           :key="i"
           class="section-row"
           data-testid="portal-section-row"
+          tabindex="-1" role="group" :aria-label="typeDef(sec.type)?.label ?? sec.type"
         >
           <div class="row-head">
             <span class="row-label">
@@ -517,30 +547,31 @@ onMounted(() => {
               <span v-if="rowSummary(sec)" class="row-summary">{{ rowSummary(sec) }}</span>
             </span>
             <span class="row-actions">
-              <button class="icon-btn" :disabled="i === 0" :title="t('kanri.panels.sectionsEditor.moveUp')" @click="move(i, -1)">
+              <button class="icon-btn" :disabled="readonly || i === 0" :title="t('kanri.panels.sectionsEditor.moveUp')" @click="move(i, -1)">
                 <span class="i-carbon-chevron-up"></span>
               </button>
-              <button class="icon-btn" :disabled="i === modelValue.length - 1" :title="t('kanri.panels.sectionsEditor.moveDown')" @click="move(i, 1)">
+              <button class="icon-btn" :disabled="readonly || i === modelValue.length - 1" :title="t('kanri.panels.sectionsEditor.moveDown')" @click="move(i, 1)">
                 <span class="i-carbon-chevron-down"></span>
               </button>
-              <button class="icon-btn danger" :title="t('kanri.panels.sectionsEditor.remove')" @click="removeSection(i)">
+              <button :disabled="readonly" class="icon-btn danger" :title="t('kanri.panels.sectionsEditor.remove')" @click="removeSection(i)">
                 <span class="i-carbon-trash-can"></span>
               </button>
             </span>
           </div>
           <div v-if="typeDef(sec.type)?.fields.length || layoutFields.length" class="row-fields">
-            <PostsSectionBody
-              v-if="isHomePostsSection(sec)"
-              :model-value="sec"
+            <fieldset v-if="isHomePostsSection(sec)" :disabled="readonly" class="edit-fields">
+              <PostsSectionBody
+                :model-value="sec"
               :posts="posts"
               :spaces="spaces"
               :layout-field="typeDef('posts')?.fields.find(f => f.name === 'layout')"
               :theme="theme"
-              @update:model-value="onPostsUpdate(i, $event)"
-            />
+                @update:model-value="onPostsUpdate(i, $event)"
+              />
+            </fieldset>
             <template v-for="g in fieldGroups(effectiveTypeFields(sec))" :key="g.name ?? 'flat'">
               <!-- Ungrouped fields: flat in the row flow, as before. -->
-              <template v-if="!g.name">
+              <fieldset v-if="!g.name" :disabled="readonly" class="edit-fields flat-fields">
                 <template v-for="f in g.fields" :key="f.name">
                   <SectionFieldRow
                     v-if="fieldVisible(sec, f)"
@@ -550,7 +581,7 @@ onMounted(() => {
                     @update="onFieldUpdate(i, f, $event)"
                   />
                 </template>
-              </template>
+              </fieldset>
               <!-- Grouped fields: a labeled disclosure per purpose group. -->
               <DisclosureSection
                 v-else
@@ -561,7 +592,7 @@ onMounted(() => {
                 :open="groupOpen(i, g, sec)"
                 @update:open="openGroups[`${i}:${g.name}`] = $event"
               >
-                <div class="field-group-body">
+                <fieldset :disabled="readonly" class="field-group-body edit-fields">
                   <template v-for="f in g.fields" :key="f.name">
                     <SectionFieldRow
                       v-if="fieldVisible(sec, f)"
@@ -571,7 +602,7 @@ onMounted(() => {
                       @update="onFieldUpdate(i, f, $event)"
                     />
                   </template>
-                </div>
+                </fieldset>
               </DisclosureSection>
             </template>
           </div>
@@ -581,25 +612,15 @@ onMounted(() => {
         </EmptyState>
       </div>
 
-      <div class="add-row">
-        <span class="add-label">{{ t('kanri.panels.sectionsEditor.addSection') }}</span>
-        <button
-          v-for="t in sectionTypes"
-          :key="t.name"
-          class="add-chip"
-          :data-testid="`portal-add-${t.name}`"
-          @click="addSection(t.name)"
-        >+ {{ t.label }}</button>
-      </div>
-
       <div v-if="hasPicker" class="preset-row">
         <span class="add-label">{{ t('kanri.panels.sectionsEditor.startFromPreset') }}</span>
         <p class="muted preset-hint">{{ t('kanri.panels.sectionsEditor.presetHint') }}</p>
-        <PresetPicker v-model="presetPick" :presets="presets!" />
+        <fieldset :disabled="readonly" class="edit-fields"><PresetPicker v-model="presetPick" :presets="presets!" /></fieldset>
+      </div>
       </div>
     </div>
 
-    <div class="preview-col">
+    <div v-show="showPreview" class="preview-col" data-testid="editor-preview">
       <div class="preview-bar">
         <span>{{ t('kanri.panels.sectionsEditor.preview') }}</span>
         <span class="preview-theme">{{ theme }}</span>
@@ -617,24 +638,57 @@ onMounted(() => {
         :title="t('kanri.panels.sectionsEditor.previewFrameTitle')"
       ></iframe>
     </div>
+    </div>
+    <BaseModal v-if="addPickerOpen && !readonly" :title="t('kanri.panels.sectionsEditor.addSection')"
+      width="440px" initial-focus="[data-section-choice]" @close="addPickerOpen = false">
+      <div class="section-picker">
+        <p class="section-picker-hint">{{ t('kanri.panels.sectionsEditor.addHint') }}</p>
+        <div class="section-choices">
+          <button v-for="sectionType in sectionTypes" :key="sectionType.name" type="button"
+            class="section-choice" data-section-choice :data-testid="`portal-add-${sectionType.name}`"
+            @click="addSection(sectionType.name)">
+            <span class="i-carbon-add" aria-hidden="true"></span><span>{{ sectionType.label }}</span>
+          </button>
+        </div>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
 <style scoped>
+.edit-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .sections-editor {
-  display: grid;
-  grid-template-columns: minmax(330px, 420px) 1fr;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
   gap: 0;
   height: 100%;
   min-height: 0;
 }
 
+.sections-body { display: grid; grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; }
 .editor-col {
-  padding: 22px 22px 28px 28px;
-  overflow-y: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-right: 1px solid var(--admin-border);
   min-height: 0;
 }
+.editor-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 16px 22px 28px 28px; }
+.section-toolbar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem 1rem; border-bottom: 1px solid var(--admin-border); background: var(--admin-surface); }
+.section-toolbar-title { margin: 0; display: flex; align-items: center; gap: .5rem; font-size: .8125rem; font-weight: 600; color: var(--admin-fg); }
+.section-count { color: var(--admin-muted); font-size: .75rem; font-weight: 400; }
+.add-section-button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.75rem; white-space: nowrap; }
+.section-row:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
+.section-picker { padding: 1rem; }
+.section-picker-hint { margin: 0 0 1rem; color: var(--admin-muted); font-size: .8125rem; }
+.section-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
+.section-choice { display: flex; align-items: center; gap: .75rem; min-height: 3.5rem; padding: .75rem; border: 1px solid var(--admin-border); border-radius: .5rem; background: var(--admin-bg); color: var(--admin-fg); font: inherit; font-size: .875rem; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.section-choice > span:first-child { flex-shrink: 0; color: var(--admin-accent); }
+.section-choice:hover { background: var(--admin-accent-soft); border-color: var(--admin-accent); }
+.section-choice:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .muted { color: var(--admin-muted); font-size: 13px; }
 
 .sections { display: flex; flex-direction: column; gap: 8px; }
@@ -642,7 +696,7 @@ onMounted(() => {
   border: 1px solid var(--admin-border); border-radius: 8px;
   padding: 9px 12px; background: var(--admin-surface);
 }
-.row-head { display: flex; align-items: center; justify-content: space-between; }
+.row-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .375rem; }
 .row-label { font-size: 13px; font-weight: 600; color: var(--admin-fg); }
 .row-summary { font-size: 11.5px; color: var(--admin-muted); margin-left: 8px; font-weight: 400; }
 .row-actions { display: flex; gap: 2px; }
@@ -661,13 +715,7 @@ onMounted(() => {
 .field-group { flex-basis: 100%; }
 .field-group-body { display: flex; flex-wrap: wrap; gap: 12px; }
 
-.add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
-.add-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--admin-muted); }
-.add-chip {
-  font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--admin-border); background: var(--admin-surface); color: var(--admin-fg);
-}
-.add-chip:hover { border-color: var(--admin-accent); color: var(--admin-accent); }
+.add-label { font-size: 11px; color: var(--admin-muted); text-transform: uppercase; letter-spacing: .05em; }
 
 .preset-row { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--admin-border); }
 .preset-hint { margin: 2px 0 8px; font-size: 12px; }
@@ -682,4 +730,15 @@ onMounted(() => {
 .preview-theme { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .preview-frame { flex: 1; width: 100%; border: none; background: var(--admin-bg); }
 .preview-frame-hidden { position: absolute; visibility: hidden; pointer-events: none; }
+.preview-col { min-width: 0; }
+.preview-theme { overflow-wrap: anywhere; }
+.row-fields > fieldset { width: 100%; }
+.flat-fields { display: flex; flex-wrap: wrap; gap: 16px; }
+.sections-editor-compact .sections-body { grid-template-columns: minmax(0, 1fr); }
+.sections-editor-compact .editor-col { border-right: 0; }
+.sections-editor-compact .editor-scroll { padding: .75rem; }
+.sections-editor-compact .section-toolbar { padding: .5rem .75rem; }
+.sections-editor-compact .row-label { overflow-wrap: anywhere; }
+.sections-editor-compact .row-actions { margin-left: auto; }
+.sections-editor-compact .icon-btn { width: 2.75rem; height: 2.75rem; }
 </style>

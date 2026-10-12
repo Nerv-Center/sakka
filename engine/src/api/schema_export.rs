@@ -64,6 +64,8 @@ mod export {
     use crate::api::settings_manifest;
     use crate::api::settings_scoped::{PatchResponse, ScopeSettings};
     use crate::api::snippets::SnippetDef;
+    use crate::api::space_customization_policy_handler::{AdminSpaceSummary, SpaceCustomizationPolicy};
+    use crate::api::space_invite_policy_handler::InvitePolicyResponse;
     use crate::api::space_role_handler::MySpacePermission;
     use crate::api::spaces::SpaceInfo;
     use crate::api::stats::StatsResponse;
@@ -183,6 +185,9 @@ mod export {
             ("user_profile_response", schema_for_root::<UserProfileResponse>()),
             ("update_profile_response", schema_for_root::<UpdateProfileResponse>()),
             ("my_space_permission", schema_for_root::<MySpacePermission>()),
+            ("admin_space_summary", schema_for_root::<AdminSpaceSummary>()),
+            ("space_customization_policy", schema_for_root::<SpaceCustomizationPolicy>()),
+            ("invite_policy_response", schema_for_root::<InvitePolicyResponse>()),
             ("permission_entry", schema_for_root::<PermissionEntry>()),
             ("space_member", schema_for_root::<SpaceMemberEntry>()),
             ("shared_user", schema_for_root::<SharedUser>()),

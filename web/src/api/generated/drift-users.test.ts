@@ -15,7 +15,7 @@ import {
 } from './index'
 
 describe('MySpacePermission (/api/spaces/:space/permissions/me)', () => {
-  const valid = { space_visibility: 'private', role: 'author', can_read: true, can_write: true }
+  const valid = { space_visibility: 'private', role: 'author', can_read: true, can_write: true, can_customize: false }
   it('accepts a complete payload', () => {
     expect(Value.Check(MySpacePermission, valid)).toBe(true)
   })
@@ -27,6 +27,11 @@ describe('MySpacePermission (/api/spaces/:space/permissions/me)', () => {
   it('rejects a missing required field', () => {
     const { can_read: _c, ...drifted } = valid
     expect(Value.Check(MySpacePermission, drifted)).toBe(false)
+  })
+  it('requires a typed customization capability', () => {
+    const { can_customize: _c, ...missing } = valid
+    expect(Value.Check(MySpacePermission, missing)).toBe(false)
+    expect(Value.Check(MySpacePermission, { ...valid, can_customize: 'true' })).toBe(false)
   })
   it('rejects a role outside the closed 4-tier vocabulary (e.g. a pre-migration legacy value)', () => {
     expect(Value.Check(MySpacePermission, { ...valid, role: 'admin' })).toBe(false)

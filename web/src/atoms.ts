@@ -217,11 +217,11 @@ export const atoms: Atom[] = [
       admin: () => import('@/pages/LogsPage.vue'),
     },
   },
-  {
-    id: 'baitai',
-    label: 'nav.baitai',
-    icon: 'i-carbon-task',
-    category: 'configure',
+    {
+      id: 'baitai',
+      label: 'nav.baitai',
+      icon: 'i-carbon-task',
+      category: 'content',
     requiredRole: 'admin',
     // Owns its own scroll: the dockable detail panel requires flex layout that
     // the shell scroll would collapse.

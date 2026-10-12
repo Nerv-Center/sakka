@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watch, ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SpaceInfo } from '@/api/types'
 import { useInvitationCrud } from '@/composables/useInvitationCrud'
@@ -24,7 +24,8 @@ const {
   isActive, statusVariant, statusLabel, formatRelative, formatDate,
 } = useInvitationCrud(scopeRef)
 
-const form = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error, scope: scopeRef })
+const formError = ref('')
+const form = useInvitationForm({ allInvitations, counts, themes, selectedInvitation, error: formError, scope: scopeRef })
 const {
   formType, formIdentityValue, formRole, formScopeType,
   formScopeValue, formMaxUses, formTheme, formMessage, showAdvanced,
@@ -33,6 +34,53 @@ const {
 } = form
 
 const { t } = useI18n()
+const tabs = computed(() => [
+  { key: 'all' as const, label: 'All', count: undefined },
+  { key: 'active' as const, label: 'Active', count: counts.value.active },
+  { key: 'used' as const, label: 'Used', count: counts.value.used },
+  { key: 'expired' as const, label: 'Expired', count: counts.value.expired },
+])
+const surface = ref<HTMLElement | null>(null)
+const createTrigger = ref<HTMLButtonElement | null>(null)
+const panelHeading = ref<HTMLElement | null>(null)
+const compact = ref(false)
+let resizeObserver: ResizeObserver | null = null
+
+// The shell/sidebar can leave little room even in a wide browser window.
+// Measure the actual surface, and keep the active editor intact on resize.
+function updateLayout(width: number) {
+  if (width > 0) compact.value = width < 1024
+}
+
+onMounted(() => {
+  if (!surface.value) return
+  updateLayout(surface.value.clientWidth)
+  if (compact.value) showCreate.value = false
+  resizeObserver = new ResizeObserver(entries => {
+    const entry = entries[0]
+    if (entry) updateLayout(entry.contentRect.width)
+  })
+  resizeObserver.observe(surface.value)
+})
+onUnmounted(() => resizeObserver?.disconnect())
+
+async function focusPanel() {
+  await nextTick()
+  if (compact.value) panelHeading.value?.focus()
+}
+
+function _handleOpenCreate() {
+  backToCreate()
+  editing.value = false
+  showCreate.value = true
+  void focusPanel()
+}
+
+async function _handleClosePanel() {
+  showCreate.value = false
+  await nextTick()
+  createTrigger.value?.focus()
+}
 
 // In a space the default invite role is a per-space role, not a system role.
 watch(scopeRef, (s) => {
@@ -46,6 +94,7 @@ const headerTitle = computed(() => props.scope ? `Invitations — ${props.scope.
 
 function selectInvitation(inv: Parameters<typeof rawSelectInvitation>[0]) {
   rawSelectInvitation(inv, () => { editing.value = false })
+  void focusPanel()
 }
 
 function copyLink(url: string) {
@@ -54,54 +103,51 @@ function copyLink(url: string) {
 </script>
 
 <template>
-  <div class="flex h-full">
+  <div ref="surface" data-testid="invitations-surface" class="flex h-full min-h-0 min-w-0">
     <!-- Left: Invitation list -->
-    <div class="flex-1 flex flex-col min-w-0 border-r border-admin-border">
+    <div v-show="!compact || !showCreate" data-testid="invitations-list" class="flex-1 flex flex-col min-h-0 min-w-0 border-r border-admin-border">
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-admin-border flex items-center gap-3 shrink-0 bg-admin-surface">
-        <h1 class="text-lg font-semibold text-admin-fg">{{ headerTitle }}</h1>
-        <span class="text-xs text-admin-muted">
-          {{ counts.active }} active · {{ counts.used }} used · {{ counts.expired }} expired
-        </span>
-        <div class="flex-1" />
+      <div class="px-4 py-4 border-b border-admin-border flex flex-wrap items-center gap-3 shrink-0 bg-admin-surface">
+        <div class="flex-1 basis-48 min-w-0">
+          <h1 class="text-lg font-semibold text-admin-fg break-words">{{ headerTitle }}</h1>
+          <p class="text-xs text-admin-muted mt-1">
+            {{ counts.active }} active · {{ counts.used }} used · {{ counts.expired }} expired
+          </p>
+        </div>
         <button
-          :class="showCreate ? 'btn-secondary' : 'btn-primary'"
-          class="flex items-center gap-1.5"
-          @click="showCreate = !showCreate; if (!showCreate) resetForm()"
+          ref="createTrigger"
+          type="button"
+          class="btn-primary flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+          @click="_handleOpenCreate"
         >
-          <div :class="showCreate ? 'i-carbon-close' : 'i-carbon-add'" class="text-sm" />
-          {{ showCreate ? 'Close' : 'New' }}
+          <div class="i-carbon-add text-sm" aria-hidden="true" />
+          New invitation
         </button>
       </div>
 
       <!-- Tabs + search -->
-      <div class="flex items-center gap-3 px-6 py-2.5 border-b border-admin-border bg-admin-surface shrink-0">
-        <div class="tab-group">
+      <div class="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-admin-border bg-admin-surface shrink-0">
+        <div class="tab-group flex-wrap">
           <button
-            v-for="tab in [
-              { key: 'all', label: 'All' },
-              { key: 'active', label: 'Active', count: counts.active },
-              { key: 'used', label: 'Used', count: counts.used },
-              { key: 'expired', label: 'Expired', count: counts.expired },
-            ]"
+            v-for="tab in tabs"
             :key="tab.key"
             class="tab-btn"
             :class="activeTab === tab.key && 'tab-btn-active'"
-            @click="activeTab = tab.key as any"
+            :aria-pressed="activeTab === tab.key"
+            @click="activeTab = tab.key"
           >
             {{ tab.label }}
             <span v-if="tab.count != null" class="text-admin-muted ml-0.5">{{ tab.count }}</span>
           </button>
         </div>
 
-        <div class="flex-1" />
-
         <!-- Search -->
-        <div class="relative">
+        <div class="relative flex-1 basis-44 min-w-0">
           <div class="i-carbon-search absolute left-2 top-1/2 -translate-y-1/2 text-xs text-admin-muted" />
           <input
             v-model="table.search.value"
-            class="input-base pl-7 py-1 text-xs w-44"
+            class="input-base pl-7 py-1 text-xs"
+            aria-label="Search invitations"
             placeholder="Search…"
           />
         </div>
@@ -121,12 +167,14 @@ function copyLink(url: string) {
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" class="mx-4 mt-3" />
 
       <!-- Table -->
-      <div class="flex-1 overflow-y-auto">
+      <div class="flex-1 min-h-0 min-w-0 overflow-y-auto">
         <LoadingPlaceholder v-if="loading" text="Loading..." />
 
         <DataTable
           v-else
           :rows="table.rows.value"
+          :layout="compact ? 'cards' : 'auto'"
+          :key-fn="row => row.token_hash"
           :columns="table.visibleColumns.value"
           :sort="table.sort.value"
           :page="table.page.value"
@@ -194,8 +242,8 @@ function copyLink(url: string) {
           </template>
 
           <template #card="{ row }">
-            <div class="flex items-center justify-between mb-1.5">
-              <div class="flex items-center gap-2">
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div class="flex items-start gap-2 min-w-0">
                 <div
                   class="w-6 h-6 rounded flex items-center justify-center shrink-0"
                   :class="isActive(row) ? 'bg-admin-accent-soft' : 'bg-admin-surface'"
@@ -210,13 +258,13 @@ function copyLink(url: string) {
                     class="text-xs"
                   />
                 </div>
-                <span class="text-sm text-admin-fg truncate">
+                <span class="text-sm text-admin-fg min-w-0 break-all">
                   {{ row.identity_value ?? row.email ?? row.token_hash.slice(0, 12) + '…' }}
                 </span>
               </div>
               <Badge :variant="statusVariant(row)" size="xs">{{ statusLabel(row) }}</Badge>
             </div>
-            <div class="data-card-field">
+            <div class="data-card-field invitation-card-fields">
               <span class="data-card-label">Type</span>
               <span class="data-card-value">{{ row.identity_type ?? 'URL' }}</span>
               <span class="data-card-label">Role</span>
@@ -228,13 +276,14 @@ function copyLink(url: string) {
               <span class="data-card-label">Expires</span>
               <span class="data-card-value">{{ isActive(row) ? formatRelative(row.expires_at) : formatDate(row.expires_at) }}</span>
             </div>
-            <div v-if="isActive(row)" class="flex gap-2 mt-2.5 pt-2 border-t border-admin-border">
+            <div class="flex flex-wrap gap-2 mt-2.5 pt-2 border-t border-admin-border">
               <button
                 class="px-2.5 py-1 text-xs rounded-md bg-admin-surface text-admin-muted border-none cursor-pointer hover:bg-admin-surface"
                 @click.stop="selectInvitation(row)"
               >Details</button>
               <button
-                class="px-2.5 py-1 text-xs rounded-md bg-red-50 text-red-500 border-none cursor-pointer hover:bg-red-100"
+                v-if="isActive(row)"
+                class="btn-danger text-xs px-2.5 py-1"
                 @click.stop="handleRevoke(row.token_hash)"
               >Revoke</button>
             </div>
@@ -254,28 +303,34 @@ function copyLink(url: string) {
 
     <!-- Right: Panel (create or detail) -->
     <div
-      class="bg-admin-surface flex flex-col shrink-0 transition-all duration-250 overflow-hidden"
-      :class="showCreate ? 'w-96' : 'w-0'"
+      v-show="showCreate"
+      data-testid="invitation-panel"
+      class="bg-admin-surface flex flex-col min-h-0 min-w-0 shrink-0 overflow-hidden"
+      :class="compact ? 'w-full' : 'w-96'"
     >
+      <ErrorBanner v-if="compact && error" :message="error" @dismiss="error = ''" class="mx-4 mt-3" />
+      <ErrorBanner v-if="formError" :message="formError" @dismiss="formError = ''" class="mx-4 mt-3" />
       <!-- Detail view -->
-      <div v-if="showCreate && panelMode === 'detail' && selectedInvitation" class="flex flex-col h-full w-96">
+      <div v-if="showCreate && panelMode === 'detail' && selectedInvitation" class="flex flex-col flex-1 min-h-0 min-w-0 w-full">
         <div class="px-5 py-4 border-b border-admin-border shrink-0 flex items-center gap-2">
           <button
             class="icon-btn w-6 h-6 text-xs"
-            title="Back to create"
-            @click="backToCreate"
+            type="button"
+            title="Back to invitations"
+            aria-label="Back to invitations"
+            @click="_handleClosePanel"
           >
             <div class="i-carbon-arrow-left text-sm" />
           </button>
           <div>
-            <h2 class="text-sm font-semibold text-admin-fg">Invitation details</h2>
+            <h2 ref="panelHeading" tabindex="-1" class="text-sm font-semibold text-admin-fg">Invitation details</h2>
             <p class="text-xs text-admin-muted mt-0.5">
               Created {{ formatDate(selectedInvitation.created_at) }}
             </p>
           </div>
         </div>
 
-        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div class="flex-1 min-h-0 min-w-0 overflow-y-auto px-5 py-4 space-y-4">
           <!-- Status -->
           <div class="flex items-center gap-2">
             <Badge :variant="statusVariant(selectedInvitation)" size="xs">{{ statusLabel(selectedInvitation) }}</Badge>
@@ -287,7 +342,7 @@ function copyLink(url: string) {
           <!-- Invite URL (only available for invitations created this session) -->
           <FormField v-if="createdUrls.has(selectedInvitation.token_hash)" label="Invite link">
             <div class="flex items-center gap-2">
-              <code class="flex-1 text-xs bg-admin-surface border border-admin-border rounded-md px-2 py-1.5 text-admin-muted select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
+              <code class="flex-1 min-w-0 text-xs bg-admin-surface border border-admin-border rounded-md px-2 py-1.5 text-admin-muted select-all break-all">{{ createdUrls.get(selectedInvitation.token_hash) }}</code>
               <button
                 class="p-1.5 text-admin-muted hover:text-admin-accent transition-colors shrink-0"
                 title="Copy link"
@@ -318,7 +373,7 @@ function copyLink(url: string) {
                   class="text-xs"
                 />
               </div>
-              <div class="text-sm text-admin-fg">
+              <div class="text-sm text-admin-fg min-w-0 break-all">
                 {{ selectedInvitation.identity_value ?? selectedInvitation.email ?? 'URL-based (anonymous)' }}
               </div>
             </div>
@@ -347,13 +402,13 @@ function copyLink(url: string) {
           <FormField label="Access scope">
             <template v-if="editing">
               <div class="flex gap-2">
-                <select v-model="editForm.scope_type" class="input-base text-sm flex-1">
+                <select v-model="editForm.scope_type" class="input-base text-sm flex-1 min-w-0">
                   <option v-for="s in ['site', 'space', 'category', 'post']" :key="s" :value="s">{{ s }}</option>
                 </select>
-                <input v-if="editForm.scope_type !== 'site'" v-model="editForm.scope_value" class="input-base text-sm flex-1" placeholder="slug" />
+                <input v-if="editForm.scope_type !== 'site'" v-model="editForm.scope_value" class="input-base text-sm flex-1 min-w-0" placeholder="slug" />
               </div>
             </template>
-            <span v-else class="text-sm text-admin-fg">
+            <span v-else class="text-sm text-admin-fg break-all">
               {{ selectedInvitation.scope_type }}{{ selectedInvitation.scope_value ? ': ' + selectedInvitation.scope_value : '' }}
             </span>
           </FormField>
@@ -411,7 +466,7 @@ function copyLink(url: string) {
         </div>
 
         <!-- Actions -->
-        <div class="px-5 py-3 border-t border-admin-border flex gap-2 justify-end shrink-0">
+        <div class="px-5 py-3 border-t border-admin-border flex flex-wrap gap-2 justify-end shrink-0">
           <template v-if="editing">
             <button class="btn-secondary" @click="cancelEdit">Cancel</button>
             <button class="btn-primary" :disabled="editSaving" @click="saveEdit">
@@ -439,13 +494,16 @@ function copyLink(url: string) {
       </div>
 
       <!-- Create form -->
-      <div v-else-if="showCreate" class="flex flex-col h-full w-96">
-        <div class="px-5 py-4 border-b border-admin-border shrink-0">
-          <h2 class="text-sm font-semibold text-admin-fg">New invitation</h2>
-          <p class="text-xs text-admin-muted mt-0.5">Create a link or send directly</p>
+      <div v-else-if="showCreate" class="flex flex-col flex-1 min-h-0 min-w-0 w-full">
+        <div class="px-5 py-4 border-b border-admin-border shrink-0 flex items-start gap-2">
+          <IconButton icon="i-carbon-arrow-left" label="Back to invitations" @click="_handleClosePanel" />
+          <div class="min-w-0">
+            <h2 ref="panelHeading" tabindex="-1" class="text-sm font-semibold text-admin-fg">New invitation</h2>
+            <p class="text-xs text-admin-muted mt-0.5">Create a link or send directly</p>
+          </div>
         </div>
 
-        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div class="flex-1 min-h-0 min-w-0 overflow-y-auto px-5 py-4 space-y-4">
           <!-- Success — prominent, impossible to miss -->
           <div v-if="created" class="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-lg">
             <div class="flex items-center gap-2 mb-2">
@@ -455,10 +513,10 @@ function copyLink(url: string) {
             <p class="text-xs text-emerald-700 mb-2">
               Share this link. It cannot be retrieved later.
             </p>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 text-xs bg-admin-surface border border-emerald-200 rounded-md px-3 py-2 text-admin-fg select-all overflow-x-auto break-all">{{ created.url }}</code>
+            <div class="flex flex-wrap items-center gap-2">
+              <code class="flex-1 basis-48 min-w-0 text-xs bg-admin-surface border border-emerald-200 rounded-md px-3 py-2 text-admin-fg select-all overflow-x-auto break-all">{{ created.url }}</code>
               <button
-                class="btn-primary text-xs py-2 px-3 shrink-0"
+                class="btn-primary text-xs py-2 px-3 shrink-0 ml-auto"
                 @click="copyUrl"
               >
                 <div class="i-carbon-copy text-xs mr-1 inline-block align-middle" />
@@ -470,7 +528,7 @@ function copyLink(url: string) {
 
           <!-- Type -->
           <FormField label="Delivery">
-            <div class="tab-group">
+            <div class="tab-group flex-wrap">
               <button
                 v-for="t in [
                   { v: 'url', icon: 'i-carbon-link', label: 'Link' },
@@ -568,7 +626,7 @@ function copyLink(url: string) {
           </DisclosureSection>
         </div>
 
-        <div class="px-5 py-3 border-t border-admin-border flex gap-2 justify-end shrink-0">
+        <div class="px-5 py-3 border-t border-admin-border flex flex-wrap gap-2 justify-end shrink-0">
           <button class="btn-secondary" @click="resetForm">Reset</button>
           <button class="btn-primary" :disabled="creating" @click="handleCreate">
             {{ creating ? 'Creating…' : 'Create' }}
@@ -578,3 +636,8 @@ function copyLink(url: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.invitation-card-fields { grid-template-columns: auto minmax(0, 1fr); }
+.invitation-card-fields .data-card-value { overflow-wrap: anywhere; }
+</style>

@@ -626,6 +626,22 @@ export const ThemeManifest = Type.Object(
         [
           Type.Object(
             {
+              grid_max_columns: Type.Optional(
+                Type.Union([
+                  Type.Number({
+                    description:
+                      "Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.",
+                    format: "int64",
+                    default: null,
+                  }),
+                  Type.Null({
+                    description:
+                      "Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.",
+                    format: "int64",
+                    default: null,
+                  }),
+                ])
+              ),
               grid_min_width: Type.Optional(
                 Type.Union([
                   Type.Number({ format: "int64", default: null }),
@@ -636,6 +652,12 @@ export const ThemeManifest = Type.Object(
                 Type.Union([
                   Type.Number({ format: "int64", default: null }),
                   Type.Null({ format: "int64", default: null }),
+                ])
+              ),
+              post_follows_page: Type.Optional(
+                Type.Union([
+                  Type.Boolean({ default: null }),
+                  Type.Null({ default: null }),
                 ])
               ),
               post_width: Type.Optional(
@@ -1711,6 +1733,13 @@ export const ThemeManifest = Type.Object(
           "Theme-shipped layout posture — the theme-default leg of the layout cascade.\nEvery field optional: absent = the engine builtin. (`show_author` is\ndeliberately not part of the vocabulary: no theme renders an author.)",
         type: "object",
         properties: {
+          grid_max_columns: {
+            description:
+              "Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.",
+            type: ["integer", "null"],
+            format: "int64",
+            default: null,
+          },
           grid_min_width: {
             type: ["integer", "null"],
             format: "int64",
@@ -1721,6 +1750,7 @@ export const ThemeManifest = Type.Object(
             format: "int64",
             default: null,
           },
+          post_follows_page: { type: ["boolean", "null"], default: null },
           post_width: {
             type: ["integer", "null"],
             format: "int64",

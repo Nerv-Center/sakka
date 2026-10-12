@@ -83,6 +83,8 @@ async function mountView(path: string) {
         MediaPanel: true,
         WritePanel: true,
         SettingsPanel: true,
+        CustomizePanel: true,
+        PortalSurface: true,
         MembersSurface: true,
         InvitationsSurface: true,
       },
@@ -180,4 +182,38 @@ describe('SpaceView', () => {
     // data instead of showing space A's (no per-panel watch needed).
     expect(mediaMounts).toBe(2)
   })
+})
+
+describe('Customize permission integration', () => {
+  it('shows a locked editor to space admins and refreshes on a forbidden save', async () => {
+    vi.mocked(getMySpacePermission).mockResolvedValueOnce({ ...ALPHA_PERM, role: 'space-admin', can_customize: true } as never)
+    const wrapper = await mountView('/s/alpha/customize')
+    const panel = wrapper.getComponent({ name: 'CustomizePanel' })
+    expect(panel.props('canCustomize')).toBe(true)
+    vi.mocked(getMySpacePermission).mockResolvedValueOnce({ ...ALPHA_PERM, role: 'space-admin', can_customize: false } as never)
+    panel.vm.$emit('permission-denied')
+    await flushPromises()
+    expect(getMySpacePermission).toHaveBeenCalledTimes(2)
+    expect(panel.props('canCustomize')).toBe(false)
+  })
+  it('never turns an ordinary editor into a customizer', async () => {
+    const wrapper = await mountView('/s/alpha/customize')
+    expect(wrapper.findComponent({ name: 'CustomizePanel' }).exists()).toBe(false)
+  })
+  it('waits for the server capability even for a system admin', async () => {
+    isAdminRef.value = true
+    const wrapper = await mountView('/s/alpha/customize')
+    expect(wrapper.getComponent({ name: 'CustomizePanel' }).props('canCustomize')).toBe(false)
+  })
+})
+
+it('keeps a denied editor mounted and locked if permission refresh fails', async () => {
+  vi.mocked(getMySpacePermission).mockResolvedValueOnce({ ...ALPHA_PERM, role: 'space-admin', can_customize: true } as never)
+  const wrapper = await mountView('/s/alpha/customize')
+  const panel = wrapper.getComponent({ name: 'CustomizePanel' })
+  vi.mocked(getMySpacePermission).mockRejectedValueOnce(new Error('Offline'))
+  panel.vm.$emit('permission-denied')
+  await flushPromises()
+  expect(wrapper.getComponent({ name: 'CustomizePanel' }).vm).toBe(panel.vm)
+  expect(panel.props('canCustomize')).toBe(false)
 })

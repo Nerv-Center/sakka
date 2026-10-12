@@ -13,7 +13,7 @@
 // on the scaffold `example` space. Mirrors setup and save patterns from
 // space-portal.spec.ts; gallery tile selection mirrors section-authoring.spec.ts.
 import { test, expect, type Page } from './fixtures'
-import { seedPost, deletePost } from './_helpers'
+import { apiFetch, seedPost, deletePost } from './_helpers'
 
 // POST /api/build with retry — the static site must be rebuilt after a settings
 // save before the public landing reflects it (same pattern as card-patterns.spec.ts).
@@ -38,7 +38,7 @@ async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('space-portal')).toBeVisible({ timeout: 10_000 })
   // The hero add-chip confirms the portal loaded AND the section-types catalog
   // (posts/masthead/hero) reached the editor.
-  await expect(page.getByTestId('portal-add-hero')).toBeVisible()
+  await expect(page.getByTestId('portal-add-section')).toBeVisible()
 }
 
 /** Wait for the PATCH /settings/space/example response and confirm the save
@@ -66,6 +66,11 @@ test.describe('Space Hero', { tag: '@heavy' }, () => {
   test.afterAll(async () => {
     await deletePost(PUBLISHED_SLUG)
     await deletePost(DRAFT_SLUG)
+    const reset = await apiFetch('/settings/space/example', {
+      method: 'PATCH',
+      body: JSON.stringify({ sections: null, layout: null }),
+    })
+    if (!reset.ok) throw new Error('Reset hero sections failed: ' + reset.status + ' ' + await reset.text())
   })
 
   test('author a hero section, save, and confirm public render', async ({ page }) => {
@@ -74,6 +79,7 @@ test.describe('Space Hero', { tag: '@heavy' }, () => {
 
     // Add the hero section type via its add chip (data-testid mirrors the type
     // name, as confirmed in PortalSurface.vue: `portal-add-${t.name}`).
+    await page.getByTestId('portal-add-section').click()
     await page.getByTestId('portal-add-hero').click()
     // A new section row for the hero type must now be present.
     await expect(page.getByTestId('portal-section-row').last()).toBeVisible()

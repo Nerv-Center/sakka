@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpaceCustomizationPolicy",
+  "description": "Stored customization policy for one space.",
+  "type": "object",
+  "properties": {
+    "allow_space_admins": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "allow_space_admins"
+  ]
+}

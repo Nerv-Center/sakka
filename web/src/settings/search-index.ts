@@ -106,6 +106,7 @@ function chipFor(key: string, range?: CuratedRange): string | undefined {
 // these labels rather than localizing them, so this mirrors that rather
 // than inventing new i18n coverage sections.ts doesn't have.
 const HUB_SECTION_LABELS: Record<string, string> = {
+  'space-permissions': 'Space permissions',
   identity: 'Identity & language',
   appearance: 'Appearance',
   general: 'General',
@@ -120,6 +121,8 @@ const HUB_SECTION_LABELS: Record<string, string> = {
 
 function hubEntries(t: Translate): SettingsIndexEntry[] {
   return [
+    { id: 'allow-space-customization', sectionId: 'space-permissions', label: t('settings.spacePermissions.customizationLabel'), keywords: ['delegation', 'permissions', 'theme', 'appearance'], covers: [] },
+    { id: 'space-role-ceiling', sectionId: 'space-permissions', label: t('settings.spacePermissions.ceilingLabel'), keywords: ['delegation', 'invitations', 'ceiling', 'members', 'reader', 'author', 'editor', 'space admin'], covers: [] },
     // ── General (pages/settings/GeneralSettings.vue) ──────────────────
     { id: 'site.title', sectionId: 'identity', label: t('settings.fields.site.title.label'), covers: ['site.title'] },
     { id: 'base_url', sectionId: 'general', label: t('settings.fields.base_url.label'), description: t('settings.fields.base_url.description'), covers: ['base_url'] },

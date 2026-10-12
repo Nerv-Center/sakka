@@ -36,14 +36,31 @@ use crate::serve::AppState;
 
 use super::ApiError;
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SetInvitePolicy {
     pub role_ceiling: String,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct InvitePolicyResponse {
     pub role_ceiling: String,
+}
+
+/// `GET /api/admin/spaces/:space/invite-policy`
+///
+/// Returns the effective ceiling after applying the per-space override,
+/// instance default, and built-in fallback cascade.
+pub async fn get_invite_policy(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+) -> Result<Json<InvitePolicyResponse>, ApiError> {
+    sakka_db::spaces::get(&state.pool, &space)
+        .await?
+        .ok_or_else(|| ApiError::not_found(format!("Space '{space}' not found")))?;
+
+    Ok(Json(InvitePolicyResponse {
+        role_ceiling: sakka_db::settings::invite_role_ceiling(&state.pool, &space).await,
+    }))
 }
 
 /// `PUT /api/admin/spaces/:space/invite-policy`

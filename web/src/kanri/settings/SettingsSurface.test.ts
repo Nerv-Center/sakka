@@ -31,8 +31,8 @@ beforeEach(() => {
   vi.mocked(patchSpaceSettings).mockResolvedValue({ values: VALUES, restart_required: [] })
 })
 
-async function mountSurface(space = SPACE) {
-  const wrapper = mount(SettingsSurface, { props: { scope: space } })
+async function mountSurface(space = SPACE, area: 'settings' | 'customize' = 'customize') {
+  const wrapper = mount(SettingsSurface, { props: { scope: space, area, canCustomize: true } })
   await flushPromises()
   return wrapper
 }
@@ -98,9 +98,9 @@ describe('SettingsSurface', () => {
     await oldInput.setValue('Uncommitted Tech Draft')
 
     vi.mocked(patchSpaceSettings).mockRejectedValueOnce(new Error('tech offline'))
-    await wrapper.get('[data-setting-id="visibility"] [role="radio"][aria-checked="false"]').trigger('click')
+    await wrapper.get('[data-setting-id="theme"] [data-action="override"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-setting-id="visibility"]').text()).toContain('tech offline')
+    expect(wrapper.get('[data-setting-id="theme"]').text()).toContain('tech offline')
 
     vi.mocked(getSpaceScopedSettings).mockResolvedValueOnce({ values: { ...VALUES, name: 'Design', visibility: 'unlisted' } })
     await wrapper.setProps({ scope: { ...SPACE, slug: 'design', name: 'Design' } })
@@ -136,9 +136,41 @@ describe('SettingsSurface', () => {
   })
 
   it('forwards inherited license row status to the focusable picker control', async () => {
-    const wrapper = await mountSurface()
+    const wrapper = await mountSurface(SPACE, 'settings')
     const row = wrapper.get('[data-setting-id="default_license"]')
     const picker = row.get('button.select-trigger')
     expect(picker.attributes('aria-describedby')).toBe(row.get('[data-description]').attributes('id'))
+  })
+})
+
+describe('space area boundaries', () => {
+  it('shows only presentation fields in Customize and access/defaults in Settings', async () => {
+    const customize = await mountSurface()
+    expect(customize.find('[data-setting-id="name"]').exists()).toBe(true)
+    expect(customize.find('[data-setting-id="visibility"]').exists()).toBe(false)
+    expect(customize.find('[data-setting-id="default_license"]').exists()).toBe(false)
+    const settings = await mountSurface(SPACE, 'settings')
+    expect(settings.find('[data-setting-id="name"]').exists()).toBe(false)
+    expect(settings.find('[data-setting-id="theme"]').exists()).toBe(false)
+    expect(settings.find('[data-setting-id="visibility"]').exists()).toBe(true)
+  })
+  it('disables identity and theme reset while leaving publishing defaults usable', async () => {
+    const wrapper = await mountSurface()
+    await wrapper.setProps({ canCustomize: false })
+    expect(wrapper.get('[data-setting-id="name"] input').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-action="override"]').exists()).toBe(false)
+    const settings = await mountSurface(SPACE, 'settings')
+    await settings.setProps({ canCustomize: false })
+    expect(settings.get('[data-setting-id="visibility"] [role="radio"]').attributes('disabled')).toBeUndefined()
+  })
+  it('emits permission-denied while keeping a rejected text draft', async () => {
+    vi.mocked(patchSpaceSettings).mockRejectedValueOnce(Object.assign(new Error('Customization is restricted'), { status: 403 }))
+    const wrapper = await mountSurface()
+    await wrapper.get('[data-setting-id="name"] input').setValue('My draft')
+    await wrapper.get('[data-setting-id="name"] input').trigger('blur')
+    await flushPromises()
+    expect(wrapper.emitted('permission-denied')).toHaveLength(1)
+    expect((wrapper.get('[data-setting-id="name"] input').element as HTMLInputElement).value).toBe('My draft')
+    expect(wrapper.get('[data-setting-id="name"]').text()).toContain('Customization is restricted')
   })
 })

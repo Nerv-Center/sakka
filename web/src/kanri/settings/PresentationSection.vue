@@ -5,6 +5,7 @@ import { getSpaceScopedSettings, listRemixesForFile, patchSpaceSettings } from '
 import type { SpaceInfo } from '@/api/types'
 import { spaceScope } from '@/settings/scope'
 import { toErrorMessage } from '@/utils/error'
+import { isForbidden } from '@/api/http-error'
 import SettingRow from '@/components/settings/SettingRow.vue'
 import SectionCard from '@/components/ui/SectionCard.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
@@ -13,7 +14,9 @@ import MediaPickerModal from '@/components/MediaPickerModal.vue'
 import ColorSeedInput from '@/components/ui/ColorSeedInput.vue'
 import '../../../../engine/scaffold/themes/vanilla-base/static/card-animations.css'
 
-const props = defineProps<{ space: SpaceInfo }>()
+const props = withDefaults(defineProps<{ space: SpaceInfo; canCustomize?: boolean; canEditMedia?: boolean }>(), { canCustomize: false, canEditMedia: false })
+const emit = defineEmits<{ 'permission-denied': [] }>()
+function _handleFailure(cause: unknown) { if (isForbidden(cause)) emit('permission-denied') }
 const { t } = useI18n()
 const loading = ref(true)
 const error = ref('')
@@ -25,6 +28,7 @@ const accentDraft = ref<string | null>(null)
 const coverRemixes = ref<{ id: number; label: string }[]>([])
 const showCoverPicker = ref(false)
 const showVideoPicker = ref(false)
+watch(() => props.canCustomize, (allowed) => { if (!allowed) { showCoverPicker.value = false; showVideoPicker.value = false } })
 const scopeRef = computed(() => spaceScope(props.space.slug))
 const cardAnimations = computed(() => [
   { id: 'drift', label: t('kanri.settings.presentationSection.animDrift') },
@@ -107,7 +111,7 @@ function coverCommitted(next: unknown) {
     <template v-else>
       <ErrorBanner v-if="error" :message="error" @dismiss="error = ''" />
       <SectionCard :title="t('kanri.settings.presentationSection.heading')">
-        <SettingRow key-name="cover" :scope="scopeRef" :initial-value="values.cover" commit-mode="atomic" :commit-fn="commitCover" @committed="coverCommitted">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="cover" :scope="scopeRef" :initial-value="values.cover" commit-mode="atomic" :commit-fn="commitCover" @committed="coverCommitted">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="media-control w-80 max-w-full" v-bind="controlAttrs">
               <div v-if="value" class="space-y-2 mb-2">
@@ -127,7 +131,7 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow key-name="card_source" :scope="scopeRef" :initial-value="values.card_source" commit-mode="atomic" @committed="cardSource = String($event ?? '')">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="card_source" :scope="scopeRef" :initial-value="values.card_source" commit-mode="atomic" @committed="cardSource = String($event ?? '')">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <select :value="String(value ?? '')" :disabled="disabled" class="input-select w-80 max-w-full" data-testid="presentation-card-source" v-bind="controlAttrs" @change="commit(($event.target as HTMLSelectElement).value || null)">
               <option value="">{{ t('kanri.settings.presentationSection.sourceAuto') }}</option>
@@ -138,7 +142,7 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow key-name="card_animation" :scope="scopeRef" :initial-value="values.card_animation" commit-mode="atomic" :disabled="cardSource !== 'animation'" :disabled-reason="cardSource !== 'animation' ? t('settings.fields.card_animation.needsAnimation') : undefined">
+        <SettingRow @failed="_handleFailure" key-name="card_animation" :scope="scopeRef" :initial-value="values.card_animation" commit-mode="atomic" :disabled="!canCustomize || cardSource !== 'animation'" :disabled-reason="cardSource !== 'animation' ? t('settings.fields.card_animation.needsAnimation') : undefined">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="fx-gallery w-80 max-w-full" v-bind="controlAttrs">
               <button v-for="fx in cardAnimations" :key="fx.id" type="button" class="fx-tile feature-anim" :class="['fx-' + fx.id, { 'is-selected': value === fx.id }]" :data-fx="fx.id" :aria-pressed="value === fx.id" :aria-describedby="controlAttrs['aria-describedby']" :aria-busy="controlAttrs['aria-busy']" :aria-invalid="controlAttrs['aria-invalid']" :disabled="disabled" @click="commit(fx.id)"><span class="fx-tile-label">{{ fx.label }}</span></button>
@@ -146,7 +150,7 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow key-name="cover_video" :scope="scopeRef" :initial-value="values.cover_video" commit-mode="atomic" :disabled="cardSource !== 'video'" :disabled-reason="cardSource !== 'video' ? t('settings.fields.cover_video.needsVideo') : undefined">
+        <SettingRow @failed="_handleFailure" key-name="cover_video" :scope="scopeRef" :initial-value="values.cover_video" commit-mode="atomic" :disabled="!canCustomize || cardSource !== 'video'" :disabled-reason="cardSource !== 'video' ? t('settings.fields.cover_video.needsVideo') : undefined">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="media-control w-80 max-w-full" v-bind="controlAttrs">
               <div v-if="value" class="flex items-center justify-between gap-2 mb-2">
@@ -161,13 +165,13 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow key-name="card_label" :scope="scopeRef" :initial-value="values.card_label" :commit-fn="commitCardLabel" @committed="cardLabelDraft = String($event ?? '')">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="card_label" :scope="scopeRef" :initial-value="values.card_label" :commit-fn="commitCardLabel" @committed="cardLabelDraft = String($event ?? '')">
           <template #default="{ commit, disabled, controlAttrs }">
             <input v-model="cardLabelDraft" type="text" maxlength="40" :placeholder="t('kanri.settings.presentationSection.kickerPlaceholder')" :disabled="disabled" class="input-base w-80 max-w-full" v-bind="controlAttrs" @change="commit(cardLabelDraft)" @keydown.enter.prevent="commit(cardLabelDraft)" />
           </template>
         </SettingRow>
 
-        <SettingRow key-name="accent_color" :scope="scopeRef" :initial-value="values.accent_color" commit-mode="atomic">
+        <SettingRow :disabled="!canCustomize" @failed="_handleFailure" key-name="accent_color" :scope="scopeRef" :initial-value="values.accent_color" commit-mode="atomic">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="flex items-center gap-2" :class="disabled ? 'opacity-60' : ''">
               <ColorSeedInput :model-value="accentDraft ?? String(value ?? '')" :disabled="disabled" v-bind="controlAttrs" @update:model-value="accentDraft = $event" @change="commit($event); accentDraft = null" />
@@ -176,7 +180,7 @@ function coverCommitted(next: unknown) {
           </template>
         </SettingRow>
 
-        <SettingRow :key="`cover-remix-${cover}`" key-name="cover_remix_id" :scope="scopeRef" :initial-value="values.cover_remix_id" commit-mode="atomic" :disabled="!cover">
+        <SettingRow @failed="_handleFailure" :key="`cover-remix-${cover}`" key-name="cover_remix_id" :scope="scopeRef" :initial-value="values.cover_remix_id" commit-mode="atomic" :disabled="!canCustomize || !cover">
           <template #default="{ value, commit, disabled, controlAttrs }">
             <div class="w-80 max-w-full">
               <div class="flex items-center gap-2">
@@ -184,11 +188,11 @@ function coverCommitted(next: unknown) {
                   <option value="">{{ t('kanri.settings.presentationSection.remixNone') }}</option>
                   <option v-for="remix in coverRemixes" :key="remix.id" :value="remix.id">{{ remix.label }}</option>
                 </select>
-                <router-link v-if="cover" :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-xs text-admin-accent whitespace-nowrap">{{ t('kanri.settings.presentationSection.edit') }}</router-link>
+                <router-link v-if="cover && canCustomize && canEditMedia" :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-xs text-admin-accent whitespace-nowrap">{{ t('kanri.settings.presentationSection.edit') }}</router-link>
               </div>
               <p v-if="cover && coverRemixes.length === 0" class="text-xs text-admin-muted mt-1">
                 {{ t('kanri.settings.presentationSection.noRemixes') }}
-                <router-link :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-admin-accent">{{ t('kanri.settings.presentationSection.createOne') }}</router-link>
+                <router-link v-if="canCustomize && canEditMedia" :to="`/admin/media/remix/${encodeURIComponent(cover)}`" class="text-admin-accent">{{ t('kanri.settings.presentationSection.createOne') }}</router-link>
               </p>
             </div>
           </template>

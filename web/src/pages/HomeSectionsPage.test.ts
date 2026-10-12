@@ -80,9 +80,6 @@ async function mountPage() {
             'heroModes', 'theme', 'brand', 'previewHeader', 'previewFooter'],
           emits: ['update:modelValue'],
         },
-        // The "logo & footer moved" notice links to Settings -> Branding via
-        // RouterLink; no real router is installed in this unit mount.
-        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
   })
@@ -99,19 +96,11 @@ beforeEach(() => {
   }))
 })
 
-describe('HomeSectionsPage — shell (tabs, save)', () => {
-  it('renders both tabs', async () => {
+describe('HomeSectionsPage — sections and preview ownership', () => {
+  it('opens the sections editor without a redundant tab row or migration notice', async () => {
     const wrapper = await mountPage()
-    const tabs = wrapper.findAll('.editor-tab')
-    expect(tabs.map(t => t.text())).toEqual(['Header', 'Content'])
-  })
-
-  it('defaults to Content tab and mounts SectionsEditor', async () => {
-    const wrapper = await mountPage()
-    // Active tab should be Content by default.
-    const active = wrapper.find('.editor-tab--active')
-    expect(active.text()).toBe('Content')
-    // SectionsEditor stub should be present.
+    expect(wrapper.find('.editor-tabs').exists()).toBe(false)
+    expect(wrapper.find('.branding-moved-link').exists()).toBe(false)
     expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(true)
   })
 
@@ -159,39 +148,18 @@ describe('HomeSectionsPage — shell (tabs, save)', () => {
     expect(se.props('previewFooter')).toContain('Custom footer')
   })
 
-  it('shows Header tab content (nav links + a branding cross-link) when Header tab is clicked', async () => {
+  it('reads saved navigation links for the preview without owning their editor', async () => {
     const wrapper = await mountPage()
-    const headerTab = wrapper.findAll('.editor-tab')[0]!
-    await headerTab.trigger('click')
-    expect(wrapper.find('.editor-tab--active').text()).toBe('Header')
-    // Logo/footer editing itself lives on Settings -> Branding now — this
-    // tab only keeps a link there, plus nav link editing.
-    expect(wrapper.html()).toContain('Navigation')
-    expect(wrapper.html()).not.toContain('Logo image')
-    expect(wrapper.html()).not.toContain('Footer text')
-    // SectionsEditor is hidden
-    expect(wrapper.find('[data-testid="sections-editor-stub"]').exists()).toBe(false)
+    const se = wrapper.findComponent({ name: 'SectionsEditor' })
+    expect(se.props('previewHeader')).toContain('href="/about"')
+    expect(se.props('previewHeader')).toContain('About')
+    expect(wrapper.find('.nav-link-list').exists()).toBe(false)
   })
 
-  it('the Header tab cross-link points at Settings -> Branding', async () => {
+  it('preview-only toggles do not enable Save', async () => {
     const wrapper = await mountPage()
-    const headerTab = wrapper.findAll('.editor-tab')[0]!
-    await headerTab.trigger('click')
-    const link = wrapper.find('.branding-moved-link')
-    expect(link.exists()).toBe(true)
-    expect(link.attributes('href')).toBe('/admin/settings/branding')
-  })
-
-  it('nav links from portal config appear in the Header tab', async () => {
-    const wrapper = await mountPage()
-    const headerTab = wrapper.findAll('.editor-tab')[0]!
-    await headerTab.trigger('click')
-    // makePortalConfig has one nav link (label='About'). There should be one nav-link-row.
-    const navRows = wrapper.findAll('.nav-link-row')
-    expect(navRows).toHaveLength(1)
-    // The label input has the link's label as its value.
-    const labelInput = navRows[0]!.find('input[placeholder="Label"]')
-    expect((labelInput.element as HTMLInputElement).value).toBe('About')
+    await wrapper.find('.preview-toggle').trigger('click')
+    expect(wrapper.find('.btn-primary').attributes('disabled')).toBeDefined()
   })
 
   it('save is disabled when not dirty', async () => {
@@ -224,7 +192,7 @@ describe('HomeSectionsPage — shell (tabs, save)', () => {
     expect(vi.mocked(triggerBuild)).toHaveBeenCalledTimes(1)
   })
 
-  it('save includes nav_links but omits header and footer (Settings -> Branding owns those now)', async () => {
+  it('save sends only sections so stale Portal previews cannot overwrite Branding', async () => {
     const wrapper = await mountPage()
 
     // Make dirty by mutating section list.
@@ -236,10 +204,10 @@ describe('HomeSectionsPage — shell (tabs, save)', () => {
     await flushPromises()
 
     const call = vi.mocked(updatePortalConfig).mock.calls[0]![0] as Record<string, unknown>
-    expect(call).toHaveProperty('nav_links')
+    expect(call).not.toHaveProperty('nav_links')
     expect(call).toHaveProperty('sections')
     expect(call).not.toHaveProperty('header')
     expect(call).not.toHaveProperty('footer')
-    expect(Object.keys(call).sort()).toEqual(['nav_links', 'sections'])
+    expect(Object.keys(call).sort()).toEqual(['sections'])
   })
 })

@@ -91,18 +91,33 @@ describe('ComponentConfigState (getComponentConfig, updateComponentConfig)', () 
 })
 
 describe('LayoutState (getLayout, updateLayout)', () => {
-  const values = {
-    max_width: 48, sticky_nav: false, grid_min_width: 16, post_width: 42,
+  const values: LayoutState['values'] = {
+    max_width: 48, sticky_nav: false, grid_min_width: 16, grid_max_columns: 0, post_width: 42, post_follows_page: false,
     toc: 'floating', show_tags: true, show_date: true, show_author: true,
   }
-  const sources = {
+  const sources: LayoutState['sources'] = {
     max_width: 'builtin', sticky_nav: 'builtin', grid_min_width: 'builtin', post_width: 'builtin',
+    grid_max_columns: 'builtin', post_follows_page: 'builtin',
     toc: 'builtin', show_tags: 'builtin', show_date: 'builtin', show_author: 'builtin',
   }
-  const valid = { values, sources, inherited: values }
+  const valid = { values, sources, inherited: values } satisfies LayoutState
   it('accepts a complete payload', () => {
     expect(Value.Check(LayoutState, valid)).toBe(true)
   })
+  it.each([
+    ['grid_max_columns', '3'],
+    ['post_follows_page', 'true'],
+  ])('rejects a retyped %s', (field, value) => {
+    expect(Value.Check(LayoutState, { ...valid, values: { ...values, [field]: value } })).toBe(false)
+  })
+  it.each(['values', 'inherited', 'sources'] as const)(
+    'rejects missing card or body settings in %s', (part) => {
+      for (const field of ['grid_max_columns', 'post_follows_page'] as const) {
+        const { [field]: _removed, ...missing } = valid[part]
+        expect(Value.Check(LayoutState, { ...valid, [part]: missing })).toBe(false)
+      }
+    },
+  )
   it('rejects a missing required field', () => {
     const { show_author: _sa, ...valuesMissing } = values
     expect(Value.Check(LayoutState, { ...valid, values: valuesMissing })).toBe(false)

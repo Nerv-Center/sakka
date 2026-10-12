@@ -11,6 +11,7 @@ import PostsPanel from './panels/PostsPanel.vue'
 import MediaPanel from './panels/MediaPanel.vue'
 import WritePanel from './panels/WritePanel.vue'
 import SettingsPanel from './panels/SettingsPanel.vue'
+import CustomizePanel from './panels/CustomizePanel.vue'
 import PortalSurface from './panels/PortalSurface.vue'
 import MembersSurface from './panels/MembersSurface.vue'
 import InvitationsSurface from '@/components/invitations/InvitationsSurface.vue'
@@ -46,7 +47,17 @@ onMounted(load)
 watch(slug, load)
 
 const canWrite = computed(() => !!perm.value?.can_write || isAdmin.value)
+const canCustomize = computed(() => perm.value?.can_customize === true)
 const canManage = computed(() => perm.value?.role === 'space-admin' || isAdmin.value)
+
+async function _handlePermissionDenied() {
+  const currentSlug = slug.value
+  const seq = ++loadSeq
+  // Lock immediately, then refresh without remounting the editor or losing drafts.
+  if (perm.value) perm.value = { ...perm.value, can_customize: false }
+  const next = await getMySpacePermission(currentSlug).catch(() => null)
+  if (seq === loadSeq && currentSlug === slug.value && next) perm.value = next
+}
 
 function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
 </script>
@@ -65,9 +76,12 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
     <OverviewPanel v-if="view === 'overview'" :key="space.slug" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
     <PostsPanel    v-else-if="view === 'posts'"    :key="space.slug" :scope="space" :can-write="canWrite" />
     <MediaPanel    v-else-if="view === 'media'"    :key="space.slug" :scope="space" />
-    <WritePanel    v-else-if="view === 'write'"    :key="space.slug" :space="space" />
+    <WritePanel    v-else-if="view === 'write' && canWrite"    :key="space.slug" :space="space" />
+    <div v-else-if="view === 'write'" class="sv-state">You do not have permission to write in this space.</div>
+    <CustomizePanel :can-edit-media="isAdmin" v-else-if="view === 'customize' && canManage" :key="space.slug" :space="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
+    <div v-else-if="view === 'customize'" class="sv-state">Only space administrators can customize this space.</div>
     <SettingsPanel  v-else-if="view === 'settings'" :key="space.slug" :space="space" :can-manage="canManage" />
-    <PortalSurface v-else-if="view === 'portal' && canManage" :key="space.slug" :scope="space" />
+    <PortalSurface v-else-if="view === 'portal' && canManage" :key="space.slug" :scope="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
     <div v-else-if="view === 'portal'" class="sv-state">{{ t('kanri.shell.spaceView.portalAccessDenied') }}</div>
     <MembersSurface v-else-if="view === 'members' && canManage"  :key="space.slug" :scope="space" />
     <div v-else-if="view === 'members'" class="sv-state">{{ t('kanri.shell.spaceView.membersAccessDenied') }}</div>

@@ -20,6 +20,10 @@ import { Value } from "@sinclair/typebox/value";
 export type MySpacePermission = Static<typeof MySpacePermission>;
 export const MySpacePermission = Type.Object(
   {
+    can_customize: Type.Boolean({
+      description:
+        "Whether the caller may change presentation settings for this space.",
+    }),
     can_read: Type.Boolean({
       description:
         "Convenience flag: caller can read posts in this space per the locked model.\nTrue when the space is public/unlisted OR when the caller has any per-space role.",

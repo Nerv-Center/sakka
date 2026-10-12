@@ -74,6 +74,9 @@ pub enum SettingFlag {
     Internal,
     /// Must always hold a value; clearing it is rejected.
     Required,
+    /// A space presentation field governed by the per-space customization
+    /// delegation policy.
+    Presentation,
 }
 
 /// One declared setting: its key, scope, storage, type, and access rules.
@@ -560,11 +563,11 @@ pub static MANIFEST: &[SettingDef] = &[
     // name, from before these fields moved into the manifest.
     SettingDef {
         key: "name", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        flags: &[SettingFlag::Required], legacy_field: Some("name"), ..BASE
+        flags: &[SettingFlag::Required, SettingFlag::Presentation], legacy_field: Some("name"), ..BASE
     },
     SettingDef {
         key: "description", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("description"), ..BASE
+        flags: &[SettingFlag::Presentation], legacy_field: Some("description"), ..BASE
     },
     SettingDef {
         key: "visibility", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
@@ -573,7 +576,7 @@ pub static MANIFEST: &[SettingDef] = &[
     },
     SettingDef {
         key: "theme", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("theme"), inherits_instance: Some("site.default_theme"), ..BASE
+        flags: &[SettingFlag::Presentation], legacy_field: Some("theme"), inherits_instance: Some("site.default_theme"), ..BASE
     },
     SettingDef {
         key: "default_visibility", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
@@ -586,39 +589,39 @@ pub static MANIFEST: &[SettingDef] = &[
     },
     SettingDef {
         key: "layout", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        legacy_field: Some("layout"), ..BASE
+        flags: &[SettingFlag::Presentation], legacy_field: Some("layout"), ..BASE
     },
     SettingDef {
         key: "sections", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        ty: SettingType::Json, validate: Some(sections_shape), legacy_field: Some("sections"), ..BASE
+        ty: SettingType::Json, flags: &[SettingFlag::Presentation], validate: Some(sections_shape), legacy_field: Some("sections"), ..BASE
     },
     SettingDef {
         key: "cover", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(media_filename), legacy_field: Some("cover"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(media_filename), legacy_field: Some("cover"), ..BASE
     },
     SettingDef {
         key: "cover_remix_id", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        ty: SettingType::Int, legacy_field: Some("cover_remix_id"), ..BASE
+        ty: SettingType::Int, flags: &[SettingFlag::Presentation], legacy_field: Some("cover_remix_id"), ..BASE
     },
     SettingDef {
         key: "cover_video", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(media_filename), legacy_field: Some("cover_video"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(media_filename), legacy_field: Some("cover_video"), ..BASE
     },
     SettingDef {
         key: "card_label", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(card_label), legacy_field: Some("card_label"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(card_label), legacy_field: Some("card_label"), ..BASE
     },
     SettingDef {
         key: "accent_color", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(accent_color), legacy_field: Some("accent_color"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(accent_color), legacy_field: Some("accent_color"), ..BASE
     },
     SettingDef {
         key: "card_source", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(card_source), legacy_field: Some("card_source"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(card_source), legacy_field: Some("card_source"), ..BASE
     },
     SettingDef {
         key: "card_animation", scope: SettingScope::Space, section: "space", store: Store::SpaceColumn,
-        validate: Some(card_animation), legacy_field: Some("card_animation"), ..BASE
+        flags: &[SettingFlag::Presentation], validate: Some(card_animation), legacy_field: Some("card_animation"), ..BASE
     },
 
     // === user scope ===
@@ -768,6 +771,7 @@ pub fn manifest_meta_json() -> serde_json::Value {
             SettingFlag::AdminPrivate => "admin_private",
             SettingFlag::Internal => "internal",
             SettingFlag::Required => "required",
+            SettingFlag::Presentation => "presentation",
         }
     }
     fn type_json(ty: &SettingType) -> serde_json::Value {
@@ -955,6 +959,34 @@ mod tests {
         for d in MANIFEST {
             assert!(seen.insert((d.scope, d.key)), "duplicate manifest key: {:?} {}", d.scope, d.key);
         }
+    }
+    #[test]
+    fn presentation_policy_covers_exactly_the_customizable_space_fields() {
+        let actual: std::collections::BTreeSet<_> = MANIFEST
+            .iter()
+            .filter(|d| d.has(SettingFlag::Presentation))
+            .map(|d| d.key)
+            .collect();
+        let expected = std::collections::BTreeSet::from([
+            "name",
+            "description",
+            "theme",
+            "layout",
+            "sections",
+            "cover",
+            "cover_remix_id",
+            "cover_video",
+            "card_label",
+            "accent_color",
+            "card_source",
+            "card_animation",
+        ]);
+        assert_eq!(actual, expected);
+        assert!(
+            actual
+                .iter()
+                .all(|key| { find(SettingScope::Space, key).is_some() })
+        );
     }
     #[test]
     fn secrets_and_restart_are_instance_only_and_toml_is_flagged() {

@@ -5,46 +5,59 @@
 // the rail + tabs + sub-nav render from. Pure data — no Vue.
 
 export type Level = 'global' | 'space' | 'account'
-export type Domain = 'write' | 'manage' | 'admin'
+export type Domain = 'manage' | 'customize' | 'admin'
 
 export interface ViewDef { id: string; label: string; icon: string; path: string }
 export interface GroupDef { title: string; views: ViewDef[] }
 export interface DomainDef { id: Domain; label: string; icon: string; groups: GroupDef[] }
 
-// House (global) domains. Manage = cross-space content; Admin = the site
-// console, grouped because it holds many views.
+// Scope selects the owner; these areas select the kind of work.
+// Keep historical URLs and the internal admin ID for compatibility.
 export const HOUSE_DOMAINS: DomainDef[] = [
   { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
     { title: 'Across spaces', views: [
       { id: 'dashboard', label: 'Home',      icon: 'i-carbon-dashboard',  path: '/admin/dashboard' },
-      { id: 'posts',     label: 'All posts', icon: 'i-carbon-document',   path: '/admin/posts' },
-      { id: 'media',     label: 'All media', icon: 'i-carbon-image',      path: '/admin/media' },
+      { id: 'posts',     label: 'Posts',     icon: 'i-carbon-document',   path: '/admin/posts' },
+      { id: 'media',     label: 'Media',     icon: 'i-carbon-image',      path: '/admin/media' },
+      { id: 'baitai',    label: 'Encoding',  icon: 'i-carbon-task',       path: '/admin/baitai' },
       { id: 'library',   label: 'Library',   icon: 'i-carbon-catalog',    path: '/admin/library' },
       { id: 'spaces',    label: 'Spaces',    icon: 'i-carbon-categories', path: '/admin/spaces' },
       { id: 'trash',     label: 'Trash',     icon: 'i-carbon-trash-can',     path: '/admin/trash' },
       { id: 'pages',     label: 'Pages',     icon: 'i-carbon-document-blank', path: '/admin/pages' },
     ] },
   ] },
-  { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
+  { id: 'customize', label: 'Customize', icon: 'i-carbon-paint-brush', groups: [
     { title: 'Appearance', views: [
+      { id: 'identity', label: 'Identity & language', icon: 'i-carbon-identification', path: '/admin/settings/identity' },
+      { id: 'appearance', label: 'Appearance', icon: 'i-carbon-color-palette', path: '/admin/settings/appearance' },
+      { id: 'branding', label: 'Branding', icon: 'i-carbon-star', path: '/admin/settings/branding' },
       { id: 'themes',     label: 'Themes',     icon: 'i-carbon-paint-brush', path: '/admin/themes' },
-      { id: 'addons',     label: 'Addons',     icon: 'i-carbon-plug',        path: '/admin/addons' },
       { id: 'portal',     label: 'Portal',     icon: 'i-carbon-home',        path: '/admin/portal' },
       { id: 'layout',     label: 'Layout',     icon: 'i-carbon-grid',        path: '/admin/layout' },
       { id: 'snippets',   label: 'Snippets',   icon: 'i-carbon-terminal',    path: '/admin/snippets' },
     ] },
+  ] },
+  { id: 'admin', label: 'Settings', icon: 'i-carbon-settings', groups: [
+    { title: 'Configuration', views: [
+      { id: 'general', label: 'General', icon: 'i-carbon-settings', path: '/admin/settings/general' },
+      { id: 'content', label: 'Publishing', icon: 'i-carbon-document', path: '/admin/settings/content' },
+      { id: 'integrations', label: 'Integrations', icon: 'i-carbon-api', path: '/admin/settings/integrations' },
+      { id: 'addons', label: 'Addons', icon: 'i-carbon-plug', path: '/admin/addons' },
+    ] },
     { title: 'Access', views: [
       { id: 'users',       label: 'Users',       icon: 'i-carbon-user-multiple', path: '/admin/users' },
       { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '/admin/invitations' },
+      { id: 'space-permissions', label: 'Space permissions', icon: 'i-carbon-unlocked', path: '/admin/settings/space-permissions' },
     ] },
-    { title: 'Defense', views: [
+    { title: 'Security', views: [
+      { id: 'security', label: 'Authentication', icon: 'i-carbon-locked', path: '/admin/settings/security' },
       { id: 'bot-protection', label: 'Bot Protection', icon: 'i-carbon-bot',      path: '/admin/settings/bot-protection' },
       { id: 'firewall',       label: 'Firewall',       icon: 'i-carbon-security', path: '/admin/firewall' },
-      { id: 'logs',           label: 'Logs',           icon: 'i-carbon-catalog',  path: '/admin/logs' },
-      { id: 'baitai',         label: 'Encoder Queue',  icon: 'i-carbon-task',     path: '/admin/baitai' },
     ] },
-    { title: 'Site', views: [
-      { id: 'settings', label: 'Settings', icon: 'i-carbon-settings', path: '/admin/settings' },
+    { title: 'Operations', views: [
+      { id: 'media-settings', label: 'Media processing', icon: 'i-carbon-image', path: '/admin/settings/media' },
+      { id: 'git', label: 'Versions', icon: 'i-carbon-recently-viewed', path: '/admin/settings/git' },
+      { id: 'logs',           label: 'Logs',           icon: 'i-carbon-catalog',  path: '/admin/logs' },
     ] },
   ] },
 ]
@@ -61,22 +74,23 @@ export interface Nav { level: Level; domain: Domain; view: string; group: string
 // unused here (built at runtime via spaceViewPath) since it depends on the
 // active space slug.
 export const SPACE_DOMAINS: DomainDef[] = [
-  { id: 'write', label: 'Write', icon: 'i-carbon-edit', groups: [
-    { title: 'Author', views: [
-      { id: 'write', label: 'Write', icon: 'i-carbon-edit', path: '' },
-    ] },
-  ] },
   { id: 'manage', label: 'Manage', icon: 'i-carbon-grid', groups: [
     { title: 'Content', views: [
       { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard', path: '' },
+      { id: 'write', label: 'Write', icon: 'i-carbon-edit', path: '' },
       { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',  path: '' },
       { id: 'media',    label: 'Media',    icon: 'i-carbon-image',     path: '' },
     ] },
   ] },
-  { id: 'admin', label: 'Admin', icon: 'i-carbon-settings', groups: [
+  { id: 'customize', label: 'Customize', icon: 'i-carbon-paint-brush', groups: [
+    { title: 'Appearance', views: [
+      { id: 'customize', label: 'Identity & appearance', icon: 'i-carbon-color-palette', path: '' },
+      { id: 'portal', label: 'Portal', icon: 'i-carbon-home', path: '' },
+    ] },
+  ] },
+  { id: 'admin', label: 'Settings', icon: 'i-carbon-settings', groups: [
     { title: 'This space', views: [
-      { id: 'settings',    label: 'Settings',    icon: 'i-carbon-settings',      path: '' },
-      { id: 'portal',      label: 'Portal',      icon: 'i-carbon-home',          path: '' },
+      { id: 'settings',    label: 'Access & publishing',    icon: 'i-carbon-settings',      path: '' },
       { id: 'members',     label: 'Members',     icon: 'i-carbon-user-multiple', path: '' },
       { id: 'invitations', label: 'Invitations', icon: 'i-carbon-send-alt',      path: '' },
     ] },
@@ -122,9 +136,15 @@ export function resolveNav(path: string, atom: string | undefined): Nav | null {
     // unknown view → fall back to overview
     return { level: 'space', domain: 'manage', view: 'overview', group: 'content', space }
   }
-  // Theme workspace sub-routes have no atom; collapse to the themes view.
-  if (path.startsWith('/admin/themes')) {
-    return { level: 'global', domain: 'admin', view: 'themes', group: 'appearance' }
+  // Match actual section paths before atom metadata (all settings children
+  // inherit the same atom). Longest match also preserves workspace subroutes.
+  const normalized = path === '/admin/settings' ? '/admin/settings/general' : path
+  const destination = HOUSE_DOMAINS.flatMap(d => d.groups.flatMap(g => g.views))
+    .filter(v => normalized === v.path || normalized.startsWith(`${v.path}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0]
+  if (destination) {
+    const hit = HOUSE_INDEX.get(destination.id)!
+    return { level: 'global', domain: hit.domain, view: destination.id, group: hit.group }
   }
   const id = atom ?? (path.replace(/^\/admin\//, '').split('/')[0] ?? '')
   const hit = HOUSE_INDEX.get(id)

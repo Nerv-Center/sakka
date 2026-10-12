@@ -823,17 +823,7 @@ export interface PermissionEntry {
 
 /** Caller's per-space role + read/write capabilities for a single space.
  *  Returned by GET /spaces/:space/permissions/me. */
-export interface MySpacePermission {
-  /** "public" | "unlisted" | "private" — a plain string, like `SpaceInfo.visibility`
-   *  (a direct passthrough of the space row, not a closed contract). */
-  space_visibility: string
-  /** The caller's per-space role, or null/absent when they have no explicit row. */
-  role?: 'reader' | 'author' | 'editor' | 'space-admin' | null
-  /** True when the caller can read posts in this space. */
-  can_read: boolean
-  /** True when the caller has author+ per-space role (can create/edit posts). */
-  can_write: boolean
-}
+export type { MySpacePermission } from './generated/my_space_permission.tb'
 
 // --- Audit ---
 

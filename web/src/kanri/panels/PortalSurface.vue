@@ -30,8 +30,14 @@ import { escHtml } from '@/kanri/portal/esc'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { blogLayoutPresets } from '@/components/ui/wireframes'
 import SectionsEditor from './SectionsEditor.vue'
+import CustomizationNotice from '@/kanri/settings/CustomizationNotice.vue'
+import { isForbidden } from '@/api/http-error'
+import { useSettingAnchor } from '@/settings/useSettingAnchor'
+const root = ref<HTMLElement | null>(null)
+useSettingAnchor(root)
 
-const props = defineProps<{ scope: SpaceInfo }>()
+const props = withDefaults(defineProps<{ scope: SpaceInfo; canCustomize?: boolean }>(), { canCustomize: false })
+const emit = defineEmits<{ 'permission-denied': [] }>()
 const { t } = useI18n()
 // The preview renders in the admin's working light/dark mode.
 const { resolvedMode } = useAdminTheme()
@@ -105,7 +111,9 @@ const { loading } = usePageLoad(async () => {
 
 // ── Save ─────────────────────────────────────────────────────────────
 function save() {
+  if (!props.canCustomize) return
   doSave(async () => {
+    try {
     // Explicit sections become the single source of truth; the preset name
     // would otherwise linger as invisible dead state.
     const updated = await updateSpaceSettings(props.scope.slug, {
@@ -113,6 +121,10 @@ function save() {
       layout: '',
     }) as SpaceWithSections
     applySpace(updated)
+    } catch (cause) {
+      if (isForbidden(cause)) emit('permission-denied')
+      throw cause
+    }
   })
 }
 
@@ -140,7 +152,7 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
     <p class="muted">{{ t('kanri.panels.portalSurface.loading') }}</p>
   </div>
 
-  <div v-else class="portal" data-testid="space-portal">
+  <div v-else ref="root" class="portal" data-testid="space-portal" data-setting-id="sections">
     <div class="portal-head">
       <div>
         <div class="crumb">{{ scope.slug }} <span class="sep">/</span> {{ t('kanri.panels.portalSurface.crumb') }}</div>
@@ -149,15 +161,17 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
       </div>
       <div class="head-actions">
         <span v-if="saveStatus === 'saved'" class="save-status">{{ t('kanri.panels.portalSurface.saved') }}</span>
-        <button class="btn-save" :disabled="!isDirty || saving" data-testid="portal-save" @click="save">
+        <button class="btn-save" :disabled="!canCustomize || !isDirty || saving" data-testid="portal-save" @click="save">
           {{ saving ? t('kanri.panels.portalSurface.saving') : t('kanri.panels.portalSurface.save') }}
         </button>
       </div>
     </div>
+    <CustomizationNotice v-if="!canCustomize" />
     <p v-if="loadError" class="error">{{ loadError }}</p>
     <p v-if="saveError" class="error">{{ saveError }}</p>
 
     <SectionsEditor
+      :readonly="!canCustomize"
       :scope="scope"
       v-model="sections"
       :section-types="catalog"
@@ -177,6 +191,8 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
 /* The portal shell is a flex column: fixed head + full-height SectionsEditor.
  * SectionsEditor owns its own two-column grid (editor-col + preview-col). */
 .portal {
+  container: space-portal / inline-size;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -204,4 +220,9 @@ const publicPath = computed(() => `/blogs/${props.scope.slug}/`)
   font-size: 13px; font-weight: 600;
 }
 .btn-save:disabled { opacity: .45; cursor: default; }
+@container space-portal (max-width: 42rem) {
+  .portal-head { flex-wrap: wrap; padding: .75rem; }
+  .head-actions { margin-left: auto; }
+  .btn-save { min-height: 2.75rem; }
+}
 </style>

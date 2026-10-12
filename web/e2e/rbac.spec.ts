@@ -9,8 +9,7 @@
  * - Tests exercise the full deployed stack (auth middleware → handler →
  *   serialization → Vue rendering), not just units.
  * - Cleanup happens in afterAll so test debris doesn't pollute other suites.
- * - Any test that requires infrastructure not yet implemented (e.g. a UI for
- *   sharing drafts) is marked test.fixme() with a clear TODO.
+ * - Draft sharing uses the same author-managed API as the editor.
  *
  * User accounts created here use a unique suffix to avoid collisions with
  * other parallel E2E suites.
@@ -266,26 +265,46 @@ test.describe('RBAC — roles and visibility tiers', () => {
     expect(gateRes.status).toBe(404)
   })
 
-  // ── Test 6: shared draft becomes visible after post_shares insert ─────────
+  // ── Test 6: an author can share and revoke a draft ────────────────────────
 
-  test.fixme(
-    'shared draft becomes visible to invited reader after post_shares insert',
-    async () => {
-      // TODO: Blocked — no API endpoint for inserting post_shares rows.
-      // The `post_shares` table exists and the access.rs helper checks it,
-      // but there is no POST /spaces/:s/:c/:slug/shares endpoint yet.
-      // The admin panel's /admin/posts/:s/:c/:slug/access endpoints handle
-      // the legacy `post_access` bitfield, not the new `post_shares` table.
-      //
-      // Once a share API exists, the test should:
-      // 1. Have author create a draft
-      // 2. Author calls POST /spaces/:s/general/:draft-slug/shares with reader's user_id
-      // 3. Grant reader a reader role on the space
-      // 4. Reader calls /spaces/:s/posts/light and verifies the draft slug appears
-      // 5. Author revokes the share via DELETE /spaces/:s/general/:draft-slug/shares/:user_id
-      // 6. Reader calls /posts/light again and verifies slug is gone
-    },
-  )
+  test('shared draft appears for an invited reader until access is revoked', async () => {
+    const role = await seedSpaceRole(readerUserId, 'reader', SPACE_SLUG)
+    expect(role.ok).toBe(true)
+    const sharesPath = `/spaces/${SPACE_SLUG}/general/posts/${DRAFT_POST_SLUG}/shares`
+    const readerSlugs = async (): Promise<string[]> => {
+      const res = await fetch(`${apiBase()}/spaces/${SPACE_SLUG}/posts/light`, {
+        headers: { Cookie: readerSession },
+      })
+      expect(res.status).toBe(200)
+      return (await res.json() as Array<{ slug: string }>).map(post => post.slug)
+    }
+
+    try {
+      expect(await readerSlugs()).not.toContain(DRAFT_POST_SLUG)
+      const share = await fetch(`${apiBase()}${sharesPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: authorSession },
+        body: JSON.stringify({ username: READER_USERNAME }),
+      })
+      expect(share.status, await share.text()).toBe(200)
+
+      expect(await readerSlugs()).toContain(DRAFT_POST_SLUG)
+
+      const revoke = await fetch(`${apiBase()}${sharesPath}/${READER_USERNAME}`, {
+        method: 'DELETE',
+        headers: { Cookie: authorSession },
+      })
+      expect(revoke.status, await revoke.text()).toBe(200)
+      expect(await readerSlugs()).not.toContain(DRAFT_POST_SLUG)
+    } finally {
+      await fetch(`${apiBase()}${sharesPath}/${READER_USERNAME}`, {
+        method: 'DELETE', headers: { Cookie: authorSession },
+      }).catch(() => {})
+      await apiFetch(`/admin/spaces/${SPACE_SLUG}/permissions/${readerUserId}`, {
+        method: 'DELETE',
+      }).catch(() => {})
+    }
+  })
 
   // ── Test 7: PostLight response shape ─────────────────────────────────────
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import type { SpaceInfo, InvitationEntry } from '@/api/types'
@@ -93,4 +93,49 @@ describe('InvitationsSurface', () => {
     await w.vm.$nextTick()
     expect(w.find('[title="Purge expired"]').exists()).toBe(true)
   })
+})
+
+it('keeps used invitation details accessible in the narrow card layout', async () => {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+  const { listSpaceInvitations } = await import('@/api/client')
+  vi.mocked(listSpaceInvitations).mockResolvedValueOnce({
+    invitations: [{ ...techInvite, use_count: 1 }],
+    counts: { active: 0, used: 1, expired: 0 },
+  })
+  const w = mountSurface(techScope)
+  try {
+    await flushPromises()
+    expect(w.find('table').exists()).toBe(false)
+    const details = w.findAll('button').find(button => button.text() === 'Details')
+    expect(details).toBeDefined()
+    await details!.trigger('click')
+    expect(w.get('[data-testid="invitation-panel"] h2').text()).toBe('Invitation details')
+    expect(w.get('[data-testid="invitation-panel"]').text()).toContain('joiner')
+  } finally {
+    w.unmount()
+    width.mockRestore()
+  }
+})
+
+
+it.each([500, 1200])('keeps create failures with the invitation form at width %i', async (surfaceWidth) => {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(surfaceWidth)
+  const { createInvitation } = await import('@/api/client')
+  vi.mocked(createInvitation).mockRejectedValueOnce(new Error('Try again later'))
+  const w = mountSurface(null)
+  try {
+    await flushPromises()
+    const open = w.findAll('button').find(button => button.text() === 'New invitation')
+    await open!.trigger('click')
+    const panel = w.get('[data-testid="invitation-panel"]')
+    await panel.findAll('button').find(button => button.text() === 'Create')!.trigger('click')
+    await flushPromises()
+    expect(panel.text()).toContain('Try again later')
+    expect(w.get('[data-testid="invitations-list"]').text()).not.toContain('Try again later')
+    await panel.findAll('button').find(button => button.text() === 'dismiss')!.trigger('click')
+    expect(panel.text()).not.toContain('Try again later')
+  } finally {
+    w.unmount()
+    width.mockRestore()
+  }
 })

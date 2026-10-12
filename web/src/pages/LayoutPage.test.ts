@@ -21,6 +21,8 @@ function makeState(maxWidth: number): LayoutState {
     max_width: maxWidth,
     sticky_nav: false,
     grid_min_width: 16,
+    grid_max_columns: 0,
+    post_follows_page: false,
     post_width: 42,
     toc: 'floating',
     show_tags: true,
@@ -33,6 +35,8 @@ function makeState(maxWidth: number): LayoutState {
       max_width: 'builtin',
       sticky_nav: 'builtin',
       grid_min_width: 'builtin',
+      grid_max_columns: 'builtin',
+      post_follows_page: 'builtin',
       post_width: 'builtin',
       toc: 'builtin',
       show_tags: 'builtin',
@@ -43,15 +47,16 @@ function makeState(maxWidth: number): LayoutState {
   }
 }
 
-// Renders the page slots without the full editor chrome; forwards the
-// activeGroup v-model so tests can switch to the Posts tab.
+// Renders the controls without the full editor chrome.
 const UiEditorStub = defineComponent({
   name: 'UiEditor',
   template: '<div><slot name="config" /><slot name="bottom-panel" /></div>',
 })
 
-async function mountWithMaxWidth(maxWidth: number): Promise<VueWrapper> {
-  vi.mocked(getLayout).mockResolvedValue(makeState(maxWidth))
+async function mountWithMaxWidth(maxWidth: number, overridden = false): Promise<VueWrapper> {
+  const state = makeState(maxWidth)
+  if (overridden) state.sources.max_width = 'instance'
+  vi.mocked(getLayout).mockResolvedValue(state)
   const wrapper = mount(LayoutPage, {
     global: {
       stubs: {
@@ -63,32 +68,45 @@ async function mountWithMaxWidth(maxWidth: number): Promise<VueWrapper> {
     },
   })
   await flushPromises()
-  // Reading Width lives in the Posts tab.
-  wrapper.findComponent({ name: 'UiEditor' }).vm.$emit('update:activeGroup', 'posts')
-  await flushPromises()
   return wrapper
 }
 
-describe('LayoutPage reading-width cap', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+describe('LayoutPage independent width ceilings', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('keeps the reading setting when a narrower page constrains its visible width', async () => {
+    const wrapper = await mountWithMaxWidth(24)
+    const slider = wrapper.get('input[type="range"][aria-label="Body width"]')
+    expect(slider.attributes('max')).toBe('120')
+    expect((slider.element as HTMLInputElement).value).toBe('42')
+    expect(wrapper.text()).toContain('Limited by page width')
+    expect(wrapper.findAll('.width-control')).toHaveLength(3)
+    wrapper.unmount()
   })
 
-  it('caps the Reading Width slider at the Content Max Width value', async () => {
-    const wrapper = await mountWithMaxWidth(48)
-    const slider = wrapper.find('input[type="range"]')
-    expect(slider.exists()).toBe(true)
-    // Regression: the slider used a fixed :max="80", offering 32rem of
-    // dead range that the content container made geometrically unreachable.
-    expect(slider.attributes('max')).toBe('48')
-    expect(wrapper.find('.field-hint').text()).toContain('Capped by Content Max Width (48rem)')
-  })
-
-  it('falls back to the API ceiling (80) when Content Max Width exceeds it', async () => {
+  it('does not show a page constraint when there is room for the reading ceiling', async () => {
     const wrapper = await mountWithMaxWidth(120)
-    const slider = wrapper.find('input[type="range"]')
-    expect(slider.attributes('max')).toBe('80')
-    // The content container is no longer the binding constraint — no cap hint.
-    expect(wrapper.find('.field-hint').exists()).toBe(false)
+    const slider = wrapper.get('input[type="range"][aria-label="Body width"]')
+    expect(slider.attributes('max')).toBe('120')
+    expect(wrapper.text()).not.toContain('Limited by page width')
+    wrapper.unmount()
   })
+
+  it('resetting one width leaves another invalid draft intact', async () => {
+    const wrapper = await mountWithMaxWidth(48, true)
+    const page = wrapper.get('input[type="number"][aria-label="Page width"]')
+    const reading = wrapper.get('input[type="number"][aria-label="Body width"]')
+    await page.setValue('19')
+    await reading.setValue('18')
+    await wrapper.get('.width-control .src-reset').trigger('click')
+    await flushPromises()
+    const remaining = wrapper.get('input[type="number"][aria-label="Body width"]')
+    expect((remaining.element as HTMLInputElement).value).toBe('18')
+    expect(remaining.attributes('aria-invalid')).toBe('true')
+    const reset = wrapper.get('input[type="number"][aria-label="Page width"]')
+    expect((reset.element as HTMLInputElement).value).toBe('48')
+    expect(reset.attributes('aria-invalid')).toBeUndefined()
+    wrapper.unmount()
+  })
+
 })

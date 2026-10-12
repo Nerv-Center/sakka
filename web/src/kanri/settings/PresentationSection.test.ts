@@ -23,7 +23,7 @@ beforeEach(() => {
 
 async function mountSection() {
   const wrapper = mount(PresentationSection, {
-    props: { space: SPACE },
+    props: { space: SPACE, canCustomize: true },
     global: { stubs: {
       RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       MediaPickerModal: true,
@@ -178,4 +178,22 @@ describe('PresentationSection', () => {
     const animation = wrapper.get('[data-setting-id="card_animation"]')
     expect(animation.get('button.fx-tile').attributes('aria-describedby')).toBe(animation.get('[data-description]').attributes('id'))
   })
+})
+
+it('keeps cover and card values visible but prevents picker and reset writes when locked', async () => {
+  const wrapper = await mountSection()
+  await wrapper.setProps({ canCustomize: false })
+  for (const control of wrapper.findAll('button, input, select')) {
+    expect(control.attributes('disabled')).toBeDefined()
+  }
+  expect(wrapper.find('[data-action="choose-cover"]').exists()).toBe(true)
+})
+
+it('only offers the instance remix editor to instance admins with editing enabled', async () => {
+  const wrapper = await mountSection()
+  expect(wrapper.find('a[href^="/admin/media/remix/"]').exists()).toBe(false)
+  await wrapper.setProps({ canEditMedia: true })
+  expect(wrapper.find('a[href^="/admin/media/remix/"]').exists()).toBe(true)
+  await wrapper.setProps({ canCustomize: false })
+  expect(wrapper.find('a[href^="/admin/media/remix/"]').exists()).toBe(false)
 })

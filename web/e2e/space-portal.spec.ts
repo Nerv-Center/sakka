@@ -1,4 +1,5 @@
 import { test, expect, type Page } from './fixtures'
+import { apiFetch } from './_helpers'
 
 // The space Portal tab (/_kanri/s/<slug>/portal) edits the space's landing-page
 // sections (spaces.sections_json) — the scope-aware counterpart of the instance
@@ -13,7 +14,7 @@ const PORTAL = '/_kanri/s/example/portal'
 
 async function waitForPortalLoaded(page: Page) {
   await expect(page.getByTestId('space-portal')).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByTestId('portal-add-posts')).toBeVisible()
+  await expect(page.getByTestId('portal-add-section')).toBeVisible()
 }
 
 async function clickSaveAndWait(page: Page) {
@@ -28,6 +29,15 @@ test.describe('Space Portal', { tag: '@heavy' }, () => {
   // All tests edit the same space's sections — run serially.
   test.describe.configure({ mode: 'serial' })
 
+  test.beforeAll(async () => {
+    // Workers persist across specs, so another portal test may have saved Hero.
+    const reset = await apiFetch('/settings/space/example', {
+      method: 'PATCH',
+      body: JSON.stringify({ sections: null, layout: null }),
+    })
+    if (!reset.ok) throw new Error('Reset portal sections failed: ' + reset.status + ' ' + await reset.text())
+  })
+
   test('shows the effective preset expansion for an untouched space', async ({ page }) => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
@@ -41,6 +51,8 @@ test.describe('Space Portal', { tag: '@heavy' }, () => {
   test('add + save persists explicit sections (reload and API read-back)', async ({ page }) => {
     await page.goto(PORTAL)
     await waitForPortalLoaded(page)
+
+    await page.getByTestId('portal-add-section').click()
 
     await page.getByTestId('portal-add-posts').click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(2)

@@ -18,7 +18,7 @@ const PORTAL = '/_kanri/admin/themes/vanilla-base/portal'
 async function waitForPortalLoaded(page: Page) {
   await expect(page.getByRole('heading', { name: 'Portal' })).toBeVisible()
   // The add-section toolbar is part of the loaded Content tab.
-  await expect(page.getByTestId('portal-add-text')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('portal-add-section')).toBeVisible({ timeout: 10_000 })
 }
 
 /** Wait for a portal-config PUT to complete, then for the Save button to settle. */
@@ -38,6 +38,8 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await waitForPortalLoaded(page)
 
     const cardsBefore = await page.getByTestId('portal-section-row').count()
+
+    await page.getByTestId('portal-add-section').click()
 
     await page.getByTestId('portal-add-text').click()
 
@@ -64,6 +66,7 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     const countBaseline = await page.getByTestId('portal-section-row').count()
 
     // Add a section first and persist it
+    await page.getByTestId('portal-add-section').click()
     await page.getByTestId('portal-add-text').click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(countBaseline + 1)
     await clickSaveAndWait(page)
@@ -86,6 +89,8 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
     await waitForPortalLoaded(page)
 
     const countBefore = await page.getByTestId('portal-section-row').count()
+
+    await page.getByTestId('portal-add-section').click()
 
     await page.getByTestId('portal-add-text').click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore + 1)
@@ -111,7 +116,10 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
 
     const countBefore = await page.getByTestId('portal-section-row').count()
 
+    await page.getByTestId('portal-add-section').click()
+
     await page.getByTestId('portal-add-hero').click()
+    await page.getByTestId('portal-add-section').click()
     await page.getByTestId('portal-add-text').click()
     await expect(page.getByTestId('portal-section-row')).toHaveCount(countBefore + 2)
 
@@ -154,10 +162,13 @@ test.describe('Home Sections', { tag: '@heavy' }, () => {
 
       // The merged "posts" type replaced the two legacy section types — their
       // add chips must be gone, not just unused.
+      await page.getByTestId('portal-add-section').click()
       await expect(page.getByTestId('portal-add-recent_posts')).toHaveCount(0)
       await expect(page.getByTestId('portal-add-featured_posts')).toHaveCount(0)
+      await page.keyboard.press('Escape')
 
       const cardsBefore = await page.getByTestId('portal-section-row').count()
+      await page.getByTestId('portal-add-section').click()
       await page.getByTestId('portal-add-posts').click()
       await expect(page.getByTestId('portal-section-row')).toHaveCount(cardsBefore + 1)
 

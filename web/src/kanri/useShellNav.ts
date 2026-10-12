@@ -46,8 +46,7 @@ export function deriveShell(
     // the sentinel '' path from SPACE_DOMAINS.
     const space = nav.space!
     const rawTabs = SPACE_DOMAINS.filter(d => {
-      if (d.id === 'write')  return spacePerm?.can_write || isAdmin
-      if (d.id === 'admin')  return spacePerm?.role === 'space-admin' || isAdmin
+      if (d.id === 'customize' || d.id === 'admin')  return spacePerm?.role === 'space-admin' || isAdmin
       // 'manage' — always visible (backend enforces writes; any reader can navigate)
       return true
     })
@@ -56,7 +55,9 @@ export function deriveShell(
     const resolvedTabs = rawTabs.map(d => {
       const resolvedGroups = d.groups.map(g => ({
         ...g,
-        views: g.views.map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
+        views: g.views
+          .filter(v => v.id !== 'write' || spacePerm?.can_write || isAdmin)
+          .map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
       }))
       const firstPath = resolvedGroups[0]!.views[0]!.path
       return { ...d, groups: resolvedGroups, to: firstPath }

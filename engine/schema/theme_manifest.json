@@ -453,6 +453,15 @@
       "description": "Theme-shipped layout posture — the theme-default leg of the layout cascade.\nEvery field optional: absent = the engine builtin. (`show_author` is\ndeliberately not part of the vocabulary: no theme renders an author.)",
       "type": "object",
       "properties": {
+        "grid_max_columns": {
+          "description": "Zero leaves the grid uncapped; 1–6 sets a responsive upper bound.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
         "grid_min_width": {
           "type": [
             "integer",
@@ -467,6 +476,13 @@
             "null"
           ],
           "format": "int64",
+          "default": null
+        },
+        "post_follows_page": {
+          "type": [
+            "boolean",
+            "null"
+          ],
           "default": null
         },
         "post_width": {
