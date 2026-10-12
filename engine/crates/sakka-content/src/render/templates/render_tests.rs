@@ -1,0 +1,459 @@
+use super::*;
+use tera::Context;
+
+/// Build the `card_specs` map from the REAL scaffold manifests — the same
+/// data the home render context threads in production (see
+/// `pages::build_card_specs`). Keyed by theme name.
+fn scaffold_card_specs(
+    themes_dir: &std::path::Path,
+) -> std::collections::BTreeMap<String, crate::render::manifest::CardSpec> {
+    use crate::render::manifest::ThemeManifest;
+    let mut specs = std::collections::BTreeMap::new();
+    for theme in ["terminal", "editorial", "codex"] {
+        let m = ThemeManifest::load(&themes_dir.join(theme))
+            .unwrap()
+            .unwrap();
+        specs.insert(theme.to_string(), m.card.expect("identity theme ships a [card]"));
+    }
+    specs
+}
+
+/// Renders `partials/home_spaces.html` through the real Tera engine on the
+/// real scaffold and asserts the card-as-data dispatch: each identity theme
+/// renders the ONE generic card (`partials/cards/card.html`) with its
+/// declared style + slots, the plain (no-theme) space falls through to the
+/// container's uniform card_style, and none of the retired bespoke-partial
+/// markup survives.
+#[test]
+fn home_spaces_dispatches_theme_cards() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir)
+        .join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+        .expect("failed to load vanilla-base theme");
+
+    let ctx_value = serde_json::json!({
+        "site": { "base_url": "" },
+        "card_specs": scaffold_card_specs(&themes_dir),
+        "catalog": serde_json::to_value(
+            crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+                .unwrap().unwrap().cards,
+        ).unwrap(),
+        "card_style_default": "dominant",
+        "section": { "card_style": "standard", "spaces": [
+            {
+                "name": "Kernel Notes",
+                "slug": "kernel",
+                "base_path": "/b/kernel",
+                "description": "systems log",
+                "post_count": 3,
+                "space_type": "blog",
+                "theme": "terminal",
+                "cover": "",
+                "latest_post": null
+            },
+            {
+                "name": "Field Dispatch",
+                "slug": "dispatch",
+                "base_path": "/b/dispatch",
+                "description": "essays",
+                "post_count": 5,
+                "space_type": "blog",
+                "theme": "editorial",
+                "cover": "",
+                "latest_post": { "title": "On small counties", "date": "2026-04-24" }
+            },
+            {
+                "name": "Codex of Azeroth",
+                "slug": "codex",
+                "base_path": "/w/codex",
+                "description": "lore",
+                "post_count": 9,
+                "space_type": "wiki",
+                "theme": "codex",
+                "cover": "",
+                "latest_post": null
+            },
+            {
+                "name": "Plain Blog",
+                "slug": "plain",
+                "base_path": "/b/plain",
+                "description": "nothing special",
+                "post_count": 1,
+                "space_type": "blog",
+                "theme": "",
+                "cover": "",
+                "card_label": "",
+                "accent_color": "",
+                "card_visual": { "kind": "cover", "src": "/media/plain.jpg" },
+                "latest_post": null
+            }
+        ]}
+    });
+    let ctx = Context::from_serialize(&ctx_value)
+        .expect("failed to build tera context");
+
+    let out = engine
+        .render("vanilla-base", "partials/home_spaces.html", &ctx)
+        .expect("render failed");
+
+    // Each identity card class appears exactly once (driven by card_specs).
+    assert_eq!(
+        out.matches("space-card--terminal").count(),
+        1,
+        "expected exactly one terminal card; got:\n{out}"
+    );
+    assert_eq!(
+        out.matches("space-card--editorial").count(),
+        1,
+        "expected exactly one editorial card; got:\n{out}"
+    );
+    assert_eq!(
+        out.matches("space-card--codex").count(),
+        1,
+        "expected exactly one codex card; got:\n{out}"
+    );
+
+    // Every card now routes through the universal partial: the three identity
+    // themes via their [card], the plain space via the catalog's dominant
+    // CardSpec — so all four carry data-archetype.
+    assert_eq!(
+        out.matches("data-archetype=\"").count(),
+        4,
+        "expected 4 data-archetype attributes (every card routes via the partial); got:\n{out}"
+    );
+
+    // The generic partial drives every identity card: slots surface as
+    // `data-source` spans, and the declared content fields render.
+    assert!(
+        out.contains(r#"data-source="name""#),
+        "card.html should emit a name slot; got:\n{out}"
+    );
+    assert!(
+        out.contains(r#"data-source="base_path""#),
+        "terminal declares a base_path (chrome) slot; got:\n{out}"
+    );
+    assert!(
+        out.contains(r#"data-source="post_count""#),
+        "identity cards declare a post_count slot; got:\n{out}"
+    );
+    // Codex declares corners + divider — the generic partial emits them.
+    assert!(
+        out.contains("card-corner--tl") && out.contains("card-divider"),
+        "codex card should emit corner + divider decoration; got:\n{out}"
+    );
+
+    // None of the retired bespoke-partial markup survives anywhere.
+    for stale in [
+        "term-chrome", "term-dot", "term-path", "term-body", "term-cmd",
+        "term-title", "term-hash", "term-desc", "term-gt", "term-footer", "term-count",
+        "ed-kicker", "ed-rule", "ed-title", "ed-desc", "ed-footer", "ed-count", "ed-latest",
+        "codex-crest", "codex-inner", "codex-title", "codex-desc",
+        "codex-divider", "codex-orn", "codex-meta",
+    ] {
+        assert!(
+            !out.contains(stale),
+            "retired bespoke markup `{stale}` leaked into the generic card output:\n{out}"
+        );
+    }
+
+    // The plain (un-themed) space falls through to the container's uniform
+    // card_style — here `standard` (the dominant card), its body the cover.
+    assert!(
+        out.contains("Plain Blog"),
+        "plain space name missing from output"
+    );
+    assert!(
+        out.contains("space-card--dominant"),
+        "plain space should render the uniform card_style (standard -> dominant):\n{out}"
+    );
+
+    // Sanity: all four space names appear in the output.
+    assert!(out.contains("Kernel Notes"), "Kernel Notes missing");
+    assert!(out.contains("Field Dispatch"), "Field Dispatch missing");
+    assert!(out.contains("Codex of Azeroth"), "Codex of Azeroth missing");
+}
+
+/// The container's `card_style` renders the whole grid uniformly: every
+/// un-themed space gets the SAME style class, while each tile's body is that
+/// space's own face (cover / og:card / video) — uniform shape, differentiated
+/// content. (Replaces the retired per-space `custom` card.)
+#[test]
+fn home_spaces_uniform_card_style() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir)
+        .join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+        .expect("failed to load vanilla-base theme");
+
+    // card_style = gallery; three un-themed spaces with three different faces.
+    let ctx_value = serde_json::json!({
+        "site": { "base_url": "" },
+        "card_specs": scaffold_card_specs(&themes_dir),
+        "catalog": serde_json::to_value(
+            crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+                .unwrap().unwrap().cards,
+        ).unwrap(),
+        "card_style_default": "dominant",
+        "section": {
+            "card_style": "gallery",
+            "spaces": [
+                {
+                    "name": "Photo Blog", "slug": "photo", "base_path": "/b/photo",
+                    "description": "pictures", "post_count": 7, "space_type": "blog",
+                    "theme": "", "card_label": "", "accent_color": "",
+                    "card_visual": { "kind": "cover", "src": "/media/p.jpg" }
+                },
+                {
+                    "name": "Text Blog", "slug": "text", "base_path": "/b/text",
+                    "description": "words", "post_count": 4, "space_type": "blog",
+                    "theme": "", "card_label": "", "accent_color": "",
+                    "card_visual": { "kind": "og", "src": "/b/text/og-image.png" }
+                },
+                {
+                    "name": "Motion Blog", "slug": "motion", "base_path": "/b/motion",
+                    "description": "clips", "post_count": 2, "space_type": "blog",
+                    "theme": "", "card_label": "", "accent_color": "",
+                    "card_visual": { "kind": "video", "src": "/media/m.webm", "poster": "/media/m.jpg" }
+                }
+            ]
+        }
+    });
+    let ctx = Context::from_serialize(&ctx_value)
+        .expect("failed to build tera context");
+    let out = engine
+        .render("vanilla-base", "partials/home_spaces.html", &ctx)
+        .expect("render failed");
+
+    // Uniform style: the grid + all three tiles carry the glass style (the
+    // legacy `gallery` section value aliases to it); no other style leaks in.
+    assert!(
+        out.contains("space-grid--glass"),
+        "the grid should carry the resolved container style:\n{out}"
+    );
+    assert_eq!(
+        out.matches("space-card--glass").count(),
+        3,
+        "all three un-themed tiles should render the uniform gallery style:\n{out}"
+    );
+    for other in ["space-card--dominant", "space-card--chapter", "space-card--minimal"] {
+        assert!(
+            !out.contains(other),
+            "no other card_style should leak ({other}):\n{out}"
+        );
+    }
+
+    // Differentiated bodies — each tile's own face: a cover img, a looping
+    // muted video with poster, and (cover-less) the og accent-fill fallback.
+    // (card_visual.src is a whole-path variable; Tera leaves `/` unescaped
+    // — only `< > & " '` are escaped — so assert the raw-slash form.)
+    assert!(out.contains(r#"src="/media/p.jpg""#), "cover face missing:\n{out}");
+    assert!(
+        out.contains(r#"src="/media/m.webm""#) && out.contains("loop muted playsinline"),
+        "video face missing:\n{out}"
+    );
+    assert!(out.contains(r#"poster="/media/m.jpg""#), "video poster missing:\n{out}");
+
+    // The og tile (cover-less) carries the og face — CSS swaps the cropped
+    // image for an accent fill + a corner monogram (data-mono). Every tile
+    // renders the name as a .card-title panel row.
+    assert!(out.contains(r#"data-face="og""#), "og tile should carry the og face:\n{out}");
+    assert!(out.contains(r#"data-mono="T""#), "og tile should expose its monogram (Text Blog -> T):\n{out}");
+    assert_eq!(
+        out.matches(r#"class="card-title""#).count(),
+        3,
+        "every gallery tile should render the name as a card-title panel row:\n{out}"
+    );
+    assert!(
+        out.contains("Photo Blog") && out.contains("Motion Blog") && out.contains("Text Blog"),
+        "all three tiles should show their names in the panel:\n{out}"
+    );
+}
+
+/// A cover-less space resolves to the `none` face → a live theme-nameplate,
+/// never a cropped/whole og:card, in every style: the dominant nameplate
+/// (name + tagline), the chapter centred nameplate, and the gallery accent
+/// fill + monogram. The og:card PNG is an explicit opt-in (kind="og"), which
+/// the dominant card shows whole.
+#[test]
+fn home_spaces_coverless_nameplate_and_og_optin() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+        .expect("failed to load vanilla-base theme");
+
+    // The looks route through the catalog + universal partial, so the home
+    // context must carry `catalog` (mirrors render_home).
+    let catalog = serde_json::to_value(
+        crate::render::manifest::ThemeManifest::load(&themes_dir.join("vanilla-base"))
+            .unwrap()
+            .unwrap()
+            .cards,
+    )
+    .unwrap();
+    let render = |style: &str, face: serde_json::Value| {
+        let ctx_value = serde_json::json!({
+            "site": { "base_url": "" },
+            "card_specs": scaffold_card_specs(&themes_dir),
+            "catalog": catalog.clone(),
+            "card_style_default": "dominant",
+            "section": { "card_style": style, "spaces": [{
+                "name": "Aria Notes", "slug": "aria", "base_path": "/n/aria",
+                "description": "field notes", "post_count": 3, "space_type": "notes",
+                "theme": "", "card_label": "", "accent_color": "",
+                "card_visual": face
+            }]}
+        });
+        let ctx = Context::from_serialize(&ctx_value).unwrap();
+        engine.render("vanilla-base", "partials/home_spaces.html", &ctx).expect("render failed")
+    };
+    let none = || serde_json::json!({ "kind": "none" });
+
+    // standard / dominant: the live theme-nameplate (name + tagline), NOT the og PNG.
+    let s = render("standard", none());
+    assert!(
+        s.contains("space-card--dominant") && s.contains(r#"data-face="none""#),
+        "cover-less standard is the dominant none face:\n{s}"
+    );
+    assert!(
+        s.contains("card-nameplate-text") && s.contains("Aria Notes")
+            && s.contains("card-nameplate-tagline") && s.contains("field notes"),
+        "the dominant nameplate carries the name + tagline:\n{s}"
+    );
+    assert!(!s.contains("og-image.png"), "cover-less standard is the nameplate, not the og PNG:\n{s}");
+
+    // chapter: the centred nameplate.
+    let c = render("chapter", none());
+    assert!(
+        c.contains(r#"data-archetype="chapter""#) && c.contains(r#"data-face="none""#),
+        "cover-less chapter is the chapter none face:\n{c}"
+    );
+    assert!(c.contains("card-nameplate") && c.contains("Aria Notes"), "chapter cover-less shows the name nameplate:\n{c}");
+
+    // gallery: the accent fill + corner monogram.
+    let g = render("gallery", none());
+    assert!(
+        g.contains("space-card--glass") && g.contains(r#"data-face="none""#),
+        "cover-less gallery is the glass none face:\n{g}"
+    );
+    assert!(g.contains(r#"data-mono="A""#), "gallery cover-less exposes its monogram (Aria -> A):\n{g}");
+
+    // Explicit og opt-in: the dominant card shows the og:card image whole.
+    let o = render("standard", serde_json::json!({ "kind": "og", "src": "/n/aria/og-image.png" }));
+    assert!(
+        o.contains(r#"data-face="og""#) && o.contains("og-image.png"),
+        "an explicit og opt-in shows the og:card image whole:\n{o}"
+    );
+}
+
+/// The generic card resolves each slot's source over the fixed enum and
+/// surfaces only the declared public fields — and suppresses an empty value
+/// (no description / no latest post → no empty span). Also exercises Tera's
+/// `card_specs[sb.theme]` map indexing and the per-`data-type` count noun.
+#[test]
+fn generic_card_resolves_sources_and_suppresses_empties() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir)
+        .join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"])
+        .expect("failed to load vanilla-base theme");
+
+    let ctx_value = serde_json::json!({
+        "site": { "base_url": "https://x.test" },
+        "card_specs": scaffold_card_specs(&themes_dir),
+        "section": { "spaces": [
+            {
+                // editorial space with NO description and NO latest_post:
+                // those slots must render nothing (no empty spans).
+                "name": "Bare Essay",
+                "slug": "bare",
+                "base_path": "/b/bare",
+                "description": "",
+                "post_count": 0,
+                "space_type": "notes",
+                "theme": "editorial",
+                "cover": "",
+                "latest_post": null
+            }
+        ]}
+    });
+    let ctx = Context::from_serialize(&ctx_value).unwrap();
+    let out = engine
+        .render("vanilla-base", "partials/home_spaces.html", &ctx)
+        .expect("render failed");
+
+    // The card root + the name slot render.
+    assert!(out.contains("space-card--editorial"), "editorial card missing:\n{out}");
+    assert!(out.contains("Bare Essay"), "name slot missing:\n{out}");
+    // href is composed from site.base_url + base_path (map indexing worked).
+    // Tera leaves `/` unescaped inside the .html attribute (only `< > & " '`
+    // are escaped); assert the raw-slash form.
+    assert!(
+        out.contains("href=\"https://x.test/b/bare/\""),
+        "href should compose base_url + base_path (Tera-escaped):\n{out}"
+    );
+    // Empty description → no desc span; null latest → no latest_title span.
+    assert!(
+        !out.contains(r#"data-source="description""#),
+        "empty description must not emit a desc span:\n{out}"
+    );
+    assert!(
+        !out.contains(r#"data-source="latest_title""#),
+        "absent latest_post must not emit a latest_title span:\n{out}"
+    );
+    // post_count == 0 STILL renders (the count is meaningful at zero).
+    assert!(
+        out.contains(r#"data-source="post_count""#),
+        "post_count slot (even 0) must render:\n{out}"
+    );
+    assert!(out.contains(">0<"), "the zero count value must render:\n{out}");
+}
+
+/// The extended contract: a `body` slot with `source: visual` renders the
+/// space's face (cover/video/og) as media in a `.card-body` wrapper — the
+/// piece that lets the slot model show a picture, not just text.
+#[test]
+fn card_html_body_slot_renders_the_face_visual() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+    let ctx_value = serde_json::json!({
+        "site": { "base_url": "" },
+        "card": { "style": "probe", "slots": [
+            { "region": "title", "source": "name" },
+            { "region": "body",  "source": "visual" }
+        ]},
+        "sb": {
+            "name": "Body Probe", "base_path": "/b/probe", "space_type": "blog",
+            "card_visual": { "kind": "og", "src": "/b/probe/og-image.png" }
+        }
+    });
+    let ctx = Context::from_serialize(&ctx_value).unwrap();
+    let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
+    // data-face carries the resolved kind so CSS owns the style × face matrix.
+    assert!(out.contains(r#"class="card-body" data-face="og""#), "body slot should emit a card-body wrapper tagged with the face kind:\n{out}");
+    assert!(out.contains("og-image.png"), "body slot should render the face visual:\n{out}");
+    // The nameplate is always present (CSS reveals it for the cover-less face).
+    assert!(out.contains(r#"class="card-nameplate""#), "body slot should emit the always-present nameplate:\n{out}");
+    assert!(out.contains("Body Probe"), "the title slot still renders text:\n{out}");
+}
+
+/// A slot `effect` adds its hook class (`card-fx-<effect>`) to the rendered
+/// span — the path the goo travels.
+#[test]
+fn card_html_applies_slot_effect() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let themes_dir = std::path::Path::new(manifest_dir).join("../../scaffold/themes");
+    let engine = TemplateEngine::load(&themes_dir, &["vanilla-base"]).expect("load");
+    let ctx_value = serde_json::json!({
+        "site": { "base_url": "" },
+        "card": { "style": "probe", "slots": [
+            { "region": "title", "source": "name", "effect": "goo" }
+        ]},
+        "sb": { "name": "Goo Probe", "base_path": "/b/goo", "space_type": "blog" }
+    });
+    let ctx = Context::from_serialize(&ctx_value).unwrap();
+    let out = engine.render("vanilla-base", "partials/cards/card.html", &ctx).expect("render");
+    assert!(out.contains("card-fx-goo"), "the goo effect should add its hook class:\n{out}");
+    assert!(out.contains("Goo Probe"), "the value still renders:\n{out}");
+}
