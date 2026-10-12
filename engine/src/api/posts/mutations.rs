@@ -1,0 +1,513 @@
+//! Authenticated post creation and editing, including parent validation and indexing.
+use crate::api::posts::*;
+
+/// Validate the `parent_category` / `parent_slug` pair before a post is
+/// written.
+///
+/// Rules enforced:
+///   1. Both fields must be supplied together or both omitted (mixed → 400).
+///   2. Self-reference: a post cannot be its own parent (400).
+///   3. Parent exists on disk — 404 if the parent `.typ` file is absent.
+///   4. Cycle detection: walk the would-be parent's DB ancestry; if the chain
+///      reaches `(category, slug)`, the assignment would create a cycle (409).
+///      Comparison is always (category, slug) pair — not slug alone — because
+///      two posts in different categories may share the same slug.
+pub(super) async fn validate_parent_assignment(
+    state: &AppState,
+    space: &str,
+    category: &str,
+    slug: &str,
+    parent_category: Option<&str>,
+    parent_slug: Option<&str>,
+) -> Result<(), ApiError> {
+    match (parent_category, parent_slug) {
+        (Some(pc), Some(ps)) => {
+            // 1. Self-reference (compare both category AND slug)
+            if pc == category && ps == slug {
+                return Err(ApiError::bad_request(
+                    "A post cannot reference itself as parent",
+                ));
+            }
+            // 2. Parent exists on disk
+            let parent_path = state
+                .project_dir
+                .join("content")
+                .join(space)
+                .join(pc)
+                .join(format!("{}.typ", ps));
+            if !parent_path.exists() {
+                return Err(ApiError::not_found(format!(
+                    "Parent post not found: {}/{}/{}",
+                    space, pc, ps
+                )));
+            }
+            // 3. Cycle detection — walk would-be parent's ancestry; if the
+            //    chain reaches (category, slug), reject. Compare BOTH fields.
+            let chain =
+                sakka_db::posts::walk_ancestors(&state.pool, space, pc, ps).await?;
+            if chain.iter().any(|(c, s)| c == category && s == slug) {
+                return Err(ApiError::conflict(format!(
+                    "Parent assignment would create a cycle through '{}/{}'",
+                    category, slug,
+                )));
+            }
+            Ok(())
+        }
+        (None, None) => {
+            // Top-level page — no parent, always valid.
+            Ok(())
+        }
+        _ => Err(ApiError::bad_request(
+            "parent_category and parent_slug must be set together (or both null)",
+        )),
+    }
+}
+
+pub async fn create(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, category)): Path<(String, String)>,
+    Json(payload): Json<CreatePost>,
+) -> Result<Json<PostInfo>, ApiError> {
+    require_content_creator(&auth_user)?;
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
+
+    let slug = match &payload.slug {
+        Some(s) if !s.is_empty() => {
+            let s = slug::slugify(s);
+            if s.is_empty() {
+                return Err(ApiError::bad_request(
+                    "Slug resolves to empty after sanitization",
+                ));
+            }
+            s
+        }
+        _ => slug::slugify(&payload.title),
+    };
+    validate_slug(&slug)?;
+
+    let cat_dir = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category);
+
+    if !cat_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Category '{}/{}' not found",
+            space, category
+        )));
+    }
+
+    let path = cat_dir.join(format!("{}.typ", slug));
+    if path.exists() {
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists",
+            slug
+        )));
+    }
+
+    // ── Wiki hierarchy validation ────────────────────────────────────────────
+    validate_parent_assignment(
+        &state,
+        &space,
+        &category,
+        &slug,
+        payload.parent_category.as_deref().filter(|s| !s.is_empty()),
+        payload.parent_slug.as_deref().filter(|s| !s.is_empty()),
+    ).await?;
+
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let tags = payload.tags.unwrap_or_default();
+    let draft = payload.draft.unwrap_or(true);
+
+    // Resolve visibility: payload > space default > instance default > "public".
+    // The DB `spaces` row is authoritative; `_space.toml` is a generated/legacy
+    // artifact that can drift, so the post-create default reads the DB row
+    // to keep the create default aligned with everything that renders.
+    let default_vis = {
+        let space_row_vis = sakka_db::spaces::get(&state.pool, &space)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.default_visibility);
+        if let Some(v) = space_row_vis {
+            v
+        } else {
+            sakka_db::settings::get(&state.pool, sakka_db::settings::SITE_DEFAULT_VISIBILITY)
+                .await
+                .ok()
+                .flatten()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "public".to_string())
+        }
+    };
+
+    // Use proper TOML serialization (prevents injection)
+    let fm = Frontmatter {
+        title: payload.title.clone(),
+        date: today.clone(),
+        tags: tags.clone(),
+        summary: payload.summary.clone(),
+        draft,
+        content_type: "post".to_string(),
+        refs: vec![],
+        series: None,
+        episode: None,
+        deleted_at: None,
+        publish_at: payload.publish_at,
+        visibility: payload.visibility.unwrap_or(default_vis),
+        sticky: payload.sticky.unwrap_or(false),
+        parent_category: payload.parent_category.filter(|s| !s.is_empty()),
+        parent_slug:     payload.parent_slug.filter(|s| !s.is_empty()),
+        license: payload.license.filter(|s| !s.is_empty()),
+        cover: payload.cover.filter(|s| !s.is_empty()),
+    };
+    let content = serialize_post(&fm, &payload.body)?;
+    std::fs::write(&path, content)?;
+
+    // author_id: treat id=0 as "no real author" (machine/dev admin, no DB record).
+    let author_id = if auth_user.id != 0 { Some(auth_user.id) } else { None };
+    if let Err(e) = sakka_db::posts::upsert(
+        &state.pool,
+        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+    ).await {
+        eprintln!("DB upsert after create failed: {}", e);
+    }
+
+    // Record this user as a contributor for the newly-created post.
+    if auth_user.id != 0 {
+        let host = state.instance_host.as_deref().unwrap_or("");
+        let identity = crate::api::local_identity(&auth_user.username, host);
+        if let Err(e) = sakka_db::post_contributors::record_edit(
+            &state.pool, &space, &category, &slug,
+            &identity, Some(auth_user.id),
+            Some(&auth_user.username),
+            chrono::Utc::now().timestamp(),
+        ).await {
+            eprintln!("post_contributors write failed (create): {}", e);
+        }
+    }
+
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::POST_CREATE,
+        Some("post"), Some(&format!("{}/{}/{}", space, category, slug)), None, None,
+    ).await;
+
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    crate::api::commit_for_space(&state, &space, vec![rel], format!("Create {}/{}/{}", space, category, slug)).await;
+
+    // Rebuild so the post is immediately live (serialized via BuildQueue)
+    state.build_queue.build_background();
+
+    let mut info = post_info(slug, &fm);
+    info.modified = read_post_mtime(&path);
+    Ok(Json(info))
+}
+
+pub async fn update(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    Json(payload): Json<UpdatePost>,
+) -> Result<Json<PostInfo>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_admin(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
+
+    let path = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    let raw = std::fs::read_to_string(&path)?;
+    let (mut fm, mut body) = parse_frontmatter(&raw)?;
+
+    let mut changes: Vec<&str> = Vec::new();
+
+    if let Some(ref title) = payload.title {
+        if *title != fm.title {
+            changes.push("title");
+        }
+        fm.title = title.clone();
+    }
+    if let Some(ref tags) = payload.tags {
+        if *tags != fm.tags {
+            changes.push("tags");
+        }
+        fm.tags = tags.clone();
+    }
+    if let Some(ref summary) = payload.summary {
+        if fm.summary.as_deref() != Some(summary) {
+            changes.push("summary");
+        }
+        fm.summary = Some(summary.clone());
+    }
+    if let Some(draft) = payload.draft {
+        if draft != fm.draft {
+            if draft { changes.push("unpublish") } else { changes.push("publish") };
+        }
+        fm.draft = draft;
+    }
+    if let Some(ref new_body) = payload.body {
+        if *new_body != body {
+            changes.push("body");
+        }
+        body = new_body.clone();
+    }
+    if let Some(ref date) = payload.date {
+        if *date != fm.date {
+            changes.push("date");
+        }
+        fm.date = date.clone();
+    }
+    if let Some(ref publish_at) = payload.publish_at {
+        let new_val = if publish_at.is_empty() { None } else { Some(publish_at.clone()) };
+        if new_val != fm.publish_at {
+            if new_val.is_some() { changes.push("schedule") } else { changes.push("unschedule") };
+        }
+        fm.publish_at = new_val;
+    }
+    if let Some(ref visibility) = payload.visibility {
+        if *visibility != fm.visibility {
+            changes.push("visibility");
+        }
+        fm.visibility = visibility.clone();
+    }
+    if let Some(sticky) = payload.sticky {
+        if sticky != fm.sticky {
+            if sticky { changes.push("pin") } else { changes.push("unpin") };
+        }
+        fm.sticky = sticky;
+    }
+    let mut parent_changed = false;
+    if let Some(ref parent_category) = payload.parent_category {
+        let new_val = if parent_category.is_empty() { None } else { Some(parent_category.clone()) };
+        if new_val != fm.parent_category {
+            parent_changed = true;
+        }
+        fm.parent_category = new_val;
+    }
+    if let Some(ref parent_slug) = payload.parent_slug {
+        let new_val = if parent_slug.is_empty() { None } else { Some(parent_slug.clone()) };
+        if new_val != fm.parent_slug {
+            parent_changed = true;
+        }
+        fm.parent_slug = new_val;
+    }
+    if parent_changed {
+        changes.push("parent");
+    }
+
+    // Compute the would-be new slug BEFORE validating parent assignment, so
+    // that `validate_parent_assignment` compares the would-be final identity.
+    // Without this hoist, a request that renames `foo → bar` AND sets the
+    // parent to `bar` in the same payload would slip past the self-reference
+    // check (the check would compare new parent `bar` against the OLD slug
+    // `foo`).  The computation itself is pure — `slug::slugify` + a length /
+    // charset check — so moving it up has no FS or DB side effects.  The
+    // actual filesystem + DB rename still happens after content serialization
+    // below.
+    let new_slug = if let Some(ref req) = payload.slug {
+        let s = slug::slugify(req);
+        if s.is_empty() {
+            return Err(ApiError::bad_request(
+                "Slug resolves to empty after sanitization",
+            ));
+        }
+        validate_slug(&s)?;
+        s
+    } else {
+        slug.clone()
+    };
+
+    // Validate the new parent assignment when it changed.  Uses the same
+    // helper as `create` — self-reference / parent-exists / cycle / mixed.
+    //
+    // Cycle detection IS meaningful here (unlike create where the new post
+    // has no DB row yet): the post being updated already has an existing row,
+    // so walk_ancestors CAN find it if the new parent's chain reaches back.
+    //
+    // Pass `&new_slug` (not `&slug`) so the self-reference check sees the
+    // would-be final slug — this catches "rename foo → bar AND set parent to
+    // bar" as self-reference.
+    if parent_changed {
+        validate_parent_assignment(
+            &state,
+            &space,
+            &category,
+            &new_slug,
+            fm.parent_category.as_deref(),
+            fm.parent_slug.as_deref(),
+        ).await?;
+    }
+    if let Some(ref license) = payload.license {
+        let new_val = if license.is_empty() { None } else { Some(license.clone()) };
+        if new_val != fm.license {
+            changes.push("license");
+        }
+        fm.license = new_val;
+    }
+    if let Some(ref cover) = payload.cover {
+        let new_val = if cover.is_empty() { None } else { Some(cover.clone()) };
+        if new_val != fm.cover {
+            changes.push("cover");
+        }
+        fm.cover = new_val;
+    }
+
+    // Publishing clears stale publish_at — but not if a new schedule was
+    // explicitly set in the same request (draft → scheduled transition).
+    if payload.draft == Some(false) && !fm.draft
+        && fm.publish_at.is_some()
+            && changes.contains(&"publish")
+            && !changes.contains(&"schedule")
+        {
+            fm.publish_at = None;
+        }
+
+    // Use proper TOML serialization (prevents injection)
+    let content = serialize_post(&fm, &body)?;
+
+    // Slug rename — `new_slug` was computed above (hoisted to support the
+    // parent-validation self-reference check).
+    let cat_dir = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category);
+
+    if new_slug != slug {
+        let new_path = cat_dir.join(format!("{}.typ", new_slug));
+        if new_path.exists() {
+            return Err(ApiError::conflict(format!(
+                "Post '{}' already exists",
+                new_slug
+            )));
+        }
+        std::fs::write(&new_path, &content)?;
+        std::fs::remove_file(&path)?;
+        changes.push("slug");
+
+        // Remove old DB row, insert under new slug.
+        let _ = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await;
+        if let Err(e) = sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, author_id),
+        ).await {
+            eprintln!("DB upsert after slug rename failed: {}", e);
+        }
+
+        // Phase-2: retarget any wiki children whose parent_slug points at the
+        // old slug.  NOT in the same transaction as the rename itself — a crash
+        // between the two would leave children with a dangling parent_slug
+        // until sync_from_dir reconciles.  Acceptable narrow window.
+        if let Err(e) = sakka_db::posts::cascade_slug_rename(
+            &state.pool,
+            &space,
+            &category,
+            &slug,     // old slug
+            &new_slug, // new slug
+        ).await {
+            eprintln!("cascade_slug_rename failed after slug rename: {}", e);
+        }
+    } else {
+        std::fs::write(&path, &content)?;
+
+        if let Err(e) = sakka_db::posts::upsert(
+            &state.pool,
+            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
+        ).await {
+            eprintln!("DB upsert after update failed: {}", e);
+        }
+    }
+
+    // Record this user as a contributor for the updated post.
+    // Use new_slug (post-rename) so the contributor row tracks where
+    // the post lives now, not where it lived before.
+    if auth_user.id != 0 {
+        let host = state.instance_host.as_deref().unwrap_or("");
+        let identity = crate::api::local_identity(&auth_user.username, host);
+        if let Err(e) = sakka_db::post_contributors::record_edit(
+            &state.pool, &space, &category, &new_slug,
+            &identity, Some(auth_user.id),
+            Some(&auth_user.username),
+            chrono::Utc::now().timestamp(),
+        ).await {
+            eprintln!("post_contributors write failed (update): {}", e);
+        }
+    }
+
+    let is_publishing = changes.contains(&"publish");
+
+    // Publishing a draft revokes its per-user shares: the post is no longer
+    // author-only, so the explicit read grants are obsolete (and would
+    // otherwise silently linger if the post were later unpublished).
+    if is_publishing {
+        if let Err(e) = sakka_db::post_shares::remove_all_for_post(
+            &state.pool, &space, &category, &new_slug,
+        ).await {
+            eprintln!("post_shares revoke-on-publish failed: {}", e);
+        }
+    }
+
+    let audit_action = if is_publishing {
+        sakka_db::audit::actions::POST_PUBLISH
+    } else {
+        sakka_db::audit::actions::POST_UPDATE
+    };
+    let audit_id = format!("{}/{}/{}", space, category, new_slug);
+    let _ = sakka_db::audit::log(
+        &state.pool, Some(auth_user.id).filter(|&id| id != 0),
+        audit_action, Some("post"), Some(&audit_id), None, None,
+    ).await;
+
+    // Helper: append user note as commit body if present
+    let append_note = |subject: String| -> String {
+        match &payload.note {
+            Some(n) if !n.trim().is_empty() => format!("{}\n\n{}", subject, n.trim()),
+            _ => subject,
+        }
+    };
+
+    {
+        let rel_path = format!("content/{}/{}/{}.typ", space, category, new_slug);
+        let msg = if is_publishing {
+            append_note(format!("Publish {}", new_slug))
+        } else {
+            let subject = if changes.is_empty() {
+                format!("Touch {}", new_slug)
+            } else {
+                format!("Update {}: {}", new_slug, changes.join(", "))
+            };
+            append_note(subject)
+        };
+        crate::api::commit_for_space(&state, &space, vec![rel_path], msg).await;
+    }
+
+    state.build_queue.build_background();
+
+    // The file's effective path may have changed due to slug rename — recompute
+    // before reading mtime so we always look at the current location.
+    let final_path = cat_dir.join(format!("{}.typ", new_slug));
+    let mut info = post_info(new_slug, &fm);
+    info.modified = read_post_mtime(&final_path);
+    Ok(Json(info))
+}
+
