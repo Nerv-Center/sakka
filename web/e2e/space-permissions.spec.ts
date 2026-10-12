@@ -1,6 +1,12 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Page } from './fixtures'
 
 const url = '/_kanri/admin/settings/space-permissions'
+
+async function selectExampleSpace(page: Page) {
+  const selector = page.locator('#policy-space')
+  await selector.getByRole('button', { name: 'Space', exact: true }).click()
+  await selector.getByRole('option', { name: 'Example', exact: true }).click()
+}
 
 test.beforeEach(async ({ request }) => {
   expect((await request.put('/api/admin/spaces/example/invite-policy', { data: { role_ceiling: 'editor' } })).ok()).toBe(true)
@@ -11,6 +17,7 @@ for (const theme of ['dark', 'light'] as const) {
   test(`space role guide and shared dropdown fit narrow screens in ${theme}`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
     await page.goto(url)
+    await selectExampleSpace(page)
     await expect(page.getByTestId('space-role-guide').locator('dt')).toHaveText(['Reader', 'Author', 'Editor', 'Space admin'])
     await expect(page.getByTestId('space-role-guide')).toContainText('Same writing permissions as Author today.')
     await expect(page.getByTestId('assignable-roles')).toHaveText('Can assign: Reader, Author, Editor.')
@@ -54,6 +61,7 @@ for (const theme of ['dark', 'light'] as const) {
 
 test('keyboard role selection persists, Undo restores it, and rejected writes can retry', async ({ page, request }) => {
   await page.goto(url)
+  await selectExampleSpace(page)
   const row = page.locator('[data-setting-id="space-role-ceiling"]')
   const picker = row.getByRole('button', { name: 'Highest assignable role', exact: true })
   await picker.focus()
@@ -86,6 +94,7 @@ test('keyboard role selection persists, Undo restores it, and rejected writes ca
   await expect(row).toHaveAttribute('data-state', 'saved')
   await expect(picker).toHaveText('Reader')
   await page.reload()
+  await selectExampleSpace(page)
   await expect(picker).toHaveText('Reader')
 })
 
@@ -97,6 +106,7 @@ test('switching spaces loads the correct policy and writes only to that space', 
   expect((await request.put(`/api/admin/spaces/${slug}/invite-policy`, { data: { role_ceiling: 'reader' } })).ok()).toBe(true)
   expect((await request.put(`/api/admin/spaces/${slug}/customization-policy`, { data: { allow_space_admins: false } })).ok()).toBe(true)
   await page.goto(url)
+  await selectExampleSpace(page)
   await page.locator('#policy-space').getByRole('button', { name: 'Space', exact: true }).click()
   await page.getByRole('option', { name, exact: true }).click()
   const picker = page.getByRole('button', { name: 'Highest assignable role', exact: true })

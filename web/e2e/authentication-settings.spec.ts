@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures'
 
 const url = '/_kanri/admin/settings/security'
+let policyBefore: string
 const zones = () => ({
   local: { allowed: true, mfa: 'optional' },
   lan: { allowed: true, mfa: 'optional' },
@@ -8,8 +9,13 @@ const zones = () => ({
 })
 
 test.beforeEach(async ({ request }) => {
+  const instance = await (await request.get('/api/settings/instance')).json()
+  policyBefore = instance.values['security.mac_config'] ?? '{}'
   const config = { roles: { admin: zones(), user: zones() }, users: { 1: zones() } }
   expect((await request.patch('/api/settings/instance', { data: { 'security.mac_config': JSON.stringify(config) } })).ok()).toBe(true)
+})
+test.afterEach(async ({ request }) => {
+  expect((await request.patch('/api/settings/instance', { data: { 'security.mac_config': policyBefore } })).ok()).toBe(true)
 })
 
 for (const theme of ['dark', 'light'] as const) {

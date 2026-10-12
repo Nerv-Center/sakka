@@ -155,6 +155,20 @@ test.describe('Baitai admin queue', { tag: '@heavy' }, () => {
     seedBaitaiJobs(SEED_JOBS)
   })
 
+  test.afterAll(() => {
+    // The worker server is reused by later specs. Remove both the seeded
+    // jobs and the manifest row that would appear in the Media page.
+    const filenames = SEED_JOBS
+      .map(job => `'${job.media_filename.replaceAll("'", "''")}'`)
+      .join(', ')
+    execFileSync('sqlite3', [workerServer().dbPath], {
+      input: `BEGIN;
+        DELETE FROM baitai_jobs WHERE media_filename IN (${filenames});
+        DELETE FROM media WHERE filename = 'example/clip-failed.mp4';
+        COMMIT;`,
+    })
+  })
+
   // ── Test 1: page render + filter pills ───────────────────────────────────────
 
   test('renders the queue table with filter pills showing correct counts', async ({ page }) => {

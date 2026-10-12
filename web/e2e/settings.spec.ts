@@ -58,16 +58,23 @@ test.describe('Settings', () => {
     }
   })
 
-  test('security tab shows WAN MFA warning for default config', async ({ page }) => {
-    await page.goto('/_kanri/admin/settings/security')
-    await expect(page.getByRole('heading', { name: 'Sign-in policies' })).toBeVisible()
+  test('security tab shows WAN MFA warning for default config', async ({ page, request }) => {
+    const instance = await (await request.get('/api/settings/instance')).json()
+    const policyBefore = instance.values['security.mac_config'] ?? '{}'
+    try {
+      expect((await request.patch('/api/settings/instance', { data: { 'security.mac_config': '{}' } })).ok()).toBe(true)
+      await page.goto('/_kanri/admin/settings/security')
+      await expect(page.getByRole('heading', { name: 'Sign-in policies' })).toBeVisible()
 
-    // After the 5->2-tier migration the only non-admin system role is `user`,
-    // which defaults to all zones (incl. WAN) without MFA required.
-    const warning = page.getByTestId('wan-mfa-warning')
-    await expect(warning).toBeVisible()
-    await expect(warning).toContainText('Internet sign-in does not require MFA')
-    await expect(warning).toContainText('Accounts without MFA can sign in with a password alone')
+      // After the 5->2-tier migration the only non-admin system role is `user`,
+      // which defaults to all zones (incl. WAN) without MFA required.
+      const warning = page.getByTestId('wan-mfa-warning')
+      await expect(warning).toBeVisible()
+      await expect(warning).toContainText('Internet sign-in does not require MFA')
+      await expect(warning).toContainText('Accounts without MFA can sign in with a password alone')
+    } finally {
+      expect((await request.patch('/api/settings/instance', { data: { 'security.mac_config': policyBefore } })).ok()).toBe(true)
+    }
   })
 
   test('security tab shows role disclosure sections', async ({ page }) => {
