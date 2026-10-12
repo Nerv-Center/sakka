@@ -335,6 +335,8 @@ export default defineConfig({
     'tab-btn-lg': 'px-4 py-2.5 text-sm',
     'select-trigger': 'appearance-none rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg cursor-pointer flex items-center hover:ring-admin-accent hover:bg-admin-accent-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
     'select-trigger-active': 'ring-admin-accent! bg-admin-accent-soft!',
+    // Divs do not receive the button border reset: declare the popup's border style.
+    'select-dropdown': 'bg-admin-surface text-admin-fg border border-solid border-admin-border rounded-lg shadow-lg',
   },
   theme: {
     colors: {

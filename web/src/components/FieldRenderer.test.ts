@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { mount, config, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 config.global.plugins = [createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en } })]
@@ -8,10 +8,25 @@ import HeroStyleGallery from './HeroStyleGallery.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 import NumberStepper from './ui/NumberStepper.vue'
 
+enableAutoUnmount(afterEach)
+
+// Rendering a field must stay independent of a running backend. Gallery
+// fetching is exercised by each gallery's own tests.
+beforeEach(() => {
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request in FieldRenderer test'))
+})
+afterEach(() => {
+  try { expect(fetch).not.toHaveBeenCalled() }
+  finally { vi.restoreAllMocks() }
+})
+
 interface FieldDef { name: string; label: string; field_type: string; default?: unknown; options?: string[]; control?: string }
 
 function mountField(field: FieldDef, value: unknown = '') {
-  return mount(FieldRenderer, { props: { field, value, theme: 'vanilla-base' } })
+  return mount(FieldRenderer, {
+    props: { field, value, theme: 'vanilla-base' },
+    global: { stubs: { HeroStyleGallery: true } },
+  })
 }
 
 describe('FieldRenderer', () => {
@@ -20,9 +35,12 @@ describe('FieldRenderer', () => {
     expect(w.html()).toContain('Feature blogs')
     expect(w.html()).toContain('Recent posts')
   })
-  it('hero_style renders the gallery', () => {
+  it('hero_style passes its selection and theme to the gallery and forwards updates', () => {
     const w = mountField({ name: 'hero_style', label: 'Hero style', field_type: 'hero_style' }, 'focus')
-    expect(w.findComponent(HeroStyleGallery).exists()).toBe(true)
+    const gallery = w.findComponent(HeroStyleGallery)
+    expect(gallery.props()).toMatchObject({ modelValue: 'focus', theme: 'vanilla-base' })
+    gallery.vm.$emit('update:modelValue', 'carousel')
+    expect(w.emitted('update')?.[0]).toEqual(['carousel'])
   })
   it('boolean renders a ToggleSwitch and emits on change', () => {
     const w = mountField({ name: 'top_bar', label: 'Top bar', field_type: 'boolean' }, false)

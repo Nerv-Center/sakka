@@ -124,3 +124,35 @@ describe('RangeSlider commit boundary', () => {
     expect(snap.emitted('change')?.some(args => args[0] === 2)).toBe(true)
   })
 })
+
+
+describe('RangeSlider invalid numeric drafts', () => {
+  it('rejects out-of-range entry visibly, without silently committing the minimum', async () => {
+    const w = mount(RangeSlider, { props: { modelValue: 20, min: 20, max: 120, unit: 'rem', label: 'Width' } })
+    const input = w.get('input[type="number"]')
+    await input.setValue('19')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(w.get('[role="alert"]').text()).toContain('20')
+    expect(w.emitted('validity-change')?.at(-1)).toEqual([false])
+    await input.setValue('24')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([24])
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.emitted('validity-change')?.at(-1)).toEqual([true])
+    w.unmount()
+  })
+
+  it('rejects empty and fractional drafts for whole-number fields, accepts fractional steps', async () => {
+    const w = mount(RangeSlider, { props: { modelValue: 24, min: 20, max: 120, unit: 'rem' } })
+    const input = w.get('input[type="number"]')
+    await input.setValue('')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    await input.setValue('24.5')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+    await w.setProps({ step: 0.5 })
+    await input.setValue('24.5')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([24.5])
+    w.unmount()
+  })
+})

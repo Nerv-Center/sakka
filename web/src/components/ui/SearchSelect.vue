@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useI18n } from 'vue-i18n'
-import { BLUR_COMMIT_DELAY } from '@/utils/timing'
 
 const { t } = useI18n()
 
@@ -19,6 +19,8 @@ const props = withDefaults(defineProps<{
   secondaryKey?: string
   iconKey?: string
   size?: 'sm' | 'md' | 'lg'
+  /** Form fields: size the trigger and menu to the containing field. */
+  fullWidth?: boolean
   icon?: string
   clearable?: boolean
   /** Hide the search input — use for short option lists */
@@ -41,6 +43,7 @@ const props = withDefaults(defineProps<{
   secondaryKey: '',
   iconKey: '',
   size: 'md',
+  fullWidth: false,
   icon: '',
   clearable: true,
   searchable: true,
@@ -54,9 +57,9 @@ const emit = defineEmits<{
 
 const open = ref(false)
 const query = ref('')
-const highlightIndex = ref(-1)
 const rootEl = ref<HTMLElement | null>(null)
 const searchEl = ref<HTMLInputElement | null>(null)
+const triggerEl = ref<HTMLButtonElement | null>(null)
 
 /** Whether to render multi-select as a dropdown trigger (vs inline tag-input) */
 const isDropdownMulti = computed(() => props.multiple && props.multiDisplay === 'dropdown')
@@ -105,42 +108,72 @@ const showClear = computed(() =>
 
 function toggle() {
   if (props.disabled) return
-  if (open.value) {
-    close()
-  } else {
-    open.value = true
-    query.value = ''
-    highlightIndex.value = -1
-    nextTick(() => searchEl.value?.focus())
+  if (open.value) close()
+  else _openList()
+}
+
+function _openList(last = false) {
+  if (props.disabled) return
+  open.value = true
+  query.value = ''
+  const selected = filtered.value.findIndex(isSelected)
+  highlightIndex.value = props.searchable ? -1 : selected >= 0 ? selected : last ? filtered.value.length - 1 : filtered.value.length ? 0 : -1
+  nextTick(() => (props.searchable ? searchEl.value : listEl.value)?.focus())
+}
+
+function close(restoreFocus = false) {
+  open.value = false
+  query.value = ''
+  _resetNavigation()
+  if (restoreFocus && useTrigger.value) triggerEl.value?.focus()
+}
+
+function _handleFocusOut(event: FocusEvent) {
+  if (rootEl.value?.contains(event.relatedTarget as Node | null)) return
+  if (!useTrigger.value && props.creatable && query.value.trim()) addTag(query.value)
+  close()
+}
+
+function _handleEscape(event: KeyboardEvent) {
+  if (event.isComposing || !open.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  close(true)
+}
+
+function _handleTriggerKey(event: KeyboardEvent) {
+  if (props.disabled || event.isComposing) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    _openList(event.key === 'ArrowUp')
   }
 }
 
-function close() {
-  open.value = false
-  query.value = ''
-  highlightIndex.value = -1
-}
+watch(() => props.disabled, disabled => { if (disabled) close() })
 
 // --- Single select ---
 
 function select(opt: Record<string, any>) {
+  if (props.disabled) return
   emit('update:modelValue', opt[props.valueKey] as string)
-  close()
+  close(true)
 }
 
 function clearSelection(e: Event) {
+  if (props.disabled || !props.clearable) return
   e.stopPropagation()
   if (props.multiple) {
     emit('update:modelValue', [])
   } else {
     emit('update:modelValue', '')
   }
-  close()
+  close(true)
 }
 
 // --- Multi: dropdown toggle ---
 
 function toggleMultiOption(opt: Record<string, any>) {
+  if (props.disabled) return
   const value = opt[props.valueKey] as string
   const selected = props.modelValue as string[]
   if (selected.includes(value)) {
@@ -148,13 +181,13 @@ function toggleMultiOption(opt: Record<string, any>) {
   } else {
     emit('update:modelValue', [...selected, value])
   }
-  highlightIndex.value = -1
   // Keep dropdown open for multi-select
 }
 
 // --- Multi: inline tag-input ---
 
 function addTag(value: string) {
+  if (props.disabled) return
   const trimmed = value.trim().replace(/,/g, '')
   if (!trimmed) return
   const selected = props.modelValue as string[]
@@ -162,24 +195,15 @@ function addTag(value: string) {
   emit('update:modelValue', [...selected, trimmed])
   query.value = ''
   open.value = false
-  highlightIndex.value = -1
+  _resetNavigation()
 }
 
 function removeTag(index: number) {
+  if (props.disabled) return
   const selected = [...(props.modelValue as string[])]
   selected.splice(index, 1)
   emit('update:modelValue', selected)
-}
-
-function handleBlur() {
-  if (!props.multiple || isDropdownMulti.value) return
-  setTimeout(() => {
-    if (props.creatable && query.value.trim()) {
-      addTag(query.value)
-    }
-    open.value = false
-    highlightIndex.value = -1
-  }, BLUR_COMMIT_DELAY)
+  nextTick(() => searchEl.value?.focus())
 }
 
 // --- Shared ---
@@ -226,43 +250,30 @@ const filtered = computed(() => {
   )
 })
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'ArrowDown') {
-    e.preventDefault()
-    if (filtered.value.length > 0) {
-      open.value = true
-      highlightIndex.value = Math.min(
-        highlightIndex.value + 1,
-        filtered.value.length - 1,
-      )
-    }
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault()
-    highlightIndex.value = Math.max(highlightIndex.value - 1, -1)
-  } else if (e.key === 'Enter') {
-    e.preventDefault()
-    if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
-      selectOption(filtered.value[highlightIndex.value]!)
-    } else if (props.multiple && !isDropdownMulti.value && props.creatable && query.value.trim()) {
-      addTag(query.value)
-    }
-  } else if (e.key === ',' && props.multiple && !isDropdownMulti.value) {
-    e.preventDefault()
-    if (highlightIndex.value >= 0 && highlightIndex.value < filtered.value.length) {
-      selectOption(filtered.value[highlightIndex.value]!)
-    } else if (props.creatable && query.value.trim()) {
-      addTag(query.value)
-    }
-  } else if (e.key === 'Escape') {
-    close()
-  } else if (e.key === 'Backspace' && props.multiple && !isDropdownMulti.value && !query.value) {
+const { listId, listEl, activeIndex: highlightIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => filtered.value, o => String(o[props.labelKey]))
+const listVisible = computed(() => open.value && (useTrigger.value || filtered.value.length > 0))
+
+function handleKeydown(event: KeyboardEvent) {
+  if (props.disabled || event.isComposing) return
+  const editable = event.target instanceof HTMLInputElement
+  if (_handleNavigation(event, editable)) {
+    open.value = true
+    return
+  }
+  if (event.key === 'Enter' || (!editable && event.key === ' ') || (event.key === ',' && !useTrigger.value)) {
+    event.preventDefault()
+    const option = filtered.value[highlightIndex.value]
+    if (open.value && option) selectOption(option)
+    else if (!useTrigger.value && props.creatable && query.value.trim()) addTag(query.value)
+  } else if (event.key === 'Backspace' && !useTrigger.value && !query.value) {
     const selected = props.modelValue as string[]
     if (selected.length) removeTag(selected.length - 1)
   }
 }
 
 function handleInput() {
-  highlightIndex.value = -1
+  if (props.disabled) return
+  _resetNavigation()
   if (props.multiple && !isDropdownMulti.value) {
     open.value = query.value.trim().length > 0
   }
@@ -322,63 +333,71 @@ const sz = computed(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="relative inline-flex">
+  <div ref="rootEl" class="relative inline-flex" :class="{ 'w-full': fullWidth }" @focusout="_handleFocusOut" @keydown.esc="_handleEscape">
 
     <!-- === TRIGGER MODE (single + dropdown-multi) === -->
     <template v-if="useTrigger">
-      <!-- Trigger -->
+      <!-- Busy commits retain focus while disabled handlers prevent edits.
+           A permanent/permission lock still uses native disabled behavior. -->
       <button
+        ref="triggerEl"
         type="button"
         class="select-trigger"
         :class="[
           sz.trigger,
+          fullWidth ? 'w-full justify-between' : '',
           open ? 'ring-admin-accent' : '',
+          { 'has-clear': showClear },
         ]"
-        :disabled="disabled"
+        :disabled="disabled && ariaBusy !== 'true'"
+        :aria-disabled="disabled || undefined"
         :aria-label="ariaLabel"
         :aria-describedby="ariaDescribedby"
         :aria-busy="ariaBusy"
         :aria-invalid="ariaInvalid"
+        aria-haspopup="listbox"
+        :aria-expanded="listVisible"
+        :aria-controls="listVisible ? listId : undefined"
+        @keydown="_handleTriggerKey"
         @click="toggle"
       >
         <div v-if="triggerIcon" :class="[triggerIcon, sz.icon, hasValue ? 'text-admin-accent' : 'text-admin-muted']" class="shrink-0" />
-        <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
+        <span :class="[hasValue ? 'text-admin-fg' : 'text-admin-muted', fullWidth ? 'min-w-0 truncate text-left' : '']">
           {{ selectedLabel || placeholder }}
         </span>
-        <span
-          v-if="showClear"
-          role="button"
-          tabindex="-1"
-          class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
-          :class="sz.clear"
-          :title="t('ui.searchSelect.clear')"
-          @click="clearSelection"
-          @mousedown.prevent
-        >&times;</span>
         <div
           class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
           :class="[sz.chevron, open ? 'rotate-180' : '']"
         />
       </button>
+      <button
+        v-if="showClear" type="button" :aria-label="t('ui.optionSelect.clear')"
+        class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft"
+        :class="sz.clear" @click="clearSelection"
+      >&times;</button>
 
       <!-- Dropdown -->
       <Transition name="ss-dropdown">
         <div
           v-if="open"
-          class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-50 flex flex-col overflow-hidden"
-          :class="[secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
-          style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
+          class="absolute left-0 top-full mt-1 select-dropdown z-50 flex flex-col overflow-hidden"
+          :class="[fullWidth ? 'w-full' : secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
         >
           <!-- Search input -->
-          <div v-if="searchable" class="p-1 border-b border-admin-border">
+          <div v-if="searchable" class="p-1 border-0 border-b border-solid border-admin-border">
             <div class="relative">
               <div class="i-carbon-search absolute top-1/2 -translate-y-1/2 text-admin-muted pointer-events-none" :class="sz.searchIcon" />
               <input
                 ref="searchEl"
                 v-model="query"
                 type="text"
+                role="combobox" aria-autocomplete="list" autocomplete="off"
+                :aria-label="ariaLabel || placeholder"
+                :aria-expanded="listVisible" :aria-controls="listVisible ? listId : undefined"
+                :aria-activedescendant="listVisible ? activeId : undefined"
+                :disabled="disabled"
                 :placeholder="t('ui.searchSelect.searchPlaceholder')"
-                class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft outline-none placeholder-admin-muted transition-colors focus:ring-admin-accent focus:bg-admin-surface"
+                class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-accent-soft text-admin-fg outline-none placeholder-admin-muted transition-colors focus:ring-admin-accent focus:bg-admin-surface"
                 :class="sz.searchPad"
                 @input="handleInput"
                 @keydown="handleKeydown"
@@ -387,10 +406,14 @@ const sz = computed(() => {
           </div>
 
           <!-- Options -->
-          <div class="max-h-48 overflow-y-auto p-1">
+          <div ref="listEl" :id="listId" role="listbox" :tabindex="searchable ? -1 : 0"
+            :aria-label="ariaLabel || placeholder" :aria-multiselectable="multiple ? true : undefined"
+            :aria-activedescendant="searchable ? undefined : activeId"
+            class="max-h-48 overflow-y-auto p-1" @keydown="handleKeydown">
             <div
               v-for="(opt, i) in filtered"
               :key="String(opt[valueKey])"
+              :id="optionId(i)" role="option" :aria-selected="isSelected(opt)"
               class="rounded-md cursor-pointer transition-colors"
               :class="[
                 secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
@@ -401,7 +424,9 @@ const sz = computed(() => {
                     : 'text-admin-fg hover:bg-admin-accent-soft',
                 isSelected(opt) ? 'font-medium' : '',
               ]"
-              @mousedown.prevent="selectOption(opt)"
+              @mousedown.prevent
+              @click="selectOption(opt)"
+              @mousemove="highlightIndex = i"
             >
               <div class="flex items-center justify-between">
                 <span class="flex items-center gap-1.5">
@@ -412,7 +437,7 @@ const sz = computed(() => {
               </div>
               <div v-if="secondaryKey && opt[secondaryKey] != null" class="text-[10px] text-admin-muted mt-0.5" :class="iconKey && opt[iconKey] ? 'ml-5.5' : ''">{{ opt[secondaryKey] }}</div>
             </div>
-            <div v-if="!filtered.length" class="px-3 py-2 text-admin-muted text-center">
+            <div v-if="!filtered.length" role="status" class="px-3 py-2 text-admin-muted text-center">
               {{ t('ui.searchSelect.noResults') }}
             </div>
           </div>
@@ -434,6 +459,7 @@ const sz = computed(() => {
         >
           {{ tag }}
           <button
+            type="button" :disabled="disabled" :aria-label="`${t('ui.optionSelect.clear')}: ${tag}`"
             class="text-admin-accent hover:text-admin-accent bg-transparent border-none cursor-pointer p-0 text-xs leading-none"
             @click.stop="removeTag(i)"
           >&times;</button>
@@ -444,35 +470,42 @@ const sz = computed(() => {
             ref="searchEl"
             v-model="query"
             type="text"
+            role="combobox" aria-autocomplete="list" autocomplete="off"
+            :disabled="disabled"
+            :aria-expanded="listVisible" :aria-controls="listVisible ? listId : undefined"
+            :aria-activedescendant="listVisible ? activeId : undefined"
             name="search"
             :placeholder="placeholder"
-            :aria-label="ariaLabel"
+            :aria-label="ariaLabel || placeholder"
             :aria-describedby="ariaDescribedby"
             :aria-busy="ariaBusy"
             :aria-invalid="ariaInvalid"
             class="border-none outline-none bg-transparent text-sm text-admin-fg placeholder-admin-muted w-28 py-0.5"
             @input="handleInput"
             @keydown="handleKeydown"
-            @blur="handleBlur"
           >
 
           <!-- Autocomplete dropdown -->
           <Transition name="ss-dropdown">
             <div
-              v-if="open && filtered.length > 0"
-              class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-40 p-1 max-h-48 overflow-y-auto"
-              :class="[secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
-              style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
+              v-if="listVisible"
+              ref="listEl" :id="listId" role="listbox" :aria-label="ariaLabel || placeholder"
+              aria-multiselectable="true"
+              class="absolute left-0 top-full mt-1 select-dropdown z-40 p-1 max-h-48 overflow-y-auto"
+              :class="[fullWidth ? 'w-full' : secondaryKey ? 'w-75' : 'w-56', sz.dropdown]"
             >
               <div
                 v-for="(opt, i) in filtered"
                 :key="String(opt[valueKey])"
+                :id="optionId(i)" role="option" :aria-selected="isSelected(opt)"
                 class="rounded-md cursor-pointer transition-colors"
                 :class="[
                   secondaryKey ? sz.optionSecondaryPad : sz.optionPad,
                   i === highlightIndex ? 'bg-admin-accent-soft text-admin-accent' : 'text-admin-fg hover:bg-admin-accent-soft',
                 ]"
-                @mousedown.prevent="selectOption(opt)"
+                @mousedown.prevent
+                @click="selectOption(opt)"
+                @mousemove="highlightIndex = i"
               >
                 <div class="flex items-center justify-between">
                   <span class="flex items-center gap-1.5">
@@ -492,6 +525,7 @@ const sz = computed(() => {
 </template>
 
 <style scoped>
+.has-clear { padding-right: 2rem; }
 .ss-dropdown-enter-active { transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
 .ss-dropdown-leave-active { transition: opacity 0.1s ease-in, transform 0.1s ease-in; }
 .ss-dropdown-enter-from { opacity: 0; transform: translateY(-4px); }

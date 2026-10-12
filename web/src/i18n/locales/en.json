@@ -3261,7 +3261,9 @@
       "clear": "Clear"
     },
     "rangeSlider": {
-      "resetToDefault": "Reset to default"
+      "resetToDefault": "Reset to default",
+      "rangeError": "Enter a value from {min} to {max} {unit}.",
+      "stepError": "Use increments of {step} {unit}."
     },
     "searchSelect": {
       "clear": "Clear",

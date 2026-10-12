@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, provide, useSlots } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, provide, useSlots, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEditorPanes } from '@/composables/useEditorPanes'
+import EditorViewSwitch from './EditorViewSwitch.vue'
 
 export interface UiEditorGroup {
   key: string
@@ -14,10 +16,13 @@ const props = defineProps<{
   readOnly?: boolean
   isDirty: boolean
   saving: boolean
+  saveDisabled?: boolean
   saveStatus: 'idle' | 'saved' | 'error'
   building?: boolean
   hideConfig?: boolean
   hideFilter?: boolean
+  /** Keep controls above a preview whose width is part of the task. */
+  configPlacement?: 'side' | 'top'
 }>()
 
 const emit = defineEmits<{
@@ -30,13 +35,17 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const slots = useSlots()
+const { editorRoot, compact, activePane, showControls, showPreview } = useEditorPanes()
+watch(compact, small => {
+  if (small && !props.activeGroup) emit('update:activeGroup', props.groups[0]?.key ?? '')
+})
 
 const filterText = ref('')
 
 // Clear filter when switching groups
 function toggleGroup(key: string) {
   filterText.value = ''
-  if (props.activeGroup === key) {
+  if (!compact.value && props.activeGroup === key) {
     emit('update:activeGroup', '')
   } else {
     emit('update:activeGroup', key)
@@ -89,10 +98,14 @@ let resizeObserver: ResizeObserver | null = null
 // Provide previewWidth so child components (e.g. CssUnitInput) can inject it
 provide('uiEditorPreviewWidth', previewWidth)
 
-function handleKeydown(e: KeyboardEvent) {
+async function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') {
     e.preventDefault()
-    emit('save')
+    // Commit native change-on-blur fields before reading dirty/validity state.
+    const focused = document.activeElement
+    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) focused.blur()
+    await nextTick()
+    if (!props.saveDisabled && !props.saving && props.isDirty && !props.readOnly) emit('save')
   }
 }
 
@@ -113,11 +126,11 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
 
-defineExpose({ filterText, previewWidth })
+defineExpose({ filterText, previewWidth, showPreviewPane: () => { activePane.value = 'preview' } })
 </script>
 
 <template>
-  <div class="ui-editor">
+  <div ref="editorRoot" class="ui-editor" :class="{ 'ui-editor-compact': compact, 'ui-editor-top': configPlacement === 'top' }">
     <!-- Toolbar -->
     <div class="ui-toolbar">
       <slot name="toolbar-start" />
@@ -160,7 +173,7 @@ defineExpose({ filterText, previewWidth })
       <button
         v-if="!readOnly"
         class="btn-primary flex items-center gap-1.5"
-        :disabled="!isDirty || saving"
+        :disabled="!isDirty || saving || saveDisabled"
         @click="emit('save')"
       >
         <div v-if="saving" class="i-carbon-renew text-base animate-spin"></div>
@@ -168,16 +181,19 @@ defineExpose({ filterText, previewWidth })
       </button>
     </div>
 
+    <EditorViewSwitch v-if="compact && !hideConfig" v-model="activePane" />
+
     <!-- Body: activity bar + panel + preview -->
     <div class="ui-body">
       <!-- Activity bar (icon strip) — only when multiple groups -->
-      <div v-if="!singleGroup" class="activity-bar">
+      <div v-if="!singleGroup" v-show="showControls" class="activity-bar">
         <button
           v-for="group in groups"
           :key="group.key"
           class="ab-icon"
           :class="activeGroup === group.key && 'ab-icon-active'"
           :title="group.label"
+          :aria-pressed="activeGroup === group.key"
           @click="toggleGroup(group.key)"
         >
           <div :class="group.icon" class="text-base"></div>
@@ -189,12 +205,14 @@ defineExpose({ filterText, previewWidth })
       <Transition name="panel-slide">
         <div
           v-if="panelOpen"
+          v-show="showControls"
+          data-testid="editor-controls"
           class="side-panel"
           :class="{ 'side-panel-resizing': isResizing }"
-          :style="{ width: panelWidth + 'px', minWidth: panelWidth + 'px' }"
+          :style="compact || configPlacement === 'top' ? { width: '100%', minWidth: 0 } : { width: panelWidth + 'px', minWidth: panelWidth + 'px' }"
           data-settings-detail
         >
-          <div class="panel-header">
+          <div v-if="configPlacement !== 'top'" class="panel-header">
             <span class="panel-title">{{ activeLabel }}</span>
             <input
               v-if="!hideFilter"
@@ -203,7 +221,7 @@ defineExpose({ filterText, previewWidth })
               :placeholder="t('ui.uiEditor.filterPlaceholder')"
               @keydown.escape="filterText = ''"
             >
-            <button class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" :title="t('ui.uiEditor.closePanel')">
+            <button v-if="!compact" class="panel-close" @click="emit('update:activeGroup', ''); filterText = ''" :title="t('ui.uiEditor.closePanel')">
               <div class="i-carbon-close text-sm"></div>
             </button>
           </div>
@@ -211,7 +229,7 @@ defineExpose({ filterText, previewWidth })
             <slot name="config" />
           </div>
           <!-- Resize handle -->
-          <div class="panel-resize-handle" @mousedown="onResizeStart"></div>
+          <div v-if="!compact && configPlacement !== 'top'" class="panel-resize-handle" @mousedown="onResizeStart"></div>
         </div>
       </Transition>
 
@@ -226,7 +244,7 @@ defineExpose({ filterText, previewWidth })
       </button>
 
       <!-- Preview column: preview + optional bottom panel -->
-      <div class="preview-column" ref="previewAreaRef">
+      <div v-show="hideConfig || showPreview" class="preview-column" ref="previewAreaRef" data-testid="editor-preview">
         <div class="preview-area">
           <slot name="preview" />
         </div>
@@ -250,6 +268,8 @@ defineExpose({ filterText, previewWidth })
   flex-direction: column;
   overflow: hidden;
   height: 100%;
+  min-height: 0;
+  min-width: 0;
 }
 
 /* ── Toolbar ── */
@@ -261,7 +281,8 @@ defineExpose({ filterText, previewWidth })
   background: var(--admin-surface);
   border-bottom: 1px solid var(--admin-border);
   flex-shrink: 0;
-  height: 44px;
+  min-height: 44px;
+  flex-wrap: wrap;
 }
 
 /* ── Body ── */
@@ -478,5 +499,20 @@ defineExpose({ filterText, previewWidth })
 .panel-resize-handle:hover,
 .side-panel-resizing .panel-resize-handle {
   background: var(--admin-accent-soft);
+}
+.ui-editor-top .ui-body, .ui-editor-compact .ui-body { flex-direction: column; }
+.ui-editor-top .activity-bar, .ui-editor-compact .activity-bar { width: auto; flex-direction: row; padding: .25rem .75rem; gap: .5rem; border-right: 0; border-bottom: 1px solid var(--admin-border); overflow-x: auto; }
+.ui-editor-top .ab-icon, .ui-editor-compact .ab-icon { width: auto; min-width: 5rem; min-height: 2.75rem; flex-direction: row; gap: .375rem; padding-inline: .5rem; }
+.ui-editor-top .ab-label, .ui-editor-compact .ab-label { font-size: .75rem; white-space: nowrap; }
+.ui-editor-top .ab-icon-active::before, .ui-editor-compact .ab-icon-active::before { left: .5rem; right: .5rem; top: auto; bottom: 0; width: auto; height: 2px; }
+.ui-editor-compact .side-panel { flex: 1; min-height: 0; border-right: 0; }
+.ui-editor-compact .preview-column { min-height: 0; }
+.ui-editor-compact .ui-toolbar { padding: .5rem .75rem; gap: .5rem; }
+.ui-toolbar :deep(button) { flex-shrink: 0; }
+.panel-body { min-width: 0; }
+.ui-editor-top:not(.ui-editor-compact) .side-panel { max-height: 45%; border-right: 0; border-bottom: 1px solid var(--admin-border); }
+.ui-editor-top .preview-column { min-height: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .panel-slide-enter-active, .panel-slide-leave-active { transition: none; }
 }
 </style>

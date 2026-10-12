@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
+import { ref, computed, inject, nextTick, watch, onMounted, onUnmounted } from 'vue'
+import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useI18n } from 'vue-i18n'
 
 export interface SelectOption {
@@ -36,7 +37,7 @@ const { t } = useI18n()
 const inSheet = inject<boolean>('filter-sheet', false)
 
 const open = ref(false)
-const highlightIndex = ref(-1)
+const { listId, listEl, activeIndex: highlightIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => props.options, o => o.label)
 const rootEl = ref<HTMLElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
 
@@ -59,54 +60,64 @@ const showClear = computed(() => props.clearable && hasValue.value && !props.dis
 
 function toggle() {
   if (props.disabled) return
-  if (open.value) {
-    close()
-  } else {
-    open.value = true
-    highlightIndex.value = props.options.findIndex(o => o.value === props.modelValue)
-  }
+  if (open.value) close()
+  else _openList()
 }
 
-function close() {
+function _openList(last = false) {
+  if (props.disabled) return
+  open.value = true
+  const selected = props.options.findIndex(o => o.value === props.modelValue)
+  highlightIndex.value = selected >= 0 ? selected : last ? props.options.length - 1 : props.options.length ? 0 : -1
+  nextTick(() => listEl.value?.focus())
+}
+
+function close(restoreFocus = false) {
   open.value = false
-  highlightIndex.value = -1
+  _resetNavigation()
+  if (restoreFocus) triggerEl.value?.focus()
+}
+
+watch(() => props.disabled, disabled => { if (disabled) close() })
+
+function _handleFocusOut(event: FocusEvent) {
+  if (!rootEl.value?.contains(event.relatedTarget as Node | null)) close()
+}
+
+function _handleEscape(event: KeyboardEvent) {
+  if (event.isComposing || !open.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  close(true)
 }
 
 function select(opt: SelectOption) {
-  emit('update:modelValue', opt.value === props.modelValue ? '' : opt.value)
-  if (!inSheet) {
-    close()
-    triggerEl.value?.focus()
-  }
+  if (props.disabled) return
+  emit('update:modelValue', props.clearable && opt.value === props.modelValue ? '' : opt.value)
+  if (!inSheet) close(true)
 }
 
-function clear(e: Event) {
-  e.stopPropagation()
+function clear(event: Event) {
+  event.stopPropagation()
+  if (props.disabled || !props.clearable) return
   emit('update:modelValue', '')
-  close()
+  close(true)
 }
 
-function handleKeydown(e: KeyboardEvent) {
+function handleKeydown(event: KeyboardEvent) {
+  if (props.disabled || event.isComposing) return
   if (!open.value) {
-    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      toggle()
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault()
+      _openList(event.key === 'ArrowUp')
     }
     return
   }
-  if (e.key === 'ArrowDown') {
-    e.preventDefault()
-    highlightIndex.value = Math.min(highlightIndex.value + 1, props.options.length - 1)
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault()
-    highlightIndex.value = Math.max(highlightIndex.value - 1, 0)
-  } else if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault()
-    if (highlightIndex.value >= 0) {
-      select(props.options[highlightIndex.value]!)
-    }
-  } else if (e.key === 'Escape') {
-    close()
+  if (_handleNavigation(event)) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    const option = props.options[highlightIndex.value]
+    if (option) select(option)
   }
 }
 
@@ -160,7 +171,7 @@ const sz = computed(() => {
   <!-- ══ Chip mode (inside FilterSheet) ══ -->
   <div v-if="inSheet" class="w-full">
     <div class="text-[11px] font-semibold text-admin-muted uppercase tracking-wide mb-1.5">{{ placeholder }}</div>
-    <div class="flex flex-wrap gap-1.5">
+    <div class="flex flex-wrap gap-1.5" role="group" :aria-label="placeholder">
       <button
         v-for="opt in options"
         :key="opt.value"
@@ -169,6 +180,8 @@ const sz = computed(() => {
         :class="opt.value === modelValue
           ? 'bg-admin-accent-soft ring-admin-accent text-admin-accent font-medium'
           : 'bg-admin-surface ring-admin-border text-admin-muted hover:ring-admin-border hover:bg-admin-accent-soft'"
+        :aria-pressed="opt.value === modelValue"
+        :disabled="disabled"
         @click="select(opt)"
       >{{ opt.label }}</button>
     </div>
@@ -179,13 +192,16 @@ const sz = computed(() => {
   </div>
 
   <!-- ══ Dropdown mode (default) ══ -->
-  <div v-else ref="rootEl" class="relative inline-flex">
+  <div v-else ref="rootEl" class="relative inline-flex" @focusout="_handleFocusOut" @keydown.esc="_handleEscape">
     <button
       ref="triggerEl"
       type="button"
       class="select-trigger"
-      :class="[sz.trigger, open ? 'ring-admin-accent' : '']"
+      :class="[sz.trigger, open ? 'ring-admin-accent' : '', { 'has-clear': showClear }]"
       :disabled="disabled"
+      aria-haspopup="listbox"
+      :aria-expanded="open"
+      :aria-controls="open ? listId : undefined"
       @click="toggle"
       @keydown="handleKeydown"
     >
@@ -197,51 +213,54 @@ const sz = computed(() => {
       <span :class="hasValue ? 'text-admin-fg' : 'text-admin-muted'">
         {{ selectedLabel || placeholder }}
       </span>
-      <span
-        v-if="showClear"
-        role="button"
-        tabindex="-1"
-        class="shrink-0 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft transition-colors"
-        :class="sz.clear"
-        :title="t('ui.optionSelect.clear')"
-        @click="clear"
-        @mousedown.prevent
-      >&times;</span>
       <div
         class="i-carbon-chevron-down text-admin-muted shrink-0 transition-transform duration-150"
         :class="[sz.chevron, open ? 'rotate-180' : '']"
       />
     </button>
+    <button
+      v-if="showClear" type="button" :aria-label="t('ui.optionSelect.clear')"
+      class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center rounded-full text-admin-muted hover:text-admin-fg hover:bg-admin-accent-soft"
+      :class="sz.clear" @click="clear"
+    >&times;</button>
 
     <Transition name="os-dropdown">
       <div
         v-if="open"
-        class="absolute left-0 top-full mt-1 bg-admin-surface border border-admin-border rounded-lg z-50 p-1 min-w-full w-max"
+        class="absolute left-0 top-full mt-1 select-dropdown z-50 p-1 min-w-full w-max"
         :class="sz.dropdown"
-        style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04);"
       >
-        <div
-          v-for="(opt, i) in options"
-          :key="opt.value"
-          class="flex items-center gap-2 rounded-md cursor-pointer transition-colors whitespace-nowrap"
-          :class="[
-            sz.optionPad,
-            i === highlightIndex
-              ? 'bg-admin-accent-soft text-admin-accent'
-              : 'text-admin-fg hover:bg-admin-accent-soft',
-          ]"
-          @mousedown.prevent="select(opt)"
-        >
+        <div ref="listEl" :id="listId" role="listbox" tabindex="0" :aria-label="placeholder"
+          :aria-activedescendant="activeId"
+          class="max-h-48 overflow-y-auto" @keydown="handleKeydown">
           <div
-            class="shrink-0 transition-colors"
+            v-for="(opt, i) in options"
+            :key="opt.value"
+            :id="optionId(i)"
+            role="option"
+            :aria-selected="opt.value === modelValue"
+            class="flex items-center gap-2 rounded-md cursor-pointer transition-colors whitespace-nowrap"
             :class="[
-              sz.radio,
-              opt.value === modelValue
-                ? 'i-carbon-radio-button-checked text-admin-accent'
-                : 'i-carbon-radio-button text-admin-muted',
+              sz.optionPad,
+              i === highlightIndex
+                ? 'bg-admin-accent-soft text-admin-accent'
+                : 'text-admin-fg hover:bg-admin-accent-soft',
             ]"
-          />
-          <span :class="opt.value === modelValue ? 'font-medium' : ''">{{ opt.label }}</span>
+            @mousedown.prevent
+            @click="select(opt)"
+            @mousemove="highlightIndex = i"
+          >
+            <div
+              class="shrink-0 transition-colors"
+              :class="[
+                sz.radio,
+                opt.value === modelValue
+                  ? 'i-carbon-radio-button-checked text-admin-accent'
+                  : 'i-carbon-radio-button text-admin-muted',
+              ]"
+            />
+            <span :class="opt.value === modelValue ? 'font-medium' : ''">{{ opt.label }}</span>
+          </div>
         </div>
 
         <!-- Footer slot (e.g. custom date range) -->
@@ -258,6 +277,7 @@ const sz = computed(() => {
 </template>
 
 <style scoped>
+.has-clear { padding-right: 2rem; }
 .os-dropdown-enter-active { transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
 .os-dropdown-leave-active { transition: opacity 0.1s ease-in, transform 0.1s ease-in; }
 .os-dropdown-enter-from { opacity: 0; transform: translateY(-4px); }

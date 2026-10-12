@@ -20,16 +20,16 @@ describe('MultiSelect', () => {
     const w = mount(MultiSelect, { props: { modelValue: [], options: opts } })
     await w.find('.select-trigger').trigger('click')
     const rows = w.findAll('[data-testid="ms-option"]')
-    await rows[0]!.trigger('mousedown')          // select 'a'
+    await rows[0]!.trigger('click')          // select 'a'
     expect(w.emitted('update:modelValue')![0]).toEqual([['a']])
     await w.setProps({ modelValue: ['a'] })
-    await rows[2]!.trigger('mousedown')          // add 'c'
+    await rows[2]!.trigger('click')          // add 'c'
     expect(w.emitted('update:modelValue')![1]).toEqual([['a', 'c']])
   })
   it('deselects a selected value', async () => {
     const w = mount(MultiSelect, { props: { modelValue: ['a', 'b'], options: opts } })
     await w.find('.select-trigger').trigger('click')
-    await w.findAll('[data-testid="ms-option"]')[0]!.trigger('mousedown')  // remove 'a'
+    await w.findAll('[data-testid="ms-option"]')[0]!.trigger('click')  // remove 'a'
     expect(w.emitted('update:modelValue')![0]).toEqual([['b']])
   })
   it('labels one selection with its option label and many with a count', async () => {
@@ -41,7 +41,7 @@ describe('MultiSelect', () => {
   it('clear resets to empty', async () => {
     const w = mount(MultiSelect, { props: { modelValue: ['a', 'b'], options: opts } })
     await w.find('.select-trigger').trigger('click')
-    await w.find('[data-testid="ms-clear"]').trigger('mousedown')
+    await w.find('[data-testid="ms-clear"]').trigger('click')
     expect(w.emitted('update:modelValue')!.at(-1)).toEqual([[]])
   })
 })

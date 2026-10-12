@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useAttrs } from 'vue'
+import { computed, ref, watch, useAttrs, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -50,7 +50,34 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: number]
   'change': [value: number]
+  'validity-change': [valid: boolean]
 }>()
+
+const inputId = useId()
+const errorId = useId()
+const numberDraft = ref(String(props.modelValue))
+const showError = ref(false)
+const describedBy = computed(() => showError.value && numberError.value ? errorId : String(controlAttrs['aria-describedby'] ?? '') || undefined)
+const numberError = computed(() => {
+  const value = Number(numberDraft.value)
+  if (!numberDraft.value.trim() || !Number.isFinite(value) || value < props.min || value > props.max) {
+    return t('ui.rangeSlider.rangeError', { min: props.min, max: props.max, unit: props.unit })
+  }
+  const steps = (value - props.min) / props.step
+  return Math.abs(steps - Math.round(steps)) > 1e-7
+    ? t('ui.rangeSlider.stepError', { step: props.step, unit: props.unit }) : ''
+})
+function clearNumberDraft(value: number) {
+  numberDraft.value = String(value)
+  showError.value = false
+  emit('validity-change', true)
+}
+watch(() => props.modelValue, clearNumberDraft)
+function _onNumberDraft(e: Event) {
+  numberDraft.value = (e.target as HTMLInputElement).value
+  // Block a parent save immediately, including keyboard shortcuts before blur.
+  emit('validity-change', !numberError.value)
+}
 
 // --- Reset logic ---
 const isChanged = computed(() =>
@@ -59,6 +86,7 @@ const isChanged = computed(() =>
 
 function reset() {
   if (props.defaultValue !== undefined) {
+    clearNumberDraft(props.defaultValue)
     emit('update:modelValue', props.defaultValue)
     emit('change', props.defaultValue)
   }
@@ -73,6 +101,7 @@ function snapPosition(snap: number): string {
 
 // --- Input handlers ---
 function onSliderInput(e: Event) {
+  clearNumberDraft(+(e.target as HTMLInputElement).value)
   emit('update:modelValue', +(e.target as HTMLInputElement).value)
 }
 
@@ -81,17 +110,16 @@ function onSliderChange(e: Event) {
 }
 
 function onNumberInput(e: Event) {
-  const raw = (e.target as HTMLInputElement).value
-  const num = parseFloat(raw)
-  if (!isNaN(num)) {
-    // Number input bypasses snapping for precise entry
-    emit('update:modelValue', Math.min(props.max, Math.max(props.min, num)))
-    emit('change', Math.min(props.max, Math.max(props.min, num)))
-  }
+  _onNumberDraft(e)
+  showError.value = true
+  if (numberError.value) return
+  emit('update:modelValue', Number(numberDraft.value))
+  emit('change', Number(numberDraft.value))
 }
 
 function jumpToSnap(snap: number) {
   if (!props.disabled) {
+    clearNumberDraft(snap)
     emit('update:modelValue', snap)
     emit('change', snap)
   }
@@ -125,18 +153,22 @@ const refBars = computed(() => {
   >
     <!-- Header: label + number input + unit + reset -->
     <div v-if="label || unit" class="rs-header">
-      <label v-if="label" class="rs-label">{{ label }}</label>
+      <label v-if="label" :for="inputId" class="rs-label">{{ label }}</label>
       <span class="rs-spacer"></span>
       <div class="rs-value-group">
         <input
           type="number"
           class="rs-number"
-          :value="modelValue"
+          :id="inputId"
+          :value="numberDraft"
           :min="min"
           :max="max"
           :step="step"
           :disabled="disabled"
           v-bind="controlAttrs"
+          :aria-invalid="showError && !!numberError || undefined"
+          :aria-describedby="describedBy"
+          @input="_onNumberDraft"
           @change="onNumberInput"
         />
         <span v-if="unit" class="rs-unit">{{ unit }}</span>
@@ -150,6 +182,8 @@ const refBars = computed(() => {
         @click="reset"
       >&#8634;</button>
     </div>
+
+    <p v-if="showError && numberError" :id="errorId" class="rs-error" role="alert">{{ numberError }}</p>
 
     <!-- Slider track with snap marks -->
     <div class="rs-track-wrap">
@@ -205,6 +239,8 @@ const refBars = computed(() => {
 </template>
 
 <style scoped>
+.rs-error { margin: 0; color: var(--admin-danger, #dc2626); font-size: .75rem; }
+.rs-number[aria-invalid="true"] { border-color: var(--admin-danger, #dc2626); }
 .rs {
   display: flex;
   flex-direction: column;

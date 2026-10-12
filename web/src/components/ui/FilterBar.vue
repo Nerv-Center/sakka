@@ -8,18 +8,22 @@ const { t } = useI18n()
 
 const props = withDefaults(defineProps<{
   size?: 'sm' | 'md' | 'lg'
+  /** Collapse filters according to a containing panel instead of the viewport. */
+  compact?: boolean
   expandable?: 'auto' | 'always' | 'never'
   placeholder?: string
   expandedPlaceholder?: string
   /** Override the search wrapper's default width classes (e.g. "flex-1 max-w-xs") */
   searchClass?: string
 }>(), {
+  compact: undefined,
   size: 'md',
   expandable: 'auto',
 })
 
 const slots = useSlots()
-const isMobile = useBreakpoint('(max-width: 767px)')
+const mobileViewport = useBreakpoint('(max-width: 767px)')
+const isMobile = computed(() => props.compact ?? mobileViewport.value)
 
 const search = defineModel<string>('search', { required: true })
 
@@ -97,7 +101,7 @@ const searchWrapClasses = computed(() => {
 <template>
   <div>
   <!-- Bar row -->
-  <div class="flex items-center" :class="sz.bar">
+  <div class="flex flex-wrap items-center" :class="sz.bar">
     <slot name="prepend" />
 
     <!-- Search -->
@@ -109,9 +113,10 @@ const searchWrapClasses = computed(() => {
       <input
         v-model="search"
         type="text"
-        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface outline-none focus:ring-admin-accent transition-all duration-250"
+        class="w-full rounded-md border-none ring-1 ring-admin-border bg-admin-surface text-admin-fg outline-none focus:ring-admin-accent transition-all duration-250"
         :class="searchExpanded ? sz.searchInputExpanded : sz.searchInput"
         :placeholder="currentPlaceholder"
+        :aria-label="placeholder || t('ui.filterBar.searchPlaceholder')"
         @focus="onSearchFocus"
         @blur="onSearchBlur"
       />

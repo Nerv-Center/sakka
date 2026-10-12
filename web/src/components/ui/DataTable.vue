@@ -9,9 +9,13 @@ const { t } = useI18n()
 const props = defineProps<{
   rows: T[]
   columns: ColumnDef[]
+  /** A containing surface may need cards before the viewport breakpoint. */
+  layout?: 'auto' | 'table' | 'cards'
   sort?: SortState
   selectable?: boolean
   selected?: Set<string>
+  /** Expanded row keys; supply keyFn and the details slot to enable expansion. */
+  expanded?: Set<string>
   keyFn?: (row: T) => string
   allSelected?: boolean
   someSelected?: boolean
@@ -26,11 +30,13 @@ const emit = defineEmits<{
   sort: [column: string]
   select: [row: T]
   selectAll: []
+  toggleExpand: [row: T]
   nextPage: []
   prevPage: []
 }>()
 
-const isMobile = useBreakpoint('(max-width: 767px)')
+const narrowViewport = useBreakpoint('(max-width: 767px)')
+const isMobile = computed(() => props.layout === 'cards' || (props.layout !== 'table' && narrowViewport.value))
 
 const sortableColumns = computed(() => props.columns.filter(c => c.sortable !== false))
 
@@ -38,6 +44,14 @@ function onMobileSortChange(e: Event) {
   const value = (e.target as HTMLSelectElement).value
   if (!value) return
   emit('sort', value)
+}
+
+function isRowExpanded(row: T): boolean {
+  return !!(props.expanded && props.keyFn && props.expanded.has(props.keyFn(row)))
+}
+
+function onRowClick(row: T) {
+  if (props.expanded && props.keyFn) emit('toggleExpand', row)
 }
 
 function isRowSelected(row: T): boolean {
@@ -76,35 +90,51 @@ function isRowSelected(row: T): boolean {
                 v-for="col in columns"
                 :key="col.key"
                 class="text-left text-[11px] font-semibold text-admin-muted uppercase tracking-wide px-4 py-2.5 border-b border-admin-border"
-                :class="col.sortable !== false && 'cursor-pointer hover:text-admin-fg select-none'"
-                @click="col.sortable !== false && $emit('sort', col.key)"
+                scope="col"
+                :aria-sort="sort?.column === col.key && sort.direction ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined"
               >
-                <span class="flex items-center gap-1">
+                <component
+                  :is="col.sortable !== false ? 'button' : 'span'"
+                  :type="col.sortable !== false ? 'button' : undefined"
+                  class="flex items-center gap-1 text-inherit font-inherit uppercase tracking-wide p-0 border-none bg-transparent"
+                  :class="col.sortable !== false && 'cursor-pointer hover:text-admin-fg'"
+                  @click="col.sortable !== false && $emit('sort', col.key)"
+                >
                   {{ col.label }}
                   <template v-if="sort?.column === col.key">
                     <div v-if="sort.direction === 'asc'" class="i-carbon-arrow-up text-admin-accent text-[9px]" />
                     <div v-else-if="sort.direction === 'desc'" class="i-carbon-arrow-down text-admin-accent text-[9px]" />
                   </template>
-                </span>
+                </component>
               </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-admin-border">
-            <tr
-              v-for="(row, i) in rows"
-              :key="i"
-              class="hover:bg-admin-accent-soft transition-colors"
-            >
-              <td v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
-                <input
-                  type="checkbox"
-                  class="rounded border-admin-border"
-                  :checked="isRowSelected(row)"
-                  @change="$emit('select', row)"
-                />
-              </td>
-              <slot name="row" :row="row" :index="i" />
-            </tr>
+            <template v-for="(row, i) in rows" :key="keyFn ? keyFn(row) : i">
+              <tr
+                :data-row-key="keyFn?.(row)"
+                :aria-expanded="expanded ? isRowExpanded(row) : undefined"
+                class="hover:bg-admin-accent-soft transition-colors"
+                :class="expanded && 'cursor-pointer'"
+                @click="onRowClick(row)"
+              >
+                <td v-if="selectable" class="w-8 pl-4 pr-0 py-2.5">
+                  <input
+                    type="checkbox"
+                    class="rounded border-admin-border"
+                    :checked="isRowSelected(row)"
+                    @click.stop
+                    @change="$emit('select', row)"
+                  />
+                </td>
+                <slot name="row" :row="row" :index="i" />
+              </tr>
+              <tr v-if="$slots.details && isRowExpanded(row)">
+                <td :colspan="columns.length + (selectable ? 1 : 0)" class="p-0">
+                  <slot name="details" :row="row" :index="i" />
+                </td>
+              </tr>
+            </template>
             <tr v-if="rows.length === 0">
               <td :colspan="columns.length + (selectable ? 1 : 0)" class="py-8 text-center">
                 <slot name="empty">
@@ -144,10 +174,12 @@ function isRowSelected(row: T): boolean {
       <div class="p-3 flex flex-col gap-2">
         <div
           v-for="(row, i) in rows"
-          :key="i"
-          class="data-card"
-          :class="isRowSelected(row) && 'data-card-selected'"
-          @click="selectable && $emit('select', row)"
+          :key="keyFn ? keyFn(row) : i"
+          :data-row-key="keyFn?.(row)"
+          :aria-expanded="expanded ? isRowExpanded(row) : undefined"
+          class="data-card min-w-0"
+          :class="[isRowSelected(row) && 'data-card-selected', expanded && 'cursor-pointer']"
+          @click="expanded ? onRowClick(row) : selectable && $emit('select', row)"
         >
           <slot name="card" :row="row" :index="i" :selected="isRowSelected(row)">
             <!-- Auto-fallback: label:value from columns -->
@@ -160,6 +192,9 @@ function isRowSelected(row: T): boolean {
               </template>
             </div>
           </slot>
+          <div v-if="$slots.details && isRowExpanded(row)" class="mt-3" @click.stop>
+            <slot name="details" :row="row" :index="i" />
+          </div>
         </div>
 
         <!-- Empty state -->

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import PreviewViewport from './PreviewViewport.vue'
 
 import { domDecoLayers, type DecorationLayer } from '@/types/decoration'
 import { usePreviewFrame, type PreviewDoc } from '@/composables/usePreviewFrame'
@@ -46,6 +47,8 @@ const props = withDefaults(defineProps<{
    *  theme toggle is omitted — a second control would desync from the injected
    *  mode vars. Default false: the toggle is shown and functional. */
   modeControlled?: boolean
+  /** Simulate an explicit viewport independently of the editor chrome. */
+  viewportControls?: boolean
 }>(), {
   theme: 'vanilla-base',
   customCss: '',
@@ -55,11 +58,13 @@ const props = withDefaults(defineProps<{
   decoLayers: () => [],
   bgImage: null,
   modeControlled: false,
+  viewportControls: false,
 })
 
 const emit = defineEmits<{
   'update:tab': [tab: string]
   'loaded': []
+  'viewport-resize': []
 }>()
 
 
@@ -91,6 +96,7 @@ const tabs = [
   { key: 'blog', label: 'Blog Post' },
   { key: 'wiki', label: 'Wiki Page' },
   { key: 'space', label: 'Space Index' },
+  { key: 'cards', label: 'Space cards' },
   { key: 'login', label: 'Login' },
   { key: 'register', label: 'Register' },
   { key: 'invite', label: 'Invitation' },
@@ -99,8 +105,14 @@ const tabs = [
 const AUTH_TABS = new Set(['login', 'register', 'invite'])
 
 const filteredTabs = computed(() =>
-  props.allowedTabs ? tabs.filter(t => props.allowedTabs!.includes(t.key)) : tabs
+  props.allowedTabs ? tabs.filter(t => props.allowedTabs!.includes(t.key)) : tabs.filter(t => t.key !== 'cards')
 )
+
+watch([() => props.tab, filteredTabs], ([tab, choices]) => {
+  const next = tab && choices.some(t => t.key === tab) ? tab
+    : choices.some(t => t.key === activeTab.value) ? activeTab.value : choices[0]?.key
+  if (next) activeTab.value = next
+}, { immediate: true })
 
 // --- Structural changes → double-buffer rebuild ---
 watch(activeTab, (tab) => {
@@ -439,6 +451,7 @@ function getFixtureContent(tab: string): string {
     case 'wiki': return FIXTURE_WIKI
     case 'space': return FIXTURE_SPACE
     case 'home': return fixtureHome()
+    case 'cards': return `<section aria-labelledby="sample-spaces-heading"><h1 id="sample-spaces-heading">Space cards</h1>${homeSpacesHtml.value || FIXTURE_HOME_SPACES_FALLBACK}</section>`
     case 'login': return FIXTURE_LOGIN
     case 'register': return FIXTURE_REGISTER
     case 'invite': return FIXTURE_INVITE
@@ -729,7 +742,7 @@ function fixtureHome(): string {
   // server-rendered real partial (homeSpacesHtml) when loaded, else the static
   // fallback. buildPage stays synchronous — the fragment is pre-fetched on
   // theme change / mount, so the home tab always has it ready.
-  return `${FIXTURE_HOME_HEAD}\n${homeSpacesHtml.value || FIXTURE_HOME_SPACES_FALLBACK}\n</div>`
+  return `${FIXTURE_HOME_HEAD}\n<h2>Spaces</h2>\n${homeSpacesHtml.value || FIXTURE_HOME_SPACES_FALLBACK}\n</div>`
 }
 
 const AUTH_STYLES = `
@@ -877,10 +890,11 @@ const FIXTURE_INVITE = `
             title="Toggle footer"
             @click="showFooter = !showFooter"
           >F</button>
-          <span class="preview-toggle-sep"></span>
+          <span v-if="!viewportControls" class="preview-toggle-sep"></span>
           <button
             class="preview-toggle"
             :class="contentContained && 'preview-toggle-active'"
+            v-if="!viewportControls"
             title="Contained content width"
             @click="contentContained = !contentContained"
           >
@@ -889,16 +903,20 @@ const FIXTURE_INVITE = `
         </template>
       </div>
     </div>
+    <PreviewViewport :enabled="viewportControls" @resize="emit('viewport-resize')">
     <iframe
       ref="iframeA"
+      title="Page preview"
       class="preview-frame"
       :class="{ 'preview-frame-hidden': frameFrontIs !== 'A' }"
     ></iframe>
     <iframe
       ref="iframeB"
+      title="Page preview"
       class="preview-frame"
       :class="{ 'preview-frame-hidden': frameFrontIs !== 'B' }"
     ></iframe>
+    </PreviewViewport>
   </div>
 </template>
 
@@ -909,6 +927,8 @@ const FIXTURE_INVITE = `
   height: 100%;
   min-height: 0;
   position: relative;
+  min-width: 0;
+  container: fixture-preview / inline-size;
 }
 .preview-toolbar {
   display: flex;
@@ -922,6 +942,9 @@ const FIXTURE_INVITE = `
   gap: 0;
   padding: 0 0.75rem;
   flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .preview-toggles {
   display: flex;
@@ -950,6 +973,8 @@ const FIXTURE_INVITE = `
   margin: 0 2px;
 }
 .preview-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-size: 0.72rem;
   font-weight: 500;
   padding: 0.5rem 0.75rem;
@@ -975,5 +1000,12 @@ const FIXTURE_INVITE = `
   position: absolute;
   visibility: hidden;
   pointer-events: none;
+}
+@container fixture-preview (max-width: 36rem) {
+  .preview-toolbar { flex-wrap: wrap; }
+  .preview-tabs { flex-basis: 100%; padding: 0 .25rem; }
+  .preview-tab { min-height: 2.75rem; }
+  .preview-toggles { padding: .25rem .5rem; }
+  .preview-toggle { width: 2.75rem; height: 2.75rem; }
 }
 </style>

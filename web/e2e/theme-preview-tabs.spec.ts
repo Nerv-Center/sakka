@@ -45,8 +45,10 @@ test.describe('Theme Editor - Preview tabs', () => {
     const trigger = page.locator('.ui-toolbar .select-trigger')
     await expect(trigger).toBeVisible()
     await trigger.click()
-    const dropdown = page.locator('.z-50.rounded-lg')
-    await expect(dropdown.getByText('Site-wide', { exact: true })).toBeVisible()
+    const choices = page.getByRole('listbox', { name: 'Site-wide' })
+    await expect(choices.getByRole('option', { name: 'Site-wide', exact: true })).toBeVisible()
+    await expect(choices.getByRole('option', { name: 'Homepage', exact: true })).toBeVisible()
+    await expect(choices.getByRole('option', { name: 'Blog Post', exact: true })).toHaveCount(0)
 
     // Tabs remain unaffected by the scope selector being open.
     await expect(page.locator('.preview-tab')).toHaveCount(7)

@@ -3,6 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import type { DecorationLayer } from '@/types/decoration'
 import { createWallpaperLayer, createFloatingLayer } from '@/types/decoration'
 import FixturePreview from './FixturePreview.vue'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en.json'
+
+const global = { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] }
 
 /**
  * Replicates the decoFingerprint logic from FixturePreview.
@@ -133,16 +137,37 @@ describe('FixturePreview in-preview theme toggle', () => {
   }
 
   it('gives the header theme toggle an id so theme.js (getElementById) binds it', async () => {
-    const w = mount(FixturePreview, { props: { theme: 'vanilla-base' } })
+    const w = mount(FixturePreview, { global, props: { theme: 'vanilla-base' } })
     await settle()
     expect(bodies.at(-1)).toContain('id="theme-toggle"')
     w.unmount()
   })
 
   it('omits the in-preview toggle when the consumer owns mode (modeControlled)', async () => {
-    const w = mount(FixturePreview, { props: { theme: 'vanilla-base', modeControlled: true } })
+    const w = mount(FixturePreview, { global, props: { theme: 'vanilla-base', modeControlled: true } })
     await settle()
     expect(bodies.at(-1)).not.toContain('theme-toggle')
+    w.unmount()
+  })
+})
+
+
+describe('FixturePreview layout samples', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('follows a controlled sample and keeps editor CSS out of the rendered site', async () => {
+    const bodies: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/preview/html') && init?.body) bodies.push(JSON.parse(init.body as string).html)
+      return new Response(JSON.stringify({ token: 'sample', html: '<section><div class="space-grid"><a class="space-card">Server card</a></div></section>' }))
+    }))
+    const w = mount(FixturePreview, { global, props: { tab: 'blog', allowedTabs: ['blog', 'cards'], customCss: '.custom { color: red; }' } })
+    await flushPromises()
+    expect(bodies.at(-1)).not.toContain('@container fixture-preview')
+    await w.setProps({ tab: 'cards' })
+    await flushPromises()
+    expect(bodies.at(-1)).toContain('Server card')
+    expect(bodies.at(-1)).not.toContain('Recent Posts')
+    expect(w.text()).not.toContain('Invitation')
     w.unmount()
   })
 })

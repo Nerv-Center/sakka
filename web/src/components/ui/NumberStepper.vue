@@ -197,7 +197,7 @@ function onBlur() {
 </template>
 
 <style scoped>
-.num-stepper { display: inline-flex; align-items: center; gap: 0.35rem; }
+.num-stepper { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%; }
 .group {
   display: inline-flex; align-items: stretch; overflow: hidden;
   background: var(--admin-bg); border: 1px solid var(--admin-border); border-radius: 7px;

@@ -59,6 +59,19 @@ input, select, textarea, button {
   font-family: inherit;
 }
 
+/* Native selects share the admin palette too. Browsers do not inherit text
+   colour into form controls, so a themed surface alone leaves black labels.
+   Zero specificity lets component sizing and intentional colour overrides win. */
+:where([data-admin-theme] select) {
+  color: var(--admin-fg);
+  background-color: var(--admin-surface);
+}
+
+/* Keep the platform picker aligned with the app's resolved theme, including
+   an explicit user preference that differs from the operating system. */
+:where([data-admin-theme="dark"] select) { color-scheme: dark; }
+:where([data-admin-theme="light"] select) { color-scheme: light; }
+
 /* Button focus — components use focus-visible ring classes for accessible
    focus indicators, so hide the default outline on mouse click. */
 

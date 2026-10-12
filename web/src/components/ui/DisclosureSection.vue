@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useId } from 'vue'
+
+const contentId = useId()
 const props = withDefaults(defineProps<{
   /** Header title text */
   title: string
@@ -56,6 +59,8 @@ const chevronSize = {
     <button
       class="w-full flex items-center text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-admin-accent-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent focus-visible:rounded-md"
       :class="triggerPadding[size]"
+      :aria-expanded="open"
+      :aria-controls="contentId"
       :disabled="disabled"
       @click="toggle"
     >
@@ -75,6 +80,7 @@ const chevronSize = {
     </button>
     <div
       v-if="open"
+      :id="contentId"
       class="border-t border-admin-border"
       :class="bodyPadding[size]"
     >

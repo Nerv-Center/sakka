@@ -123,7 +123,7 @@ test.describe('Spoiler Editor', () => {
     await expect(page.getByRole('button', { name: 'Content Warning' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Answer' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Hidden' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Custom' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Custom', exact: true })).toBeVisible()
   })
 
   test('Label tab shows icon picker and the fixture preview', async ({ page }) => {
