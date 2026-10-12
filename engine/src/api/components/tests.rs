@@ -1,0 +1,547 @@
+//! Regression coverage for component configuration and public fixtures.
+
+use super::*;
+use crate::api::components::fixtures::spoiler_fixture;
+
+// ── resolve_key: the chrome cascade ─────────────────────────────────────
+
+fn cards_depth_kd() -> &'static KeyDef {
+    find_component("cards").unwrap().keys.iter().find(|k| k.key == "depth").unwrap()
+}
+
+#[test]
+fn resolve_key_db_wins_over_manifest() {
+    let db = serde_json::json!({ "depth": "elevated" });
+    let mut m = std::collections::BTreeMap::new();
+    m.insert("depth".to_string(), "flat".to_string());
+    assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "elevated");
+}
+
+#[test]
+fn resolve_key_manifest_fills_gap() {
+    let db = serde_json::json!({});
+    let mut m = std::collections::BTreeMap::new();
+    m.insert("depth".to_string(), "flat".to_string());
+    assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "flat");
+}
+
+#[test]
+fn resolve_key_invalid_manifest_value_falls_to_builtin() {
+    let db = serde_json::json!({});
+    let mut m = std::collections::BTreeMap::new();
+    m.insert("depth".to_string(), "bogus".to_string());
+    assert_eq!(resolve_key(cards_depth_kd(), &db, Some(&m)), "subtle");
+}
+
+#[test]
+fn resolve_key_builtin_when_nothing_set() {
+    assert_eq!(resolve_key(cards_depth_kd(), &serde_json::json!({}), None), "subtle");
+}
+
+// ── handler-level: sources + partial writes + reset ─────────────────────
+// (Harness — make_state / no_theme — lives further down with
+// the original round-trip tests.)
+
+fn theme_q(theme: &str) -> axum::extract::Query<ThemeQuery> {
+    axum::extract::Query(ThemeQuery { theme: Some(theme.to_string()) })
+}
+
+#[tokio::test]
+async fn config_state_layers_and_resets() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    // The theme ships cards depth=flat in its manifest.
+    let dir = state.project_dir.join("themes").join("zine");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("theme.toml"), "[components.cards]\ndepth = \"flat\"\n").unwrap();
+
+    // Theme + builtin legs visible.
+    let Json(st) = get_config(State(state.clone()), Path("cards".into()), theme_q("zine"))
+        .await.unwrap();
+    assert_eq!(st.values["depth"], "flat");
+    assert_eq!(st.sources["depth"], ComponentSource::Theme);
+    assert_eq!(st.sources["borders"], ComponentSource::Builtin);
+    assert_eq!(st.inherited["depth"], "flat");
+
+    // Instance override wins; inherited still shows the reset target.
+    let Json(st) = update_config(
+        State(state.clone()), Path("cards".into()), theme_q("zine"),
+        Json(ComponentConfigPatch {
+            set: HashMap::from([("depth".to_string(), "elevated".to_string())]),
+            reset: vec![],
+        }),
+    ).await.unwrap();
+    assert_eq!(st.values["depth"], "elevated");
+    assert_eq!(st.sources["depth"], ComponentSource::Instance);
+    assert_eq!(st.inherited["depth"], "flat");
+
+    // Reset returns the key to the theme leg and deletes the empty row.
+    let Json(st) = update_config(
+        State(state.clone()), Path("cards".into()), theme_q("zine"),
+        Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["depth".into()] }),
+    ).await.unwrap();
+    assert_eq!(st.values["depth"], "flat");
+    assert_eq!(st.sources["depth"], ComponentSource::Theme);
+    let row = sakka_db::theme_configs::get(&state.pool, "zine", "component", "cards")
+        .await.unwrap();
+    assert!(row.is_none(), "an override row with no keys left is deleted");
+}
+
+#[tokio::test]
+async fn update_config_rejects_unknown_and_invalid() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let err = update_config(
+        State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: HashMap::from([("bogus".to_string(), "x".to_string())]),
+            reset: vec![],
+        }),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+    let err = update_config(
+        State(state.clone()), Path("cards".into()), theme_q("vanilla-base"),
+        Json(ComponentConfigPatch {
+            set: HashMap::from([("depth".to_string(), "nonsense".to_string())]),
+            reset: vec![],
+        }),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+
+    let err = update_config(
+        State(state), Path("cards".into()), theme_q("vanilla-base"),
+        Json(ComponentConfigPatch { set: HashMap::new(), reset: vec!["bogus".into()] }),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn test_registry_contains_spoiler() {
+    assert!(find_component("spoiler").is_some());
+}
+
+#[test]
+fn test_registry_contains_carousel() {
+    assert!(find_component("carousel").is_some());
+}
+
+#[test]
+fn test_registry_contains_compare() {
+    assert!(find_component("compare").is_some());
+}
+
+#[test]
+fn test_compare_keys_complete() {
+    let def = find_component("compare").unwrap();
+    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+    assert!(keys.contains(&"handle_color"));
+    assert!(keys.contains(&"handle_width"));
+    assert!(keys.contains(&"show_labels"));
+}
+
+#[test]
+fn test_registry_unknown_returns_none() {
+    assert!(find_component("nonexistent").is_none());
+}
+
+#[test]
+fn test_spoiler_keys_complete() {
+    let def = find_component("spoiler").unwrap();
+    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+    assert!(keys.contains(&"blur_amount"));
+    assert!(keys.contains(&"mosaic_block_size"));
+    assert!(keys.contains(&"censor_blur"));
+    assert!(keys.contains(&"placeholder_bg"));
+    assert!(keys.contains(&"placeholder_fg"));
+    assert!(keys.contains(&"reveal_label"));
+    assert!(keys.contains(&"placeholder_pattern"));
+    assert!(keys.contains(&"placeholder_image"));
+}
+
+#[test]
+fn test_text_validation() {
+    let kind = ValueKind::Text { max_len: 200 };
+    assert!(kind.validate("⚠ Spoiler — click to reveal"));
+    assert!(kind.validate(""));
+    assert!(kind.validate(&"x".repeat(200)));
+    assert!(!kind.validate(&"x".repeat(201)));
+}
+
+#[test]
+fn test_enum_validation() {
+    let kind = ValueKind::Enum { variants: &["none", "stripes", "crosshatch", "dots", "image"] };
+    assert!(kind.validate("none"));
+    assert!(kind.validate("stripes"));
+    assert!(kind.validate("image"));
+    assert!(!kind.validate("invalid"));
+    assert!(!kind.validate(""));
+    assert!(!kind.validate("NONE"));
+}
+
+#[test]
+fn test_data_url_or_empty_validation() {
+    let kind = ValueKind::DataUrlOrEmpty;
+    assert!(kind.validate(""));
+    assert!(kind.validate("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+    assert!(!kind.validate("data:text/plain;base64,aGVsbG8="));  // not image
+    assert!(!kind.validate("javascript:alert(1)"));
+    assert!(!kind.validate("url(evil)"));
+}
+
+#[test]
+fn test_pattern_to_css_none() {
+    assert_eq!(pattern_to_css("none", ""), "none");
+}
+
+#[test]
+fn test_pattern_to_css_stripes() {
+    let css = pattern_to_css("stripes", "");
+    assert!(css.contains("repeating-linear-gradient"));
+}
+
+#[test]
+fn test_pattern_to_css_image_empty_falls_back_to_none() {
+    assert_eq!(pattern_to_css("image", ""), "none");
+}
+
+#[test]
+fn test_integer_validation() {
+    let kind = ValueKind::Integer { min: 1, max: 30 };
+    assert!(kind.validate("10"));
+    assert!(kind.validate("1"));
+    assert!(kind.validate("30"));
+    assert!(!kind.validate("0"));
+    assert!(!kind.validate("31"));
+    assert!(!kind.validate("abc"));
+    assert!(!kind.validate("10px"));
+    assert!(!kind.validate("10; } </style><script>alert(1)</script>"));
+}
+
+#[test]
+fn test_hex_color_validation() {
+    let kind = ValueKind::HexColor;
+    assert!(kind.validate("#111"));
+    assert!(kind.validate("#111111"));
+    assert!(kind.validate("#fff"));
+    assert!(kind.validate("#FFFFFF"));
+    assert!(!kind.validate("red"));
+    assert!(!kind.validate("#gg0000"));
+    assert!(!kind.validate("#11111"));   // 5 hex digits — invalid
+    assert!(!kind.validate("111111"));   // missing #
+    assert!(!kind.validate("#111111; background: url(evil)"));
+}
+
+#[test]
+fn test_every_registry_key_has_a_valid_default() {
+    // Ensures no key was added to the registry with a default that
+    // fails its own validation — would be caught immediately here.
+    for comp in COMPONENTS {
+        for kd in comp.keys {
+            assert!(
+                kd.kind.validate(kd.default),
+                "component '{}' key '{}' has invalid default '{}'",
+                comp.name, kd.key, kd.default
+            );
+        }
+    }
+}
+
+#[test]
+fn test_json_string_map_validation() {
+    let kind = ValueKind::JsonStringMap { max_len: 4000 };
+    assert!(kind.validate(r#"{"en":"Spoiler","ja":"ネタバレ"}"#));
+    assert!(kind.validate("{}"));
+    assert!(!kind.validate("not-json"));
+    assert!(!kind.validate(r#"{"en": 42}"#)); // value not a string
+    assert!(!kind.validate(r#"["array"]"#));   // not an object
+}
+
+#[test]
+fn test_float_validation() {
+    let kind = ValueKind::Float { min: 0.0, max: 8.0 };
+    assert!(kind.validate("0"));
+    assert!(kind.validate("1.5"));
+    assert!(kind.validate("8.0"));
+    assert!(!kind.validate("-0.1"));
+    assert!(!kind.validate("8.1"));
+    assert!(!kind.validate("abc"));
+}
+
+#[test]
+fn test_list_components_includes_all() {
+    let Json(list) = tokio::runtime::Runtime::new().unwrap().block_on(list_components());
+    let names: Vec<_> = list.iter().map(|c| c.name.as_str()).collect();
+    assert!(names.contains(&"spoiler"), "must list spoiler");
+    assert!(names.contains(&"compare"), "must list compare");
+    assert!(names.contains(&"carousel"), "must list carousel");
+    assert!(names.contains(&"figure"), "must list figure");
+}
+
+// ── Handler-level round-trip tests ──────────────────────────────
+
+use tempfile::TempDir;
+
+async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
+    let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+    Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
+}
+
+/// Wrap an old-style flat body as a set-only patch.
+fn set_patch(body: HashMap<String, String>) -> Json<ComponentConfigPatch> {
+    Json(ComponentConfigPatch { set: body, reset: vec![] })
+}
+
+fn no_theme() -> axum::extract::Query<ThemeQuery> {
+    axum::extract::Query(ThemeQuery { theme: None })
+}
+
+#[tokio::test]
+async fn get_config_returns_defaults_for_compare() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let Json(config) = get_config(State(state), Path("compare".into()), no_theme())
+        .await
+        .expect("get compare config");
+
+    assert_eq!(config.values.get("handle_color").unwrap(), "#ffffff");
+    assert_eq!(config.values.get("handle_width").unwrap(), "3");
+    assert_eq!(config.values.get("show_labels").unwrap(), "true");
+}
+
+#[tokio::test]
+async fn get_config_returns_defaults_for_spoiler() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
+        .await
+        .expect("get spoiler config");
+
+    assert_eq!(config.values.get("blur_amount").unwrap(), "10");
+    assert!(config.values.contains_key("reveal_preset"));
+    assert!(config.values.contains_key("reveal_icon"));
+    assert!(config.values.contains_key("reveal_translations"));
+}
+
+#[tokio::test]
+async fn get_config_unknown_component_returns_404() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let err = get_config(State(state), Path("nonexistent".into()), no_theme())
+        .await
+        .unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn update_config_persists_and_returns_new_values() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("handle_width".into(), "5".into());
+
+    let Json(result) = update_config(
+        State(state.clone()),
+        Path("compare".into()),
+        no_theme(),
+        set_patch(body),
+    ).await.expect("update compare config");
+
+    assert_eq!(result.values.get("handle_width").unwrap(), "5");
+
+    // Re-read to confirm persistence
+    let Json(config) = get_config(State(state), Path("compare".into()), no_theme())
+        .await
+        .expect("re-read compare config");
+    assert_eq!(config.values.get("handle_width").unwrap(), "5");
+}
+
+#[tokio::test]
+async fn update_config_rejects_invalid_hex_color() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("handle_color".into(), "not-a-color".into());
+
+    let err = update_config(
+        State(state),
+        Path("compare".into()), no_theme(), set_patch(body),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_config_rejects_out_of_range_integer() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("handle_width".into(), "99".into());
+
+    let err = update_config(
+        State(state),
+        Path("compare".into()), no_theme(), set_patch(body),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_config_rejects_unknown_key() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("nonexistent_key".into(), "value".into());
+
+    let err = update_config(
+        State(state),
+        Path("compare".into()), no_theme(), set_patch(body),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn update_spoiler_preset_and_translations_persist() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let translations = r#"{"en":"Custom label","fr":"Etiquette"}"#;
+    let mut body = HashMap::new();
+    body.insert("reveal_preset".into(), "custom".into());
+    body.insert("reveal_translations".into(), translations.into());
+
+    let Json(result) = update_config(
+        State(state.clone()),
+        Path("spoiler".into()),
+        no_theme(),
+        set_patch(body),
+    ).await.expect("update spoiler config");
+
+    assert_eq!(result.values.get("reveal_preset").unwrap(), "custom");
+    assert_eq!(result.values.get("reveal_translations").unwrap(), translations);
+
+    // Re-read
+    let Json(config) = get_config(State(state), Path("spoiler".into()), no_theme())
+        .await
+        .expect("re-read spoiler config");
+    assert_eq!(config.values.get("reveal_preset").unwrap(), "custom");
+    assert_eq!(config.values.get("reveal_translations").unwrap(), translations);
+}
+
+#[tokio::test]
+async fn update_spoiler_rejects_invalid_preset() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("reveal_preset".into(), "nonexistent".into());
+
+    let err = update_config(
+        State(state),
+        Path("spoiler".into()), no_theme(), set_patch(body),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+// Regression: fix(engine) XSS — reveal_label must be HTML-escaped in fixture
+#[tokio::test]
+async fn regression_spoiler_fixture_escapes_reveal_label() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    // Store a malicious reveal_label directly in the DB
+    // (bypassing validation — simulates a compromised admin)
+    // Store a JSON blob with a malicious reveal_label
+    sakka_db::theme_configs::set(
+        &state.pool,
+        "vanilla-base",
+        "component",
+        "spoiler",
+        &serde_json::json!({"reveal_label": r#"<img src=x onerror=alert(1)>"#}),
+    ).await.unwrap();
+
+    let resp = spoiler_fixture(&state).await.unwrap();
+    let body_bytes = axum::body::to_bytes(resp.into_body(), 1_000_000).await.unwrap();
+    let html = String::from_utf8_lossy(&body_bytes);
+
+    // The raw <img> tag must NOT appear unescaped
+    assert!(
+        !html.contains(r#"<img src=x onerror=alert(1)>"#),
+        "spoiler fixture must HTML-escape reveal_label — raw <img> found in output"
+    );
+    // Escaped form must appear instead
+    assert!(
+        html.contains("&lt;img") || html.contains("&lt;"),
+        "spoiler fixture must contain HTML-escaped entities"
+    );
+}
+
+#[tokio::test]
+async fn update_spoiler_rejects_invalid_translations_json() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+
+    let mut body = HashMap::new();
+    body.insert("reveal_translations".into(), "not-json".into());
+
+    let err = update_config(
+        State(state),
+        Path("spoiler".into()), no_theme(), set_patch(body),
+    ).await.unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
+}
+
+// ── Shape + Button component registry tests ──────────────────────
+
+#[test]
+fn test_registry_contains_shape() {
+    let def = find_component("shape").unwrap();
+    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+    assert_eq!(keys, vec!["preset"]);
+}
+
+#[test]
+fn test_shape_preset_validates() {
+    let def = find_component("shape").unwrap();
+    let preset = def.keys.iter().find(|k| k.key == "preset").unwrap();
+    assert!(preset.kind.validate("sharp"));
+    assert!(preset.kind.validate("soft"));
+    assert!(preset.kind.validate("rounded"));
+    assert!(!preset.kind.validate("pill"));
+    assert!(!preset.kind.validate(""));
+}
+
+#[test]
+fn test_registry_contains_buttons() {
+    let def = find_component("buttons").unwrap();
+    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+    assert!(keys.contains(&"depth"));
+    assert!(keys.contains(&"borders"));
+    assert_eq!(keys.len(), 2);
+}
+
+#[test]
+fn test_buttons_depth_validates() {
+    let def = find_component("buttons").unwrap();
+    let depth = def.keys.iter().find(|k| k.key == "depth").unwrap();
+    assert!(depth.kind.validate("flat"));
+    assert!(depth.kind.validate("subtle"));
+    assert!(depth.kind.validate("raised"));
+    assert!(!depth.kind.validate("elevated")); // cards uses elevated, buttons uses raised
+}
+
+#[test]
+fn test_cards_no_longer_has_shape() {
+    let def = find_component("cards").unwrap();
+    let keys: Vec<_> = def.keys.iter().map(|k| k.key).collect();
+    assert!(!keys.contains(&"shape"), "cards.shape should be removed — use global shape component");
+    assert!(keys.contains(&"depth"));
+    assert!(keys.contains(&"borders"));
+    assert!(keys.contains(&"image_style"));
+}
