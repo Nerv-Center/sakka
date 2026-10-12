@@ -1,4 +1,5 @@
-import { HttpError } from './http-error'
+import { API_BASE, request } from './http-request'
+export { previewHomeSections } from './home-preview'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
@@ -54,8 +55,8 @@ import type {
 } from './types'
 import { ref } from 'vue'
 import { removeToken } from '@/utils/auth'
-import { Type, type TSchema, type Static } from '@sinclair/typebox'
-import { validateResponse, noContent, isUnvalidated, unvalidated, type NoContent, type Unvalidated } from './validate'
+import { Type, type Static } from '@sinclair/typebox'
+import { validateResponse, noContent, unvalidated } from './validate'
 import {
   PostLight as PostLightSchema,
   InvitationListResponse as InvitationListResponseSchema,
@@ -188,68 +189,7 @@ import {
 } from './generated'
 import { SETTINGS_MANIFEST } from './generated/settings-manifest'
 
-const API_BASE = '/api'
-
 const e = encodeURIComponent
-
-// Overloads: with a schema the return type flows from the schema itself
-// (Static<S>), so a contract change in Rust propagates to call sites as a
-// compile error after regeneration — the schema cannot drift from the type.
-// `noContent` marks endpoints whose body the client never reads (the body is
-// not parsed at all). `unvalidated(reason)` is the explicit, reason-carrying
-// escape hatch — it returns `unknown`, so trusting the payload requires a
-// visible cast at the call site.
-async function request<S extends TSchema>(
-  path: string,
-  options: RequestInit | undefined,
-  schema: S,
-): Promise<Static<S>>
-async function request(
-  path: string,
-  options: RequestInit | undefined,
-  schema: NoContent,
-): Promise<void>
-async function request(
-  path: string,
-  options: RequestInit | undefined,
-  schema: Unvalidated,
-): Promise<unknown>
-async function request(
-  path: string,
-  options: RequestInit = {},
-  schema: TSchema | NoContent | Unvalidated,
-): Promise<unknown> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  })
-
-  if (!res.ok) {
-    if (res.status === 401) {
-      removeToken() // clean up stale localStorage entries
-      import('../router').then(m => m.router.push('/login')).catch(() => {})
-      throw new Error('Authentication required')
-    }
-
-    const body: ApiError = await res.json().catch(() => ({
-      error: `HTTP ${res.status}`,
-    }))
-    throw new HttpError(body.error, res.status)
-  }
-
-  // Declared no-body contract: never parse (robust to empty 200 bodies,
-  // which res.json() rejects).
-  if (schema === noContent) return undefined
-  if (res.status === 204) return undefined
-
-  const json = await res.json()
-  if (isUnvalidated(schema)) return json
-  return validateResponse(schema, json, path)
-}
 
 // --- Spaces ---
 
@@ -2137,14 +2077,6 @@ export function updateHomeSections(sections: Record<string, unknown>[]): Promise
     method: 'PUT',
     body: JSON.stringify({ sections }),
   }, OkResponseSchema)
-}
-
-export function previewHomeSections(sections: Record<string, unknown>[], theme?: string): Promise<void> {
-  const q = theme ? `?theme=${e(theme)}` : ''
-  return request(`/home-sections/preview${q}`, {
-    method: 'POST',
-    body: JSON.stringify({ sections }),
-  }, noContent)
 }
 
 export function renderHomePreview(body: {

@@ -1,0 +1,67 @@
+import { HttpError } from './http-error'
+import type { ApiError } from './types'
+import { removeToken } from '@/utils/auth'
+import { type TSchema, type Static } from '@sinclair/typebox'
+import { validateResponse, noContent, isUnvalidated, type NoContent, type Unvalidated } from './validate'
+
+export const API_BASE = '/api'
+
+// Overloads: with a schema the return type flows from the schema itself
+// (Static<S>), so a contract change in Rust propagates to call sites as a
+// compile error after regeneration — the schema cannot drift from the type.
+// `noContent` marks endpoints whose body the client never reads (the body is
+// not parsed at all). `unvalidated(reason)` is the explicit, reason-carrying
+// escape hatch — it returns `unknown`, so trusting the payload requires a
+// visible cast at the call site.
+export async function request<S extends TSchema>(
+  path: string,
+  options: RequestInit | undefined,
+  schema: S,
+): Promise<Static<S>>
+export async function request(
+  path: string,
+  options: RequestInit | undefined,
+  schema: NoContent,
+): Promise<void>
+export async function request(
+  path: string,
+  options: RequestInit | undefined,
+  schema: Unvalidated,
+): Promise<unknown>
+export async function request(
+  path: string,
+  options: RequestInit = {},
+  schema: TSchema | NoContent | Unvalidated,
+): Promise<unknown> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      removeToken() // clean up stale localStorage entries
+      import('../router').then(m => m.router.push('/login')).catch(() => {})
+      throw new Error('Authentication required')
+    }
+
+    const body: ApiError = await res.json().catch(() => ({
+      error: `HTTP ${res.status}`,
+    }))
+    throw new HttpError(body.error, res.status)
+  }
+
+  // Declared no-body contract: never parse (robust to empty 200 bodies,
+  // which res.json() rejects).
+  if (schema === noContent) return undefined
+  if (res.status === 204) return undefined
+
+  const json = await res.json()
+  if (isUnvalidated(schema)) return json
+  return validateResponse(schema, json, path)
+}
+
