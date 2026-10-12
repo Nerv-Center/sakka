@@ -1,0 +1,308 @@
+//! Builder assets regression tests.
+
+use super::*;
+
+/// Regression: `ServeDir` is configured with `.precompressed_br()` /
+/// `.precompressed_gzip()`, so a page rewritten *after* its `.br`/`.gz` were
+/// generated must have those variants refreshed. Otherwise every
+/// compression-capable browser (i.e. all of them) is served the
+/// pre-injection HTML and the injected background/decoration script silently
+/// never loads — the bug that made per-scope backgrounds fail to render.
+#[tokio::test]
+async fn inject_refreshes_stale_precompressed_variants() {
+    use std::io::Read;
+
+    let tmp = TempDir::new().unwrap();
+    let page = tmp.path().join("index.html");
+    // Large enough to clear the 1 KB precompression threshold.
+    let pre = format!("<html><body>{}</body></html>", "padding ".repeat(300));
+    fs::write(&page, &pre).unwrap();
+
+    // Simulate a prior `precompress_static_assets` pass: variants compress
+    // the PRE-injection HTML (no script tag).
+    write_precompressed_variants(&page, pre.as_bytes());
+    assert!(page.with_extension("html.gz").exists());
+    assert!(page.with_extension("html.br").exists());
+
+    // Inject the background config script (as `inject_bg_effect` does).
+    inject_script_into_all_html(
+        tmp.path(),
+        r#"<script src="/static/bg-config.js"></script>"#,
+        "bg-config.js",
+    )
+    .await
+    .unwrap();
+
+    // Plain HTML now references the script.
+    assert!(
+        fs::read_to_string(&page).unwrap().contains("bg-config.js"),
+        "plain HTML was not injected",
+    );
+
+    // The gzip variant must decompress to the INJECTED HTML, not stale bytes.
+    let gz = fs::read(page.with_extension("html.gz")).unwrap();
+    let mut gz_out = String::new();
+    flate2::read::GzDecoder::new(&gz[..])
+        .read_to_string(&mut gz_out)
+        .unwrap();
+    assert!(
+        gz_out.contains("bg-config.js"),
+        "stale .gz variant would serve pre-injection HTML",
+    );
+
+    // Same for the Brotli variant.
+    let br = fs::read(page.with_extension("html.br")).unwrap();
+    let mut br_out = String::new();
+    brotli::Decompressor::new(&br[..], 4096)
+        .read_to_string(&mut br_out)
+        .unwrap();
+    assert!(
+        br_out.contains("bg-config.js"),
+        "stale .br variant would serve pre-injection HTML",
+    );
+}
+
+/// The refresh mirrors what precompression chose: a page with no
+/// precompressed variants must not gain them on injection, so ServeDir keeps
+/// falling back to the plain (uncompressed) file.
+#[tokio::test]
+async fn inject_does_not_create_variants_when_none_exist() {
+    let tmp = TempDir::new().unwrap();
+    let page = tmp.path().join("index.html");
+    fs::write(&page, "<html><body>x</body></html>").unwrap();
+
+    inject_script_into_all_html(
+        tmp.path(),
+        r#"<script src="/static/bg-config.js"></script>"#,
+        "bg-config.js",
+    )
+    .await
+    .unwrap();
+
+    assert!(fs::read_to_string(&page).unwrap().contains("bg-config.js"));
+    assert!(!page.with_extension("html.gz").exists(), "must not create .gz");
+    assert!(!page.with_extension("html.br").exists(), "must not create .br");
+}
+
+/// Component + custom CSS is appended to `style.css` *after* the
+/// precompression pass, so its variants must be refreshed too — otherwise a
+/// custom-CSS change is served stale to compressed clients (same root cause
+/// as the HTML staleness, for the shared stylesheet).
+#[tokio::test]
+async fn refresh_appended_static_variants_updates_style_css() {
+    use std::io::Read;
+
+    let tmp = TempDir::new().unwrap();
+    let static_dir = tmp.path().join("static");
+    fs::create_dir_all(&static_dir).unwrap();
+    let style = static_dir.join("style.css");
+
+    // Precompressed at "build time", before custom CSS is appended.
+    let before = format!("body{{color:#000}}{}", "/* pad */".repeat(200));
+    fs::write(&style, &before).unwrap();
+    write_precompressed_variants(&style, before.as_bytes());
+
+    // Custom CSS appended after precompression.
+    let after = format!("{before}\n/* custom */\n.x{{color:red}}");
+    fs::write(&style, &after).unwrap();
+
+    refresh_appended_static_variants(tmp.path()).await.unwrap();
+
+    let gz = fs::read(style.with_extension("css.gz")).unwrap();
+    let mut out = String::new();
+    flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut out).unwrap();
+    assert!(out.contains("/* custom */"), "style.css.gz was not refreshed after append");
+}
+
+// ── copy_dir_recursive: symlink skipping ──────────────────────────
+
+#[cfg(unix)]
+#[test]
+fn copy_dir_recursive_skips_symlinks() {
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+
+    // Create a regular file and a symlink
+    fs::write(src.path().join("real.txt"), "hello").unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", src.path().join("evil_link")).unwrap();
+
+    copy_dir_recursive(src.path(), &dst.path().join("out")).unwrap();
+
+    assert!(dst.path().join("out/real.txt").exists());
+    assert!(!dst.path().join("out/evil_link").exists(), "symlink must be skipped");
+}
+
+#[test]
+fn copy_dir_recursive_copies_nested_dirs() {
+    let src = TempDir::new().unwrap();
+    let dst = TempDir::new().unwrap();
+
+    let sub = src.path().join("a").join("b");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("deep.txt"), "nested").unwrap();
+
+    copy_dir_recursive(src.path(), &dst.path().join("out")).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(dst.path().join("out/a/b/deep.txt")).unwrap(),
+        "nested"
+    );
+}
+
+// ── CSS minifier ─────────────────────────────────────────────────
+// Behavioural minify contracts (comments, strings, the early-terminated-
+// comment warning) live with the implementation in sakka-css. Here: the
+// pipeline seam and the shipped-scaffold guard.
+
+#[test]
+fn scaffold_theme_css_parses_clean() {
+    // Every shipped theme stylesheet must minify with ZERO parse
+    // recoveries: a warning means a browser silently drops rules — the
+    // .space-card[data-archetype] container-query rule shipped exactly
+    // that way (a comment whose text contained `*/`).
+    let scaffold = Path::new(env!("CARGO_MANIFEST_DIR")).join("scaffold").join("themes");
+    let mut checked = 0;
+    for entry in walkdir::WalkDir::new(&scaffold).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.extension().and_then(|e| e.to_str()) != Some("css") || name.ends_with(".min.css") {
+            continue;
+        }
+        let source = fs::read_to_string(path).unwrap();
+        let result = sakka_css::minify(&source);
+        assert!(
+            result.warnings.is_empty(),
+            "{} has CSS a browser would silently drop:\n  {}",
+            path.display(),
+            result.warnings.join("\n  "),
+        );
+        checked += 1;
+    }
+    assert!(checked >= 3, "expected scaffold theme css files, found {checked}");
+}
+
+// ── JS comment stripper ──────────────────────────────────────────
+
+#[test]
+fn strip_js_comments_single_line() {
+    let input = "var x = 1; // comment\nvar y = 2;";
+    let out = strip_js_comments(input);
+    assert!(!out.contains("// comment"));
+    assert!(out.contains("var x = 1;"));
+    assert!(out.contains("var y = 2;"));
+}
+
+#[test]
+fn strip_js_comments_multi_line() {
+    let input = "/* block\n   comment */\nvar x = 1;";
+    let out = strip_js_comments(input);
+    assert!(!out.contains("block"));
+    assert!(out.contains("var x = 1;"));
+}
+
+#[test]
+fn strip_js_comments_preserves_strings() {
+    let input = r#"var s = "hello // world"; var t = '/* test */';"#;
+    let out = strip_js_comments(input);
+    assert!(out.contains("hello // world"));
+    assert!(out.contains("/* test */"));
+}
+
+#[test]
+fn strip_js_comments_collapses_whitespace() {
+    let input = "var  x  =  1;\n\n\nvar  y  =  2;";
+    let out = strip_js_comments(input);
+    assert!(!out.contains("  "));
+    assert!(!out.contains("\n\n"));
+}
+
+#[test]
+fn strip_js_comments_preserves_newlines_for_asi() {
+    // Newlines matter for automatic semicolon insertion
+    let input = "return\n42";
+    let out = strip_js_comments(input);
+    assert!(out.contains('\n'));
+}
+
+#[test]
+fn minify_static_skips_min_files() {
+    let tmp = TempDir::new().unwrap();
+    let js = tmp.path().join("lib.min.js");
+    let content = "var x  =  1; // should not change";
+    fs::write(&js, content).unwrap();
+
+    minify_js_file(&js);
+
+    assert_eq!(fs::read_to_string(&js).unwrap(), content);
+}
+
+#[test]
+fn minify_css_file_works_on_real_file() {
+    let tmp = TempDir::new().unwrap();
+    let css = tmp.path().join("test.css");
+    fs::write(&css, "/* comment */\nbody { margin: 0; }\n").unwrap();
+
+    minify_css_file(&css);
+
+    let result = fs::read_to_string(&css).unwrap();
+    assert!(!result.contains("comment"));
+    assert!(result.contains("body{margin:0"), "got: {result}");
+}
+
+// ── Property-based tests ─────────────────────────────────────────
+
+mod proptests {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        // No `output_no_larger` property: a real printer may re-serialize a
+        // degenerate tiny input longer; the pipeline invariant (never grow
+        // a FILE) lives in minify_css_file's `result.css.len() < source.len()`
+        // write gate.
+        #[test]
+        fn minify_css_never_panics(s in "\\PC*") {
+            let _ = sakka_css::minify(&s);
+        }
+
+        #[test]
+        fn minify_css_idempotent(s in "\\PC{0,200}") {
+            // Idempotence only holds for input that parses CLEANLY. The
+            // minifier RECOVERS from malformed CSS (error_recovery), and
+            // recovery is not idempotent — garbage like ":x\{{" recovers to
+            // "…{{}" then to "…{}" on the second pass. Production only ever
+            // minifies real, valid theme CSS once (scaffold_theme_css_parses_
+            // clean asserts zero warnings), so scope the property to the
+            // clean domain rather than assert it over arbitrary bytes.
+            let first = sakka_css::minify(&s);
+            if first.warnings.is_empty() {
+                prop_assert_eq!(sakka_css::minify(&first.css).css, first.css);
+            }
+        }
+
+        #[test]
+        fn minify_css_preserves_strings(content in "[a-zA-Z0-9 ]{1,30}") {
+            let input = format!(r#"a {{ content: "{}"; }}"#, content);
+            let out = sakka_css::minify(&input).css;
+            prop_assert!(out.contains(&content), "string content lost: {}", out);
+        }
+
+        #[test]
+        fn strip_js_comments_never_panics(s in "\\PC*") {
+            let _ = strip_js_comments(&s);
+        }
+
+        #[test]
+        fn strip_js_comments_output_no_larger(s in "\\PC{0,500}") {
+            let out = strip_js_comments(&s);
+            prop_assert!(out.len() <= s.len(), "output {} > input {}", out.len(), s.len());
+        }
+
+        #[test]
+        fn strip_js_comments_preserves_strings(content in "[a-zA-Z0-9 ]{1,30}") {
+            let input = format!(r#"var s = "{}"; var x = 1;"#, content);
+            let out = strip_js_comments(&input);
+            prop_assert!(out.contains(&content), "string content lost: {}", out);
+        }
+    }
+}

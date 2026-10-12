@@ -1,0 +1,778 @@
+//! Server startup and listener lifecycle; background jobs are registered separately.
+
+use crate::serve::*;
+
+pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
+    // Initialise structured logging. RUST_LOG controls verbosity (e.g.
+    // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
+    // Defaults to INFO when RUST_LOG is unset.
+    tracing_subscriber::fmt()
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(async move {
+        let config = SiteConfig::load(&project_dir)?;
+
+        // Install the media-subprocess confinement policy before anything can
+        // spawn an encoder. run_with_timeout reads this process-wide value; in
+        // 'enforced' mode on a kernel without landlock it will refuse render
+        // jobs rather than run untrusted media tools unconfined.
+        media::convert::confine::set_sandbox_mode(config.media.sandbox);
+
+        // Fail-closed: a missing api_token_hash means the auth middleware
+        // would inject __dev__ admin for unauthenticated requests. Refuse to
+        // start unless the operator has explicitly opted in via
+        // [server].dev_mode = true. This prevents a forgotten
+        // `sakka token generate` from silently exposing admin on the network.
+        if let Err(msg) = check_dev_mode_consent(
+            config.api_token_hash.is_some(),
+            config.server.dev_mode,
+        ) {
+            bail!("{msg}");
+        }
+
+        // Warn if base_url uses HTTP on a non-localhost host. Session tokens,
+        // passkeys, and API tokens are sent over the wire — HTTP exposes them
+        // to MITM interception. This doesn't block startup (development use),
+        // but makes the risk visible.
+        if let Ok(u) = url::Url::parse(&config.base_url) {
+            let is_http = u.scheme() == "http";
+            let is_local = u.host_str().is_none_or(|h| {
+                h == "localhost" || h == "127.0.0.1" || h == "::1"
+            });
+            if is_http && !is_local {
+                tracing::warn!(
+                    "base_url '{}' uses HTTP — session tokens and passkeys are \
+                     vulnerable to interception. Use HTTPS in production \
+                     (reverse proxy with TLS recommended).",
+                    config.base_url
+                );
+            }
+        }
+
+        // Install the trusted-proxy set for real-client-IP resolution. Behind a
+        // reverse proxy the firewall and audit log must act on the client from
+        // X-Forwarded-For (only when the peer is a trusted proxy), not the
+        // proxy's own address.
+        let trusted_proxies =
+            crate::api::client_ip::TrustedProxies::from_strings(&config.trusted_proxies);
+        if trusted_proxies.is_empty() {
+            // A TLS-terminating proxy in front (the usual reason base_url is
+            // https) means every request's peer is the proxy — so an empty
+            // trusted_proxies list makes the IP firewall act on the proxy, not
+            // the client: it blocks nobody, or (proxy on loopback) is bypassed.
+            if config.base_url.starts_with("https://") {
+                tracing::warn!(
+                    "trusted_proxies is empty but base_url is HTTPS — if a reverse \
+                     proxy terminates TLS, the IP firewall sees only the proxy and \
+                     cannot block clients. Set trusted_proxies in sakka.toml to the \
+                     proxy address(es)."
+                );
+            }
+        } else {
+            // A very broad trusted range (a whole /8, or 0.0.0.0/0) trusts far
+            // more than the reverse proxy: any host inside it can then forge
+            // X-Forwarded-For to spoof its client IP past the firewall / audit
+            // log. Warn so the operator narrows it to the specific proxy address.
+            for entry in &config.trusted_proxies {
+                let e = entry.trim();
+                let broad = matches!(e, "0.0.0.0/0" | "::/0")
+                    || e.split_once('/')
+                        .and_then(|(_, p)| p.parse::<u32>().ok())
+                        .is_some_and(|prefix| if e.contains(':') { prefix < 16 } else { prefix < 8 });
+                if broad {
+                    tracing::warn!(
+                        entry = %e,
+                        "trusted_proxies contains a very broad range — any host inside it can \
+                         forge X-Forwarded-For to spoof its client IP past the firewall. Trust \
+                         only the specific reverse-proxy address(es)."
+                    );
+                }
+            }
+            tracing::info!(
+                "trusted_proxies configured ({} entr{}); real client IP resolved \
+                 from X-Forwarded-For for those peers.",
+                config.trusted_proxies.len(),
+                if config.trusted_proxies.len() == 1 { "y" } else { "ies" },
+            );
+        }
+        crate::api::client_ip::set_trusted_proxies(trusted_proxies);
+
+        let media_backends = media::create_backends(&config.media, &project_dir)?;
+        let default_backend = config.media.default_backend_name().to_string();
+        // Global ceiling (bytes) on the regenerable variant cache. 0 = unlimited.
+        // Enforced by the hourly cleanup loop below (local backend only).
+        let variant_cache_max_bytes = config.media.variant_cache_max_bytes;
+
+        // Initialise SQLite index. Runs migrations on first start; no-op on subsequent starts.
+        let pool = db::init(&project_dir).await?;
+
+        // Seed mutable site settings into DB on first startup (idempotent).
+        if let Err(e) = db::settings::seed_site_settings(
+            &pool,
+            &config.title,
+            config.description.as_deref(),
+            config.default_theme.as_deref(),
+            config.locale.as_deref(),
+            config.date_format.as_deref(),
+            config.posts_per_page,
+        ).await {
+            tracing::warn!("Failed to seed site settings into DB (non-fatal): {}", e);
+        }
+
+        // Migrate contacts page from settings keys to pages table (idempotent).
+        match db::pages::migrate_contacts_to_pages(&pool).await {
+            Ok(true) => tracing::info!("Migrated contacts page to standalone pages system"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Contacts migration failed (non-fatal): {e}"),
+        }
+
+        // Migrate space themes from spaces.theme column to theme_assignments (idempotent).
+        match db::theme_assignments::migrate_space_themes(&pool).await {
+            Ok(true) => tracing::info!("Migrated space themes to theme_assignments"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Space theme migration failed (non-fatal): {e}"),
+        }
+
+        let content_dir = project_dir.join("content");
+
+        // Ingest space/category TOML config into DB on first boot (idempotent).
+        match db::spaces::ingest_from_filesystem(&pool, &content_dir).await {
+            Ok((s, c)) if s > 0 || c > 0 => {
+                tracing::info!("Ingested {s} spaces and {c} categories from TOML into DB");
+            }
+            Err(e) => tracing::warn!("Space/category TOML ingestion failed (non-fatal): {e}"),
+            _ => {}
+        }
+
+        db::posts::sync_from_dir(&pool, &content_dir).await?;
+
+        // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
+        // The DB migration renames the slug but can't touch the filesystem.
+        {
+            let old_dir = project_dir.join("themes").join("default");
+            let new_dir = project_dir.join("themes").join("vanilla-base");
+            if old_dir.exists() && !new_dir.exists() {
+                if let Err(e) = std::fs::rename(&old_dir, &new_dir) {
+                    tracing::warn!("Failed to rename themes/default → vanilla-base: {}", e);
+                } else {
+                    tracing::info!("Renamed themes/default → themes/vanilla-base");
+                }
+            }
+        }
+
+        // Restore the built-in theme from the embedded scaffold on every startup.
+        // The built-in theme is immutable — always matches the binary version.
+        if let Err(e) = crate::commands::restore_default_theme(&project_dir) {
+            tracing::warn!("Failed to restore built-in theme (non-fatal): {}", e);
+        }
+
+        // Likewise restore the built-in addon packages, so newly-shipped or
+        // bug-fixed built-ins reach existing sites on upgrade. User-authored
+        // addons are left untouched.
+        if let Err(e) = crate::commands::restore_builtin_addons(&project_dir) {
+            tracing::warn!("Failed to restore built-in addons (non-fatal): {}", e);
+        }
+
+        // Write sakka.typ stub so tinymist can resolve `#import "sakka.typ"`.
+        // Uses the LSP-specific stub (no html.elem calls) so tinymist can
+        // fully analyze function signatures for type checking and diagnostics.
+        // The real implementation (with html.elem) is injected at compile time.
+        let stub_path = project_dir.join("sakka.typ");
+        if let Err(e) = std::fs::write(
+            &stub_path,
+            sakka_content::compiler::typst_compiler::SAKKA_HELPERS_LSP,
+        ) {
+            tracing::warn!("Failed to write sakka.typ stub (non-fatal): {}", e);
+        }
+
+        // Run initial build (uses DB overrides after seeding above).
+        tracing::info!("Building site...");
+        // Release builds precompress + minify the static output on startup so
+        // production serves compressed assets; debug (dev) builds skip the cost
+        // for fast iteration. Incremental rebuilds then keep the precompressed
+        // variants fresh via the refresh in the injectors + custom-asset writers.
+        match builder::build_async(
+            project_dir.clone(), output_dir.clone(), !cfg!(debug_assertions), pool.clone(),
+        ).await {
+            Ok(report) => {
+                for ex in &report.theme_exclusions {
+                    tracing::warn!("Startup build: theme '{}' excluded ({})", ex.theme, ex.reason);
+                }
+            }
+            Err(e) => tracing::error!("Build failed: {}", e),
+        }
+
+        // One-time migration: import legacy .manifest.json into the media table.
+        // Idempotent — skips when the table already contains rows.
+        let manifest_path = project_dir.join("media").join(".manifest.json");
+        if let Err(e) = db::media::sync_from_manifest(&pool, &manifest_path).await {
+            tracing::warn!("media manifest migration failed (non-fatal): {}", e);
+        }
+
+        // Pre-warm the dummy argon2id hash used for timing-safe login. This
+        // triggers the LazyLock computation now rather than on the first
+        // login request for a non-existent user.
+        let _ = &*crate::api::auth::DUMMY_HASH;
+
+        // Build the WebAuthn instance. RP ID and origin are derived from
+        // `base_url` in sakka.toml — no extra config field required.
+        //
+        // base_url unset → fall back to localhost (development / CI).
+        // base_url set but unusable (IP literal, unparseable, no host) → bail.
+        // The W3C WebAuthn spec requires the RP ID to be an effective domain,
+        // which excludes IP literals; silently falling back to "localhost"
+        // would brick passkey enrolment for every non-loopback caller without
+        // any startup signal to the operator.
+        let webauthn = Arc::new({
+            let maybe = url::Url::parse(&config.base_url).ok().and_then(|u| {
+                let host = u.host_str()?.to_string();
+                webauthn_rs::prelude::WebauthnBuilder::new(&host, &u)
+                    .ok()?
+                    .rp_name(&config.title)
+                    .build()
+                    .ok()
+            });
+            match maybe {
+                Some(wa) => wa,
+                None if config.base_url.is_empty() => {
+                    tracing::info!(
+                        "base_url is unset; passkey registration will use localhost \
+                         as RP (development mode). Set base_url to a hostname for \
+                         production deployments."
+                    );
+                    let origin = url::Url::parse(&format!("http://localhost:{port}")).unwrap();
+                    let loopback = url::Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+                    // Dev mode: accept both localhost and 127.0.0.1, on any port
+                    webauthn_rs::prelude::WebauthnBuilder::new("localhost", &origin)
+                        .unwrap()
+                        .allow_any_port(true)
+                        .append_allowed_origin(&loopback)
+                        .rp_name(&config.title)
+                        .build()
+                        .unwrap()
+                }
+                None => {
+                    bail!(
+                        "base_url '{}' is not usable for WebAuthn. The RP ID must be \
+                         a hostname per the W3C spec (IP literals like 192.168.x.y are \
+                         rejected). Set base_url to a hostname — e.g. \
+                         http://sakka.lan:4444 with `192.168.x.y sakka.lan` in /etc/hosts \
+                         on each LAN client, or https://sakka.example.com behind a \
+                         reverse proxy — and restart.",
+                        config.base_url
+                    );
+                }
+            }
+        });
+
+        // Resolve OIDC provider metadata at startup. For providers with
+        // `issuer_url`, fetch the discovery document via ureq (sync HTTP,
+        // wrapped in spawn_blocking). Providers that fail to resolve are
+        // logged and skipped — the server starts normally regardless.
+        let oidc_providers: Vec<OidcProviderMeta> = {
+            let mut resolved = Vec::new();
+            for p in &config.oidc {
+                let client_secret = match &p.client_secret {
+                    Some(s) => Zeroizing::new(s.clone()),
+                    None => {
+                        tracing::warn!(
+                            "OIDC provider '{}': no client_secret configured, skipping",
+                            p.name
+                        );
+                        continue;
+                    }
+                };
+                let scopes = p.scopes.clone().unwrap_or_else(|| {
+                    vec![
+                        "openid".to_string(),
+                        "profile".to_string(),
+                        "email".to_string(),
+                    ]
+                });
+
+                let meta = if let Some(ref issuer) = p.issuer_url {
+                    let discovery_url = format!(
+                        "{}/.well-known/openid-configuration",
+                        issuer.trim_end_matches('/')
+                    );
+                    let result = tokio::task::spawn_blocking({
+                        let url = discovery_url.clone();
+                        move || {
+                            ureq::get(&url)
+                                .call()
+                                .map_err(|e| e.to_string())
+                                .and_then(|r| {
+                                    r.into_body()
+                                        .read_to_string()
+                                        .map_err(|e| e.to_string())
+                                })
+                        }
+                    })
+                    .await;
+
+                    match result {
+                        Ok(Ok(body)) => {
+                            match serde_json::from_str::<serde_json::Value>(&body) {
+                                Ok(doc) => {
+                                    let get =
+                                        |key: &str| doc[key].as_str().map(str::to_string);
+                                    match (
+                                        get("authorization_endpoint"),
+                                        get("token_endpoint"),
+                                        get("userinfo_endpoint"),
+                                    ) {
+                                        (Some(a), Some(t), Some(u)) => {
+                                            tracing::info!(
+                                                "OIDC provider '{}' loaded via discovery",
+                                                p.name
+                                            );
+                                            Some(OidcProviderMeta {
+                                                name: p.name.clone(),
+                                                display_name: p.display_name.clone(),
+                                                client_id: p.client_id.clone(),
+                                                client_secret,
+                                                auth_url: a,
+                                                token_url: t,
+                                                userinfo_url: u,
+                                                scopes,
+                                                issuer: p.issuer_url.clone(),
+                                            })
+                                        }
+                                        _ => {
+                                            tracing::warn!(
+                                                "OIDC provider '{}': discovery doc missing required endpoints",
+                                                p.name
+                                            );
+                                            None
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    tracing::warn!(
+                                        "OIDC provider '{}': failed to parse discovery doc: {}",
+                                        p.name,
+                                        e
+                                    );
+                                    None
+                                }
+                            }
+                        }
+                        _ => {
+                            tracing::warn!(
+                                "OIDC provider '{}': discovery request failed",
+                                p.name
+                            );
+                            None
+                        }
+                    }
+                } else if let (Some(a), Some(t), Some(u)) = (
+                    p.auth_url.clone(),
+                    p.token_url.clone(),
+                    p.userinfo_url.clone(),
+                ) {
+                    tracing::info!("OIDC provider '{}' loaded from config", p.name);
+                    Some(OidcProviderMeta {
+                        name: p.name.clone(),
+                        display_name: p.display_name.clone(),
+                        client_id: p.client_id.clone(),
+                        client_secret,
+                        auth_url: a,
+                        token_url: t,
+                        userinfo_url: u,
+                        scopes,
+                        issuer: None, // manual config — no issuer for id_token validation
+                    })
+                } else {
+                    tracing::warn!(
+                        "OIDC provider '{}': needs issuer_url or all of \
+                         auth_url/token_url/userinfo_url, skipping",
+                        p.name
+                    );
+                    None
+                };
+
+                if let Some(m) = meta {
+                    resolved.push(m);
+                }
+            }
+            resolved
+        };
+
+        // Initialize firewall database (separate from content DB)
+        let firewall_pool = sakka_db::firewall::init(&project_dir).await?;
+
+        // Share token secret: derive from api_token_hash if set, otherwise
+        // generate a random 32-byte hex string. The random fallback is unique
+        // per process — share links won't survive a server restart, but this
+        // is far safer than a hardcoded default any attacker can look up.
+        let share_secret = match &config.api_token_hash {
+            Some(hash) => hash.clone(),
+            None => {
+                let secret = sakka_auth::generate_token();
+                tracing::warn!(
+                    "No api_token configured — share token secret is ephemeral. \
+                     Share links will break on server restart. Configure an API \
+                     token in sakka.toml for persistent share links."
+                );
+                secret
+            }
+        };
+
+        let state = Arc::new(AppState {
+            project_dir: project_dir.clone(),
+            output_dir: output_dir.clone(),
+            api_token_hash: config.api_token_hash,
+            dev_mode: config.server.dev_mode,
+            instance_host: config.instance_host.clone(),
+            share_secret,
+            is_https: config.base_url.starts_with("https://"),
+            media_backends,
+            default_backend,
+            // Opt-in: when both are set, baitai jobs go to the standalone hub.
+            baitai_hub_url: std::env::var("BAITAI_HUB_URL").ok().filter(|s| !s.is_empty()),
+            baitai_submit_key: std::env::var("BAITAI_SUBMIT_KEY").ok().filter(|s| !s.is_empty()),
+            baitai_admin_key: std::env::var("BAITAI_ADMIN_KEY").ok().filter(|s| !s.is_empty()),
+            public_base_url: config.base_url.clone(),
+            auth_rate_limiter: RateLimiter::new(RATE_LIMIT_AUTH.0, std::time::Duration::from_secs(RATE_LIMIT_AUTH.1)),
+            login_backoff: Arc::new(LoginBackoff::new(
+                std::time::Duration::from_secs(BACKOFF_MAX_DELAY_SECS),
+                std::time::Duration::from_secs(BACKOFF_EXPIRY_SECS),
+                BACKOFF_MAX_ENTRIES,
+            )),
+            package_cache: Arc::new(PackageCache::new()),
+            pool: pool.clone(),
+            session_cache: Arc::new(SessionCache::new()),
+            lsp_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_LSP_CONNECTIONS)),
+            conversion_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONVERSION_TASKS)),
+            preview_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PREVIEWS)),
+            preview_rate_limiter: TokenBucket::new(PREVIEW_BURST, PREVIEW_REFILL_PER_SEC),
+            baitai_api_limiter: TokenBucket::new(
+                crate::api::baitai_handler::BAITAI_API_BURST,
+                crate::api::baitai_handler::BAITAI_API_REFILL_PER_SEC,
+            ),
+            lsp_tickets: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn,
+            webauthn_reg_states:  Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            webauthn_auth_states: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_providers,
+            oidc_states:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            oidc_exchange_codes: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            mfa_pending:         Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            totp_pending:        Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            preview_store:       Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            ip_reputation:       Arc::new(tokio::sync::RwLock::new(None)), // Loaded from DB below
+            ip_reputation_rebuild: Arc::new(tokio::sync::Mutex::new(())),
+            rebuild_requested:   Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            firewall_pool: firewall_pool.clone(),
+            crawler_tarpit_slots: Arc::new(tokio::sync::Semaphore::new(32)),
+        collection_observer: Arc::new(sakka_security::crawlers::observation::CollectionObserver::new(Default::default())),
+        crawler_identity: sakka_security::crawlers::identity::IdentityStore::new(),
+            crawler_cache: Arc::new(tokio::sync::RwLock::new(
+                CrawlerCache { flags: CrawlerFlags::from_policy(CrawlerPolicy::Standard), honeypot_ips: Default::default() }
+            )),
+            firewall_cache: Arc::new(tokio::sync::RwLock::new(
+                db::firewall::FirewallSnapshot::empty()
+            )),
+            commit_queue: sakka_git::CommitQueue::spawn(
+                project_dir.clone(),
+                std::time::Duration::from_millis(COMMIT_QUEUE_WINDOW_MS),
+            ),
+            build_queue: crate::builder::BuildQueue::new(
+                project_dir.clone(),
+                output_dir.clone(),
+                pool.clone(),
+            ),
+            baitai_events: tokio::sync::broadcast::channel(256).0,
+        });
+
+        // When a standalone hub is configured for the admin queue, relay its live
+        // job-state SSE into this instance's event channel so the admin UI shows
+        // hub progress in real time (the browser never talks to the hub directly).
+        #[cfg(feature = "serve")]
+        if let (Some(hub_url), Some(admin_key)) =
+            (state.baitai_hub_url.clone(), state.baitai_admin_key.clone())
+        {
+            crate::api::baitai_client::spawn_admin_event_relay(
+                hub_url,
+                admin_key,
+                state.baitai_events.clone(),
+            );
+            tracing::info!("baitai: proxying admin queue to hub at {}", state.baitai_hub_url.as_deref().unwrap_or_default());
+        }
+
+        // Load initial crawler cache from DB
+        {
+            let cache = CrawlerCache::load(&pool).await;
+            *state.crawler_cache.write().await = cache;
+        }
+
+        if let Err(error) = crawler_observer::refresh_config(&state).await {
+            tracing::warn!(%error, "could not load crawler observation configuration");
+        }
+        crawler_observer::spawn_workers(&state);
+
+        // Load initial firewall snapshot from DB
+        {
+            match db::firewall::FirewallSnapshot::load(&firewall_pool).await {
+                Ok(snapshot) => *state.firewall_cache.write().await = snapshot,
+                Err(e) => tracing::warn!("Failed to load firewall snapshot (non-fatal): {e}"),
+            }
+        }
+
+        // Load IP reputation config from DB settings. The field is lock-wrapped
+        // so a later settings change can swap the checker at runtime — this
+        // startup population uses the same write path, not a special case. A
+        // settings-read error here just leaves no checker installed (there is
+        // no prior one to fall back to at startup) — unlike the
+        // settings-triggered rebuild later, which keeps the outgoing checker
+        // on the same kind of error instead of going dark.
+        let ip_reputation_checker = match build_ip_reputation_checker(&pool).await {
+            Ok(checker) => checker.map(Arc::new),
+            Err(e) => {
+                tracing::warn!("Failed to load IP reputation settings at startup (starting without it): {e}");
+                None
+            }
+        };
+        if ip_reputation_checker.is_some() {
+            println!("IP reputation checking enabled");
+        }
+        *state.ip_reputation.write().await = ip_reputation_checker;
+
+        background::start(&state, &project_dir, &output_dir, &pool, watch, variant_cache_max_bytes);
+
+        let has_token = state.api_token_hash.is_some();
+        let robots_state = state.clone();
+        let media_state = state.clone();
+        let crawler_state = state.clone();
+        // The firewall + general rate limit wrap the whole app (see
+        // `apply_global_limits` below), so keep a handle to the state after
+        // `router()` consumes it.
+        let global_limit_state = state.clone();
+        let api_routes = api::router(state);
+
+        // Serve static files, falling back to 404.html for missing paths
+        let fallback = ServeDir::new(&output_dir)
+            .precompressed_br()
+            .precompressed_gzip()
+            .not_found_service(ServeFile::new(output_dir.join("404.html")));
+
+        // Serve media files directly from media/ directory
+        let media_dir = project_dir.join("media");
+        let _ = std::fs::create_dir_all(&media_dir);
+
+        // CMS SPA: serve embedded web assets at /_kanri/
+
+        let security_headers = Arc::new(sakka_security::security_headers::resolve_security_headers(
+            &sakka_security::security_headers::HeadersConfig {
+                content_security_policy: config.headers.content_security_policy.clone(),
+                x_frame_options: config.headers.x_frame_options.clone(),
+                cross_origin_opener_policy: config.headers.cross_origin_opener_policy.clone(),
+                x_content_type_options: config.headers.x_content_type_options.clone(),
+                referrer_policy: config.headers.referrer_policy.clone(),
+                permissions_policy: config.headers.permissions_policy.clone(),
+            },
+            &config.base_url,
+        ));
+        // Dynamic robots.txt + honeypot trap routes (read crawler policy from DB)
+        let crawler_routes = Router::new()
+            .route("/robots.txt", axum::routing::get(serve_robots_txt))
+            .route(crawlers::HONEYPOT_PATH, axum::routing::get(honeypot_trap))
+            .with_state(robots_state);
+
+        let app = Router::new()
+            .nest("/api", api_routes)
+            .merge(crawler_routes)
+            .route("/media/{*path}", axum::routing::get(serve_media).with_state(media_state))
+            .route("/_kanri", axum::routing::get(serve_cms))
+            .route("/_kanri/", axum::routing::get(serve_cms))
+            .route("/_kanri/{*path}", axum::routing::get(serve_cms))
+            // Public invite landing page — served as SPA with URL rewrite
+            .route("/invite/{token}", axum::routing::get(serve_cms))
+            .fallback_service(fallback)
+            .layer(
+                CorsLayer::new()
+                    .allow_origin({
+                        let trimmed = config.base_url.trim_end_matches('/');
+                        if trimmed.is_empty() {
+                            // Dev mode: no base_url configured — allow the Vite dev server origin
+                            AllowOrigin::list([
+                                HeaderValue::from_str(&format!("http://{}:{}", bind, port))
+                                    .unwrap_or_else(|_| HeaderValue::from_static("http://localhost")),
+                                HeaderValue::from_static("http://localhost:5173"),
+                            ])
+                        } else {
+                            AllowOrigin::exact(
+                                HeaderValue::from_str(trimmed)
+                                    .unwrap_or_else(|_| {
+                                        HeaderValue::from_str(&format!("http://{}:{}", bind, port))
+                                            .unwrap_or_else(|_| HeaderValue::from_static("http://localhost"))
+                                    }),
+                            )
+                        }
+                    })
+                    .allow_methods(AllowMethods::list([
+                        Method::GET,
+                        Method::POST,
+                        Method::PUT,
+                        Method::DELETE,
+                        Method::OPTIONS,
+                    ]))
+                    .allow_headers(AllowHeaders::list([
+                        header::CONTENT_TYPE,
+                        header::AUTHORIZATION,
+                    ]))
+                    .allow_credentials(true),
+            )
+            .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
+                let hdrs = security_headers.clone();
+                let path = req.uri().path().to_owned();
+                async move {
+                    let mut res = next.run(req).await;
+                    let is_preview = path.starts_with("/api/preview/");
+                    apply_security_headers(&mut res, &hdrs);
+                    // Cache control by path type:
+                    // - Static assets + media: immutable, 1-year max-age (rebuilt on `sakka build`)
+                    // - Reader HTML pages: short cache with revalidation (changes on rebuild)
+                    // - API / CMS: no caching (handled by auth middleware)
+                    // Only apply the default when the handler hasn't already set its own
+                    // Cache-Control (e.g. serve_media sets private,no-store for private files).
+                    if path.starts_with("/static/") || path.starts_with("/media/") {
+                        if !res.headers().contains_key(header::CACHE_CONTROL) {
+                            res.headers_mut().insert(
+                                header::CACHE_CONTROL,
+                                HeaderValue::from_static(static_cache_control(&path)),
+                            );
+                        }
+                    } else if !path.starts_with("/api/") && !path.starts_with("/_kanri") && !is_preview {
+                        if !res.headers().contains_key(header::CACHE_CONTROL) {
+                            res.headers_mut().insert(
+                                header::CACHE_CONTROL,
+                                HeaderValue::from_static("public, max-age=3600, must-revalidate"),
+                            );
+                        }
+                    }
+                    res
+                }
+            }))
+            .layer(axum::middleware::from_fn_with_state(crawler_state, crawler_guard::reader_middleware))
+            .layer(CompressionLayer::new())
+            .layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_secs(30)))
+            .layer(TraceLayer::new_for_http());
+
+        // Wrap the whole app (public reader + /media + /api) with the IP firewall
+        // + reputation and the general per-IP rate limit, so a blocklisted or
+        // geo-blocked IP is denied the public surface too, not only /api. These
+        // sit outermost so a blocked IP is rejected before any other work.
+        let app = api::apply_global_limits(app, global_limit_state);
+
+        // When no api_token_hash is configured, the auth middleware injects a
+        // synthetic `__dev__` admin user for unauthenticated requests
+        // (see api/mod.rs auth_middleware). That fallback is fine on a
+        // loopback bind, but exposing it on a public interface would silently
+        // grant admin access to anyone on the network. Downgrade to 127.0.0.1
+        // and shout about it; the operator can fix it by running
+        // `sakka token generate`.
+        let (effective_bind, downgraded) = downgrade_bind_for_dev(bind, has_token);
+        if !has_token {
+            tracing::warn!("DEV MODE: no api_token_hash configured in sakka.toml.");
+            tracing::warn!("DEV MODE: unauthenticated requests are treated as __dev__ admin.");
+            tracing::warn!("DEV MODE: run `sakka token generate` before exposing this instance.");
+        }
+        if downgraded {
+            tracing::warn!(
+                "Refusing to bind '{}' without an api_token_hash — listening on \
+                 127.0.0.1:{} only. Generate a token to enable the requested bind.",
+                bind, port
+            );
+        }
+        let addr = format!("{}:{}", effective_bind, port);
+        tracing::info!("Serving at http://{}:{}/", effective_bind, port);
+        tracing::info!("CMS at http://{}:{}/_kanri/", effective_bind, port);
+        tracing::info!("API at http://{}:{}/api/", effective_bind, port);
+        if !has_token {
+            tracing::warn!("No API token configured. All write endpoints are open.");
+            tracing::warn!("Run `sakka token generate` to secure your instance.");
+        }
+        if watch {
+            tracing::info!("Watching for changes...");
+        }
+
+        // Apply Landlock sandbox — restrict filesystem and network access
+        // to only what the server needs. Gracefully degrades on older kernels.
+        #[cfg(target_os = "linux")]
+        if let Err(e) = crate::sandbox::apply(&project_dir, port) {
+            tracing::warn!("Landlock sandbox setup failed: {e} — continuing without sandbox");
+        }
+
+        let listener = tokio::net::TcpListener::bind(&addr).await?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+        Ok(())
+    })
+}
+
+
+/// Returns true when `bind` resolves to a loopback address (127.0.0.1, ::1,
+/// 127.x.y.z, or the literal "localhost"). Used to decide whether the
+/// no-token __dev__ admin fallback is safe to expose at the bind address.
+pub(super) fn is_loopback_bind(bind: &str) -> bool {
+    if bind == "localhost" {
+        return true;
+    }
+    bind.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+/// Bail message shown when neither api_token_hash nor [server].dev_mode is set.
+/// Public so the unit test can match against it.
+const DEV_MODE_CONSENT_BAIL: &str =
+    "sakka.toml is missing api_token_hash AND [server].dev_mode is not enabled.\n\n\
+     An API token is required to start the server. Choose one:\n\
+     \n\
+     1. Production: run `sakka token generate` to configure an API token, \
+     then copy the hash into sakka.toml under api_token_hash = \"…\"\n\
+     \n\
+     2. Development: add to sakka.toml to opt into the __dev__ admin \
+     fallback (loopback-only, see warnings on startup):\n\
+     \n\
+         [server]\n\
+         dev_mode = true\n";
+
+/// Fail-closed gate: refuse to start when no token is configured AND the
+/// operator has not explicitly opted into dev mode. This prevents a fresh
+/// deploy that forgot to run `sakka token generate` from silently falling
+/// back to `__dev__` admin and exposing it (loopback or otherwise).
+pub(super) fn check_dev_mode_consent(has_token: bool, dev_mode: bool) -> Result<(), &'static str> {
+    if !has_token && !dev_mode {
+        Err(DEV_MODE_CONSENT_BAIL)
+    } else {
+        Ok(())
+    }
+}
+
+/// Decide the effective bind address for the server.
+///
+/// When `has_token` is false, the auth middleware injects an `__dev__` admin
+/// user for unauthenticated requests. That behaviour must not reach the
+/// network, so a non-loopback `bind` is downgraded to `127.0.0.1` and the
+/// caller is expected to log a warning. Returns `(effective_bind, downgraded)`
+/// so the caller can decide whether to emit a warning.
+pub(super) fn downgrade_bind_for_dev(bind: &str, has_token: bool) -> (String, bool) {
+    if has_token || is_loopback_bind(bind) {
+        return (bind.to_string(), false);
+    }
+    ("127.0.0.1".to_string(), true)
+}
+
