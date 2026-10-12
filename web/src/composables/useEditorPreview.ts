@@ -20,11 +20,12 @@ function openDB(): Promise<IDBDatabase> {
   })
 }
 
-async function idbGet(key: string): Promise<{ hash: string; html: string } | undefined> {
+async function idbGet(key: string): Promise<{ source: string; html: string } | undefined> {
   try {
     const db = await openDB()
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly')
+      tx.oncomplete = tx.onabort = () => db.close()
       const req = tx.objectStore(STORE_NAME).get(key)
       req.onsuccess = () => resolve(req.result ?? undefined)
       req.onerror = () => resolve(undefined)
@@ -34,14 +35,15 @@ async function idbGet(key: string): Promise<{ hash: string; html: string } | und
 
 const MAX_CACHED_POSTS = 20
 
-async function idbSet(key: string, value: { hash: string; html: string }): Promise<void> {
+async function idbSet(key: string, value: { source: string; html: string }): Promise<void> {
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.oncomplete = tx.onabort = () => db.close()
     const store = tx.objectStore(STORE_NAME)
     store.put(value, key)
 
-    // Evict oldest entries if over the cap
+    // Keep the cache bounded; key order is sufficient for a disposable cache.
     const countReq = store.count()
     countReq.onsuccess = () => {
       if (countReq.result > MAX_CACHED_POSTS) {
@@ -64,6 +66,7 @@ async function idbDelete(key: string): Promise<void> {
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.oncomplete = tx.onabort = () => db.close()
     tx.objectStore(STORE_NAME).delete(key)
   } catch { /* ignore */ }
 }
@@ -72,6 +75,7 @@ async function idbClearAll(): Promise<void> {
   try {
     const db = await openDB()
     const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.oncomplete = tx.onabort = () => db.close()
     tx.objectStore(STORE_NAME).clear()
   } catch { /* ignore */ }
 }
@@ -95,32 +99,19 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
   const previewStatus = ref<'idle' | 'compiling' | 'ok' | 'error'>('idle')
   let previewTimer: ReturnType<typeof setTimeout> | null = null
 
-  let cachedBodyHash = ''
-  let cachedHtml = ''
+  let generation = 0
+  let disposed = false
 
-  function simpleHash(s: string): string {
-    let h = 0
-    for (let i = 0; i < s.length; i++) {
-      h = ((h << 5) - h + s.charCodeAt(i)) | 0
-    }
-    return String(h)
-  }
-
-  /** Load persistent cache from IndexedDB. Call after body is loaded. */
+  /** A cached result is provisional; compilePreview always revalidates it. */
   async function loadPersistentCache() {
-    if (!cacheKey) return
+    if (!cacheKey || disposed) return
+    const request = generation, source = body.value
     const cached = await idbGet(cacheKey)
-    if (!cached) return
-
-    cachedBodyHash = cached.hash
-    cachedHtml = cached.html
-
-    // If the body hasn't changed, show cached preview immediately
-    const currentHash = simpleHash(body.value)
-    if (currentHash === cachedBodyHash && cachedHtml) {
-      previewHtml.value = cachedHtml
-      previewBlocks.value = buildBlockMap(body.value)
-      previewStatus.value = 'ok'
+    if (disposed || request !== generation || body.value !== source) return
+    if (cached?.source === source) {
+      previewHtml.value = cached.html
+      previewBlocks.value = buildBlockMap(source)
+      previewStatus.value = 'idle'
     }
   }
 
@@ -129,41 +120,38 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
   )
 
   function schedulePreview() {
-    if (!showPreview.value) return
+    if (!showPreview.value || disposed) return
+    generation++
     if (previewTimer) clearTimeout(previewTimer)
     previewTimer = setTimeout(() => compilePreview(), 400)
   }
 
   async function compilePreview() {
+    if (disposed) return
+    const request = ++generation
     const src = body.value
+    const current = () => !disposed && request === generation && body.value === src
     if (!src.trim()) {
       previewHtml.value = '<p style="color:#999">Write something to see a preview...</p>'
+      previewBlocks.value = []
       previewStatus.value = 'idle'
-      return
-    }
-
-    const hash = simpleHash(src)
-    if (hash === cachedBodyHash && cachedHtml) {
-      previewHtml.value = cachedHtml
-      previewBlocks.value = buildBlockMap(src)
-      previewStatus.value = 'ok'
       return
     }
 
     previewStatus.value = 'compiling'
     try {
       const result = await apiPreview({ body: src })
+      if (!current()) return
       const lineMap = buildMediaLineMap(src)
       const blocks = buildBlockMap(src)
       const html = injectMediaLineAttrs(result.html, lineMap)
       previewHtml.value = html
       previewBlocks.value = blocks
 
-      cachedBodyHash = hash
-      cachedHtml = html
-      if (cacheKey) idbSet(cacheKey, { hash, html })
+      if (cacheKey) void idbSet(cacheKey, { source: src, html })
       previewStatus.value = 'ok'
     } catch (e: unknown) {
+      if (!current()) return
       const msg = toErrorMessage(e, 'Preview failed')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -174,19 +162,17 @@ export function useEditorPreview(body: Ref<string>, showPreview: Ref<boolean>, c
   }
 
   function clearCache() {
-    cachedBodyHash = ''
-    cachedHtml = ''
     if (cacheKey) idbDelete(cacheKey)
   }
 
   /** Clear all cached previews across all posts */
   function clearAllCaches() {
-    cachedBodyHash = ''
-    cachedHtml = ''
     clearAllPreviewCaches()
   }
 
   function cleanup() {
+    disposed = true
+    generation++
     if (previewTimer) clearTimeout(previewTimer)
   }
 

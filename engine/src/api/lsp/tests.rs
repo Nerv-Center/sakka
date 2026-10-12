@@ -210,18 +210,61 @@ fn test_which_tinymist_rejects_relative_path_entries() {
 }
 
 #[test]
+fn uri_within_root_rejects_parent_segments_even_if_the_result_is_inside() {
+    let tmp = TempDir::new().unwrap();
+    let root_dir = tmp.path().join("alpha");
+    std::fs::create_dir_all(root_dir.join("posts")).unwrap();
+    let root = root_dir.canonicalize().unwrap();
+    let root_uri = crate::api::settings::path_to_file_uri(&root);
+
+    for uri in [
+        format!("{root_uri}/posts/../p.typ"),
+        format!("{root_uri}/posts/%2e%2e/p.typ"),
+        format!("{root_uri}/posts/%2E./p.typ"),
+    ] {
+        assert!(!uri_within_root(&uri, &root), "parent segment must be rejected: {uri}");
+    }
+}
+
+#[test]
+fn uri_within_root_rejects_symlink_followed_by_parent_segment() {
+    let tmp = TempDir::new().unwrap();
+    let root_dir = tmp.path().join("content").join("alpha");
+    let outside_dir = tmp.path().join("content").join("beta").join("nested");
+    std::fs::create_dir_all(&root_dir).unwrap();
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    let root = root_dir.canonicalize().unwrap();
+    let link = root_dir.join("link");
+    #[cfg(unix)]
+    let symlink_result = std::os::unix::fs::symlink(&outside_dir, &link);
+    #[cfg(windows)]
+    let symlink_result = std::os::windows::fs::symlink_dir(&outside_dir, &link);
+    if symlink_result.is_err() {
+        return;
+    }
+
+    let root_uri = crate::api::settings::path_to_file_uri(&root);
+    for uri in [
+        format!("{root_uri}/link/../secret.typ"),
+        format!("{root_uri}/link/%2e%2e/secret.typ"),
+    ] {
+        assert!(!uri_within_root(&uri, &root), "symlink and parent segment must be rejected: {uri}");
+    }
+}
+
+#[test]
 fn uri_within_root_accepts_in_tree_and_rejects_escapes() {
     let tmp = TempDir::new().unwrap();
     let root_dir = tmp.path().join("alpha");
     std::fs::create_dir_all(root_dir.join("posts")).unwrap();
     let root = root_dir.canonicalize().unwrap();
-    let inside = format!("file://{}/posts/p.typ", root.to_string_lossy().replace('\\', "/"));
+    let inside = crate::api::settings::path_to_file_uri(&root.join("posts/p.typ"));
     assert!(uri_within_root(&inside, &root));
     // sibling space
-    let outside = format!("file://{}/../beta/secret.typ", root.to_string_lossy().replace('\\', "/"));
+    let outside = format!("{}/../beta/secret.typ", crate::api::settings::path_to_file_uri(&root));
     assert!(!uri_within_root(&outside, &root));
     // percent-encoded dot-dot
-    let enc = format!("file://{}/%2e%2e/beta/secret.typ", root.to_string_lossy().replace('\\', "/"));
+    let enc = format!("{}/%2e%2e/beta/secret.typ", crate::api::settings::path_to_file_uri(&root));
     assert!(!uri_within_root(&enc, &root));
     // non-file scheme / garbage
     assert!(!uri_within_root("untitled:Untitled-1", &root));
@@ -261,18 +304,17 @@ fn uri_within_root_rejects_symlink_escape() {
         return;
     }
 
-    // Build file:// URIs exactly as the existing tests do.
-    let root_slash = root.to_string_lossy().replace('\\', "/");
+    let root_uri = crate::api::settings::path_to_file_uri(&root);
 
     // Case 1: existing target through the symlink (file IS on disk).
-    let via_existing = format!("file:///{}/link/secret.typ", root_slash.trim_start_matches('/'));
+    let via_existing = format!("{root_uri}/link/secret.typ");
     assert!(
         !uri_within_root(&via_existing, &root),
         "symlink escape to existing file must be rejected"
     );
 
     // Case 2: unsaved buffer path under the symlinked dir (file does NOT exist yet).
-    let via_unsaved = format!("file:///{}/link/new.typ", root_slash.trim_start_matches('/'));
+    let via_unsaved = format!("{root_uri}/link/new.typ");
     assert!(
         !uri_within_root(&via_unsaved, &root),
         "symlink escape to unsaved buffer path must be rejected"
@@ -441,12 +483,7 @@ fn classify_inbound_out_of_root_textdocument_is_dropped() {
     std::fs::create_dir_all(&beta).unwrap();
     let root = alpha.canonicalize().unwrap();
 
-    let beta_canon = beta.canonicalize().unwrap();
-    let beta_slash = beta_canon.to_string_lossy().replace('\\', "/");
-    let beta_uri = format!(
-        "file:///{}",
-        beta_slash.trim_start_matches('/')
-    );
+    let beta_uri = crate::api::settings::path_to_file_uri(&beta.join("secret.typ"));
     let msg = serde_json::json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",
@@ -478,11 +515,7 @@ fn classify_inbound_in_root_textdocument_is_forwarded() {
     std::fs::write(posts.join("my-post.typ"), b"").unwrap();
     let root = root_dir.canonicalize().unwrap();
 
-    let root_slash = root.to_string_lossy().replace('\\', "/");
-    let in_root_uri = format!(
-        "file:///{}/posts/my-post.typ",
-        root_slash.trim_start_matches('/')
-    );
+    let in_root_uri = crate::api::settings::path_to_file_uri(&posts.join("my-post.typ"));
     let msg = serde_json::json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",
@@ -693,9 +726,7 @@ fn classify_inbound_binary_out_of_root_textdocument_is_dropped() {
     std::fs::create_dir_all(&beta).unwrap();
     let root = alpha.canonicalize().unwrap();
 
-    let beta_canon = beta.canonicalize().unwrap();
-    let beta_slash = beta_canon.to_string_lossy().replace('\\', "/");
-    let beta_uri = format!("file:///{}", beta_slash.trim_start_matches('/'));
+    let beta_uri = crate::api::settings::path_to_file_uri(&beta.join("secret.typ"));
 
     // Same JSON as the Text-frame test, delivered as binary bytes.
     let msg_bytes = serde_json::json!({
@@ -718,4 +749,67 @@ fn classify_inbound_binary_out_of_root_textdocument_is_dropped() {
         InboundAction::Drop,
         "binary out-of-root textDocument/didOpen must be dropped just like its Text-frame equivalent"
     );
+}
+
+#[test]
+fn injected_libraries_include_helpers_at_the_open_documents_directory() {
+    let modules = vec![("helpers.typ".to_string(), "#let greet(name) = [Hello, #name!]".to_string())];
+    let msg = br#"{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///project/content/example/general/post.typ"}}}"#;
+    let frames = maybe_inject_libraries(msg, &modules).unwrap();
+    let text = String::from_utf8(frames.0).unwrap();
+    assert!(text.contains("file:///project/content/example/general/helpers.typ"));
+    assert!(text.contains("#let greet(name)"));
+    assert!(text.contains("file:///project/content/example/general/sakka.typ"));
+    assert!(!text.contains("file:///project/lib"));
+}
+
+#[test]
+fn injected_library_names_cannot_escape_the_document_directory() {
+    let modules = vec![("../secret.typ".to_string(), "secret".to_string()), ("safe name.typ".to_string(), "safe".to_string())];
+    let msg = br#"{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///project/space/post.typ"}}}"#;
+    let text = String::from_utf8(maybe_inject_libraries(msg, &modules).unwrap().0).unwrap();
+    assert!(!text.contains("secret"));
+    assert!(text.contains("safe%20name.typ"));
+}
+
+#[test]
+fn library_buffers_are_read_only_and_root_checks_still_apply() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let uri = crate::api::settings::path_to_file_uri(&root.join("helpers.typ"));
+    let modules = vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())];
+    let opened = serde_json::json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":crate::api::settings::path_to_file_uri(&root.join("post.typ"))}}}).to_string();
+    let (_, injected) = maybe_inject_libraries(opened.as_bytes(), &modules).unwrap();
+    for method in ["textDocument/didOpen", "textDocument/didChange", "textDocument/didSave", "textDocument/didClose"] {
+        let message = serde_json::json!({"method":method,"params":{"textDocument":{"uri":uri}}}).to_string();
+        assert!(matches!(classify_editor_message(message.as_bytes(), &root, &injected), InboundAction::Drop));
+    }
+    let hover = serde_json::json!({"method":"textDocument/hover","params":{"textDocument":{"uri":uri}}}).to_string();
+    assert!(matches!(classify_editor_message(hover.as_bytes(), &root, &injected), InboundAction::Forward));
+    let outside = br#"{"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///outside/secret.typ"}}}"#;
+    assert!(matches!(classify_editor_message(outside, &root, &injected), InboundAction::Drop));
+}
+
+#[test]
+fn library_loader_only_reads_top_level_typst_modules_within_its_budget() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::create_dir(tmp.path().join("lib")).unwrap();
+    std::fs::write(tmp.path().join("lib/helpers.typ"), "#let greet() = [hi]").unwrap();
+    std::fs::write(tmp.path().join("lib/secret.txt"), "not a module").unwrap();
+    std::fs::write(tmp.path().join("lib/large.typ"), vec![b'x'; MAX_LSP_MSG_BYTES + 1]).unwrap();
+    let modules = load_lsp_modules(tmp.path());
+    assert_eq!(modules, vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())]);
+}
+
+
+#[test]
+fn post_named_like_a_library_remains_editable_and_is_not_overwritten() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let uri = crate::api::settings::path_to_file_uri(&root.join("helpers.typ"));
+    let modules = vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())];
+    let open = serde_json::json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri}}}).to_string();
+    assert!(matches!(classify_editor_message(open.as_bytes(), &root, &std::collections::HashSet::new()), InboundAction::Forward));
+    let frames = String::from_utf8(maybe_inject_libraries(open.as_bytes(), &modules).unwrap().0).unwrap();
+    assert!(!frames.contains("#let greet()"), "must not inject over the active post");
 }

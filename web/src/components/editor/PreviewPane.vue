@@ -6,6 +6,7 @@ import { usePreviewDragReorder } from '@/composables/usePreviewDragReorder'
 import { usePreviewHandPan } from '@/composables/usePreviewHandPan'
 import { resolveWikilinksInDom, type SlugInfo } from '@/editor/resolveWikilinksFrontend'
 import { useRouter } from 'vue-router'
+import previewCss from './preview.css?raw'
 
 export type PreviewMode = 'browse' | 'pan' | 'block'
 
@@ -14,8 +15,6 @@ const props = defineProps<{
   mode: PreviewMode
   /** Source blocks for drag-to-reorder annotation */
   blocks?: SourceBlock[]
-  /** Theme CSS to inject into the Shadow DOM for accurate preview */
-  themeCss?: string
   /** Slug → info map for resolving [[wikilink]] placeholders in the preview */
   slugInfo?: Map<string, SlugInfo>
   /** Space slug used to build /write/<space>/... editor URLs for wikilinks */
@@ -93,127 +92,11 @@ const baseStyles = `
       <feMorphology operator="dilate" radius="5"/>
     </filter>
   </svg>
-  <style>
-    :host { display: block; height: 100%; overflow: auto; background: var(--admin-bg); }
-    body, .preview-root {
-      font-family: system-ui, -apple-system, sans-serif;
-      padding: 1.5rem;
-      max-width: none;
-      margin: 0;
-      line-height: 1.6;
-      color: var(--admin-fg);
-    }
-    img { max-width: 100%; }
-    /* Edit mode styles */
-    [data-media-line].media-editable {
-      cursor: pointer;
-      outline: 2px solid transparent;
-      transition: outline-color 0.15s;
-      border-radius: 8px;
-    }
-    [data-media-line].media-editable:hover {
-      outline-color: #818cf8;
-    }
-    /* Drag styles */
-    [data-media-line].media-draggable {
-      cursor: grab;
-    }
-    [data-media-line].media-dragging,
-    [data-src-block].block-dragging {
-      opacity: 0.3;
-    }
-    .drop-indicator {
-      height: 3px;
-      background: var(--admin-accent, #4f46e5);
-      border-radius: 2px;
-      margin: 4px 0;
-      pointer-events: none;
-    }
-    /* Block drag-to-reorder */
-    [data-src-block].block-draggable {
-      position: relative;
-      cursor: grab;
-      outline: 2px solid transparent;
-      transition: outline-color 0.15s;
-      border-radius: 4px;
-    }
-    [data-src-block].block-draggable:hover {
-      outline-color: rgba(129, 140, 248, 0.4);
-    }
-    [data-src-block].block-draggable::before {
-      content: '⠿';
-      position: absolute;
-      left: -22px;
-      top: 4px;
-      font-size: 14px;
-      color: #818cf8;
-      opacity: 0;
-      transition: opacity 0.15s;
-      pointer-events: none;
-    }
-    [data-src-block].block-draggable:hover::before {
-      opacity: 0.6;
-    }
-    /* Hand mode: grab-to-scroll, all content interactions disabled */
-    :host(.pan-mode) {
-      cursor: grab;
-      user-select: none;
-    }
-    :host(.pan-mode) .preview-root {
-      pointer-events: none;
-    }
-    :host(.pan-mode.grabbing) {
-      cursor: grabbing;
-    }
-    /* Spoiler fallback styles (in case theme CSS is outdated) */
-    .sp-redacted { display: inline; position: relative; cursor: pointer; }
-    .sp-redacted > .sp-redacted-text {
-      background: currentColor; border-radius: 2px; padding: 0 2px;
-      transition: background 0.25s ease; user-select: none;
-    }
-    .sp-redacted.revealed > .sp-redacted-text {
-      background: transparent; user-select: auto;
-    }
-    .sp-redacted:not(.revealed):hover > .sp-redacted-text { opacity: 0.7; }
-    /* Wikilink styles — resolved (known slug) and broken (unknown slug) */
-    .wikilink-resolved {
-      color: var(--admin-accent, #1e3d6f);
-      background: var(--admin-accent-soft, #e8edf8);
-      padding: 0 3px;
-      border-radius: 3px;
-      text-decoration: none;
-      border-bottom: 1px dotted var(--admin-accent, #1e3d6f);
-      cursor: pointer;
-    }
-    .wikilink-resolved:hover {
-      filter: brightness(0.97);
-    }
-    .wikilink-broken {
-      color: #be4b4b;
-      background: #fef2f2;
-      padding: 0 3px;
-      border-radius: 3px;
-      text-decoration: none;
-      border-bottom: 1px dashed #fca5a5;
-      cursor: help;
-    }
-  </style>
+  <style>${previewCss}</style>
 `
 
 function render() {
   if (!shadowRoot) return
-  // Update theme CSS if changed
-  let themeEl = shadowRoot.querySelector('#theme-css') as HTMLStyleElement | null
-  if (props.themeCss) {
-    if (!themeEl) {
-      themeEl = document.createElement('style')
-      themeEl.id = 'theme-css'
-      shadowRoot.insertBefore(themeEl, shadowRoot.querySelector('.preview-root'))
-    }
-    themeEl.textContent = props.themeCss
-      .replace(/:root/g, ':host')
-      + '\n:host { --spoiler-blur: 12px; --spoiler-placeholder-bg: #111; --spoiler-placeholder-fg: #fff; }'
-  }
   const wrapper = shadowRoot.querySelector('.preview-root') as HTMLElement | null
   if (wrapper) {
     wrapper.innerHTML = props.html
@@ -263,7 +146,6 @@ onMounted(() => {
 })
 
 watch(() => props.html, render)
-watch(() => props.themeCss, render)
 function applyModeClass(mode: PreviewMode) {
   if (!shadowRoot) return
   const host = shadowRoot.host

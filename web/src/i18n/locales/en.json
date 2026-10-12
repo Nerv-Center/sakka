@@ -47,11 +47,6 @@
   "editor": {
     "rail": {
       "back": "Back",
-      "saveDot": {
-        "saved": "Saved",
-        "dirty": "Unsaved changes — click to save now",
-        "error": "Save failed — click to retry"
-      },
       "preview": "Toggle preview",
       "outline": "Toggle outline",
       "toggleNavigator": "Toggle navigator",
@@ -78,11 +73,27 @@
       },
       "save": "Save",
       "saveDraft": "Save draft",
+      "saved": "Saved",
+      "unsaved": "Unsaved",
+      "saveFailed": "Save failed",
+      "retry": "Retry",
+      "loading": "Loading…",
       "saving": "Saving…",
       "publishNow": "Publish now",
       "schedule": "Schedule"
     },
     "toolbar": {
+      "groups": {
+        "text": "Text",
+        "paragraphs": "Paragraphs",
+        "insert": "Insert",
+        "interaction": "Interaction",
+        "view": "View"
+      },
+      "groupAction": "{group}: {action}",
+      "pan": "Pan",
+      "editElements": "Edit elements",
+      "previewError": "Preview error",
       "bold": "Bold",
       "italic": "Italic",
       "strike": "Strikethrough",
@@ -94,13 +105,13 @@
       "list": "Bullet list",
       "numberedList": "Numbered list",
       "quote": "Quote",
-      "hr": "Horizontal rule",
-      "media": "Insert media",
-      "youtube": "Insert YouTube",
-      "accordion": "Insert accordion",
-      "callout": "Insert callout",
+      "hr": "Divider",
+      "media": "Media",
+      "youtube": "YouTube video",
+      "accordion": "Collapsible section",
+      "callout": "Callout",
       "codeblock": "Code block",
-      "math": "Math block",
+      "math": "Math",
       "carousel": "Insert carousel",
       "compare": "Insert compare",
       "sortTable": "Insert sort table",
@@ -3632,6 +3643,23 @@
       "minutesAgo": "{n}m ago",
       "hoursAgo": "{n}h ago",
       "daysAgo": "{n}d ago"
+    },
+    "editorView": {
+      "label": "Editor view",
+      "controls": "Controls",
+      "preview": "Preview"
+    },
+    "previewViewport": {
+      "presets": "Preview viewport",
+      "fit": "Fit available space",
+      "mobile": "Mobile · 375px",
+      "tablet": "Tablet · 768px",
+      "desktop": "Desktop · 1280px",
+      "width": "Preview width",
+      "scaled": "Scaled to {percent}% to fit",
+      "actualSize": "Actual size",
+      "zoom": "Preview zoom",
+      "overview": "Fit overview"
     }
   }
 }

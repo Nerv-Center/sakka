@@ -4,7 +4,7 @@ import { ref, computed, watch, nextTick, provide, readonly, onMounted } from 'vu
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import SettingsShell, { type ShellSection } from '@/components/settings/SettingsShell.vue'
-import type { SettingsSearchEntry } from '@/components/settings/SettingsSearch.vue'
+import type { SettingsSearchEntry } from '@/settings/search-entry'
 import LayoutSection from '@/components/editor-settings/LayoutSection.vue'
 import EditorSection from '@/components/editor-settings/EditorSection.vue'
 import AccessibilitySection from '@/components/editor-settings/AccessibilitySection.vue'

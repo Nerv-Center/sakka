@@ -877,7 +877,7 @@ test.describe('Editor chrome', () => {
 
     await page.getByTestId('left-rail-preview').click()
     await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
-    await page.getByTitle('Focus preview').click()
+    await page.getByRole('button', { name: 'Focus preview', exact: true }).click()
 
     // Editor hidden in focus:preview; the focus tab bar's Editor tab brings it back.
     await expect(page.locator('.cm-editor')).not.toBeVisible()
@@ -905,11 +905,11 @@ test.describe('Editor chrome', () => {
     await expect(page.getByText('Preview', { exact: true }).first()).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.i-carbon-draggable')).toBeVisible()
 
-    await page.getByTitle('Lock split ratio').click()
+    await page.getByRole('button', { name: 'Lock split ratio', exact: true }).click()
     await expect(page.locator('.i-carbon-draggable')).not.toBeVisible()
-    await expect(page.getByTitle('Unlock split ratio')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Unlock split ratio', exact: true })).toBeVisible()
 
-    await page.getByTitle('Unlock split ratio').click()
+    await page.getByRole('button', { name: 'Unlock split ratio', exact: true }).click()
     await expect(page.locator('.i-carbon-draggable')).toBeVisible()
   })
 })

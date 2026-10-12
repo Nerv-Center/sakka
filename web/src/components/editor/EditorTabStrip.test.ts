@@ -21,7 +21,7 @@ describe('EditorTabStrip', () => {
         versionsCount: 7,
         canSave: true,
         isDirty: false,
-        saving: false,
+        saveState: 'saved',
         postStatus: 'draft',
         hasScheduledDate: false,
         ...overrides,
@@ -31,6 +31,46 @@ describe('EditorTabStrip', () => {
       },
     })
   }
+
+  it.each(['saved', 'dirty', 'saving', 'error'] as const)('announces the %s save state beside its actions', (saveState) => {
+    const w = makeWrapper({ saveState })
+    const labels = { saved: 'Saved', dirty: 'Unsaved', saving: 'Saving…', error: 'Save failed' }
+    expect(w.find('[role="status"]').text()).toBe(labels[saveState])
+    expect(w.find('[role="tablist"] [role="status"]').exists()).toBe(false)
+  })
+
+  it('does not say Saved before the document finishes loading', () => {
+    const w = makeWrapper({ saveState: 'loading', canSave: false })
+    expect(w.find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('retries a failed save without changing the publication state', async () => {
+    const w = makeWrapper({ saveState: 'error', postStatus: 'published', isDirty: false })
+    const button = w.find('[data-testid="tab-save-btn"]')
+    expect(button.text()).toBe('Retry')
+    expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    await button.trigger('click')
+    expect(w.emitted('update')).toHaveLength(1)
+    expect(w.emitted('publish')).toBeUndefined()
+  })
+
+  it('shows status and a retry action in autosave mode', async () => {
+    const w = makeWrapper({ showSaveActions: false, saveState: 'dirty' })
+    expect(w.find('[role="status"]').text()).toBe('Unsaved')
+    expect(w.find('[data-testid="tab-save-btn"]').exists()).toBe(false)
+    await w.setProps({ saveState: 'error' })
+    await w.find('[data-testid="tab-save-btn"]').trigger('click')
+    expect(w.emitted('save-draft')).toHaveLength(1)
+    expect(w.find('[data-testid="tab-publish-btn"]').exists()).toBe(false)
+  })
+
+  it('prevents repeated saves while a request is pending', async () => {
+    const w = makeWrapper({ saveState: 'saving' })
+    const button = w.find('[data-testid="tab-save-btn"]')
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    await button.trigger('click')
+    expect(w.emitted('save-draft')).toBeUndefined()
+  })
 
   it('renders all four tabs', () => {
     const w = makeWrapper()

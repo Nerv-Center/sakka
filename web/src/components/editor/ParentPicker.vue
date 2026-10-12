@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useSpaceNotesCache } from '@/composables/useSpaceNotesCache'
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const dropdownOpen = ref(false)
 const search = ref('')
 const rootEl = ref<HTMLElement | null>(null)
 const searchEl = ref<HTMLInputElement | null>(null)
+const triggerEl = ref<HTMLButtonElement | null>(null)
 
 /** Collect this post's descendants to exclude from the picker — selecting a
  *  descendant as parent would create a cycle. */
@@ -56,6 +58,32 @@ const candidates = computed(() => {
   })
 })
 
+const { listId, listEl, activeIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => candidates.value, p => p.title)
+
+function _closeDropdown(restoreFocus = false) {
+  dropdownOpen.value = false
+  _resetNavigation()
+  if (restoreFocus) nextTick(() => triggerEl.value?.focus())
+}
+
+function _handleFocusOut(event: FocusEvent) {
+  if (!rootEl.value?.contains(event.relatedTarget as Node | null)) _closeDropdown()
+}
+
+function _handleKey(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (_handleNavigation(event, true)) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const parent = candidates.value[activeIndex.value]
+    if (parent) selectParent(parent.category_slug, parent.slug)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    _closeDropdown(true)
+  }
+}
+
 const currentParentPost = computed(() => {
   if (!props.parentSlug || !props.parentCategory) return null
   return cache.notes.value.find(
@@ -65,7 +93,7 @@ const currentParentPost = computed(() => {
 
 async function toggleDropdown() {
   if (dropdownOpen.value) {
-    dropdownOpen.value = false
+    _closeDropdown()
     return
   }
   dropdownOpen.value = true
@@ -76,17 +104,18 @@ async function toggleDropdown() {
 
 function selectParent(category: string, slug: string) {
   emit('update:parent', { category, slug })
-  dropdownOpen.value = false
+  _closeDropdown(true)
 }
 
 function clearParent() {
   emit('update:parent', { category: null, slug: null })
+  nextTick(() => triggerEl.value?.focus())
 }
 
 function handleClickOutside(e: MouseEvent) {
   if (!dropdownOpen.value) return
   if (rootEl.value && !rootEl.value.contains(e.target as Node)) {
-    dropdownOpen.value = false
+    _closeDropdown()
   }
 }
 
@@ -100,11 +129,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="parent-picker">
+  <div ref="rootEl" class="parent-picker" @focusout="_handleFocusOut">
     <template v-if="parentSlug && currentParentPost">
       <span data-testid="parent-picker-chip" class="chip">
         {{ currentParentPost.title }}
         <button
+          type="button"
           data-testid="parent-picker-clear"
           class="chip-clear"
           :aria-label="t('editor.settingsTab.identity.clearParent')"
@@ -112,6 +142,9 @@ onBeforeUnmount(() => {
         >×</button>
       </span>
       <button
+        ref="triggerEl" type="button"
+        aria-haspopup="listbox" :aria-expanded="dropdownOpen" :aria-controls="dropdownOpen ? listId : undefined"
+        @keydown.down.prevent="toggleDropdown"
         data-testid="parent-picker-trigger"
         class="change-link"
         @click="toggleDropdown"
@@ -122,6 +155,9 @@ onBeforeUnmount(() => {
         {{ t('editor.settingsTab.identity.noParent') }}
       </span>
       <button
+        ref="triggerEl" type="button"
+        aria-haspopup="listbox" :aria-expanded="dropdownOpen" :aria-controls="dropdownOpen ? listId : undefined"
+        @keydown.down.prevent="toggleDropdown"
         data-testid="parent-picker-trigger"
         class="empty-trigger"
         @click="toggleDropdown"
@@ -131,14 +167,20 @@ onBeforeUnmount(() => {
     <div v-if="dropdownOpen" data-testid="parent-picker-dropdown" class="dropdown">
       <input
         ref="searchEl"
-        v-model="search"
+        v-model="search" role="combobox" aria-autocomplete="list" autocomplete="off"
+        :aria-label="t('editor.settingsTab.identity.searchParents')"
+        :aria-expanded="dropdownOpen" :aria-controls="listId" :aria-activedescendant="activeId"
         :placeholder="t('editor.settingsTab.identity.searchParents')"
         class="search-input"
-        @keydown.escape="dropdownOpen = false"
+        @keydown="_handleKey"
       />
-      <ul class="options">
+      <ul ref="listEl" :id="listId" class="options" role="listbox" :aria-label="t('editor.settingsTab.identity.searchParents')">
         <li
-          v-for="opt in candidates"
+          v-for="(opt, index) in candidates"
+          :id="optionId(index)" role="option" :aria-selected="opt.slug === parentSlug && opt.category_slug === parentCategory"
+          :class="{ highlighted: index === activeIndex }"
+          @mousemove="activeIndex = index"
+          @mousedown.prevent
           :key="`${opt.category_slug}/${opt.slug}`"
           :data-testid="`parent-picker-option-${opt.slug}`"
           class="option"
@@ -147,15 +189,16 @@ onBeforeUnmount(() => {
           <span class="option-title">{{ opt.title }}</span>
           <span class="option-path">{{ opt.category_slug }} / {{ opt.slug }}</span>
         </li>
-        <li v-if="candidates.length === 0" class="option-empty">
-          {{ t('editor.settingsTab.identity.noParentCandidates') }}
-        </li>
       </ul>
+      <p v-if="candidates.length === 0" class="option-empty" role="status">
+        {{ t('editor.settingsTab.identity.noParentCandidates') }}
+      </p>
     </div>
   </div>
 </template>
 
 <style scoped>
+.option.highlighted { background: var(--admin-accent-soft); outline: 1px solid var(--admin-accent); outline-offset: -1px; }
 .parent-picker { display: flex; align-items: center; gap: 8px; position: relative; flex-wrap: wrap; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;

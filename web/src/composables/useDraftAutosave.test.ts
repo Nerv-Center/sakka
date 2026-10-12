@@ -9,6 +9,9 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     tags: ref<string[]>([]),
     summary: ref(''),
     draft: ref(true),
+    date:ref(''), publishAt:ref<string|null>(null), visibility:ref('public'), sticky:ref(false),
+    parentCategory:ref<string|null>(null), parentSlug:ref<string|null>(null), license:ref<string|null>(null), cover:ref<string|null>(null),
+    customSlug:ref(''), slugEditing:ref(false), slugManuallyEdited:ref(false), versionNote:ref(''),
     slug: ref(''),
     selectedSpace: ref(''),
     selectedCategory: ref(''),
@@ -50,32 +53,32 @@ describe('useDraftAutosave', () => {
         selectedSpace: ref('blog'),
         selectedCategory: ref('tech'),
       })
-      const { draftKey } = useDraftAutosave(fields)
-      expect(draftKey()).toBe('sakka:draft:blog/tech/my-post')
+      const { draftKey } = useDraftAutosave(fields, { accountId: 'tester' })
+      expect(draftKey()).toBe('sakka:draft:v2:tester:blog/tech/my-post')
     })
 
-    it('returns "sakka:draft:new" when slug is empty', () => {
+    it('returns "sakka:draft:v2:tester:new" when slug is empty', () => {
       const fields = makeFields()
-      const { draftKey } = useDraftAutosave(fields)
-      expect(draftKey()).toBe('sakka:draft:new')
+      const { draftKey } = useDraftAutosave(fields, { accountId: 'tester' })
+      expect(draftKey()).toBe('sakka:draft:v2:tester:new')
     })
 
-    it('returns "sakka:draft:new" when space is missing', () => {
+    it('returns "sakka:draft:v2:tester:new" when space is missing', () => {
       const fields = makeFields({
         slug: ref('my-post'),
         selectedCategory: ref('tech'),
       })
-      const { draftKey } = useDraftAutosave(fields)
-      expect(draftKey()).toBe('sakka:draft:new')
+      const { draftKey } = useDraftAutosave(fields, { accountId: 'tester' })
+      expect(draftKey()).toBe('sakka:draft:v2:tester:new')
     })
 
-    it('returns "sakka:draft:new" when category is missing', () => {
+    it('returns "sakka:draft:v2:tester:new" when category is missing', () => {
       const fields = makeFields({
         slug: ref('my-post'),
         selectedSpace: ref('blog'),
       })
-      const { draftKey } = useDraftAutosave(fields)
-      expect(draftKey()).toBe('sakka:draft:new')
+      const { draftKey } = useDraftAutosave(fields, { accountId: 'tester' })
+      expect(draftKey()).toBe('sakka:draft:v2:tester:new')
     })
 
     it('returns per-(space, category) key when slug is empty but space+cat are set', () => {
@@ -86,8 +89,8 @@ describe('useDraftAutosave', () => {
         selectedSpace: ref('wiki'),
         selectedCategory: ref('guides'),
       })
-      const { draftKey } = useDraftAutosave(fields)
-      expect(draftKey()).toBe('sakka:draft:new:wiki/guides')
+      const { draftKey } = useDraftAutosave(fields, { accountId: 'tester' })
+      expect(draftKey()).toBe('sakka:draft:v2:tester:new:wiki/guides')
     })
   })
 
@@ -96,7 +99,7 @@ describe('useDraftAutosave', () => {
   describe('persistDraft + loadDraft round-trip', () => {
     it('persists then restores all fields on a new post', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Draft Title'
       fields.body.value = 'Draft body content'
@@ -128,7 +131,7 @@ describe('useDraftAutosave', () => {
         selectedSpace: ref('wiki'),
         selectedCategory: ref('guides'),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'New Guide'
       autosave.scheduleAutosave()
@@ -136,7 +139,7 @@ describe('useDraftAutosave', () => {
 
       // New-post drafts now key on (space, category) so concurrent new-post
       // sessions in different spaces don't collide on a single shared key.
-      const stored = JSON.parse(localStorage.getItem('sakka:draft:new:wiki/guides')!)
+      const stored = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:new:wiki/guides')!)
       expect(stored.space).toBe('wiki')
       expect(stored.category).toBe('guides')
     })
@@ -147,14 +150,14 @@ describe('useDraftAutosave', () => {
         selectedSpace: ref('blog'),
         selectedCategory: ref('tech'),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Existing Post'
       autosave.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
       const stored = JSON.parse(
-        localStorage.getItem('sakka:draft:blog/tech/existing-post')!,
+        localStorage.getItem('sakka:draft:v2:tester:blog/tech/existing-post')!,
       )
       expect(stored.space).toBeUndefined()
       expect(stored.category).toBeUndefined()
@@ -166,7 +169,7 @@ describe('useDraftAutosave', () => {
   describe('loadDraft', () => {
     it('does nothing when no draft is stored', () => {
       const fields = makeFields({ title: ref('Original') })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       autosave.loadDraft()
 
@@ -185,10 +188,10 @@ describe('useDraftAutosave', () => {
         serverHash: '',
         timestamp: 1000,
       }
-      localStorage.setItem('sakka:draft:new', JSON.stringify(draftData))
+      localStorage.setItem('sakka:draft:v2:tester:new', JSON.stringify(draftData))
 
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
       autosave.loadDraft()
 
       expect(fields.title.value).toBe('Saved Title')
@@ -217,14 +220,14 @@ describe('useDraftAutosave', () => {
         timestamp: 1000,
       }
       // Place the draft under the key the new logic will read for this
-      // (URL-set) (space-b, cat-b) session — `sakka:draft:new:space-b/cat-b`.
-      localStorage.setItem('sakka:draft:new:space-b/cat-b', JSON.stringify(draftData))
+      // (URL-set) (space-b, cat-b) session — `sakka:draft:v2:tester:new:space-b/cat-b`.
+      localStorage.setItem('sakka:draft:v2:tester:new:space-b/cat-b', JSON.stringify(draftData))
 
       const fields = makeFields({
         selectedSpace: ref('space-b'),
         selectedCategory: ref('cat-b'),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
       autosave.loadDraft()
 
       // Title still restores (the body of the in-progress work is preserved).
@@ -243,7 +246,7 @@ describe('useDraftAutosave', () => {
         selectedCategory: ref('tech'),
         isNew: ref(false),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       // Set server hash from known content
       autosave.setServerHash('Title', 'Body')
@@ -259,7 +262,7 @@ describe('useDraftAutosave', () => {
       autosave.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
-      const key = 'sakka:draft:blog/tech/post-1'
+      const key = 'sakka:draft:v2:tester:blog/tech/post-1'
       expect(localStorage.getItem(key)).not.toBeNull()
 
       // Load should detect identical content and remove the draft
@@ -274,7 +277,7 @@ describe('useDraftAutosave', () => {
         selectedCategory: ref('tech'),
         isNew: ref(false),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       autosave.setServerHash('Title', 'Body')
 
@@ -311,7 +314,7 @@ describe('useDraftAutosave', () => {
         selectedCategory: ref('tech'),
         isNew: ref(false),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       // Set one hash, then store a draft with that hash
       autosave.setServerHash('Old Title', 'Old Body')
@@ -340,13 +343,13 @@ describe('useDraftAutosave', () => {
       expect(autosave.pendingDraft.value!.body).toBe('Draft Body')
     })
 
-    it('removes key and does not crash on corrupted JSON', () => {
-      localStorage.setItem('sakka:draft:new', '{not valid json!!!')
+    it('does not crash or destroy corrupted recovery data', () => {
+      localStorage.setItem('sakka:draft:v2:tester:new', '{not valid json!!!')
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       expect(() => autosave.loadDraft()).not.toThrow()
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBe('{not valid json!!!')
     })
   })
 
@@ -356,8 +359,8 @@ describe('useDraftAutosave', () => {
     it('is deterministic (same inputs produce same hash)', () => {
       const fields1 = makeFields({ isNew: ref(false), slug: ref('a'), selectedSpace: ref('s'), selectedCategory: ref('c') })
       const fields2 = makeFields({ isNew: ref(false), slug: ref('a'), selectedSpace: ref('s'), selectedCategory: ref('c') })
-      const a1 = useDraftAutosave(fields1)
-      const a2 = useDraftAutosave(fields2)
+      const a1 = useDraftAutosave(fields1, { accountId: 'tester' })
+      const a2 = useDraftAutosave(fields2, { accountId: 'tester' })
 
       a1.setServerHash('Title', 'Body')
       a2.setServerHash('Title', 'Body')
@@ -369,28 +372,28 @@ describe('useDraftAutosave', () => {
       a2.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
-      const stored1 = JSON.parse(localStorage.getItem('sakka:draft:s/c/a')!)
+      const stored1 = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:s/c/a')!)
       // Second autosave overwrites the same key, so read before it fires
       // Instead, verify via the matching-hash load path
       const hash1 = stored1.serverHash
 
       // Re-create and set same hash — load should find matching hash
       const fields3 = makeFields({ isNew: ref(false), slug: ref('b'), selectedSpace: ref('s'), selectedCategory: ref('c') })
-      const a3 = useDraftAutosave(fields3)
+      const a3 = useDraftAutosave(fields3, { accountId: 'tester' })
       a3.setServerHash('Title', 'Body')
       fields3.title.value = 'x'
       a3.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
-      const stored3 = JSON.parse(localStorage.getItem('sakka:draft:s/c/b')!)
+      const stored3 = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:s/c/b')!)
       expect(stored3.serverHash).toBe(hash1)
     })
 
     it('produces different hashes for different inputs', () => {
       const fieldsA = makeFields({ slug: ref('a'), selectedSpace: ref('s'), selectedCategory: ref('c') })
       const fieldsB = makeFields({ slug: ref('b'), selectedSpace: ref('s'), selectedCategory: ref('c') })
-      const a = useDraftAutosave(fieldsA)
-      const b = useDraftAutosave(fieldsB)
+      const a = useDraftAutosave(fieldsA, { accountId: 'tester' })
+      const b = useDraftAutosave(fieldsB, { accountId: 'tester' })
 
       a.setServerHash('Title A', 'Body A')
       b.setServerHash('Title B', 'Body B')
@@ -401,8 +404,8 @@ describe('useDraftAutosave', () => {
       b.scheduleAutosave()
       vi.advanceTimersByTime(2000)
 
-      const storedA = JSON.parse(localStorage.getItem('sakka:draft:s/c/a')!)
-      const storedB = JSON.parse(localStorage.getItem('sakka:draft:s/c/b')!)
+      const storedA = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:s/c/a')!)
+      const storedB = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:s/c/b')!)
       expect(storedA.serverHash).not.toBe(storedB.serverHash)
     })
   })
@@ -410,21 +413,21 @@ describe('useDraftAutosave', () => {
   // ── clearDraft ────────────────────────────────────────────────────
 
   describe('clearDraft', () => {
-    it('removes both the specific draft key and "sakka:draft:new"', () => {
+    it('removes only the requested document draft', () => {
       const fields = makeFields({
         slug: ref('post-1'),
         selectedSpace: ref('blog'),
         selectedCategory: ref('tech'),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
-      localStorage.setItem('sakka:draft:blog/tech/post-1', '{"test":true}')
-      localStorage.setItem('sakka:draft:new', '{"test":true}')
+      localStorage.setItem('sakka:draft:v2:tester:blog/tech/post-1', '{"test":true}')
+      localStorage.setItem('sakka:draft:v2:tester:new', '{"test":true}')
 
       autosave.clearDraft()
 
-      expect(localStorage.getItem('sakka:draft:blog/tech/post-1')).toBeNull()
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:blog/tech/post-1')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).not.toBeNull()
     })
   })
 
@@ -438,7 +441,7 @@ describe('useDraftAutosave', () => {
         selectedCategory: ref('tech'),
         isNew: ref(false),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       // Set up a stale-hash scenario so loadDraft sets pendingDraft
       autosave.setServerHash('Old', 'Old')
@@ -454,7 +457,7 @@ describe('useDraftAutosave', () => {
       autosave.discardDraft()
 
       expect(autosave.pendingDraft.value).toBeNull()
-      expect(localStorage.getItem('sakka:draft:blog/tech/post-1')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:blog/tech/post-1')).toBeNull()
     })
   })
 
@@ -463,35 +466,35 @@ describe('useDraftAutosave', () => {
   describe('scheduleAutosave + cancelPending', () => {
     it('persists draft after 2 seconds', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Scheduled'
       autosave.scheduleAutosave()
 
       // Not yet persisted
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
 
       vi.advanceTimersByTime(2000)
 
-      const stored = JSON.parse(localStorage.getItem('sakka:draft:new')!)
+      const stored = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:new')!)
       expect(stored.title).toBe('Scheduled')
     })
 
     it('does not persist if timer has not elapsed', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Not yet'
       autosave.scheduleAutosave()
 
       vi.advanceTimersByTime(1999)
 
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
     })
 
     it('resets the timer on repeated calls (debounce)', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'First'
       autosave.scheduleAutosave()
@@ -503,17 +506,17 @@ describe('useDraftAutosave', () => {
 
       // Only 3s total elapsed: first timer was cleared at 1.5s,
       // second timer needs 2s from 1.5s mark = fires at 3.5s
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
 
       vi.advanceTimersByTime(500)
 
-      const stored = JSON.parse(localStorage.getItem('sakka:draft:new')!)
+      const stored = JSON.parse(localStorage.getItem('sakka:draft:v2:tester:new')!)
       expect(stored.title).toBe('Second')
     })
 
     it('cancelPending prevents the timer from firing', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Cancelled'
       autosave.scheduleAutosave()
@@ -523,7 +526,7 @@ describe('useDraftAutosave', () => {
 
       vi.advanceTimersByTime(5000)
 
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
     })
   })
 
@@ -532,7 +535,7 @@ describe('useDraftAutosave', () => {
   describe('cleanup', () => {
     it('clears the autosave timer', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       fields.title.value = 'Cleanup test'
       autosave.scheduleAutosave()
@@ -541,7 +544,7 @@ describe('useDraftAutosave', () => {
 
       vi.advanceTimersByTime(5000)
 
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(JSON.parse(localStorage.getItem('sakka:draft:v2:tester:new')!).title).toBe('Cleanup test')
     })
   })
 
@@ -555,7 +558,7 @@ describe('useDraftAutosave', () => {
         selectedCategory: ref('tech'),
         isNew: ref(false),
       })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       // Create a stale-hash scenario to populate pendingDraft
       autosave.setServerHash('Old', 'Old')
@@ -591,7 +594,7 @@ describe('useDraftAutosave', () => {
 
     it('does nothing when pendingDraft is null', () => {
       const fields = makeFields({ title: ref('Unchanged') })
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
 
       autosave.restoreDraft()
 
@@ -605,38 +608,79 @@ describe('useDraftAutosave', () => {
   describe('intervalMs', () => {
     it('uses the default 2000ms when no intervalMs ref is provided', () => {
       const fields = makeFields()
-      const autosave = useDraftAutosave(fields)
+      const autosave = useDraftAutosave(fields, { accountId: 'tester' })
       fields.title.value = 'Hi'
       autosave.scheduleAutosave()
       vi.advanceTimersByTime(1999)
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
       vi.advanceTimersByTime(1)
-      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).not.toBeNull()
     })
 
     it('fires at 500ms when intervalMs=500 (notes-mode cadence)', () => {
       const fields = makeFields()
       const intervalMs = ref(500)
-      const autosave = useDraftAutosave(fields, { intervalMs })
+      const autosave = useDraftAutosave(fields, { intervalMs, accountId: 'tester' })
       fields.title.value = 'Quick'
       autosave.scheduleAutosave()
       vi.advanceTimersByTime(499)
-      expect(localStorage.getItem('sakka:draft:new')).toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).toBeNull()
       vi.advanceTimersByTime(1)
-      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).not.toBeNull()
     })
 
     it('respects a changed intervalMs on the next schedule call', () => {
       const fields = makeFields()
       const intervalMs = ref(2000)
-      const autosave = useDraftAutosave(fields, { intervalMs })
+      const autosave = useDraftAutosave(fields, { intervalMs, accountId: 'tester' })
       fields.title.value = 'First'
       autosave.scheduleAutosave()
       // Caller flips intervalMs (e.g., user navigated to a notes space)
       intervalMs.value = 500
       autosave.scheduleAutosave()  // re-schedule with new interval
       vi.advanceTimersByTime(500)
-      expect(localStorage.getItem('sakka:draft:new')).not.toBeNull()
+      expect(localStorage.getItem('sakka:draft:v2:tester:new')).not.toBeNull()
     })
+  })
+})
+
+describe('draft recovery boundaries', () => {
+  beforeEach(() => { vi.stubGlobal('localStorage', createLocalStorageMock()); vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('flushes the latest edits when leaving before debounce', () => {
+    const fields = makeFields({ body: ref('last keystroke') })
+    const drafts = useDraftAutosave(fields, { accountId: 'alice' })
+    drafts.scheduleAutosave()
+    drafts.cleanup()
+    const reopened = makeFields()
+    useDraftAutosave(reopened, { accountId: 'alice' }).loadDraft()
+    expect(reopened.body.value).toBe('last keystroke')
+  })
+
+  it('never restores another account or an unowned legacy draft', () => {
+    const a = useDraftAutosave(makeFields({ body: ref('private Alice text') }), { accountId: 'alice' })
+    a.scheduleAutosave(); vi.advanceTimersByTime(2000)
+    const b = makeFields()
+    useDraftAutosave(b, { accountId: 'bob' }).loadDraft()
+    expect(b.body.value).toBe('')
+    localStorage.setItem('sakka:draft:new', JSON.stringify({title:'Legacy',body:'unowned',tags:[],summary:'',draft:true,serverHash:'',timestamp:1}))
+    const c = makeFields()
+    useDraftAutosave(c, { accountId: 'charlie' }).loadDraft()
+    expect(c.body.value).toBe('')
+  })
+
+  it('recovers publishing and presentation fields along with text', () => {
+    const fields = makeFields({visibility:ref('private'), publishAt:ref('2099-01-01'), sticky:ref(true), cover:ref('cover.png'), license:ref('cc0'), date:ref('2026-10-12'), parentCategory:ref('guide'),parentSlug:ref('root'),customSlug:ref('renamed'),slugEditing:ref(true),slugManuallyEdited:ref(true),versionNote:ref('revision')})
+    const a = useDraftAutosave(fields, { accountId: 'alice' })
+    a.scheduleAutosave(); vi.advanceTimersByTime(2000)
+    const fresh = makeFields({visibility:ref('public'),publishAt:ref(null),sticky:ref(false),cover:ref(null),license:ref(null),date:ref(''),parentCategory:ref(null),parentSlug:ref(null),customSlug:ref(''),slugEditing:ref(false),slugManuallyEdited:ref(false),versionNote:ref('')})
+    useDraftAutosave(fresh, { accountId: 'alice' }).loadDraft()
+    expect(fresh.visibility.value).toBe('private')
+    expect(fresh.publishAt.value).toBe('2099-01-01')
+    expect(fresh.cover.value).toBe('cover.png')
+    expect(fresh.parentSlug.value).toBe('root')
+    expect(fresh.customSlug.value).toBe('renamed')
+    expect(fresh.versionNote.value).toBe('revision')
   })
 })

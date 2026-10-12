@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { EditorTab } from '@/composables/useEditorTabs'
+import type { EditorSaveState } from '@/composables/useEditorSave'
 
 const props = withDefaults(defineProps<{
   activeTab: EditorTab
@@ -9,10 +10,10 @@ const props = withDefaults(defineProps<{
   versionsCount: number
   canSave: boolean
   isDirty: boolean
-  saving: boolean
+  saveState: EditorSaveState
   postStatus: 'draft' | 'scheduled' | 'published'
   hasScheduledDate: boolean
-  /** When false (notes mode), hides the Save / Publish buttons since autosave handles persistence. */
+  /** Autosave mode hides manual save/publish actions, except retry after a failure. */
   showSaveActions?: boolean
 }>(), {
   showSaveActions: true,
@@ -29,17 +30,22 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const saveLabel = computed(() => {
-  if (props.saving) return t('editor.tabStrip.saving')
+  if (props.saveState === 'error') return t('editor.tabStrip.retry')
   return props.postStatus === 'draft'
     ? t('editor.tabStrip.saveDraft')
     : t('editor.tabStrip.save')
 })
 
 const saveDisabled = computed(() => {
-  if (!props.canSave) return true
-  if (props.postStatus !== 'draft' && !props.isDirty) return true
+  if (!props.canSave || props.saveState === 'saving' || props.saveState === 'loading') return true
+  if (props.postStatus !== 'draft' && !props.isDirty && props.saveState !== 'error') return true
   return false
 })
+
+const statusLabel = computed(() => t(`editor.tabStrip.${{
+  loading: 'loading', saved: 'saved', dirty: 'unsaved', saving: 'saving', error: 'saveFailed',
+}[props.saveState]}`))
+const actionPending = computed(() => props.saveState === 'saving' || props.saveState === 'loading')
 
 // Secondary action button: visible on drafts only. Label flips to "Schedule"
 // when a publish date has been set; otherwise "Publish now".
@@ -55,52 +61,61 @@ function handleSave() {
 }
 
 function handlePublish() {
-  if (!props.canSave) return
+  if (!props.canSave || actionPending.value) return
   if (props.hasScheduledDate) emit('schedule')
   else emit('publish')
 }
 </script>
 
 <template>
-  <div class="tab-strip" role="tablist">
-    <button
-      v-for="tab in (['editor', 'attachments', 'versions', 'settings'] as const)"
-      :key="tab"
-      :data-testid="`tab-${tab}`"
-      role="tab"
-      :aria-selected="activeTab === tab"
-      :tabindex="activeTab === tab ? 0 : -1"
-      class="tab"
-      :class="{ active: activeTab === tab }"
-      @click="emit('change-tab', tab)"
-    >
-      <span>{{ t(`editor.tabStrip.tabs.${tab}`) }}</span>
-      <span v-if="tab === 'attachments' && attachmentsCount > 0" class="count">{{ attachmentsCount }}</span>
-      <span v-if="tab === 'versions' && versionsCount > 0" class="count">{{ versionsCount }}</span>
-    </button>
+  <div class="tab-strip">
+    <div class="tabs" role="tablist">
+      <button
+        v-for="tab in (['editor', 'attachments', 'versions', 'settings'] as const)"
+        :key="tab"
+        :data-testid="`tab-${tab}`"
+        role="tab"
+        :aria-selected="activeTab === tab"
+        :tabindex="activeTab === tab ? 0 : -1"
+        class="tab"
+        :class="{ active: activeTab === tab }"
+        @click="emit('change-tab', tab)"
+      >
+        <span>{{ t(`editor.tabStrip.tabs.${tab}`) }}</span>
+        <span v-if="tab === 'attachments' && attachmentsCount > 0" class="count">{{ attachmentsCount }}</span>
+        <span v-if="tab === 'versions' && versionsCount > 0" class="count">{{ versionsCount }}</span>
+      </button>
 
-    <div class="spacer"></div>
+    </div>
 
-    <button
-      v-if="showSaveActions"
-      data-testid="tab-save-btn"
-      class="save-btn"
-      :class="{ 'save-btn-secondary': showPublishBtn }"
-      :disabled="saveDisabled"
-      @click="handleSave"
-    >
-      <span v-if="saving" class="i-carbon-renew animate-spin"></span>
-      {{ saveLabel }}
-    </button>
-    <button
-      v-if="showSaveActions && showPublishBtn"
-      data-testid="tab-publish-btn"
-      class="save-btn publish-btn"
-      :disabled="!canSave"
-      @click="handlePublish"
-    >
-      {{ publishLabel }}
-    </button>
+    <div class="save-actions">
+      <span v-if="saveState !== 'loading'" data-testid="editor-save-status" class="save-status" :class="{ 'save-error': saveState === 'error' }" role="status" aria-atomic="true">
+        <span v-if="saveState === 'saved'" class="i-carbon-checkmark" aria-hidden="true"></span>
+        <span v-else-if="saveState === 'error'" class="i-carbon-warning-alt" aria-hidden="true"></span>
+        <span v-else-if="saveState === 'saving'" class="i-carbon-renew animate-spin saving-icon" aria-hidden="true"></span>
+        {{ statusLabel }}
+      </span>
+
+      <button
+        v-if="showSaveActions || saveState === 'error'"
+        data-testid="tab-save-btn"
+        class="save-btn"
+        :class="{ 'save-btn-secondary': showPublishBtn && showSaveActions }"
+        :disabled="saveDisabled"
+        @click="handleSave"
+      >
+        {{ saveLabel }}
+      </button>
+      <button
+        v-if="showSaveActions && showPublishBtn"
+        data-testid="tab-publish-btn"
+        class="save-btn publish-btn"
+        :disabled="!canSave || actionPending"
+        @click="handlePublish"
+      >
+        {{ publishLabel }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -118,11 +133,18 @@ function handlePublish() {
   letter-spacing: 0.12em;
   flex-shrink: 0;
 }
+.tabs { display: flex; align-items: stretch; flex: 1; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.save-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; padding-left: 12px; }
+.save-status { display: inline-flex; align-items: center; gap: 5px; color: var(--admin-fg); font-size: 12px; text-transform: none; letter-spacing: normal; white-space: nowrap; }
+.save-status > span { width: 14px; height: 14px; flex-shrink: 0; }
+.save-error { color: color-mix(in srgb, var(--admin-danger) 60%, var(--admin-fg)); }
 .tab {
   background: transparent;
   border: none;
   padding: 11px 0;
   margin-right: 26px;
+  flex-shrink: 0;
   color: var(--admin-muted);
   border-bottom: 2px solid transparent;
   cursor: pointer;
@@ -147,7 +169,6 @@ function handlePublish() {
   text-transform: none;
   letter-spacing: 0;
 }
-.spacer { flex: 1; }
 .save-btn {
   background: var(--admin-accent);
   color: var(--admin-accent-fg);
@@ -173,5 +194,11 @@ function handlePublish() {
   padding: 4px 12px;
 }
 .save-btn-secondary:disabled { background: var(--admin-accent-soft); color: #c0bba8; border-color: var(--admin-border); }
-.publish-btn { margin-left: 8px; }
+@media (max-width: 600px) {
+  .tab-strip { padding-inline: 12px; }
+  .save-actions { gap: 8px; padding-left: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .saving-icon { animation: none; }
+}
 </style>

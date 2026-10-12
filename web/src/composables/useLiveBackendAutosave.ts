@@ -1,4 +1,4 @@
-import { type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
 
 /**
  * Schedules a debounced backend save in live-mode editors (notes + wiki).
@@ -82,5 +82,6 @@ export function useLiveBackendAutosave(
     timer = setTimeout(fire, opts.intervalMs.value)
   }
 
+  if (getCurrentScope()) onScopeDispose(cancel)
   return { schedule, cancel }
 }

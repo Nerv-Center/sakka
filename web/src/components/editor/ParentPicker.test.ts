@@ -187,6 +187,49 @@ describe('ParentPicker', () => {
     await w.find('[data-testid="parent-picker-trigger"]').trigger('click')
     await w.find('input').setValue('nothing matches this')
     expect(w.find('[data-testid="parent-picker-option-api"]').exists()).toBe(false)
-    expect(w.find('.option-empty').exists()).toBe(true)
+    expect(w.get('.option-empty').attributes('role')).toBe('status')
+    expect(w.get('.option-empty').element.closest('[role="listbox"]')).toBeNull()
   })
+})
+
+it('selects a parent by keyboard and returns focus; Escape preserves the parent', async () => {
+  mockNotes.value = [p('alpha', 'docs'), p('beta', 'docs')]
+  const w = mount(ParentPicker, {
+    props: { spaceSlug: 'docs', currentSlug: 'child', currentCategory: 'docs', parentCategory: null, parentSlug: null },
+    global: { plugins: [i18n] }, attachTo: document.body,
+  })
+  const trigger = w.get('[data-testid="parent-picker-trigger"]')
+  await trigger.trigger('click')
+  const input = w.get('input')
+  expect(input.attributes('role')).toBe('combobox')
+  expect(input.attributes('aria-controls')).toBe(w.get('[role="listbox"]').attributes('id'))
+  await input.trigger('keydown', { key: 'ArrowDown' })
+  await input.trigger('keydown', { key: 'ArrowDown' })
+  expect(input.attributes('aria-activedescendant')).toBe(w.findAll('[role="option"]')[1]!.attributes('id'))
+  await input.trigger('keydown', { key: 'Enter' })
+  expect(w.emitted('update:parent')?.at(-1)).toEqual([{ category: 'docs', slug: 'beta' }])
+  expect(document.activeElement).toBe(trigger.element)
+  await trigger.trigger('click')
+  await w.get('input').trigger('keydown', { key: 'Escape' })
+  expect(w.emitted('update:parent')).toHaveLength(1)
+  expect(document.activeElement).toBe(trigger.element)
+  w.unmount()
+})
+
+it('returns focus to the new trigger after clearing a controlled parent', async () => {
+  mockNotes.value = [p('api', 'reference')]
+  const w = mount({
+    components: { ParentPicker },
+    data: () => ({ parent: { category: 'reference', slug: 'api' } }),
+    template: '<ParentPicker space-slug="docs" current-slug="child" current-category="reference" :parent-category="parent.category" :parent-slug="parent.slug" @update:parent="parent = $event" />',
+  }, { global: { plugins: [i18n] }, attachTo: document.body })
+  try {
+    const clear = w.get('[data-testid="parent-picker-clear"]')
+    ;(clear.element as HTMLButtonElement).focus()
+    await clear.trigger('click')
+    expect(w.find('[data-testid="parent-picker-clear"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(w.get('[data-testid="parent-picker-trigger"]').element)
+  } finally {
+    w.unmount()
+  }
 })

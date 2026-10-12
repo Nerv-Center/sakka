@@ -72,7 +72,7 @@ function goManage() {
         class="crumb-seg"
         @click="handleSpaceClick"
       >{{ spaceCrumbLabel }}</button>
-      <span v-if="space && category" class="crumb-sep">/</span>
+      <span v-if="space && category" class="crumb-sep" aria-hidden="true">/</span>
       <button
         v-if="category"
         data-testid="top-bar-crumb-category"
@@ -80,7 +80,7 @@ function goManage() {
         :class="{ 'crumb-noop': isNotesMode }"
         @click="!isNotesMode && emit('navigate', { space, category })"
       >{{ category }}</button>
-      <span v-if="category && slug" class="crumb-sep">/</span>
+      <span v-if="category && slug" class="crumb-sep" aria-hidden="true">/</span>
       <span v-if="slug" class="crumb-seg crumb-current" data-testid="top-bar-crumb-slug">{{ slug }}</span>
     </nav>
 
@@ -143,7 +143,7 @@ function goManage() {
 .crumb-current:hover { background: transparent; color: var(--admin-muted); }
 .crumb-noop { cursor: default; }
 .crumb-noop:hover { background: transparent; color: var(--admin-muted); }
-.crumb-sep { color: var(--admin-border); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+.crumb-sep { color: var(--admin-muted); font-family: 'JetBrains Mono', monospace; font-size: 12px; }
 .manage-link {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;

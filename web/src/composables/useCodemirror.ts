@@ -191,12 +191,14 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     return false
   }
 
+  let disposed = false
   async function init(lsp: LspConfig) {
-    if (!editorRef.value || editorView.value) return
+    if (disposed || !editorRef.value || editorView.value) return
 
     let lspExt: Extension[]
     if (lsp.enabled && lsp.space && lsp.category && lsp.slug) {
       const ext = await typstLspExtension(lsp.projectRootUri, lsp.space, lsp.category, lsp.slug)
+      if (disposed || !editorRef.value) return
       // Inject the wikilink source so `[[...]]` autocomplete works in LSP
       // mode too. The wrapper returns null when wikilink isn't active (blog
       // mode or wrong cursor context), so the LSP source still runs for
@@ -443,10 +445,10 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
     })
   }
 
-  function resetBaseline() {
+  function resetBaseline(savedBody?: string) {
     if (!editorView.value) return
     editorView.value.dispatch({
-      effects: setBaseline.of(editorView.value.state.doc.toString()),
+      effects: setBaseline.of(savedBody ?? editorView.value.state.doc.toString()),
     })
   }
 
@@ -461,6 +463,7 @@ export function useCodemirror(opts: UseCodemirrorOptions) {
   }
 
   function destroy() {
+    disposed = true
     stopHoverHighlighter()
     stopHoverTabsFn?.()
     stopHoverTabsFn = null

@@ -139,7 +139,9 @@ test.describe.serial('Slug editing', () => {
     await input.fill('slug-edit-renamed')
     // Enter (or the Confirm button) opens the "this changes the URL" modal.
     await input.press('Enter')
-    await page.getByRole('button', { name: 'Yes, rename' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rename slug?', exact: true })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Yes, rename', exact: true }).click()
 
     // The editor reloads at the new slug.
     await expect(page).toHaveURL(/slug-edit-renamed/, { timeout: 10_000 })

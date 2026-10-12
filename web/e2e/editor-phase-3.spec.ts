@@ -56,7 +56,8 @@ test.describe('Editor Phase 3 — new chrome', () => {
 
     // Left rail
     await expect(page.locator('[data-testid="left-rail-back"]')).toBeVisible()
-    await expect(page.locator('[data-testid="left-rail-save-dot"]')).toBeVisible()
+    await expect(page.locator('[data-testid="left-rail-save-dot"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="editor-save-status"]')).toBeVisible()
 
     // Top bar breadcrumb — space crumb is always rendered when a space is set
     await expect(page.locator('[data-testid="top-bar-crumb-space"]')).toBeVisible()

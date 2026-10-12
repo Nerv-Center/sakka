@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { TYPST_INSERTIONS } from '@/editor/typstInsertions'
+import EditorToolbarButton from './EditorToolbarButton.vue'
 
 const emit = defineEmits<{ insert: [id: string] }>()
 const { t } = useI18n()
 const moreOpen = ref(false)
+const moreId = useId()
 
 const formatItems = computed(() => TYPST_INSERTIONS.filter(i => i.group === 'format'))
 const structureItems = computed(() => TYPST_INSERTIONS.filter(i => i.group === 'structure'))
@@ -20,54 +22,48 @@ function pick(id: string) {
 
 <template>
   <div class="toolbar">
-    <div data-testid="toolbar-group-format" class="group">
-      <button
+    <div data-testid="toolbar-group-format" class="group" role="group" :aria-label="t('editor.toolbar.groups.text')">
+      <EditorToolbarButton
         v-for="item in formatItems"
         :key="item.id"
         :data-testid="`toolbar-btn-${item.id}`"
-        class="tbtn"
-        :title="t(`editor.toolbar.${item.label}`)"
-        :aria-label="t(`editor.toolbar.${item.label}`)"
+        :label="t(`editor.toolbar.${item.label}`)"
+        :group="t('editor.toolbar.groups.text')"
+        :icon="item.icon"
         @click="pick(item.id)"
-      >
-        <span :class="item.icon"></span>
-      </button>
+      />
     </div>
-
-    <div data-testid="toolbar-group-structure" class="group">
-      <button
+    <div data-testid="toolbar-group-structure" class="group" role="group" :aria-label="t('editor.toolbar.groups.paragraphs')">
+      <EditorToolbarButton
         v-for="item in structureItems"
         :key="item.id"
         :data-testid="`toolbar-btn-${item.id}`"
-        class="tbtn"
-        :title="t(`editor.toolbar.${item.label}`)"
-        :aria-label="t(`editor.toolbar.${item.label}`)"
+        :label="t(`editor.toolbar.${item.label}`)"
+        :group="t('editor.toolbar.groups.paragraphs')"
+        :icon="item.icon"
         @click="pick(item.id)"
-      >
-        <span :class="item.icon"></span>
-      </button>
+      />
     </div>
-
-    <div data-testid="toolbar-group-insert" class="group">
-      <button
+    <div data-testid="toolbar-group-insert" class="group" role="group" :aria-label="t('editor.toolbar.groups.insert')">
+      <EditorToolbarButton
         v-for="item in insertItems"
         :key="item.id"
         :data-testid="`toolbar-btn-${item.id}`"
-        class="tbtn"
-        :title="t(`editor.toolbar.${item.label}`)"
-        :aria-label="t(`editor.toolbar.${item.label}`)"
+        :label="t(`editor.toolbar.${item.label}`)"
+        :group="t('editor.toolbar.groups.insert')"
+        :icon="item.icon"
         @click="pick(item.id)"
-      >
-        <span :class="item.icon"></span>
-      </button>
-      <button
+      />
+      <EditorToolbarButton
         data-testid="toolbar-more-btn"
-        class="tbtn more"
-        :title="t('editor.toolbar.more')"
-        :aria-label="t('editor.toolbar.more')"
+        :label="t('editor.toolbar.more')"
+        :group="t('editor.toolbar.groups.insert')"
+        icon="i-carbon-overflow-menu-horizontal"
+        :aria-expanded="moreOpen"
+        :aria-controls="moreId"
         @click="moreOpen = !moreOpen"
-      >&#x22EF;</button>
-      <div v-if="moreOpen" class="more-popover" @click.stop>
+      />
+      <div v-if="moreOpen" :id="moreId" class="more-popover" @click.stop>
         <button
           v-for="item in moreItems"
           :key="item.id"
@@ -75,7 +71,7 @@ function pick(id: string) {
           class="more-item"
           @click="pick(item.id)"
         >
-          <span :class="item.icon"></span>
+          <span :class="item.icon" aria-hidden="true"></span>
           <span>{{ t(`editor.toolbar.${item.label}`) }}</span>
         </button>
       </div>
@@ -98,26 +94,11 @@ function pick(id: string) {
   display: flex;
   gap: 1px;
   background: var(--admin-surface);
-  border: 1px solid var(--admin-border);
+  border: 1px solid color-mix(in srgb, var(--admin-fg) 20%, var(--admin-surface));
   border-radius: 4px;
   padding: 2px;
   position: relative;
 }
-.tbtn {
-  background: transparent;
-  border: none;
-  padding: 4px 8px;
-  color: var(--admin-muted);
-  cursor: pointer;
-  border-radius: 2px;
-  font-size: 13px;
-  min-width: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.tbtn:hover { background: var(--admin-accent-soft); color: var(--admin-accent); }
-.tbtn.more { font-weight: 700; padding: 4px 6px; }
 .more-popover {
   position: absolute;
   top: 100%;

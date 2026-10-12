@@ -1,189 +1,114 @@
 import { ref, type Ref } from 'vue'
-import { STORAGE_KEYS } from '@/utils/storage-keys'
+import { applyEditorForm, readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 
-interface DraftData {
-  title: string
-  body: string
-  tags: string[]
-  summary: string
-  draft: boolean
+type DraftData = Partial<EditorForm> & Pick<EditorForm, 'title' | 'body' | 'tags' | 'summary' | 'draft'> & {
   space?: string
   category?: string
   serverHash: string
   timestamp: number
 }
-
-function simpleHash(str: string): string {
-  let h = 5381
-  for (let i = 0; i < str.length; i++)
-    h = ((h << 5) + h + str.charCodeAt(i)) | 0
-  return h.toString(36)
-}
-
-interface DraftFields {
-  title: Ref<string>
-  body: Ref<string>
-  tags: Ref<string[]>
-  summary: Ref<string>
-  draft: Ref<boolean>
+interface DraftFields extends EditorFormRefs {
   slug: Ref<string>
   selectedSpace: Ref<string>
   selectedCategory: Ref<string>
   isNew: Ref<boolean>
   editorView: Ref<import('@codemirror/view').EditorView | null>
 }
-
 interface UseDraftAutosaveOptions {
-  /** Debounce milliseconds before the in-progress draft is persisted to
-   *  localStorage after the last keystroke. Passed as a Ref so users can
-   *  tune it live via Editor settings without remount. Defaults to 2000ms. */
+  /** Captured for the lifetime of this document; never follows another login. */
+  accountId: string | number | null
   intervalMs?: Ref<number>
 }
+function simpleHash(str: string): string {
+  let h = 5381
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0
+  return h.toString(36)
+}
+function validDraft(value: unknown, fields: EditorFormRefs): value is DraftData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const data = value as Record<string, unknown>
+  if (typeof data.serverHash !== 'string' || typeof data.timestamp !== 'number') return false
+  for (const key of ['title', 'body', 'summary']) if (typeof data[key] !== 'string') return false
+  if (typeof data.draft !== 'boolean' || !Array.isArray(data.tags) || !data.tags.every(t => typeof t === 'string')) return false
+  const nullable = new Set(['publishAt', 'parentCategory', 'parentSlug', 'license', 'cover'])
+  for (const [key, initial] of Object.entries(readEditorForm(fields))) {
+    if (!(key in data) || key === 'tags') continue
+    const v = data[key]
+    if (nullable.has(key) ? v !== null && typeof v !== 'string' : typeof v !== typeof initial) return false
+  }
+  return ['space', 'category'].every(key => data[key] === undefined || typeof data[key] === 'string')
+}
 
-export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOptions = {}) {
-  const intervalMs = opts.intervalMs
+export function useDraftAutosave(fields: DraftFields, opts: UseDraftAutosaveOptions) {
   const pendingDraft = ref<DraftData | null>(null)
+  const prefix = opts.accountId == null ? '' : `sakka:draft:v2:${encodeURIComponent(String(opts.accountId))}:`
   let currentServerHash = ''
   let draftTimer: ReturnType<typeof setTimeout> | null = null
-
   function draftKey(): string {
-    // Per-post key when the full triple is known (existing post, or a new
-    // post that's been routed via /write/space/cat/slug after enterNewNoteMode).
-    if (fields.slug.value && fields.selectedSpace.value && fields.selectedCategory.value) {
-      return `sakka:draft:${fields.selectedSpace.value}/${fields.selectedCategory.value}/${fields.slug.value}`
-    }
-    // Per-(space, category) key for slug-less new-post sessions. Without this
-    // scoping, a user starting a new post in space A and another in space B
-    // would collide on the single STORAGE_KEYS.DRAFT_NEW key, and loadDraft
-    // would clobber whichever URL-derived selectedSpace was active. Each
-    // new-in-space session keeps its own draft.
-    if (fields.selectedSpace.value && fields.selectedCategory.value) {
-      return `sakka:draft:new:${fields.selectedSpace.value}/${fields.selectedCategory.value}`
-    }
-    // Fully anonymous fallback — no URL hint at all (bare /write).
-    return STORAGE_KEYS.DRAFT_NEW
+    if (!prefix) return ''
+    const space = encodeURIComponent(fields.selectedSpace.value)
+    const category = encodeURIComponent(fields.selectedCategory.value)
+    if (fields.slug.value && space && category) return `${prefix}${space}/${category}/${encodeURIComponent(fields.slug.value)}`
+    return space && category ? `${prefix}new:${space}/${category}` : `${prefix}new`
   }
-
-  function persistDraft() {
-    const data: DraftData = {
-      title: fields.title.value,
-      body: fields.body.value,
-      tags: [...fields.tags.value],
-      summary: fields.summary.value,
-      draft: fields.draft.value,
-      serverHash: currentServerHash,
-      timestamp: Date.now(),
-    }
-    if (!fields.slug.value) {
-      data.space = fields.selectedSpace.value
-      data.category = fields.selectedCategory.value
-    }
-    try {
-      localStorage.setItem(draftKey(), JSON.stringify(data))
-    } catch { /* quota exceeded */ }
+  function cancelPending() {
+    if (draftTimer !== null) clearTimeout(draftTimer)
+    draftTimer = null
   }
-
-  function scheduleAutosave() {
-    if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = setTimeout(persistDraft, intervalMs?.value ?? 2000)
-  }
-
-  function loadDraft() {
+  function persistDraft(): boolean {
+    cancelPending()
     const key = draftKey()
-    const raw = localStorage.getItem(key)
-    if (!raw) return
-
-    try {
-      const data: DraftData = JSON.parse(raw)
-
-      if (fields.isNew.value) {
-        fields.title.value = data.title
-        fields.body.value = data.body
-        fields.tags.value = [...data.tags]
-        fields.summary.value = data.summary
-        fields.draft.value = data.draft
-        // Only restore space/category from the draft when the caller hasn't
-        // already supplied them via the URL. Otherwise the URL wins — a stale
-        // draft from another space must NEVER override the user's explicit
-        // navigation target.
-        if (data.space && !fields.selectedSpace.value) fields.selectedSpace.value = data.space
-        if (data.category && !fields.selectedCategory.value) fields.selectedCategory.value = data.category
-        return
-      }
-
-      if (data.serverHash === currentServerHash) {
-        const same = data.title === fields.title.value &&
-          data.body === fields.body.value &&
-          data.summary === fields.summary.value &&
-          data.draft === fields.draft.value &&
-          JSON.stringify(data.tags) === JSON.stringify(fields.tags.value)
-        if (same) {
-          localStorage.removeItem(key)
-          return
-        }
-        fields.title.value = data.title
-        fields.body.value = data.body
-        fields.tags.value = [...data.tags]
-        fields.summary.value = data.summary
-        fields.draft.value = data.draft
-      } else {
-        pendingDraft.value = data
-      }
-    } catch {
-      localStorage.removeItem(key)
-    }
+    if (!key) return false
+    const data: DraftData = { ...readEditorForm(fields), serverHash: currentServerHash, timestamp: Date.now() }
+    if (!fields.slug.value) { data.space = fields.selectedSpace.value; data.category = fields.selectedCategory.value }
+    try { localStorage.setItem(key, JSON.stringify(data)); return true }
+    catch { return false }
   }
-
+  function scheduleAutosave() {
+    cancelPending()
+    draftTimer = setTimeout(persistDraft, opts.intervalMs?.value ?? 2000)
+  }
+  function loadDraft() {
+    pendingDraft.value = null
+    const key = draftKey()
+    if (!key) return
+    try {
+      const raw = localStorage.getItem(key)
+      if (!raw) return
+      const data: unknown = JSON.parse(raw)
+      if (!validDraft(data, fields)) return
+      if (fields.isNew.value || data.serverHash === currentServerHash) {
+        const same = Object.entries(readEditorForm(fields)).every(([k, v]) =>
+          !(k in data) || JSON.stringify(data[k as keyof DraftData]) === JSON.stringify(v))
+        if (!fields.isNew.value && same) { localStorage.removeItem(key); return }
+        applyEditorForm(fields, data)
+        if (fields.isNew.value) {
+          if (data.space && !fields.selectedSpace.value) fields.selectedSpace.value = data.space
+          if (data.category && !fields.selectedCategory.value) fields.selectedCategory.value = data.category
+        }
+      } else pendingDraft.value = data
+    } catch { /* Unavailable storage or corrupt recovery must not prevent opening a post. */ }
+  }
   function restoreDraft() {
     if (!pendingDraft.value) return
     const data = pendingDraft.value
-    fields.title.value = data.title
-    fields.body.value = data.body
-    fields.tags.value = [...data.tags]
-    fields.summary.value = data.summary
-    fields.draft.value = data.draft
-
-    if (fields.editorView.value) {
-      fields.editorView.value.dispatch({
-        changes: { from: 0, to: fields.editorView.value.state.doc.length, insert: data.body },
-      })
-    }
-
+    applyEditorForm(fields, data)
+    fields.editorView.value?.dispatch({
+      changes: { from: 0, to: fields.editorView.value.state.doc.length, insert: data.body },
+    })
     pendingDraft.value = null
   }
-
-  function discardDraft() {
-    pendingDraft.value = null
-    localStorage.removeItem(draftKey())
+  function clearDraft(key = draftKey()) {
+    cancelPending()
+    if (!key || !prefix || !key.startsWith(prefix)) return
+    try { localStorage.removeItem(key) } catch { /* Storage may be disabled. */ }
   }
-
-  function setServerHash(title: string, body: string) {
-    currentServerHash = simpleHash(title + '\0' + body)
+  function discardDraft() { pendingDraft.value = null; clearDraft() }
+  function setServerHash(title: string, body: string, saved?: EditorForm) {
+    currentServerHash = simpleHash(saved ? JSON.stringify(saved) : title + '\0' + body)
   }
-
-  function clearDraft() {
-    localStorage.removeItem(draftKey())
-    localStorage.removeItem(STORAGE_KEYS.DRAFT_NEW)
-  }
-
-  function cancelPending() {
-    if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
-  }
-
-  function cleanup() {
-    if (draftTimer) clearTimeout(draftTimer)
-  }
-
-  return {
-    pendingDraft,
-    draftKey,
-    scheduleAutosave,
-    loadDraft,
-    restoreDraft,
-    discardDraft,
-    setServerHash,
-    clearDraft,
-    cancelPending,
-    cleanup,
-  }
+  function flush() { return draftTimer === null || persistDraft() }
+  function cleanup() { flush(); cancelPending() }
+  return { pendingDraft, draftKey, persistDraft, scheduleAutosave, loadDraft, restoreDraft,
+    discardDraft, setServerHash, clearDraft, cancelPending, flush, cleanup }
 }

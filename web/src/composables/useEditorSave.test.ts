@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { ref, computed, type Ref, type ComputedRef } from 'vue'
+import { ref, computed, effectScope } from 'vue'
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -11,42 +11,11 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { useEditorSave } from './useEditorSave'
+import { createPost, updatePost } from '@/api/client'
+import { useFormSnapshot } from './useFormSnapshot'
+import { readEditorForm } from '@/editor/editor-form'
 
-interface UseEditorSaveOptions {
-  title: Ref<string>
-  summary: Ref<string>
-  tags: Ref<string[]>
-  body: Ref<string>
-  draft: Ref<boolean>
-  date: Ref<string>
-  versionNote: Ref<string>
-  publishAt: Ref<string | null>
-  visibility: Ref<string>
-  sticky: Ref<boolean>
-  parentCategory: Ref<string | null>
-  parentSlug: Ref<string | null>
-  license: Ref<string | null>
-  cover: Ref<string | null>
-  slug: Ref<string>
-  customSlug: Ref<string>
-  slugEditing: Ref<boolean>
-  slugManuallyEdited: Ref<boolean>
-  selectedSpace: Ref<string>
-  selectedCategory: Ref<string>
-  effectiveSlug: ComputedRef<string>
-  isEditing: ComputedRef<boolean>
-  postStatus: ComputedRef<string>
-  error: Ref<string>
-  takeSnapshot: () => void
-  resetBaseline: () => void
-  draftAutosave: {
-    cancelPending: () => void
-    draftKey: () => string
-    setServerHash: (t: string, b: string) => void
-    clearDraft: () => void
-  }
-  reloadHistory: () => void
-}
+type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 
 function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveOptions {
   return {
@@ -74,10 +43,11 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
     isEditing: computed(() => false),
     postStatus: computed(() => 'draft'),
     error: ref(''),
+    isDirty: ref(false),
     takeSnapshot: vi.fn(),
     resetBaseline: vi.fn(),
     draftAutosave: {
-      cancelPending: vi.fn(),
+      persistDraft: vi.fn().mockReturnValue(true),
       draftKey: () => 'key',
       setServerHash: vi.fn(),
       clearDraft: vi.fn(),
@@ -90,6 +60,84 @@ function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveO
 describe('useEditorSave', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  describe('duplicate', () => {
+    it('creates a separate private draft from current fields without changing the source', async () => {
+      const opts = makeOpts({
+        title: ref('Original'), body: ref('unsaved edits'), tags: ref(['work']),
+        summary: ref('Summary'), slug: ref('original'),
+        isEditing: computed(() => true), draft: ref(false),
+        visibility: ref('public'), publishAt: ref('2026-12-01T12:00:00Z'),
+      })
+      const before = readEditorForm(opts)
+      const editor = useEditorSave(opts)
+
+      await editor.duplicate()
+
+      expect(createPost).toHaveBeenCalledOnce()
+      expect(createPost).toHaveBeenCalledWith('blog', 'general', expect.objectContaining({
+        title: 'Original (copy)', body: 'unsaved edits', tags: ['work'],
+        summary: 'Summary', draft: true, visibility: 'private',
+      }))
+      const created = vi.mocked(createPost).mock.calls[0]![2]
+      expect(created.slug).toMatch(/^original-copy-[a-z0-9]+$/)
+      expect(created).not.toHaveProperty('publish_at')
+      expect(updatePost).not.toHaveBeenCalled()
+      expect(readEditorForm(opts)).toEqual(before)
+      expect(opts.slug.value).toBe('original')
+    })
+
+    it('reports create errors and leaves the original editable', async () => {
+      vi.mocked(createPost).mockRejectedValueOnce(new Error('Network unavailable'))
+      const opts = makeOpts({ slug: ref('original'), isEditing: computed(() => true) })
+      const editor = useEditorSave(opts)
+
+      await editor.duplicate()
+
+      expect(opts.error.value).toContain('Network unavailable')
+      expect(editor.saving.value).toBe(false)
+      expect(opts.slug.value).toBe('original')
+      expect(editor.canSave.value).toBe(true)
+    })
+  })
+
+  describe('save feedback', () => {
+    it('distinguishes loading, saved documents, unsaved changes and new documents', () => {
+      const loaded = ref(false)
+      const editing = ref(true)
+      const opts = makeOpts({ loaded, isEditing: computed(() => editing.value) })
+      const editor = useEditorSave(opts)
+      expect(editor.saveState.value).toBe('loading')
+      loaded.value = true
+      expect(editor.saveState.value).toBe('saved')
+      opts.isDirty.value = true
+      expect(editor.saveState.value).toBe('dirty')
+      opts.isDirty.value = false
+      editing.value = false
+      expect(editor.saveState.value).toBe('dirty')
+    })
+
+    it('does not label unrelated editor errors as failed saves', () => {
+      const opts = makeOpts({ error: ref('Preview unavailable'), isEditing: computed(() => true) })
+      expect(useEditorSave(opts).saveState.value).toBe('saved')
+    })
+
+    it('reports a failed request and clears the failure through a successful retry', async () => {
+      let rejectFirst!: (error: Error) => void
+      vi.mocked(updatePost).mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+      const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+      const editor = useEditorSave(opts)
+      const first = editor.updatePublished()
+      expect(editor.saveState.value).toBe('saving')
+      rejectFirst(new Error('Network unavailable'))
+      await first
+      expect(editor.saveState.value).toBe('error')
+      const retry = editor.updatePublished()
+      expect(editor.saveState.value).toBe('saving')
+      await retry
+      expect(editor.saveState.value).toBe('saved')
+    })
   })
 
   // ── canSave ───────────────────────────────────────────────────────
@@ -172,13 +220,13 @@ describe('useEditorSave', () => {
   // ── saveDraft ─────────────────────────────────────────────────────
 
   describe('saveDraft', () => {
-    it('sets draft=true and publishAt=null before saving', () => {
+    it('sets draft=true and publishAt=null after saving', async () => {
       const draft = ref(false)
       const publishAt = ref<string | null>('2099-01-01T00:00:00Z')
       const opts = makeOpts({ draft, publishAt })
       const { saveDraft } = useEditorSave(opts)
 
-      saveDraft()
+      await saveDraft()
 
       expect(draft.value).toBe(true)
       expect(publishAt.value).toBeNull()
@@ -188,13 +236,13 @@ describe('useEditorSave', () => {
   // ── publish ───────────────────────────────────────────────────────
 
   describe('publish', () => {
-    it('sets draft=false and publishAt=null before saving', () => {
+    it('sets draft=false and publishAt=null after saving', async () => {
       const draft = ref(true)
       const publishAt = ref<string | null>('2099-01-01T00:00:00Z')
       const opts = makeOpts({ draft, publishAt })
       const { publish } = useEditorSave(opts)
 
-      publish()
+      await publish()
 
       expect(draft.value).toBe(false)
       expect(publishAt.value).toBeNull()
@@ -204,17 +252,110 @@ describe('useEditorSave', () => {
   // ── schedule ──────────────────────────────────────────────────────
 
   describe('schedule', () => {
-    it('sets draft=false and preserves publishAt', () => {
+    it('sets draft=false and preserves publishAt', async () => {
       const scheduledDate = '2099-06-15T12:00:00Z'
       const draft = ref(true)
       const publishAt = ref<string | null>(scheduledDate)
       const opts = makeOpts({ draft, publishAt })
       const { schedule } = useEditorSave(opts)
 
-      schedule()
+      await schedule()
 
       expect(draft.value).toBe(false)
       expect(publishAt.value).toBe(scheduledDate)
     })
   })
+})
+
+describe('save acknowledgements', () => {
+  it('keeps edits made during an update dirty and recoverable', async () => {
+    let finish!: (value: Awaited<ReturnType<typeof updatePost>>) => void
+    vi.mocked(updatePost).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const form = useFormSnapshot(() => Object.values(readEditorForm(opts)))
+    form.takeSnapshot()
+    opts.body.value = 'submitted text'
+    opts.takeSnapshot = saved => form.takeSnapshot(Object.values(saved))
+    opts.isDirty = form.isDirty
+    const save = useEditorSave(opts)
+    const pending = save.updatePublished()
+    opts.body.value = 'typed while saving'
+    opts.tags.value.push('new tag')
+    finish({ slug: 'test-slug', title:'Test Post', date:'2026-01-01', tags:[], draft:true, content_type:'typst', visibility:'public', sticky:false })
+    await pending
+    await Promise.resolve()
+    expect(opts.body.value).toBe('typed while saving')
+    expect(form.isDirty.value).toBe(true)
+    expect(opts.draftAutosave.clearDraft).not.toHaveBeenCalled()
+    expect(opts.draftAutosave.setServerHash).toHaveBeenCalledWith('Test Post', 'submitted text', expect.objectContaining({ body: 'submitted text', tags: [] }))
+    expect(opts.resetBaseline).toHaveBeenCalledWith('submitted text')
+  })
+
+  it('does not leave a failed publish marked published', async () => {
+    vi.mocked(updatePost).mockRejectedValueOnce(new Error('offline'))
+    const opts = makeOpts({ slug: ref('test-slug'), isEditing: computed(() => true) })
+    const save = useEditorSave(opts)
+    await save.publish()
+    await Promise.resolve()
+    expect(opts.draft.value).toBe(true)
+    expect(opts.error.value).toBe('offline')
+    expect(opts.draftAutosave.clearDraft).not.toHaveBeenCalled()
+  })
+})
+
+it('ignores a save completion after its document has been disposed', async () => {
+  let finish!: (value: Awaited<ReturnType<typeof updatePost>>) => void
+  vi.mocked(updatePost).mockImplementationOnce(() => new Promise(resolve => { finish=resolve }))
+  const opts=makeOpts({slug:ref('test-slug'),isEditing:computed(()=>true)})
+  const scope=effectScope(), save=scope.run(()=>useEditorSave(opts))!
+  const pending=save.updatePublished()
+  scope.stop()
+  opts.body.value='another document'
+  finish({slug:'test-slug',title:'Test Post',date:'2026-01-01',tags:[],draft:true,content_type:'typst',visibility:'public',sticky:false})
+  await pending
+  expect(opts.takeSnapshot).not.toHaveBeenCalled()
+  expect(opts.draftAutosave.clearDraft).not.toHaveBeenCalled()
+  expect(opts.body.value).toBe('another document')
+})
+
+it('sends explicit clears for removed summary, license and cover', async () => {
+  vi.mocked(updatePost).mockClear()
+  const opts=makeOpts({slug:ref('test-slug'),isEditing:computed(()=>true)})
+  await useEditorSave(opts).updatePublished()
+  expect(updatePost).toHaveBeenCalledWith('blog','general','test-slug',expect.objectContaining({summary:'',license:'',cover:''}))
+})
+
+
+it('waits for a create before leaving and preserves later edits under its returned slug', async () => {
+  let finish!: (value: Awaited<ReturnType<typeof createPost>>) => void
+  vi.mocked(createPost).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const opts = makeOpts()
+  const form = useFormSnapshot(() => Object.values(readEditorForm(opts)))
+  form.takeSnapshot()
+  opts.takeSnapshot = saved => form.takeSnapshot(Object.values(saved))
+  opts.isDirty = form.isDirty
+  opts.draftAutosave.draftKey = () => opts.slug.value || 'new'
+  const keys: string[] = []
+  opts.draftAutosave.persistDraft = () => { keys.push(opts.slug.value || 'new'); return true }
+  const save = useEditorSave(opts)
+  const pending = save.saveDraft()
+  opts.body.value = 'typed while creating'
+  let left = false
+  const leaving = save.prepareToLeave().then(() => { left = true })
+  await Promise.resolve()
+  expect(left).toBe(false)
+  finish({slug:'created-post',title:'Test Post',date:'2026-01-01',tags:[],draft:true,content_type:'typst',visibility:'public',sticky:false})
+  await Promise.all([pending, leaving])
+  expect(opts.slug.value).toBe('created-post')
+  expect(form.isDirty.value).toBe(true)
+  expect(keys).toEqual(['new','created-post'])
+  expect(opts.draftAutosave.clearDraft).toHaveBeenCalledWith('new')
+})
+
+it('cannot save metadata before the server document is loaded', () => {
+  const loaded = ref(false)
+  const save = useEditorSave(makeOpts({loaded}))
+  expect(save.canSave.value).toBe(false)
+  loaded.value = true
+  expect(save.canSave.value).toBe(true)
 })

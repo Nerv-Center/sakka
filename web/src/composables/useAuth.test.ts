@@ -135,3 +135,17 @@ describe('useAuth.loadUser — shared contract policy for /api/auth/me', () => {
     spy.mockRestore()
   })
 })
+
+
+it('keeps the account signed in when a pre-logout recovery guard fails', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(okUser({username:'alice'}))
+  vi.stubGlobal('fetch', fetchMock)
+  const { useAuth } = await import('./useAuth')
+  const auth = useAuth()
+  await auth.loadUser()
+  const release = auth.onBeforeLogout(async () => false)
+  await auth.logout()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(auth.user.value?.username).toBe('alice')
+  release()
+})

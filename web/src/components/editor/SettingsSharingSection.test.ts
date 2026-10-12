@@ -49,7 +49,7 @@ describe('SettingsSharingSection', () => {
     await flushPromises()
     const input = w.find('[data-testid="share-add-input"]')
     await input.setValue('carol')
-    await input.trigger('keydown.enter')
+    await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(addShare).toHaveBeenCalledWith('sp', 'cat', 'my-post', 'carol')
     expect(w.find('[data-testid="share-list"]').text()).toContain('carol')
@@ -83,4 +83,26 @@ describe('SettingsSharingSection', () => {
     expect(w.find('[data-testid="share-add-input"]').exists()).toBe(false)
     expect(listShares).not.toHaveBeenCalled()
   })
+})
+
+it('uses Arrow keys and Enter to add the highlighted member instead of the partial query', async () => {
+  vi.mocked(listSpaceMembers).mockResolvedValue([
+    { user_id: 2, username: 'alice', role: 'author' },
+    { user_id: 3, username: 'albert', role: 'author' },
+  ])
+  vi.mocked(addShare).mockResolvedValue([{ user_id: 3, username: 'albert' }])
+  const w = mount(SettingsSharingSection)
+  await flushPromises()
+  const input = w.get('[data-testid="share-add-input"]')
+  await input.trigger('focus')
+  await input.setValue('al')
+  expect(input.attributes('role')).toBe('combobox')
+  expect(input.attributes('aria-controls')).toBe(w.get('[role="listbox"]').attributes('id'))
+  await input.trigger('keydown', { key: 'ArrowDown' })
+  await input.trigger('keydown', { key: 'ArrowDown' })
+  expect(input.attributes('aria-activedescendant')).toBe(w.findAll('[role="option"]')[1]!.attributes('id'))
+  await input.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(w.get('[data-testid="share-list"]').text()).toContain('albert')
+  expect(addShare).toHaveBeenCalledWith('sp', 'cat', 'my-post', 'albert')
 })

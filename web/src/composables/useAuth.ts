@@ -10,6 +10,7 @@ import { removeToken } from '@/utils/auth'
 // /login on 401, but useAuth is called from the login flow itself).
 const user = ref<UserInfo | null>(null)
 let loaded = false
+const logoutGuards = new Set<() => boolean | Promise<boolean>>()
 
 export function useAuth() {
   async function loadUser(): Promise<void> {
@@ -53,7 +54,15 @@ export function useAuth() {
     if (!loaded) await loadUser()
   }
 
+  function onBeforeLogout(guard: () => boolean | Promise<boolean>) {
+    logoutGuards.add(guard)
+    return () => { logoutGuards.delete(guard) }
+  }
+
   async function logout(): Promise<void> {
+    for (const guard of logoutGuards) {
+      try { if (!await guard()) return } catch { return }
+    }
     await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'include',
@@ -71,5 +80,5 @@ export function useAuth() {
   // Use this everywhere instead of inlining `user.value?.role === 'admin'`.
   const isAdmin = computed(() => user.value?.role === 'admin')
 
-  return { user, isAdmin, loadUser, ensureLoaded, logout }
+  return { user, isAdmin, loadUser, ensureLoaded, logout, onBeforeLogout }
 }

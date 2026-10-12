@@ -1,8 +1,9 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { readEditorForm } from '@/editor/editor-form'
 import {
   getPost, listSpaces, listCategories, listTags,
-  getPostHistory, getSettings, getThemeFile, createCategory,
+  getPostHistory, getSettings, createCategory,
   getMySpacePermission,
 } from '@/api/client'
 import { isDailyNoteSlug, formatDateTitle } from '@/utils/daily-note'
@@ -53,12 +54,10 @@ export function usePostEditor() {
   } = es
 
   // --- Dirty tracking (snapshot-based) ---
-  const { isDirty, takeSnapshot } = useFormSnapshot(() => [
-    title.value, body.value, tags.value, summary.value,
-    draft.value, date.value, publishAt.value, visibility.value,
-    sticky.value, parentCategory.value, parentSlug.value, customSlug.value, license.value, cover.value,
-    selectedSpace.value, selectedCategory.value,
-  ])
+  const { isDirty, takeSnapshot } = useFormSnapshot(() => [...Object.values(readEditorForm(es)), selectedSpace.value, selectedCategory.value])
+  const formLoaded = ref(false)
+  let active = true
+  onBeforeUnmount(() => { active = false })
 
   const route = useRoute()
   const router = useRouter()
@@ -136,7 +135,7 @@ export function usePostEditor() {
     router.push(`/u/${encodeURIComponent(identity)}`)
   }
 
-  const { activeTab, setTab } = useEditorTabs(route as any, router)
+  const { activeTab, setTab } = useEditorTabs(route, router)
   const editorTabRef = ref<InstanceType<typeof EditorTab> | null>(null)
   const showRightRail = ref(false)
 
@@ -220,7 +219,7 @@ export function usePostEditor() {
   if (isNew.value) body.value = defaultBody
 
   // --- UI state ---
-  const loading = ref(!isNew.value)
+  const loading = ref(true)
   const error = ref('')
   // Non-reactive container so the template passes the Ref itself rather than the
   // auto-unwrapped string (VersionsTab's useDiffMode binding needs the Ref).
@@ -230,9 +229,6 @@ export function usePostEditor() {
     (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
   )
   const previewTabActive = ref<'editor' | 'preview'>('editor')
-
-  // --- Theme CSS for preview ---
-  const previewThemeCss = ref('')
 
   // --- Preview mode ---
   type PreviewMode = 'browse' | 'pan' | 'block'
@@ -262,7 +258,8 @@ export function usePostEditor() {
     cleanup: cleanupPreview,
   } = useEditorPreview(
     body, showPreview,
-    paramSpace && paramCategory && paramSlug ? `${paramSpace}/${paramCategory}/${paramSlug}` : undefined,
+    _auth.user.value && paramSpace && paramCategory && paramSlug
+      ? `account:${_auth.user.value.id}:${paramSpace}/${paramCategory}/${paramSlug}` : undefined,
   )
 
   const historyEntries = ref<VersionEntry[]>([])
@@ -296,16 +293,17 @@ export function usePostEditor() {
     if (wiki && newPost) draft.value = false
   }, { immediate: true })
   const draftAutosave = useDraftAutosave({
-    title, body, tags, summary, draft, slug,
+    ...es,
     selectedSpace, selectedCategory, isNew,
     editorView: es.editorView,
-  }, { intervalMs: autosaveIntervalMs })
+  }, { intervalMs: autosaveIntervalMs, accountId: _auth.user.value?.id ?? null })
   const { pendingDraft, scheduleAutosave } = draftAutosave
 
   // --- CodeMirror ---
   const { editorRef, editorView, cursorPos, wordWrap, fontSize, lineNumbersOn, tabSize, showWhitespace, tabMovesFocus, vimMode, spellCheck, init: initCM, resetBaseline, setBody: setCmBody, destroy: destroyCM } = useCodemirror({
     body,
     onDocChanged() {
+      if (!ready || !active) return
       scheduleAutosave()
       liveBackendAutosave.schedule()
       schedulePreview()
@@ -367,21 +365,17 @@ export function usePostEditor() {
 
   // --- Save ---
   const {
-    saving, saveStatus, lastSavedAt, canSave, hasScheduledDate,
-    saveDraft, publish, schedule, updatePublished, handleDelete,
+    saving, saveState, saveStatus, lastSavedAt, canSave, hasScheduledDate,
+    saveDraft, publish, schedule, updatePublished, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
+    loaded: formLoaded,
     title, summary, tags, body, draft, date, versionNote,
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
-    isEditing, postStatus, error,
-    takeSnapshot, resetBaseline,
-    draftAutosave: {
-      cancelPending: draftAutosave.cancelPending,
-      draftKey: draftAutosave.draftKey,
-      setServerHash: draftAutosave.setServerHash,
-      clearDraft: draftAutosave.clearDraft,
-    },
+    isEditing, postStatus, isDirty, error,
+    takeSnapshot: saved => takeSnapshot([...Object.values(saved), selectedSpace.value, selectedCategory.value]), resetBaseline,
+    draftAutosave,
     reloadHistory() {
       loadHistory()
       // Keep notes cache fresh after any save so [[ autocomplete sees the latest titles/slugs
@@ -439,12 +433,6 @@ export function usePostEditor() {
 
 
   // --- Derived state ---
-  const saveStateForRail = computed<'saved' | 'dirty' | 'error'>(() => {
-    if (error.value) return 'error'
-    if (isDirty.value) return 'dirty'
-    return 'saved'
-  })
-
   // Cursor line number (1-based) for outline panel
   // cursorPos is a {line, col, selected} object from useCodemirror — the line
   // number is right there. The previous version passed the whole object into
@@ -489,11 +477,6 @@ export function usePostEditor() {
     return refs.size
   })
 
-  function forceSave() {
-    if (postStatus.value === 'draft') saveDraft()
-    else updatePublished()
-  }
-
   function handleSlugRename(newSlug: string) {
     customSlug.value = newSlug
     slugManuallyEdited.value = true
@@ -517,11 +500,6 @@ export function usePostEditor() {
     if (tab === 'attachments') loadMediaPanel()
     if (tab === 'versions') loadHistory()
   })
-
-  function handleDuplicate() {
-    // TODO: implement post duplication
-    console.warn('Duplicate not yet implemented')
-  }
 
   async function confirmDelete() {
     if (window.confirm(t('pages.editorPage.deleteConfirm'))) {
@@ -687,7 +665,8 @@ export function usePostEditor() {
     if (exists) return
     try {
       await createCategory(space, { name: 'Daily' })
-      categories.value = await listCategories(space)
+      const result = await listCategories(space)
+      if (active) categories.value = result
     } catch {
       // Either already exists or failed — let the save surface any real error
     }
@@ -696,30 +675,37 @@ export function usePostEditor() {
   // --- Load ---
   let ready = false
   onMounted(async () => {
-    listTags().then(t => { allTags.value = t }).catch((e) => { console.warn('Failed to load tags:', e) })
+    listTags().then(t => { if (active) allTags.value = t }).catch((e) => { console.warn('Failed to load tags:', e) })
     const settingsPromise = getSettings().catch(() => null)
 
     try {
-      allSpaces.value = await listSpaces()
+      const spaces = await listSpaces()
+      if (!active) return
+      allSpaces.value = spaces
 
       if (selectedSpace.value) {
-        categories.value = await listCategories(selectedSpace.value)
+        const loadedCategories = await listCategories(selectedSpace.value)
+        if (!active) return
+        categories.value = loadedCategories
       }
 
       if (paramSpace && paramCategory && paramSlug) {
         try {
           const post = await getPost(paramSpace, paramCategory, paramSlug)
+          if (!active) return
           loadPost(post, paramSlug)
           postModified.value = post.modified ?? null
-          draftAutosave.setServerHash(post.title, post.body)
+          draftAutosave.setServerHash(post.title, post.body, readEditorForm(es))
           takeSnapshot()
         } catch (fetchErr: unknown) {
+          if (!active) return
           if (isNotFoundError(fetchErr)) {
             // Note doesn't exist yet — enter new-post mode with the slug pre-filled.
             // For daily notes, also ensure the 'daily' category exists.
             if (paramCategory === 'daily') {
               await ensureDailyCategoryExists(paramSpace)
             }
+            if (!active) return
             enterNewNoteMode(paramSpace, paramCategory, paramSlug)
           } else {
             throw fetchErr  // Re-throw non-404 errors to the outer catch
@@ -727,89 +713,51 @@ export function usePostEditor() {
         }
       }
 
-      draftAutosave.loadDraft()
       if (isNew.value) takeSnapshot()
+      draftAutosave.loadDraft()
+      formLoaded.value = true
     } catch (e: unknown) {
-      error.value = toErrorMessage(e, 'Failed to load')
-    } finally {
-      const settings = await settingsPromise
-      // Surface site config to the editor state so license resolution can walk
-      // the post -> space -> site chain (used by PublishConfirmModal + LicenseBlock).
-      es.siteConfig.value = settings?.config ?? null
-      loading.value = false
-      await nextTick()
+      if (active) error.value = toErrorMessage(e, 'Failed to load')
+    }
+    const settings = await settingsPromise
+    if (!active) return
+    // Surface site config to the editor state so license resolution can walk
+    // the post -> space -> site chain (used by PublishConfirmModal + LicenseBlock).
+    es.siteConfig.value = settings?.config ?? null
+    loading.value = false
+    await nextTick()
 
-      // Resolve per-space write permission sequentially so initCM reads the
-      // correct value. The { immediate: true } watcher approach was a race:
-      // the permission fetch ran concurrently with the settings fetch, so
-      // initCM could read canWriteSpace.value === false even for an author.
-      canWriteSpace.value = false
-      if (selectedSpace.value) {
-        try { canWriteSpace.value = (await getMySpacePermission(selectedSpace.value)).can_write }
-        catch { canWriteSpace.value = false }
-      }
+    // Resolve per-space write permission sequentially so initCM reads the
+    // correct value. The { immediate: true } watcher approach was a race:
+    // the permission fetch ran concurrently with the settings fetch, so
+    // initCM could read canWriteSpace.value === false even for an author.
+    canWriteSpace.value = false
+    if (selectedSpace.value) {
+      try { canWriteSpace.value = (await getMySpacePermission(selectedSpace.value)).can_write }
+      catch { canWriteSpace.value = false }
+    }
 
-      await initCM({
-        // Enable the Typst LSP only when (a) the instance setting is on and
-        // (b) the current user can write the post's space. Non-writers fall back
-        // to local Typst autocomplete without firing a futile ticket request.
-        enabled: (settings?.config.editor?.tinymist_lsp ?? false) && canWriteSpace.value,
-        projectRootUri: settings?.project_root_uri ?? '',
-        space: paramSpace ?? '',
-        category: paramCategory ?? '',
-        slug: paramSlug ?? '',
-      })
-      ready = true
+    if (!active) return
+    await initCM({
+      // Enable the Typst LSP only when (a) the instance setting is on and
+      // (b) the current user can write the post's space. Non-writers fall back
+      // to local Typst autocomplete without firing a futile ticket request.
+      enabled: (settings?.config.editor?.tinymist_lsp ?? false) && canWriteSpace.value,
+      projectRootUri: settings?.project_root_uri ?? '',
+      space: paramSpace ?? '',
+      category: paramCategory ?? '',
+      slug: paramSlug ?? '',
+    })
+    if (!active) { destroyCM(); return }
+    ready = true
 
-      // Load theme CSS for preview (non-blocking)
-      const themeName = settings?.config.default_theme ?? 'vanilla-base'
-      getThemeFile(themeName, 'static/style.css')
-        .then(f => { previewThemeCss.value = f.content })
-        .catch(() => {})
-
-      // Load cached preview from IndexedDB (instant if body matches)
-      // then compile fresh if needed
-      if (showPreview.value) {
-        await loadPreviewCache()
-        compilePreview()
-      }
+    // Load cached preview from IndexedDB (instant if body matches)
+    // then compile fresh if needed
+    if (showPreview.value) {
+      await loadPreviewCache()
+      compilePreview()
     }
   })
-
-  // Route-change reload — when the user navigates to a different note within
-  // the SAME EditorPage mount (e.g. clicking a NavigatorPanel row or Cmd-clicking
-  // a [[wikilink]]), Vue Router reuses this component and onMounted does NOT
-  // re-fire. We need to manually re-load the post and refresh the editor body.
-  watch(
-    () => [route.params.space, route.params.category, route.params.slug] as const,
-    async ([s, c, sl]) => {
-      if (typeof s !== 'string' || typeof c !== 'string' || typeof sl !== 'string') return
-      // Skip if route is already loaded (avoid double-load on initial onMounted)
-      if (s === selectedSpace.value && c === selectedCategory.value && sl === slug.value) return
-      try {
-        selectedSpace.value = s
-        selectedCategory.value = c
-        slug.value = sl
-        const post = await getPost(s, c, sl)
-        loadPost(post, sl)
-        postModified.value = post.modified ?? null
-        draftAutosave.setServerHash(post.title, post.body)
-        setCmBody(post.body)
-        takeSnapshot()
-        error.value = ''
-      } catch (e: unknown) {
-        if (isNotFoundError(e)) {
-          // Note doesn't exist yet — gracefully enter new-post mode.
-          if (c === 'daily') {
-            await ensureDailyCategoryExists(s)
-          }
-          enterNewNoteMode(s, c, sl)
-        } else {
-          error.value = toErrorMessage(e, 'Failed to load')
-        }
-      }
-    },
-  )
 
   // When space changes, reload categories
   watch(selectedSpace, async (sb) => {
@@ -819,32 +767,74 @@ export function usePostEditor() {
       return
     }
     try {
-      categories.value = await listCategories(sb)
+      const loadedCategories = await listCategories(sb)
+      if (!active || selectedSpace.value !== sb) return
+      categories.value = loadedCategories
       if (!categories.value.some(c => c.slug === selectedCategory.value)) {
         selectedCategory.value = ''
       }
     } catch {
-      categories.value = []
+      if (active && selectedSpace.value === sb) categories.value = []
     }
   })
 
   onBeforeUnmount(() => {
+    ready = false
+    liveBackendAutosave.cancel()
+    draftAutosave.cleanup()
     destroyCM()
     es.editorView.value = null
     cleanupPreview()
-    draftAutosave.cleanup()
     resetState()
+  })
+
+  function preserveDraft() {
+    if (!formLoaded.value || !isDirty.value) return true
+    const persisted = draftAutosave.persistDraft()
+    if (!persisted) error.value = 'Local recovery failed. Save before leaving.'
+    return persisted
+  }
+  function beforeUnload(event: BeforeUnloadEvent) {
+    const preserved = preserveDraft()
+    if (saving.value || !preserved) { event.preventDefault(); event.returnValue = '' }
+  }
+  async function prepareLeave() {
+    await prepareToLeave()
+    return preserveDraft()
+  }
+  onBeforeRouteLeave(prepareLeave)
+  onBeforeRouteUpdate(async to => {
+    const sameDocument = to.params.space === route.params.space &&
+      to.params.category === route.params.category && to.params.slug === route.params.slug
+    return sameDocument || await prepareLeave()
+  })
+  window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('pagehide', preserveDraft)
+  function leaveAccount() {
+    preserveDraft()
+    active = false
+    liveBackendAutosave.cancel()
+    cleanupPreview()
+    destroyCM()
+  }
+  const removeLogoutGuard = _auth.onBeforeLogout(prepareLeave)
+  window.addEventListener('sakka:logout', leaveAccount)
+  onBeforeUnmount(() => {
+    window.removeEventListener('beforeunload', beforeUnload)
+    window.removeEventListener('pagehide', preserveDraft)
+    window.removeEventListener('sakka:logout', leaveAccount)
+    removeLogoutGuard()
   })
 
   // Autosave on frontmatter changes. Local draft (localStorage) plus the
   // live-mode backend autosave both ride the same debounce — typing a title
   // or editing tags should flush to the backend in live mode, not just the
   // body changes.
-  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
-    if (!ready) return
+  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
+    if (!formLoaded.value || !active) return
     scheduleAutosave()
     liveBackendAutosave.schedule()
-  })
+  }, { deep: true })
 
   // --- Panel switching ---
   watch(showPreview, (on) => {
@@ -871,9 +861,9 @@ export function usePostEditor() {
 
   return {
     selectedSpace, selectedCategory, slug, formattedLastSaved,
-    router, backTarget, isLiveMode, saveStateForRail,
+    router, backTarget, isLiveMode, saveState,
     showPreview, showRightRail, activeTab, userInitial,
-    navigatorOpen, goBack, forceSave, toggleOutlineRail,
+    navigatorOpen, goBack, toggleOutlineRail,
     toggleNavigator, enterFocus, toggleQuickSettings, hasLeftNavigator,
     focusMode, effectiveSlug, navigatorSearch, isWikiMode,
     outlinePlacement, outlineSide, body, cursorLine,
@@ -894,7 +884,7 @@ export function usePostEditor() {
     splitLocked, splitZoneRef, startSplitDrag, resetSplitRatio,
     previewVisible, previewIsFullWidth, previewStatus, previewMode,
     setPreviewMode, toggleSplitLock, previewHtml, previewBlocks,
-    previewThemeCss, handleImageClick, handleMediaDrag, handleBlockDrag,
+    handleImageClick, handleMediaDrag, handleBlockDrag,
     editingImage, imageEditorIsDocked, handleImageUpdate, closeImageEditor,
     quickSettingsOpen, quickSettingsAnchor, allMedia, mediaLoading,
     handleMediaInsert, handleMediaFind, handleMediaChanged, historyLoading,

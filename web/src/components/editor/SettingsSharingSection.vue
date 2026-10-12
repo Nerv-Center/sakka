@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useListboxNavigation } from '@/composables/useListboxNavigation'
 import { useEditorState } from '@/composables/useEditorState'
 import {
   listShares, addShare, removeShare, listSpaceMembers,
@@ -30,6 +31,28 @@ const suggestions = computed(() => {
     .slice(0, 8)
 })
 
+const { listId, listEl, activeIndex, activeId, optionId, _handleNavigation, _resetNavigation } = useListboxNavigation(() => suggestions.value, m => m.username)
+const listVisible = computed(() => open.value && suggestions.value.length > 0)
+
+function _closeSuggestions() {
+  open.value = false
+  _resetNavigation()
+}
+
+function _handleKey(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (_handleNavigation(event, true)) { open.value = true; return }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const selected = open.value ? suggestions.value[activeIndex.value] : undefined
+    void add(selected?.username ?? query.value)
+  } else if (event.key === 'Escape' && open.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    _closeSuggestions()
+  }
+}
+
 async function load() {
   error.value = ''
   if (!canShare.value) { shares.value = []; members.value = []; return }
@@ -57,7 +80,7 @@ async function add(username: string) {
   try {
     shares.value = await addShare(selectedSpace.value, selectedCategory.value, slug.value, name)
     query.value = ''
-    open.value = false
+    _closeSuggestions()
   } catch (e) {
     error.value = toErrorMessage(e, `Couldn't share with "${name}"`)
   }
@@ -86,24 +109,31 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 
       <div class="add-row">
         <input
-          v-model="query"
+          v-model="query" role="combobox" aria-autocomplete="list"
+          :aria-label="t('editor.settingsSharingSection.addPlaceholder')"
+          :aria-expanded="listVisible" :aria-controls="listVisible ? listId : undefined"
+          :aria-activedescendant="listVisible ? activeId : undefined"
+          @input="open = true"
           class="add-input"
           type="text"
           :placeholder="t('editor.settingsSharingSection.addPlaceholder')"
           autocomplete="off"
           data-testid="share-add-input"
           @focus="open = true"
-          @blur="open = false"
-          @keydown.enter.prevent="add(query)"
-          @keydown.esc="open = false"
+          @blur="_closeSuggestions"
+          @keydown="_handleKey"
         />
-        <div v-if="open && suggestions.length" class="dropdown">
+        <div v-if="listVisible" ref="listEl" :id="listId" class="dropdown" role="listbox" :aria-label="t('editor.settingsSharingSection.addPlaceholder')">
           <button
-            v-for="m in suggestions"
+            v-for="(m, index) in suggestions"
+            :id="optionId(index)" role="option" :aria-selected="index === activeIndex"
+            tabindex="-1" :class="{ highlighted: index === activeIndex }"
+            @mousemove="activeIndex = index"
             :key="m.user_id"
             type="button"
             class="opt"
-            @mousedown.prevent="add(m.username)"
+            @mousedown.prevent
+            @click="add(m.username)"
           >
             <span class="avatar">{{ initial(m.username) }}</span>
             <span class="opt-name">{{ m.username }}</span>
@@ -140,6 +170,7 @@ const initial = (name: string) => (name[0] ?? '?').toUpperCase()
 </template>
 
 <style scoped>
+.opt.highlighted { background: var(--admin-accent-soft); outline: 1px solid var(--admin-accent); outline-offset: -1px; }
 .sharing-section { padding: 4px 0; max-width: 460px; }
 .sec-title { font-size: 15px; font-weight: 600; color: var(--admin-text, #1a1a2e); margin-bottom: 4px; }
 .sec-help { font-size: 12px; color: var(--admin-muted); line-height: 1.6; margin-bottom: 16px; }

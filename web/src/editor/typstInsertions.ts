@@ -38,10 +38,10 @@ export const TYPST_INSERTIONS: Insertion[] = [
 
   // Insert
   { id: 'media',     label: 'media',     icon: 'i-carbon-image',        group: 'insert', snippet: '#media("$0")' },
-  { id: 'youtube',   label: 'youtube',   icon: 'i-carbon-play',         group: 'insert', snippet: '#youtube("$0")' },
-  { id: 'accordion', label: 'accordion', icon: 'i-carbon-chevron-down', group: 'insert', snippet: '#accordion("$0", [\n  \n])' },
+  { id: 'youtube',   label: 'youtube',   icon: 'i-carbon-video-player', group: 'insert', snippet: '#youtube("$0")' },
+  { id: 'accordion', label: 'accordion', icon: 'i-carbon-row-expand',   group: 'insert', snippet: '#accordion("$0", [\n  \n])' },
   { id: 'callout',   label: 'callout',   icon: 'i-carbon-chat',         group: 'insert', snippet: '#callout[$0]' },
-  { id: 'codeblock', label: 'codeblock', icon: 'i-carbon-code',         group: 'insert', snippet: '```$0\n\n```' },
+  { id: 'codeblock', label: 'codeblock', icon: 'i-carbon-code-block',   group: 'insert', snippet: '```$0\n\n```' },
   { id: 'math',      label: 'math',      icon: 'i-carbon-function',     group: 'insert', snippet: '$ $0 $' },
 
   // More

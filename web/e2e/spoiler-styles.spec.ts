@@ -223,7 +223,7 @@ Paragraph under second.
 
     // Enable block mode — target the preview's block-mode toggle specifically
     // ("Code block" / "Math block" toolbar buttons also match title*=block).
-    const blockBtn = page.locator('button[title*="Block mode" i], button[title*="Exit block editing" i]')
+    const blockBtn = page.getByRole('button', { name: 'Edit elements', exact: true })
     await blockBtn.first().click()
     await page.waitForTimeout(500)
 
@@ -254,20 +254,20 @@ test.describe('Preview mode buttons', { tag: '@heavy' }, () => {
     // Open split preview
     await openPreview(page)
 
-    // Pan button should exist (title is unique to the preview toolbar)
-    const panBtn = page.locator('button[title*="Pan" i]')
+    // Preview actions expose distinct accessible names.
+    const panBtn = page.getByRole('button', { name: 'Pan', exact: true })
     await expect(panBtn.first()).toBeVisible()
 
     // Block-mode button should exist (avoid the Code/Math block toolbar buttons)
-    const blockBtn = page.locator('button[title*="Block mode" i], button[title*="Exit block editing" i]')
+    const blockBtn = page.getByRole('button', { name: 'Edit elements', exact: true })
     await expect(blockBtn.first()).toBeVisible()
 
-    // Click pan — should activate (gets the admin accent class)
+    // Click Pan to activate, then click again to return to browse mode.
     await panBtn.first().click()
-    await expect(panBtn.first()).toHaveClass(/text-admin-accent/)
+    await expect(panBtn).toHaveAttribute('aria-pressed', 'true')
 
     // Click pan again — should deactivate (toggle back to browse)
     await panBtn.first().click()
-    await expect(panBtn.first()).not.toHaveClass(/text-admin-accent/)
+    await expect(panBtn).toHaveAttribute('aria-pressed', 'false')
   })
 })

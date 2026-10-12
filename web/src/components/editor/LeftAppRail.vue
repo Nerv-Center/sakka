@@ -5,7 +5,6 @@ import { useAdminTheme } from '@/composables/useAdminTheme'
 import type { AdminThemeMode } from '@/utils/admin-tokens'
 
 defineProps<{
-  saveState: 'saved' | 'dirty' | 'error'
   showPreview: boolean
   showRail: boolean
   focusModeAvailable: boolean
@@ -16,7 +15,6 @@ defineProps<{
 
 const emit = defineEmits<{
   'go-back': []
-  'force-save': []
   'toggle-preview': []
   'toggle-rail': []
   'toggle-navigator': []
@@ -65,25 +63,6 @@ function cycleTheme() {
     </button>
 
     <div class="divider"></div>
-
-    <!-- Save state dot — click to force save -->
-    <button
-      data-testid="left-rail-save-dot"
-      class="rail-btn save-dot"
-      :title="t(`editor.rail.saveDot.${saveState}`)"
-      :aria-label="t(`editor.rail.saveDot.${saveState}`)"
-      @click="emit('force-save')"
-    >
-      <span
-        data-testid="left-rail-save-dot-indicator"
-        class="dot"
-        :class="{
-          'bg-admin-success': saveState === 'saved',
-          'bg-admin-warning': saveState === 'dirty',
-          'bg-admin-danger': saveState === 'error',
-        }"
-      ></span>
-    </button>
 
     <button
       data-testid="left-rail-preview"
@@ -198,9 +177,6 @@ function cycleTheme() {
 .rail-btn.active { background: rgba(140,176,232,0.15); color: white; }
 .rail-btn[aria-disabled="true"] { cursor: not-allowed; }
 .divider { width: 24px; height: 1px; background: rgba(255,255,255,0.1); margin: 6px 0; }
-.save-dot .dot {
-  width: 8px; height: 8px; border-radius: 50%;
-}
 .avatar {
   width: 26px; height: 26px; border-radius: 50%;
   background: linear-gradient(135deg, #d4a64a, #a06030);

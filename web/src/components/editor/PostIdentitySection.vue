@@ -62,7 +62,7 @@ function cancelRename() {
             v-model="customSlug"
             class="slug-input"
             @input="customSlug = clientSlugify(customSlug)"
-            @keydown.enter="confirmRename"
+            @keydown.enter.prevent="confirmRename"
             @keydown.escape="cancelRename"
           />
           <button class="row-action row-action-primary" @click="confirmRename">{{ t('common.confirm') }}</button>

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -146,7 +146,7 @@ pub async fn lsp_ws_handler(
         // `permit` is held here and dropped when the connection ends,
         // releasing the slot for the next caller.
         let _permit = permit;
-        proxy_lsp(socket, tinymist_path, root).await;
+        proxy_lsp(socket, tinymist_path, root, state.project_dir.clone()).await;
     })
 }
 
@@ -283,7 +283,7 @@ fn spawn_tinymist(tinymist: &Path, root: &Path) -> std::io::Result<tokio::proces
     cmd.spawn()
 }
 
-async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
+async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf, project_dir: PathBuf) {
     use tokio::sync::mpsc;
 
     let mut child = match spawn_tinymist(&tinymist, &root) {
@@ -327,7 +327,10 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
 
     // Main loop: forward WS messages to stdin, forward stdout frames to WS.
     // select! here is safe because the stdout task always drains the pipe.
-    let mut sakka_injected = false;
+    let modules = tokio::task::spawn_blocking(move || load_lsp_modules(&project_dir))
+        .await.unwrap_or_default();
+    let mut injected_dirs = HashSet::new();
+    let mut injected_buffers = HashSet::new();
     loop {
         tokio::select! {
             // Direction A: WebSocket → tinymist stdin (add Content-Length framing)
@@ -336,7 +339,7 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                     Some(Ok(Message::Text(t))) => {
                         if t.len() > MAX_LSP_MSG_BYTES { break; }
                         let bytes = t.as_bytes();
-                        match classify_inbound(bytes, &root) {
+                        match classify_editor_message(bytes, &root, &injected_buffers) {
                             InboundAction::Rewritten(framed) => {
                                 // `initialize` request: rootUri + workspaceFolders forced
                                 // to `root`, initializationOptions stripped. This is the
@@ -360,12 +363,11 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                                 }
                             }
                             InboundAction::Forward => {
-                                // Before the first textDocument/didOpen, inject sakka.typ
-                                // so that `#import "sakka.typ": …` resolves correctly.
-                                if !sakka_injected
-                                    && let Some(inject) = maybe_inject_sakka(bytes) {
+                                if let Some(dir) = opened_document_dir(bytes)
+                                    && injected_dirs.insert(dir)
+                                    && let Some((inject, paths)) = maybe_inject_libraries(bytes, &modules) {
+                                        injected_buffers.extend(paths);
                                         if stdin.write_all(&inject).await.is_err() { break; }
-                                        sakka_injected = true;
                                     }
                                 let framed = lsp_frame(bytes);
                                 if stdin.write_all(&framed).await.is_err() { break; }
@@ -374,7 +376,7 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                     }
                     Some(Ok(Message::Binary(b))) => {
                         if b.len() > MAX_LSP_MSG_BYTES { break; }
-                        match classify_inbound(&b, &root) {
+                        match classify_editor_message(&b, &root, &injected_buffers) {
                             InboundAction::Rewritten(framed) => {
                                 if stdin.write_all(&framed).await.is_err() { break; }
                             }
@@ -392,10 +394,11 @@ async fn proxy_lsp(mut socket: WebSocket, tinymist: PathBuf, root: PathBuf) {
                                 }
                             }
                             InboundAction::Forward => {
-                                if !sakka_injected
-                                    && let Some(inject) = maybe_inject_sakka(&b) {
+                                if let Some(dir) = opened_document_dir(&b)
+                                    && injected_dirs.insert(dir)
+                                    && let Some((inject, paths)) = maybe_inject_libraries(&b, &modules) {
+                                        injected_buffers.extend(paths);
                                         if stdin.write_all(&inject).await.is_err() { break; }
-                                        sakka_injected = true;
                                     }
                                 let framed = lsp_frame(&b);
                                 if stdin.write_all(&framed).await.is_err() { break; }
@@ -449,6 +452,79 @@ fn maybe_inject_sakka(json: &[u8]) -> Option<Vec<u8>> {
     });
     let body = notification.to_string();
     Some(lsp_frame(body.as_bytes()))
+}
+
+/// Load the same top-level library modules used by compilation, with a
+/// bounded read budget. Only virtual buffers are exposed; the root stays scoped.
+fn load_lsp_modules(project: &Path) -> Vec<(String, String)> {
+    use std::io::Read;
+    let Ok(lib) = project.join("lib").canonicalize() else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(&lib) else { return Vec::new() };
+    let mut modules = Vec::new();
+    let mut remaining = MAX_LSP_MSG_BYTES;
+    for entry in entries.flatten().take(256) {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("typ") { continue; }
+        let Ok(resolved) = path.canonicalize() else { continue };
+        if !resolved.starts_with(&lib) { continue; }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
+        if name == "sakka.typ" { continue; }
+        let Ok(file) = std::fs::File::open(&resolved) else { continue };
+        let mut content = String::new();
+        if file.take(remaining as u64 + 1).read_to_string(&mut content).is_err()
+            || content.len() > remaining { continue; }
+        remaining -= content.len();
+        modules.push((name.to_owned(), content));
+    }
+    modules.sort_by(|a, b| a.0.cmp(&b.0));
+    modules
+}
+
+fn opened_document_dir(json: &[u8]) -> Option<String> {
+    if inbound_method(json)?.as_str() != "textDocument/didOpen" { return None; }
+    let uri = inbound_doc_uri(json)?;
+    Some(uri[..uri.rfind('/')?].to_owned())
+}
+
+fn maybe_inject_libraries(json: &[u8], modules: &[(String, String)]) -> Option<(Vec<u8>, std::collections::HashSet<PathBuf>)> {
+    let dir = opened_document_dir(json)?;
+    let active_path = file_uri_to_path(&inbound_doc_uri(json)?)?;
+    let mut frames = Vec::new();
+    let mut paths = std::collections::HashSet::new();
+    let builtin = ("sakka.typ".to_owned(), SAKKA_HELPERS_LSP.to_owned());
+    for (name, content) in std::iter::once(&builtin).chain(modules.iter().filter(|(name, _)| name != "sakka.typ")) {
+        if name.contains(['/', '\\']) || !name.ends_with(".typ") { continue; }
+        let encoded: String = name.bytes().map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() }
+            else { format!("%{b:02X}") }
+        }).collect();
+        let uri = format!("{dir}/{encoded}");
+        let Some(path) = file_uri_to_path(&uri) else { continue };
+        // A real post may have the same name as a helper. Its buffer wins.
+        if normalize_lexically(&path) == normalize_lexically(&active_path) { continue; }
+        paths.insert(normalize_lexically(&path));
+        let notification = serde_json::json!({
+            "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": { "textDocument": {
+                "uri": uri, "languageId": "typst",
+                "version": 1, "text": content,
+            } }
+        });
+        frames.extend(lsp_frame(notification.to_string().as_bytes()));
+    }
+    Some((frames, paths))
+}
+
+/// Only buffers actually injected by the server are read-only.
+fn classify_editor_message(msg: &[u8], root: &Path, injected: &std::collections::HashSet<PathBuf>) -> InboundAction {
+    if let Some(method) = inbound_method(msg)
+        && matches!(method.as_str(), "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didSave" | "textDocument/didClose")
+        && let Some(uri) = inbound_doc_uri(msg)
+        && let Some(path) = file_uri_to_path(&uri)
+        && injected.contains(&normalize_lexically(&path)) {
+            return InboundAction::Drop;
+        }
+    classify_inbound(msg, root)
 }
 
 /// Extract `params.textDocument.uri` from any `textDocument/*` notification
@@ -581,9 +657,11 @@ fn normalize_lexically(p: &Path) -> PathBuf {
 /// regardless of whether the file has been saved to disk.
 pub(crate) fn uri_within_root(doc_uri: &str, root: &Path) -> bool {
     let Some(path) = file_uri_to_path(doc_uri) else { return false };
-    // Lexically normalize first to collapse any `..` or `.` components before
-    // we attempt canonicalization, so traversal attacks are blocked even when
-    // parts of the escaped path happen to exist on disk.
+    // Percent-decoding happens before this check. Collapsing parent segments
+    // first can hide a symlink escape from the containment comparison.
+    if path.components().any(|part| matches!(part, Component::ParentDir)) {
+        return false;
+    }
     let normalized = normalize_lexically(&path);
     let resolved = if normalized.exists() {
         normalized.canonicalize().unwrap_or(normalized)
