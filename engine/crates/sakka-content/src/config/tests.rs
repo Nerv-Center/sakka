@@ -1,0 +1,316 @@
+use super::*;
+
+#[test]
+fn resolved_backends_from_legacy_local() {
+    let config = MediaConfig::default();
+    let resolved = config.resolved_backends();
+    assert_eq!(resolved.len(), 1);
+    let local = resolved.get("local").expect("should have 'local'");
+    assert_eq!(local.backend_type, "local");
+}
+
+#[test]
+fn resolved_backends_from_legacy_s3() {
+    let config = MediaConfig {
+        backend: "s3".into(),
+        endpoint: Some("https://s3.example.com".into()),
+        bucket: Some("bucket".into()),
+        public_url: Some("https://cdn.example.com".into()),
+        ..MediaConfig::default()
+    };
+    let resolved = config.resolved_backends();
+    assert_eq!(resolved.len(), 1);
+    let s3 = resolved.get("s3").expect("should have 's3'");
+    assert_eq!(s3.backend_type, "s3");
+    assert_eq!(s3.endpoint.as_deref(), Some("https://s3.example.com"));
+}
+
+#[test]
+fn resolved_backends_from_named_map() {
+    let mut backends = HashMap::new();
+    backends.insert("local".to_string(), BackendConfig {
+        backend_type: "local".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None, public_url: None,
+        path_style: false,
+    });
+    backends.insert("wasabi".to_string(), BackendConfig {
+        backend_type: "s3".into(),
+        endpoint: Some("https://s3.wasabi.com".into()),
+        bucket: Some("mybucket".into()),
+        region: Some("us-east-1".into()),
+        access_key: None, secret_key: None,
+        public_url: Some("https://cdn.wasabi.com".into()),
+        path_style: false,
+    });
+    let config = MediaConfig { backends, ..MediaConfig::default() };
+    let resolved = config.resolved_backends();
+    assert_eq!(resolved.len(), 2);
+    assert!(resolved.contains_key("local"));
+    assert!(resolved.contains_key("wasabi"));
+}
+
+#[test]
+fn default_backend_name_prefers_local() {
+    let mut backends = HashMap::new();
+    backends.insert("wasabi".to_string(), BackendConfig {
+        backend_type: "s3".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None, public_url: None,
+        path_style: false,
+    });
+    backends.insert("local".to_string(), BackendConfig {
+        backend_type: "local".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None, public_url: None,
+        path_style: false,
+    });
+    let config = MediaConfig { backends, ..MediaConfig::default() };
+    assert_eq!(config.default_backend_name(), "local");
+}
+
+#[test]
+fn default_backend_name_falls_back_alphabetically() {
+    let mut backends = HashMap::new();
+    backends.insert("wasabi".to_string(), BackendConfig {
+        backend_type: "s3".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None, public_url: None,
+        path_style: false,
+    });
+    backends.insert("archive".to_string(), BackendConfig {
+        backend_type: "s3".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None, public_url: None,
+        path_style: false,
+    });
+    let config = MediaConfig { backends, ..MediaConfig::default() };
+    assert_eq!(config.default_backend_name(), "archive");
+}
+
+#[test]
+fn backend_base_url_local() {
+    let config = MediaConfig::default();
+    assert_eq!(config.base_url(), "/media");
+    assert_eq!(config.backend_base_url("local"), "/media");
+}
+
+#[test]
+fn backend_base_url_s3() {
+    let mut backends = HashMap::new();
+    backends.insert("cdn".to_string(), BackendConfig {
+        backend_type: "s3".into(),
+        endpoint: None, bucket: None, region: None,
+        access_key: None, secret_key: None,
+        public_url: Some("https://cdn.example.com/".into()),
+        path_style: false,
+    });
+    let config = MediaConfig { backends, ..MediaConfig::default() };
+    assert_eq!(config.backend_base_url("cdn"), "https://cdn.example.com");
+}
+
+#[test]
+fn toml_round_trip_with_backends() {
+    let toml_str = r#"
+title = "Test Site"
+base_url = "http://localhost:8080"
+
+[media.backends.local]
+type = "local"
+
+[media.backends.wasabi]
+type = "s3"
+endpoint = "https://s3.wasabi.com"
+bucket = "mybucket"
+region = "us-east-1"
+public_url = "https://cdn.wasabi.com"
+"#;
+    let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert_eq!(config.media.backends.len(), 2);
+    let wasabi = config.media.backends.get("wasabi").expect("wasabi");
+    assert_eq!(wasabi.backend_type, "s3");
+    assert_eq!(wasabi.endpoint.as_deref(), Some("https://s3.wasabi.com"));
+}
+
+#[test]
+fn server_config_defaults_to_dev_mode_false() {
+    // No [server] section at all → dev_mode defaults to false (fail-closed).
+    let toml_str = r#"
+title = "Test Site"
+base_url = ""
+"#;
+    let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert!(!config.server.dev_mode);
+}
+
+#[test]
+fn server_config_dev_mode_opt_in() {
+    let toml_str = r#"
+title = "Test Site"
+base_url = ""
+
+[server]
+dev_mode = true
+"#;
+    let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert!(config.server.dev_mode);
+}
+
+#[test]
+fn server_config_empty_section_keeps_default() {
+    // Empty [server] section → all fields default. Future-proofs the
+    // parser when fields are added; existing configs shouldn't break.
+    let toml_str = r#"
+title = "Test Site"
+base_url = ""
+
+[server]
+"#;
+    let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert!(!config.server.dev_mode);
+}
+
+// ── SandboxMode ──────────────────────────────────────────────────
+
+#[test]
+fn sandbox_mode_serde_roundtrip_is_kebab_case() {
+    // The wire format is lowercase/kebab, NOT the Rust variant names.
+    for (mode, wire) in [
+        (SandboxMode::Enforced, "\"enforced\""),
+        (SandboxMode::BestEffort, "\"best-effort\""),
+        (SandboxMode::Off, "\"off\""),
+    ] {
+        assert_eq!(serde_json::to_string(&mode).unwrap(), wire, "serialize {mode:?}");
+        let back: SandboxMode = serde_json::from_str(wire).unwrap();
+        assert_eq!(back, mode, "deserialize {wire}");
+    }
+}
+
+#[test]
+fn sandbox_mode_default_is_platform_specific() {
+    // Linux defaults closed (Enforced); other platforms default Off so local
+    // dev is not blocked by a sandbox that cannot be built there.
+    #[cfg(target_os = "linux")]
+    assert_eq!(SandboxMode::default(), SandboxMode::Enforced);
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(SandboxMode::default(), SandboxMode::Off);
+}
+
+#[test]
+fn sandbox_mode_from_str_parses_and_rejects() {
+    assert_eq!("enforced".parse::<SandboxMode>().unwrap(), SandboxMode::Enforced);
+    assert_eq!("best-effort".parse::<SandboxMode>().unwrap(), SandboxMode::BestEffort);
+    assert_eq!("  OFF ".parse::<SandboxMode>().unwrap(), SandboxMode::Off);
+    assert!("bogus".parse::<SandboxMode>().is_err());
+}
+
+#[test]
+fn media_config_sandbox_defaults_and_parses_from_toml() {
+    // Absent → default per platform.
+    let cfg = MediaConfig::default();
+    assert_eq!(cfg.sandbox, SandboxMode::default());
+    // Present in `[media]` → parsed via serde kebab-case.
+    let toml_str = r#"
+title = "T"
+base_url = ""
+
+[media]
+backend = "local"
+sandbox = "best-effort"
+"#;
+    let sc: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert_eq!(sc.media.sandbox, SandboxMode::BestEffort);
+}
+
+#[test]
+fn toml_legacy_format_still_works() {
+    let toml_str = r#"
+title = "Test Site"
+base_url = "http://localhost:8080"
+
+[media]
+backend = "local"
+"#;
+    let config: SiteConfig = toml::from_str(toml_str).expect("should parse");
+    assert!(config.media.backends.is_empty());
+    assert_eq!(config.media.backend, "local");
+    let resolved = config.media.resolved_backends();
+    assert_eq!(resolved.len(), 1);
+    assert!(resolved.contains_key("local"));
+}
+
+#[test]
+fn secrets_apply_to_named_backends() {
+    let mut config = SiteConfig {
+        title: "Test".into(),
+        base_url: "http://localhost".into(),
+        description: None,
+        default_theme: None,
+        homepage_theme: None,
+        api_token_hash: None,
+        setup_token_hash: None,
+        instance_host: None,
+        trusted_proxies: Vec::new(),
+        posts_per_page: None,
+        locale: None,
+        date_format: None,
+        headers: HeadersConfig::default(),
+        git: GitConfig::default(),
+        media: MediaConfig {
+            backends: {
+                let mut m = HashMap::new();
+                m.insert("wasabi".to_string(), BackendConfig {
+                    backend_type: "s3".into(),
+                    endpoint: Some("https://s3.wasabi.com".into()),
+                    bucket: Some("b".into()),
+                    region: None,
+                    access_key: None,
+                    secret_key: None,
+                    public_url: Some("https://cdn.wasabi.com".into()),
+                    path_style: false,
+                });
+                m
+            },
+            ..MediaConfig::default()
+        },
+        hooks: HooksConfig::default(),
+        editor: EditorConfig::default(),
+        default_license: None,
+        default_visibility: None,
+        icon: None,
+        snippets: vec![],
+        oidc: vec![],
+        footer_text: None,
+        admin_bar_style: None,
+        show_license_footer: true,
+        show_license_badge: true,
+        nav_links: vec![],
+        nav_pages: vec![],
+        logo_url: String::new(),
+        logo_position: String::new(),
+        logo_size: String::new(),
+        show_title: true,
+        security: SecurityConfig::default(),
+        monitoring: Default::default(),
+        server: ServerConfig::default(),
+    };
+
+    let mut backend_secrets = HashMap::new();
+    backend_secrets.insert("wasabi".to_string(), MediaBackendSecrets {
+        access_key: Some("AKIA_TEST".into()),
+        secret_key: Some("SECRET_TEST".into()),
+    });
+    let secrets = SecretsConfig {
+        media: MediaSecrets {
+            backends: backend_secrets,
+            ..MediaSecrets::default()
+        },
+        ..SecretsConfig::default()
+    };
+
+    secrets.apply_to(&mut config);
+
+    let wasabi = config.media.backends.get("wasabi").unwrap();
+    assert_eq!(wasabi.access_key.as_deref(), Some("AKIA_TEST"));
+    assert_eq!(wasabi.secret_key.as_deref(), Some("SECRET_TEST"));
+}
