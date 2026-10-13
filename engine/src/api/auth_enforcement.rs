@@ -598,7 +598,7 @@ fn extract_route_methods(source: &str, fn_marker: &str) -> BTreeSet<(String, Str
 /// Add the missing entry with the appropriate AuthLevel.
 #[test]
 fn all_routes_covered() {
-    let source = include_str!("mod.rs");
+    let source = include_str!("routes.rs");
     let registered = extract_route_methods(source, "pub fn router(");
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
@@ -686,7 +686,7 @@ fn merged_subrouter_routes_are_exactly_allowlisted() {
 /// route fails the build.
 #[test]
 fn every_served_route_is_governed() {
-    let mut served = extract_route_methods(include_str!("mod.rs"), "pub fn router(");
+    let mut served = extract_route_methods(include_str!("routes.rs"), "pub fn router(");
     served.extend(merged_subrouter_routes());
 
     let mut governed: BTreeSet<(String, String)> = ROUTE_POLICIES
@@ -921,7 +921,7 @@ fn top_level_app_router_is_exactly_allowlisted() {
 /// Catches stale policy entries after route removal or path changes.
 #[test]
 fn no_phantom_policies() {
-    let source = include_str!("mod.rs");
+    let source = include_str!("routes.rs");
     let registered = extract_route_methods(source, "pub fn router(");
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();

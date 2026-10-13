@@ -9,7 +9,6 @@ import type {
   MediaEntry, SpaceMediaEntry, AdminMediaEntry, MediaUsage, TagInfo,
   SettingsResponse, UpdateSettings,
   ThemeInfo, CreateTheme, ThemeFile, ThemeFileContent, FontFamily,
-  PreviewRequest, PreviewResult, ThemeExclusion,
   GitStatus, VersionEntry, VersionContent,
   GitConfigResponse, UpdateGitConfig,
   GitRemoteInfo, GitRemoteStatus, CreateGitRemote, UpdateGitRemote, GitRemoteSyncResponse,
@@ -178,8 +177,6 @@ import {
   BundleInfo as BundleInfoSchema,
   FrozenResponse as FrozenResponseSchema,
   PackageListResponse as PackageListResponseSchema,
-  TriggerBuildResponse as TriggerBuildResponseSchema,
-  PreviewResult as PreviewResultSchema,
   BaitaiJobsResponse as BaitaiJobsResponseSchema,
   RetryResponse as RetryResponseSchema,
   CancelResponse as CancelResponseSchema,
@@ -1536,18 +1533,7 @@ export function searchPackages(params?: PackageQuery): Promise<PackageListRespon
   return request(`/packages${query ? '?' + query : ''}`, {}, PackageListResponseSchema)
 }
 
-// --- Build / Preview ---
-
-export function triggerBuild(): Promise<{ status: string; theme_exclusions: ThemeExclusion[] }> {
-  return request('/build', { method: 'POST' }, TriggerBuildResponseSchema)
-}
-
-export function preview(data: PreviewRequest): Promise<PreviewResult> {
-  return request('/preview', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  }, PreviewResultSchema)
-}
+export { triggerBuild, preview } from './build'
 
 // --- Auth ---
 
