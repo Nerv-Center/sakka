@@ -90,15 +90,22 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
     }
 
     let after_first = &trimmed[3..];
-    let after_first = after_first.strip_prefix('\n').unwrap_or(after_first);
+    let after_first = after_first
+        .strip_prefix("\r\n")
+        .or_else(|| after_first.strip_prefix('\n'))
+        .unwrap_or(after_first);
 
     let end = after_first
         .find("\n---")
         .ok_or_else(|| anyhow!("No closing --- delimiter found"))?;
 
-    let frontmatter_str = &after_first[..end];
-    let body = &after_first[end + 4..];
-    let body = body.trim_start_matches('\n');
+    // Retain the complete line ending before the closing delimiter. Removing
+    // only its LF leaves a bare CR, which is invalid in TOML.
+    let frontmatter_str = &after_first[..=end];
+    let mut body = &after_first[end + 4..];
+    while let Some(rest) = body.strip_prefix("\r\n").or_else(|| body.strip_prefix('\n')) {
+        body = rest;
+    }
 
     let frontmatter: Frontmatter = toml::from_str(frontmatter_str)?;
     Ok((frontmatter, body.to_string()))
@@ -107,6 +114,19 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_line_endings_parse_without_changing_the_article_body() {
+        for ending in ["\n", "\r\n"] {
+            let body = format!("= Heading{ending}{ending}Article text{ending}");
+            let raw = format!(
+                "---{ending}title = \"Windows post\"{ending}date = \"2026-10-17\"{ending}summary = \"Summary\"{ending}---{ending}{ending}{body}"
+            );
+            let (frontmatter, actual_body) = parse_frontmatter(&raw).unwrap();
+            assert_eq!(frontmatter.title, "Windows post");
+            assert_eq!(actual_body, body);
+        }
+    }
 
     #[test]
     fn authored_byline_survives_read_and_write() {
