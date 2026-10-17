@@ -3,7 +3,7 @@ use crate::api::auth::AuthUser;
 use tempfile::TempDir;
 
 pub(crate) async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
 }
 
@@ -64,7 +64,7 @@ async fn update_bypasses_space_write_permission() {
         Path(("restricted".into(), "general".into(), "my-post".into())),
         Json(UpdatePost {
             title: Some("Hacked Title".into()),
-            slug: None, tags: None, summary: None, draft: None,
+            slug: None, tags: None, byline: None, summary: None, draft: None,
             body: None, note: None, date: None, publish_at: None,
             visibility: None, sticky: None, parent_category: None, parent_slug: None,
             license: None, cover: None,
@@ -218,7 +218,8 @@ async fn create_uses_db_default_visibility_not_space_toml() {
         Path(("blog".into(), "general".into())),
         Json(CreatePost {
             title: "Hello".into(),
-            slug: None, tags: None, summary: None, draft: Some(true),
+            date: None,
+            slug: None, tags: None, byline: None, summary: None, draft: Some(true),
             body: "= Hi".into(), publish_at: None,
             visibility: None,    // no explicit visibility → inherit the space default
             sticky: None, parent_category: None, parent_slug: None,
@@ -276,7 +277,8 @@ async fn create_falls_back_to_instance_default_visibility() {
         Path(("blog".into(), "general".into())),
         Json(CreatePost {
             title: "Hello2".into(),
-            slug: None, tags: None, summary: None, draft: Some(true),
+            date: None,
+            slug: None, tags: None, byline: None, summary: None, draft: Some(true),
             body: "= Hi2".into(), publish_at: None,
             visibility: None,    // no explicit visibility → inherit instance default
             sticky: None, parent_category: None, parent_slug: None,
@@ -687,4 +689,4 @@ async fn list_readable_clamps_negative_limit() {
 mod listing;
 mod parents;
 mod contributors;
-pub(crate) use contributors::bearer_headers_for;
+mod navigation_mutations;

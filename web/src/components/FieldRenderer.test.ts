@@ -46,6 +46,7 @@ describe('FieldRenderer', () => {
     const w = mountField({ name: 'top_bar', label: 'Top bar', field_type: 'boolean' }, false)
     const toggle = w.findComponent(ToggleSwitch)
     expect(toggle.exists()).toBe(true)
+    expect(w.get('[role="switch"]').attributes('aria-label')).toBe('Top bar')
     toggle.vm.$emit('update:modelValue', true)
     expect(w.emitted('update')?.[0]).toEqual([true])
   })

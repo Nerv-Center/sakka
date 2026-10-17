@@ -14,6 +14,7 @@ import { useI18n } from 'vue-i18n'
 import { useEditorState } from '@/composables/useEditorState'
 import { useFormSnapshot } from '@/composables/useFormSnapshot'
 import { useEditorPreview } from '@/composables/useEditorPreview'
+import { useEditorPreviewLayout } from '@/composables/useEditorPreviewLayout'
 import { useEditorPrefs } from '@/composables/useEditorPrefs'
 import { useDraftAutosave } from '@/composables/useDraftAutosave'
 import { useLiveBackendAutosave } from '@/composables/useLiveBackendAutosave'
@@ -46,7 +47,7 @@ export function usePostEditor() {
   const es = useEditorState()
   const {
     postId,
-    title, summary, tags, selectedSpace, selectedCategory,
+    title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
     draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     allSpaces, categories, allTags,
@@ -225,9 +226,7 @@ export function usePostEditor() {
   // auto-unwrapped string (VersionsTab's useDiffMode binding needs the Ref).
   const errorRef = { error } as const
   const showPreview = ref(localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW) === '1')
-  const previewLayout = ref<'split' | 'tab'>(
-    (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
-  )
+  const { isCompactEditor, previewLayout, syncPreviewLayout } = useEditorPreviewLayout()
   const previewTabActive = ref<'editor' | 'preview'>('editor')
 
   // --- Preview mode ---
@@ -369,7 +368,7 @@ export function usePostEditor() {
     saveDraft, publish, schedule, updatePublished, duplicate: handleDuplicate, handleDelete, prepareToLeave,
   } = useEditorSave({
     loaded: formLoaded,
-    title, summary, tags, body, draft, date, versionNote,
+    title, summary, byline, tags, body, draft, date, versionNote,
     publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     slug, customSlug, slugEditing, slugManuallyEdited,
     selectedSpace, selectedCategory, effectiveSlug,
@@ -404,7 +403,7 @@ export function usePostEditor() {
   // --- Image editor ---
   function handleImageClick(line: number) {
     const view = editorView.value
-    if (!view) return
+    if (!view || !Number.isInteger(line) || line < 1 || line > view.state.doc.lines) return
 
     const docLine = view.state.doc.line(line)
     const params = parseMediaCall(docLine.text)
@@ -417,6 +416,10 @@ export function usePostEditor() {
     if (!editingImage.value || !editorView.value) return
 
     const line = editingImage.value.line
+    if (line > editorView.value.state.doc.lines) {
+      closeImageEditor()
+      return
+    }
     const docLine = editorView.value.state.doc.line(line)
     const newText = replaceMediaOnLine(docLine.text, params)
 
@@ -424,7 +427,7 @@ export function usePostEditor() {
       changes: { from: docLine.from, to: docLine.to, insert: newText },
     })
 
-    editingImage.value = { ...editingImage.value, params }
+    editingImage.value = { ...editingImage.value, params: parseMediaCall(newText) ?? params }
   }
 
   function closeImageEditor() {
@@ -562,7 +565,7 @@ export function usePostEditor() {
 
   /** Re-read settings from localStorage after the settings dialog closes */
   function syncSettings() {
-    previewLayout.value = (localStorage.getItem(STORAGE_KEYS.EDITOR_PREVIEW_LAYOUT) as 'split' | 'tab') || 'split'
+    syncPreviewLayout()
     splitLocked.value = localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT_LOCKED) === '1'
     splitRatio.value = parseFloat(localStorage.getItem(STORAGE_KEYS.EDITOR_SPLIT) ?? '50')
     wordWrap.value = localStorage.getItem(STORAGE_KEYS.EDITOR_WORDWRAP) === '1'
@@ -830,7 +833,7 @@ export function usePostEditor() {
   // live-mode backend autosave both ride the same debounce — typing a title
   // or editing tags should flush to the backend in live mode, not just the
   // body changes.
-  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, customSlug, slugEditing, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
+  watch([title, selectedSpace, selectedCategory, date, tags, draft, summary, byline, customSlug, slugEditing, slugManuallyEdited, versionNote, publishAt, visibility, sticky, license, cover, parentCategory, parentSlug], () => {
     if (!formLoaded.value || !active) return
     scheduleAutosave()
     liveBackendAutosave.schedule()
@@ -878,7 +881,7 @@ export function usePostEditor() {
     hasScheduledDate, isBlogMode, setTab, saveDraft,
     updatePublished, requestPublish, requestSchedule, handleInsertSnippet,
     handleSelectionFormat, error, pendingDraft, formatRelative,
-    draftAutosave, compilePreview, exitFocus, previewLayout,
+    draftAutosave, compilePreview, exitFocus, previewLayout, isCompactEditor,
     previewTabActive, splitRatio, onEditorDragEnter, onEditorDragLeave,
     onEditorDragOver, onEditorDrop, splitDragging, draggingFile,
     splitLocked, splitZoneRef, startSplitDrag, resetSplitRatio,

@@ -14,7 +14,7 @@ import {
   LibModule, LibModuleContent,
   BundleInfo, FrozenResponse,
   PackageListResponse,
-  TriggerBuildResponse, PreviewResult, StorePreviewResponse,
+  BuildOperation, PreviewResult, StorePreviewResponse,
   BaitaiJobsResponse, RetryResponse, CancelResponse,
 } from './index'
 
@@ -279,14 +279,14 @@ describe('FrozenResponse (/api/bundles/:slug/freeze)', () => {
   })
 })
 
-describe('TriggerBuildResponse (/api/build)', () => {
-  const valid = { status: 'ok', theme_exclusions: [{ theme: 'ghost', reason: "space.kernel: theme 'ghost' not found" }] }
+describe('BuildOperation (/api/build)', () => {
+  const valid = { id: 'build-id', status: 'succeeded', result: { theme_exclusions: [{ theme: 'ghost', reason: "space.kernel: theme 'ghost' not found" }] }, error: null }
   it('accepts a complete payload, including an empty theme_exclusions array', () => {
-    expect(Value.Check(TriggerBuildResponse, valid)).toBe(true)
-    expect(Value.Check(TriggerBuildResponse, { status: 'ok', theme_exclusions: [] })).toBe(true)
+    expect(Value.Check(BuildOperation, valid)).toBe(true)
+    expect(Value.Check(BuildOperation, { id: 'build-id', status: 'queued', result: null, error: null })).toBe(true)
   })
   it('rejects a retyped field', () => {
-    expect(Value.Check(TriggerBuildResponse, { ...valid, status: 42 })).toBe(false)
+    expect(Value.Check(BuildOperation, { ...valid, status: 42 })).toBe(false)
   })
 })
 

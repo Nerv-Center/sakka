@@ -453,14 +453,7 @@ pub(super) fn allocate_posts_to_sections(
         .iter()
         .map(|sec| {
             let demand = section_post_demand(sec);
-            let allocated = match demand {
-                Some(0) => Vec::new(),
-                Some(n) => {
-                    let take = n.min(posts.len());
-                    posts.drain(..take).collect()
-                }
-                None => std::mem::take(&mut posts), // all remaining
-            };
+            let allocated = take_posts(&mut posts, demand);
             let (style, mode, slots, items) = if sec.section_type == "hero" {
                 let requested = sec.props.get("hero_style").and_then(|v| v.as_str()).unwrap_or("");
                 match resolve_hero(requested, hero_catalog) {
@@ -491,4 +484,13 @@ pub(super) fn allocate_posts_to_sections(
             }
         })
         .collect()
+}
+
+/// Consume a bounded prefix or the whole remaining pool. Both legacy space
+/// layouts and authored collections use this count contract.
+pub(super) fn take_posts<T>(posts: &mut Vec<T>, demand: Option<usize>) -> Vec<T> {
+    match demand {
+        Some(n) => { let take = n.min(posts.len()); posts.drain(..take).collect() }
+        None => std::mem::take(posts),
+    }
 }

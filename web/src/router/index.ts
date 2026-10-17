@@ -99,6 +99,7 @@ const generalRoutes: RouteRecordRaw[] = [
   // The non-admin home renders inside the scope-primary shell (rail + chrome),
   // so it is NOT bareLayout. App.vue routes it to HybridShell via isShellRoute.
   { path: '/home', name: 'home', component: () => import('../kanri/NonAdminHome.vue') },
+  { path: '/s/:space/:view(pages)/:key', name: 'space-page-editor', component: () => import('../kanri/SpaceView.vue'), meta: { ownScroll: true } },
   {
     // NOT ownScroll: the space panels (Overview/Posts/Media/Write/Settings) are
     // block content, so the shell surface scrolls them. (ownScroll is for pages
@@ -181,6 +182,12 @@ const atomSubRoutes: RouteRecordRaw[] = [
     meta: { requiredRole: 'admin', ownScroll: true },
   },
   // Admin pages editor
+  {
+    path: '/admin/sidebars/:slug',
+    name: 'sidebar-editor',
+    component: () => import('../pages/SidebarEditorPage.vue'),
+    meta: { requiredRole: 'admin', ownScroll: true, atom: 'pages' },
+  },
   {
     path: '/admin/pages/:slug',
     name: 'page-editor',

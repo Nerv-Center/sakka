@@ -5,7 +5,7 @@ use crate::settings;
 
 #[tokio::test]
 async fn failed_reads_never_become_build_defaults() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     pool.close().await;
     let errors = [
         layout_overrides(&pool).await.is_err(),
@@ -19,13 +19,12 @@ async fn failed_reads_never_become_build_defaults() {
 }
 
 async fn reject_writes(pool: &Pool) {
-    sqlx::query("CREATE TRIGGER reject_settings_write BEFORE INSERT ON settings BEGIN SELECT RAISE(FAIL, 'write rejected'); END")
-        .execute(pool).await.unwrap();
+    crate::test_support::reject_write(pool, "settings", "INSERT").await;
 }
 
 #[tokio::test]
 async fn canary_write_failure_is_an_error() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     settings::delete(&pool, settings::CANARY_SECRET).await.unwrap();
     reject_writes(&pool).await;
     assert!(canary_secret(&pool).await.is_err());
@@ -34,7 +33,7 @@ async fn canary_write_failure_is_an_error() {
 
 #[tokio::test]
 async fn failed_snippet_migration_preserves_legacy_input() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     settings::set(&pool, settings::SITE_CUSTOM_CSS, ".legacy { color:red; }").await.unwrap();
     reject_writes(&pool).await;
     assert!(custom_snippets_migrated(&pool).await.is_err());
@@ -43,7 +42,7 @@ async fn failed_snippet_migration_preserves_legacy_input() {
 
 #[tokio::test]
 async fn absent_settings_and_successful_migration_keep_existing_defaults() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     assert_eq!(layout_overrides(&pool).await.unwrap(), settings::LayoutOverrides::default());
     assert_eq!(home_sections(&pool).await.unwrap(), settings::home_sections(&pool).await);
     assert_eq!(crawler_policy(&pool).await.unwrap(), settings::crawler_policy(&pool).await);

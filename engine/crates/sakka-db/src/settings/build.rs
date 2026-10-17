@@ -75,5 +75,5 @@ pub async fn custom_snippets_migrated(pool: &Pool) -> Result<String> {
     Ok(json)
 }
 
-#[cfg(all(test, feature = "sqlite"))]
+#[cfg(test)]
 mod tests;

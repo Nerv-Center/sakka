@@ -1,9 +1,9 @@
 use crate::content::graph::{type_prefix, ContentGraph, ContentId, SpaceId};
 
 fn rss_date(iso_date: &str) -> String {
-    chrono::NaiveDate::parse_from_str(iso_date, "%Y-%m-%d")
-        .map(|d| d.format("%a, %d %b %Y 00:00:00 GMT").to_string())
-        .unwrap_or_else(|_| iso_date.to_string())
+    crate::publication_date::parse(iso_date)
+        .map(|d| d.to_utc().format("%a, %d %b %Y %H:%M:%S GMT").to_string())
+        .unwrap_or_else(|| iso_date.to_string())
 }
 
 pub(super) fn xml_escape(s: &str) -> String {
@@ -34,7 +34,7 @@ fn render_items(items: &[FeedItem]) -> String {
             xml_escape(item.title),
             xml_escape(&item.url),
             xml_escape(item.summary),
-            rss_date(item.date),
+            xml_escape(&rss_date(item.date)),
             xml_escape(&item.url),
         ));
     }
@@ -64,7 +64,7 @@ fn collect_feed_items<'a>(
             }
         })
         .collect();
-    items.sort_by(|a, b| b.date.cmp(a.date));
+    items.sort_by_cached_key(|item| std::cmp::Reverse(crate::publication_date::sort_key(item.date)));
     items.truncate(50);
     items
 }
@@ -139,6 +139,14 @@ pub fn render_space_feed(graph: &ContentGraph, space: SpaceId) -> String {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn publication_time_rss_preserves_seconds_and_converts_timezone() {
+        assert_eq!(rss_date("2026-10-09T07:00:53+09:00"), "Thu, 08 Oct 2026 22:00:53 GMT");
+        let rendered = render_items(&[FeedItem { title: "Title", date: "</pubDate><injected>", summary: "", url: "/".into() }]);
+        assert!(rendered.contains("&lt;/pubDate&gt;&lt;injected&gt;"));
+        assert!(!rendered.contains("<injected>"));
+    }
 
     proptest! {
         #[test]

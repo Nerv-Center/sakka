@@ -21,6 +21,16 @@ export type PostFull = Static<typeof PostFull>;
 export const PostFull = Type.Object(
   {
     body: Type.String(),
+    byline: Type.Optional(
+      Type.Union([
+        Type.String({
+          description: "Authored public credit, included by single-post reads.",
+        }),
+        Type.Null({
+          description: "Authored public credit, included by single-post reads.",
+        }),
+      ])
+    ),
     content_type: Type.String(),
     cover: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     date: Type.String(),

@@ -11,6 +11,7 @@ import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeSchema } from './schema-contracts.mjs'
+import { hasRecursiveReferences, recursiveContract } from './recursive-contracts.mjs'
 
 const webDir = fileURLToPath(new URL('..', import.meta.url))
 const schemaDir = join(webDir, '..', 'engine', 'schema')
@@ -38,7 +39,10 @@ for (const stale of (await readdir(outDir)).filter(f => f.endsWith('.tb.ts') && 
 const names = []
 for (const file of files) {
   const input = JSON.stringify(normalizeSchema(JSON.parse(await readFile(join(schemaDir, file), 'utf8'))))
-  const code = await schema2typebox({ input })
+  const normalized = JSON.parse(input)
+  const code = hasRecursiveReferences(normalized)
+    ? recursiveContract(normalized)
+    : await schema2typebox({ input })
   const stem = basename(file, '.json')
   await writeFile(join(outDir, `${stem}.tb.ts`), code)
   // Export name = the schema's title (PascalCase root struct name).

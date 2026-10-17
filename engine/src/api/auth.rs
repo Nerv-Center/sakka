@@ -867,7 +867,7 @@ mod tests {
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
         write_test_config(tmp, true, None);
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
@@ -888,14 +888,14 @@ mod tests {
 
     #[tokio::test]
     async fn auth_card_style_defaults_to_glass() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         // No `style/bg_effects` config row → the documented default.
         assert_eq!(auth_card_style(&pool, "vanilla-base").await, "glass-default");
     }
 
     #[tokio::test]
     async fn auth_card_style_reads_stored_value() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::theme_configs::set(
             &pool,
             "vanilla-base",
@@ -931,7 +931,7 @@ mod tests {
     async fn auth_theme_envelope_has_all_fields() {
         let tmp = TempDir::new().unwrap();
         let themes = write_tokens_theme(tmp.path(), "vanilla-base");
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         // Pin the default assignment so `resolve("login")` is deterministic.
         sakka_db::theme_assignments::set(&pool, "default", "vanilla-base").await.unwrap();
 
@@ -2310,7 +2310,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_starfield_theme(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // Explicitly assign the cosmos theme to the login scope.
         sakka_db::theme_assignments::set(&pool, "login", "cosmos").await.unwrap();
@@ -2332,7 +2332,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_starfield_theme(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // No login-specific assignment; default points to cosmos.
         sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();

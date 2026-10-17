@@ -20,7 +20,7 @@ pub struct HeadersConfig {
 /// attributes on template elements (cover images, section backgrounds).
 /// Injected `<style>` tags (the actual CSS exfiltration vector) are stripped
 /// by ammonia's HTML sanitizer before content reaches the reader.
-const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
 pub fn resolve_security_headers(config: &HeadersConfig, base_url: &str) -> Vec<(HeaderName, HeaderValue)> {
     let mut headers = Vec::new();
@@ -144,5 +144,17 @@ mod tests {
         let headers = resolve_security_headers(&config, "http://localhost");
         let rp = headers.iter().find(|(n, _)| n == "referrer-policy").unwrap();
         assert_eq!(rp.1.to_str().unwrap(), "no-referrer");
+    }
+}
+
+
+#[cfg(test)]
+mod video_provider_tests {
+    #[test]
+    fn embeds_allow_only_the_named_video_provider() {
+        let csp = super::DEFAULT_CSP;
+        assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
+        assert!(csp.contains("script-src 'self';"));
+        assert!(!csp.contains("frame-src https:"));
     }
 }

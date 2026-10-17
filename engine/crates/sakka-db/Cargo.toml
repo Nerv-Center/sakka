@@ -39,4 +39,5 @@ filetime = "0.2"
 [features]
 default  = ["sqlite"]
 sqlite   = ["sqlx/sqlite"]
-postgres = ["sqlx/postgres"]
+postgres = ["sqlx/postgres", "sqlx/chrono"]
+test-support = []

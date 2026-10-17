@@ -101,7 +101,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_and_get() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "photo.jpg", "face crop", r#"{"focal":"30% 20%"}"#).await.unwrap();
         assert!(id > 0);
 
@@ -113,7 +113,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_for_file_filters() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "a.jpg", "crop1", "{}").await.unwrap();
         create(&pool, "a.jpg", "crop2", "{}").await.unwrap();
         create(&pool, "b.jpg", "other", "{}").await.unwrap();
@@ -130,7 +130,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_remix() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "photo.jpg", "old", r#"{"focal":"50% 50%"}"#).await.unwrap();
         let updated = update(&pool, id, "new label", r#"{"focal":"30% 20%"}"#).await.unwrap();
         assert!(updated);
@@ -142,7 +142,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_remix() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "photo.jpg", "temp", "{}").await.unwrap();
         assert!(delete(&pool, id).await.unwrap());
         assert!(get(&pool, id).await.unwrap().is_none());
@@ -150,13 +150,13 @@ mod tests {
 
     #[tokio::test]
     async fn delete_nonexistent() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         assert!(!delete(&pool, 999).await.unwrap());
     }
 
     #[tokio::test]
     async fn spaces_using_remix_query() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "photo.jpg", "test", "{}").await.unwrap();
 
         // No spaces reference it yet.
@@ -170,7 +170,7 @@ mod tests {
     // that both builder and watcher should use.
     #[tokio::test]
     async fn regression_focal_point_resolvable_from_remix() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "cover.jpg", "face", r#"{"focal":"30% 20%"}"#).await.unwrap();
 
         // Simulate the resolution logic used by builder/watcher.
@@ -183,7 +183,7 @@ mod tests {
     // Regression: missing remix (deleted) must not panic — returns None.
     #[tokio::test]
     async fn regression_deleted_remix_returns_none() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "cover.jpg", "temp", r#"{"focal":"50% 50%"}"#).await.unwrap();
         delete(&pool, id).await.unwrap();
 

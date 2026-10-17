@@ -36,13 +36,20 @@ use previews::wrap_card_preview_page;
 
 mod home;
 pub use home::{PreviewChrome, render_home_preview, render_home};
-use home::{home_hero_feed, find_post_by_path, build_spaces_list, resolve_home_sections, resolve_section_style, resolve_hero, allocate_posts_to_sections};
+use home::{find_post_by_path, build_spaces_list, resolve_home_sections, resolve_hero, allocate_posts_to_sections};
+#[cfg(test)]
+use home::{home_hero_feed,resolve_section_style};
 
 mod archives;
 pub use archives::{render_blogs_directory, render_wikis_directory, render_notes_directory, render_space_index, render_category_index, render_tag_index};
 
 mod section_page;
-pub use section_page::{render_section_page, page_editor_preview, section_page_scripts};
+mod sidebars;
+mod navigation;
+pub use sidebars::{SharedSidebars, SidebarRoute};
+pub use section_page::{SectionPageRenderer, render_section_page_number, section_page_count, render_section_page, page_editor_preview, section_page_scripts};
+pub use section_page::{collection_bylines, document_editor_preview};
+pub use section_page::portal_collection_posts;
 
 #[derive(Serialize)]
 struct SiteView {
@@ -101,6 +108,7 @@ struct SpaceView {
 #[derive(Serialize, Clone)]
 struct PostPreview {
     title: String,
+    #[serde(serialize_with = "crate::publication_date::serialize_calendar")]
     date: String,
     url: String,
 }
@@ -165,6 +173,7 @@ struct FeaturedItem {
     cover: String,
     kicker: String,
     link: String,
+    #[serde(serialize_with = "crate::publication_date::serialize_calendar")]
     date: String,
 }
 
@@ -321,6 +330,7 @@ struct BacklinkView {
 #[derive(Serialize)]
 struct NoteView {
     title: String,
+    #[serde(serialize_with = "crate::publication_date::serialize_calendar")]
     date: String,
     tags: Vec<String>,
     summary: String,
@@ -522,7 +532,7 @@ fn extract_toc(html: &str) -> (String, Vec<TocEntry>) {
 
 /// Sort posts sticky-first, then by date descending.
 fn sort_sticky_then_date(posts: &mut [PostView]) {
-    posts.sort_by(|a, b| b.sticky.cmp(&a.sticky).then(b.date.cmp(&a.date)));
+    posts.sort_by_cached_key(|post| (std::cmp::Reverse(post.sticky), std::cmp::Reverse(crate::publication_date::sort_key(&post.date))));
 }
 
 fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPreview> {
@@ -535,7 +545,7 @@ fn latest_post_preview(graph: &ContentGraph, space: SpaceId) -> Option<PostPrevi
                 .into_iter()
                 .filter(|(_, data)| data.frontmatter.visibility == "public")
         })
-        .max_by(|a, b| a.1.frontmatter.date.cmp(&b.1.frontmatter.date))?;
+        .max_by_key(|(_, data)| crate::publication_date::sort_key(&data.frontmatter.date))?;
     Some(PostPreview {
         title: data.frontmatter.title.clone(),
         date: data.frontmatter.date.clone(),

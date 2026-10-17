@@ -1,7 +1,8 @@
 import { test, expect } from './fixtures'
+import type { APIRequestContext } from './fixtures'
 
 // POST /api/build with retry — same pattern as the sibling card-identity specs.
-async function triggerBuild(request: any) {
+async function triggerBuild(request: APIRequestContext) {
   for (let i = 0; i < 5; i++) {
     const r = await request.post('/api/build')
     if (r.ok()) return

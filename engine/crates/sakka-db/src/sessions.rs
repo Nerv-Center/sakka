@@ -76,7 +76,7 @@ pub async fn delete_expired(pool: &Pool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "testuser", "$2b$hash", crate::users::Role::User)
@@ -86,7 +86,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_and_find() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "tok-abc", uid, 3600).await.unwrap();
         assert!(find_for_user(&pool, "tok-abc").await.unwrap().is_some());
@@ -94,14 +94,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_nonexistent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(find_for_user(&pool, "ghost-token").await.unwrap().is_none());
     }
 
     /// A session with a TTL of -1 second was expired at creation time.
     #[tokio::test]
     async fn test_expired_session_not_found() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "old-token", uid, -1).await.unwrap();
         assert!(
@@ -113,7 +113,7 @@ mod tests {
     /// delete_expired must remove only expired sessions, leaving valid ones intact.
     #[tokio::test]
     async fn test_delete_expired_removes_only_expired() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "valid-tok", uid, 3600).await.unwrap();
         create(&pool, "expired-tok", uid, -1).await.unwrap();
@@ -127,7 +127,7 @@ mod tests {
     /// Multiple sessions must be independent — one does not leak into another.
     #[tokio::test]
     async fn test_multiple_sessions_are_independent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "alice", uid, 3600).await.unwrap();
         create(&pool, "bob", uid, 3600).await.unwrap();
@@ -140,7 +140,7 @@ mod tests {
     /// SQL metacharacters in the token value must be handled by sha256 hashing.
     #[tokio::test]
     async fn test_sql_injection_in_token() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         let injection = "'; DROP TABLE sessions; --";
 
@@ -158,7 +158,7 @@ mod tests {
     /// Unicode in token values must round-trip correctly through sha256.
     #[tokio::test]
     async fn test_unicode_token() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         let token = "tok-🦀-日本語-العربية";
         create(&pool, token, uid, 3600).await.unwrap();
@@ -169,7 +169,7 @@ mod tests {
     /// find_for_user returns the user_id for a valid session.
     #[tokio::test]
     async fn test_find_for_user_returns_user_id() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "user-token", uid, 3600).await.unwrap();
 
@@ -180,7 +180,7 @@ mod tests {
     /// find_for_user returns None for an expired session.
     #[tokio::test]
     async fn test_find_for_user_expired() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "expired", uid, -1).await.unwrap();
         assert!(find_for_user(&pool, "expired").await.unwrap().is_none());
@@ -189,14 +189,14 @@ mod tests {
     /// find_for_user returns None for a nonexistent token.
     #[tokio::test]
     async fn test_find_for_user_nonexistent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(find_for_user(&pool, "ghost").await.unwrap().is_none());
     }
 
     /// delete removes the session; subsequent find returns None.
     #[tokio::test]
     async fn test_delete_removes_session() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "del-token", uid, 3600).await.unwrap();
         assert!(find_for_user(&pool, "del-token").await.unwrap().is_some());
@@ -208,14 +208,14 @@ mod tests {
     /// delete on a nonexistent token must not error.
     #[tokio::test]
     async fn test_delete_nonexistent_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         delete(&pool, "ghost").await.unwrap();
     }
 
     /// Two tokens that look similar must map to different hashes.
     #[tokio::test]
     async fn test_distinct_tokens_are_independent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "token-A", uid, 3600).await.unwrap();
         create(&pool, "token-B", uid, 3600).await.unwrap();
@@ -230,7 +230,7 @@ mod tests {
     /// delete_for_user removes ALL sessions for that user.
     #[tokio::test]
     async fn test_delete_for_user_removes_all_sessions() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "sess-1", uid, 3600).await.unwrap();
         create(&pool, "sess-2", uid, 3600).await.unwrap();
@@ -246,7 +246,7 @@ mod tests {
     /// Deleting a user must cascade-delete their sessions (ON DELETE CASCADE).
     #[tokio::test]
     async fn test_cascade_delete_removes_sessions() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         create(&pool, "cascade-tok", uid, 3600).await.unwrap();
         assert!(find_for_user(&pool, "cascade-tok").await.unwrap().is_some());
@@ -266,7 +266,7 @@ mod tests {
     #[cfg(feature = "sqlite")]
     #[tokio::test]
     async fn test_foreign_key_enforcement() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
 
         // Verify FK pragma is active
         let fk_on: (i64,) = sqlx::query_as("PRAGMA foreign_keys")

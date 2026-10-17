@@ -1,0 +1,410 @@
+use super::*;
+use crate::{Pool, sq};
+
+async fn setup() -> Pool {
+    let pool = crate::test_support::pool().await;
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('game','Game'),('other','Other')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    backfill(&pool).await.unwrap();
+    pool
+}
+
+#[tokio::test]
+async fn backfill_is_idempotent_and_keeps_owner_identities_distinct() {
+    let pool = setup().await;
+    let first = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let other = at_address(&pool, "space", "", "", "other")
+        .await
+        .unwrap()
+        .unwrap();
+    backfill(&pool).await.unwrap();
+    assert_eq!(
+        at_address(&pool, "space", "", "", "game")
+            .await
+            .unwrap()
+            .unwrap()
+            .key,
+        first.key
+    );
+    assert_ne!(first.key, other.key);
+}
+
+#[tokio::test]
+async fn rekey_preserves_identity_and_replacement_gets_a_new_one() {
+    let pool = setup().await;
+    let old = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    rekey(&mut *tx, &old.key, "", "", "renamed").await.unwrap();
+    let replacement = ensure(&mut *tx, "space", "", "", "game").await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        find(&pool, &old.key).await.unwrap().unwrap().slug,
+        "renamed"
+    );
+    assert_ne!(old.key, replacement.key);
+}
+
+#[tokio::test]
+async fn tombstoned_key_is_not_reassigned_to_new_content() {
+    let pool = setup().await;
+    let original = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    set_state(&mut *tx, &original.key, ReferenceState::Deleted)
+        .await
+        .unwrap();
+    let replacement = ensure(&mut *tx, "space", "", "", "game").await.unwrap();
+    tx.commit().await.unwrap();
+    assert_ne!(original.key, replacement.key);
+    assert_eq!(find(&pool, &original.key).await.unwrap().unwrap().state, 2);
+}
+
+#[tokio::test]
+async fn failed_address_change_rolls_back_identity() {
+    let pool = setup().await;
+    let original = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        rekey(&mut *tx, &original.key, "", "", "other")
+            .await
+            .is_err()
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        find(&pool, &original.key).await.unwrap().unwrap().slug,
+        "game"
+    );
+}
+
+#[tokio::test]
+async fn backfill_covers_categories_and_posts_without_exposing_other_owners() {
+    let pool = setup().await;
+    sqlx::query("INSERT INTO categories(space,slug,name) VALUES('game','news','News'),('other','news','News')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO posts(space,category,slug,title,date,file_mtime) VALUES('game','news','hello','Hello','2026-01-01',0)").execute(&pool).await.unwrap();
+    backfill(&pool).await.unwrap();
+    let owner = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    let rows = list_owner(&pool, &owner.key).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.owner_key == owner.key));
+    let post = rows.iter().find(|r| r.kind == "post").unwrap();
+    assert_eq!(
+        (post.category.as_str(), post.slug.as_str()),
+        ("news", "hello")
+    );
+    let total: i64 = sqlx::query_scalar(sq("SELECT COUNT(*) FROM content_references"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(total, 5);
+}
+
+async fn create_post(pool: &Pool) -> crate::posts::PostRow {
+    crate::categories::insert(
+        pool,
+        &crate::categories::CategoryRow {
+            space: "game".into(),
+            slug: "news".into(),
+            name: "News".into(),
+            description: None,
+            icon: None,
+            color: None,
+            sort_order: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let (fm, _) = sakka_content::content::frontmatter::parse_frontmatter(
+        "---\ntitle='Hello'\ndate='2026-01-01'\n---\nBody",
+    )
+    .unwrap();
+    let post = crate::posts::row_from_fm(
+        "game",
+        "news",
+        "hello",
+        &fm,
+        std::path::Path::new("absent.typ"),
+        None,
+    );
+    crate::posts::upsert(pool, &post).await.unwrap();
+    post
+}
+
+#[tokio::test]
+async fn category_rename_moves_post_references_in_the_same_transaction() {
+    let pool = setup().await;
+    create_post(&pool).await;
+    let before = owned(
+        &pool,
+        "post",
+        "game",
+        "news",
+        "hello",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    crate::categories::rename(&pool, "game", "news", "updates")
+        .await
+        .unwrap();
+    let after = owned(
+        &pool,
+        "post",
+        "game",
+        "updates",
+        "hello",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(before.key, after.key);
+    assert_eq!(
+        crate::posts::list_all(&pool, 10, 0).await.unwrap()[0].category,
+        "updates"
+    );
+}
+
+#[tokio::test]
+async fn post_relocation_keeps_identity_and_failed_collision_keeps_old_address() {
+    let pool = setup().await;
+    let mut post = create_post(&pool).await;
+    let before = owned(
+        &pool,
+        "post",
+        "game",
+        "news",
+        "hello",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    post.slug = "updated".into();
+    crate::posts::relocate(&pool, "game", "news", "hello", &post)
+        .await
+        .unwrap();
+    assert_eq!(
+        find(&pool, &before.key).await.unwrap().unwrap().slug,
+        "updated"
+    );
+    let mut replacement = post.clone();
+    replacement.slug = "hello".into();
+    crate::posts::upsert(&pool, &replacement).await.unwrap();
+    assert!(
+        crate::posts::relocate(&pool, "game", "news", "updated", &replacement)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        find(&pool, &before.key).await.unwrap().unwrap().slug,
+        "updated"
+    );
+    assert_eq!(crate::posts::list_all(&pool, 10, 0).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn trash_restore_keeps_identity_and_permanent_replacement_does_not() {
+    let pool = setup().await;
+    let post = create_post(&pool).await;
+    let before = owned(
+        &pool,
+        "post",
+        "game",
+        "news",
+        "hello",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    crate::posts::trash(&pool, "game", "news", "hello")
+        .await
+        .unwrap();
+    assert_eq!(find(&pool, &before.key).await.unwrap().unwrap().state, 1);
+    crate::posts::restore(&pool, &post).await.unwrap();
+    assert_eq!(
+        owned(
+            &pool,
+            "post",
+            "game",
+            "news",
+            "hello",
+            ReferenceState::Active
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .key,
+        before.key
+    );
+    crate::posts::delete(&pool, "game", "news", "hello")
+        .await
+        .unwrap();
+    crate::posts::upsert(&pool, &post).await.unwrap();
+    assert_ne!(
+        owned(
+            &pool,
+            "post",
+            "game",
+            "news",
+            "hello",
+            ReferenceState::Active
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .key,
+        before.key
+    );
+}
+
+#[tokio::test]
+async fn space_rename_and_delete_keep_identity_ownership_consistent() {
+    let pool = setup().await;
+    create_post(&pool).await;
+    let owner = at_address(&pool, "space", "", "", "game")
+        .await
+        .unwrap()
+        .unwrap();
+    crate::spaces::rename(&pool, "game", "renamed")
+        .await
+        .unwrap();
+    assert_eq!(
+        find(&pool, &owner.key).await.unwrap().unwrap().slug,
+        "renamed"
+    );
+    assert_eq!(list_owner(&pool, &owner.key).await.unwrap().len(), 2);
+    crate::spaces::delete(&pool, "renamed").await.unwrap();
+    assert_eq!(find(&pool, &owner.key).await.unwrap().unwrap().state, 2);
+    assert!(list_owner(&pool, &owner.key).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn filesystem_sync_does_not_remove_a_concurrently_renamed_identity() {
+    use std::{
+        future::{Future, poll_fn},
+        task::Poll,
+    };
+    let pool = setup().await;
+    let mut post = create_post(&pool).await;
+    let before = owned(
+        &pool,
+        "post",
+        "game",
+        "news",
+        "hello",
+        ReferenceState::Active,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let category = dir.path().join("game/news");
+    std::fs::create_dir_all(&category).unwrap();
+    std::fs::write(
+        category.join("hello.typ"),
+        "---\ntitle='Hello'\ndate='2026-01-01'\n---\nBody",
+    )
+    .unwrap();
+    let mut tx = begin_write(&pool).await.unwrap();
+    let mut sync = Box::pin(crate::posts::sync_from_dir(&pool, dir.path()));
+    // The sole connection is held by the mutation. Poll exactly to its first wait.
+    poll_fn(|cx| {
+        assert!(sync.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    post.slug = "updated".into();
+    crate::posts::relocate_in(&mut tx, "game", "news", "hello", &post)
+        .await
+        .unwrap();
+    std::fs::rename(category.join("hello.typ"), category.join("updated.typ")).unwrap();
+    tx.commit().await.unwrap();
+    sync.await.unwrap();
+    let after = find(&pool, &before.key).await.unwrap().unwrap();
+    assert_eq!((after.slug.as_str(), after.state), ("updated", 0));
+    assert_eq!(crate::posts::list_all(&pool, 10, 0).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn space_rename_preserves_membership_without_granting_access_to_replacement() {
+    let pool = setup().await;
+    let user = crate::users::create(&pool, "member", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    crate::permissions::set(&pool, user, "game", "space-admin")
+        .await
+        .unwrap();
+    crate::spaces::rename(&pool, "game", "renamed")
+        .await
+        .unwrap();
+    assert!(
+        crate::permissions::get(&pool, user, "renamed")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        crate::permissions::get(&pool, user, "game")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    crate::spaces::delete(&pool, "renamed").await.unwrap();
+    assert!(
+        crate::permissions::get(&pool, user, "renamed")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn relocation_preserves_share_and_access_bit_but_replacement_does_not() {
+    let pool = setup().await;
+    let mut post = create_post(&pool).await;
+    let user = crate::users::create(&pool, "reader", "test", crate::users::Role::User)
+        .await
+        .unwrap();
+    sqlx::query(crate::sq("INSERT INTO post_shares(space_slug,category_slug,post_slug,user_id) VALUES('game','news','hello',$1)"))
+        .bind(user).execute(&pool).await.unwrap();
+    let bit = crate::post_access::ensure_bit_index(&pool, "game", "news", "hello")
+        .await
+        .unwrap();
+    post.slug = "renamed".into();
+    crate::posts::relocate(&pool, "game", "news", "hello", &post)
+        .await
+        .unwrap();
+    let renamed = crate::post_access::ensure_bit_index(&pool, "game", "news", "renamed")
+        .await
+        .unwrap();
+    assert_eq!(bit, renamed);
+    let shared: String = sqlx::query_scalar("SELECT post_slug FROM post_shares")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(shared, "renamed");
+    post.slug = "hello".into();
+    crate::posts::upsert(&pool, &post).await.unwrap();
+    let replacement = crate::post_access::ensure_bit_index(&pool, "game", "news", "hello")
+        .await
+        .unwrap();
+    assert_ne!(bit, replacement);
+}

@@ -17,23 +17,68 @@ import {
 } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 
-export type TriggerBuildResponse = Static<typeof TriggerBuildResponse>;
-export const TriggerBuildResponse = Type.Object(
+export type BuildOperation = Static<typeof BuildOperation>;
+export const BuildOperation = Type.Object(
   {
-    status: Type.String(),
-    theme_exclusions: Type.Array(
-      Type.Object(
-        { reason: Type.String(), theme: Type.String() },
-        {
-          description:
-            "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
-        }
-      )
+    error: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    id: Type.String(),
+    result: Type.Optional(
+      Type.Union([
+        Type.Object(
+          {
+            theme_exclusions: Type.Array(
+              Type.Object(
+                { reason: Type.String(), theme: Type.String() },
+                {
+                  description:
+                    "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
+                }
+              )
+            ),
+          },
+          {
+            description:
+              "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+          }
+        ),
+        Type.Null(),
+      ])
     ),
+    status: Type.Union([
+      Type.Literal("queued"),
+      Type.Literal("building"),
+      Type.Literal("succeeded"),
+      Type.Literal("failed"),
+    ]),
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
+      BuildReport: {
+        description:
+          "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+        type: "object",
+        properties: {
+          theme_exclusions: {
+            type: "array",
+            items: {
+              description:
+                "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
+              type: "object",
+              properties: {
+                reason: { type: "string" },
+                theme: { type: "string" },
+              },
+              required: ["theme", "reason"],
+            },
+          },
+        },
+        required: ["theme_exclusions"],
+      },
+      BuildStatus: {
+        type: "string",
+        enum: ["queued", "building", "succeeded", "failed"],
+      },
       ThemeExclusion: {
         description:
           "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
@@ -42,6 +87,6 @@ export const TriggerBuildResponse = Type.Object(
         required: ["theme", "reason"],
       },
     },
-    $id: "TriggerBuildResponse",
+    $id: "BuildOperation",
   }
 );

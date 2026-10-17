@@ -2,29 +2,33 @@
 
 use crate::serve::*;
 
-/// Cache-Control for a `/static/` or `/media/` asset. Some assets have a stable
-/// URL but mutable, rebuild-driven content, so they must revalidate — otherwise
-/// the 1-year immutable cache pins stale content forever. This covers:
-/// - Theme CSS (edited at the source + rebuilt).
-/// - The generated config scripts `bg-config.js` / `deco-config.js` / `custom.js`,
-///   regenerated whenever an admin changes a background, decoration, or custom
-///   snippet; an immutable cache would otherwise hide those changes from every
-///   returning visitor.
-///
-/// Hashed build assets (`/static/assets/…`), fonts, and media keep the immutable
-/// fast path because their URL changes when their content does.
+/// Mutable theme CSS and JavaScript revalidate after publication. Only hashed
+/// build assets, fonts and media keep the immutable cache policy.
 pub(super) fn static_cache_control(path: &str) -> &'static str {
-    let is_static = path.starts_with("/static/") && !path.starts_with("/static/assets/");
-    let mutable_theme_css = is_static && path.ends_with(".css");
-    let mutable_config_js = is_static
-        && (path.ends_with("/bg-config.js")
-            || path.ends_with("/deco-config.js")
-            || path.ends_with("/custom.js"));
-    if mutable_theme_css || mutable_config_js {
+    let theme_asset = path.starts_with("/static/") && !path.starts_with("/static/assets/");
+    if theme_asset && (path.ends_with(".css") || path.ends_with(".js")) {
         "public, no-cache"
     } else {
         "public, max-age=31536000, immutable"
     }
+}
+
+/// Apply default caching without overriding handler privacy requirements.
+pub(super) fn apply_cache_headers(path: &str, res: &mut axum::response::Response) {
+    if res.headers().contains_key(header::CACHE_CONTROL) {
+        return;
+    }
+    let policy = if path.starts_with("/static/") || path.starts_with("/media/") {
+        static_cache_control(path)
+    } else if !path.starts_with("/api/") && !path.starts_with("/_kanri") {
+        // Stable page URLs change on publication. Store responses, but require
+        // validation before reuse so navigation cannot pin an older generation.
+        "public, no-cache"
+    } else {
+        // API and CMS handlers own their authentication/cache policy.
+        return;
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
 }
 
 /// Apply the resolved site security headers to `res`, but never overwrite a

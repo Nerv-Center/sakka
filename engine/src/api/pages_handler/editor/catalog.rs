@@ -9,6 +9,8 @@ use axum::{Json, extract::State};
 use sakka_content::{config::SiteConfig, page_document::ManagedSnippet};
 use serde::Serialize;
 use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use sakka_content::render::manifest::ThemeManifest;
 
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct CatalogChoice {
@@ -21,9 +23,19 @@ pub struct PageEditorCatalog {
     pub types: Vec<SectionTypeDef>,
     pub themes: Vec<CatalogChoice>,
     pub spaces: Vec<CatalogChoice>,
+    pub categories: Vec<CategoryChoice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bylines: Vec<BylineChoice>,
     pub snippets: Vec<ManagedSnippet>,
     pub allow_custom_js: bool,
+    pub styles: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
+
+#[derive(Serialize,schemars::JsonSchema)]
+pub struct CategoryChoice {pub space:String,pub slug:String,pub name:String}
+
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct BylineChoice {pub space: String, pub name: String}
 
 fn field(
     name: &'static str,
@@ -52,10 +64,10 @@ fn choice(
     }
 }
 
-pub(super) fn section_types() -> Vec<SectionTypeDef> {
+pub(crate) fn section_types() -> Vec<SectionTypeDef> {
     use serde_json::json;
     let title = || field("title", "Heading", "text", json!(""));
-    vec![
+    let mut types = vec![
         SectionTypeDef {
             name: "hero",
             label: "Hero",
@@ -63,10 +75,32 @@ pub(super) fn section_types() -> Vec<SectionTypeDef> {
                 title(),
                 field("subtitle", "Description", "textarea", json!("")),
                 field("hero_image", "Image", "image", json!("")),
+                field("background_video", "Video", "video", json!("")),
+                field("video_poster", "Poster", "image", json!("")),
+                field("video_autoplay", "Autoplay", "boolean", json!(false)),
+                field("video_loop", "Loop", "boolean", json!(false)),
                 field("cta_text", "Button label", "text", json!("")),
                 field("cta_url", "Button URL", "text", json!("")),
                 choice("hero_style", "Layout", "split", vec!["split", "stack"]),
+                field("layers", "Image layers", "layers", json!([])),
+                field("buttons", "Buttons", "buttons", json!([])),
             ],
+        },
+        SectionTypeDef {
+            name: "carousel", label: "Carousel",
+            fields: vec![title(), field("slides", "Slides", "slides", json!([])), field("loop_slides", "Loop", "boolean", json!(true)), field("autoplay", "Autoplay", "boolean", json!(false)), field("interval", "Slide interval (ms)", "number", json!(5000))],
+        },
+        SectionTypeDef {
+            name: "video", label: "Video",
+            fields: vec![title(), field("url", "Video URL", "text", json!("")), field("poster", "Poster", "image", json!("")), choice("presentation", "Player", "inline", vec!["inline", "overlay"])],
+        },
+        SectionTypeDef {
+            name: "tabs", label: "Tabs",
+            fields: vec![title(), field("tabs", "Tabs", "tabs", json!([]))],
+        },
+        SectionTypeDef {
+            name: "group", label: "Group",
+            fields: vec![field("sections", "Sections", "sections", json!([]))],
         },
         SectionTypeDef {
             name: "gallery",
@@ -96,8 +130,10 @@ pub(super) fn section_types() -> Vec<SectionTypeDef> {
             fields: vec![
                 title(),
                 choice("source", "Source", "recent", vec!["recent", "featured"]),
-                field("layout", "Layout", "preset", json!("cards")),
-                field("count", "Number of posts", "number", json!(6)),
+                field("allocation", "Allocation", "hidden", json!("independent")),
+                field("presentation", "Layout", "presentation", json!({"kind":"cards","layout":"cards"})),
+                field("count", "Posts per page", "number", json!(6)),
+                field("pagination", "Pagination", "boolean", json!(false)),
                 field("space", "Filter by space", "text", json!("")),
                 field("slugs", "Post slugs", "slugs", json!([])),
             ],
@@ -112,7 +148,23 @@ pub(super) fn section_types() -> Vec<SectionTypeDef> {
                 field("card_style", "Card style", "card_style", json!("standard")),
             ],
         },
-    ]
+    ];
+    for mut definition in crate::api::spaces::section_type_defs() {
+        if definition.name=="hero" {
+            definition.name="featured_posts"; definition.label="Featured posts";
+            for field in &mut definition.fields {
+                field.hint=None;
+                if field.name=="source" { field.options=vec!["recent","picked","spaces"]; field.label="Source"; }
+                if field.name=="top_bar" { field.label="Navigation in header"; }
+            }
+            types.push(definition);
+        } else if definition.name=="masthead" { types.push(definition); }
+    }
+    for section in &mut types {
+        section.fields.push(field("style", "Style", "select", json!("")));
+        section.fields.push(choice("reveal", "Entrance", "none", vec!["none", "fade-up", "fade-down", "fade-left", "fade-right", "fade-in", "zoom-in"]));
+    }
+    types
 }
 
 pub async fn catalog(
@@ -120,9 +172,11 @@ pub async fn catalog(
 ) -> Result<Json<PageEditorCatalog>, ApiError> {
     let config = SiteConfig::load(&state.project_dir)?;
     let mut themes = Vec::new();
+    let mut styles = BTreeMap::new();
     for entry in std::fs::read_dir(state.project_dir.join("themes"))?.flatten() {
         let slug = entry.file_name().to_string_lossy().to_string();
         if entry.file_type()?.is_dir() && sakka_content::page_document::valid_identifier(&slug) {
+            styles.insert(slug.clone(), section_styles(&state.project_dir.join("themes"), &slug)?);
             themes.push(CatalogChoice {
                 name: slug.clone(),
                 slug,
@@ -139,17 +193,68 @@ pub async fn catalog(
         })
         .collect();
     let snippets = load_snippets(&state.pool).await?;
+    let categories=sakka_db::categories::list_all(&state.pool).await?.into_iter().map(|c|CategoryChoice {space:c.space,slug:c.slug,name:c.name}).collect();
+    let preloaded = super::preview::context::preload(&state).await?;
+    let project_dir = state.project_dir.clone();
+    let graph_config = config.clone();
+    let bylines = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<BylineChoice>> {
+        let graph = sakka_content::content::graph::ContentGraph::load(
+            &project_dir.join("content"), graph_config, false, Some(&preloaded),
+        )?;
+        Ok(sakka_content::render::pages::collection_bylines(&graph)
+            .into_iter().map(|(space, name)| BylineChoice { space, name }).collect())
+    }).await??;
     Ok(Json(PageEditorCatalog {
         types: section_types(),
         themes,
         spaces,
+        categories,
+        bylines,
         snippets,
         allow_custom_js: config.security.allow_custom_js,
+        styles,
     }))
 }
 
-pub(super) async fn load_snippets(pool: &sakka_db::Pool) -> Result<Vec<ManagedSnippet>, ApiError> {
+// Use the existing named structure variants. A theme may declare
+// [structure.section-carousel], for example, with options consumed by its
+// data-section-style selectors. Post arrangements are a different catalog.
+pub(crate) fn section_styles(themes: &std::path::Path, theme: &str) -> Result<BTreeMap<String, Vec<String>>, ApiError> {
+    let mut choices = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut current = Some(theme.to_owned());
+    while let Some(theme) = current {
+        if !sakka_content::page_document::valid_identifier(&theme) || !seen.insert(theme.clone()) { break; }
+        let Some(manifest) = ThemeManifest::load(&themes.join(&theme))? else { break };
+        for (key, variant) in manifest.structure {
+            if let Some(kind) = key.strip_prefix("section-") {
+                choices.entry(kind.to_owned()).or_insert_with(|| variant.options.into_iter()
+                    .filter(|key| sakka_content::page_document::valid_identifier(key)).collect());
+            }
+        }
+        current = manifest.inherits;
+    }
+    Ok(choices)
+}
+
+pub(crate) async fn load_snippets(pool: &sakka_db::Pool) -> Result<Vec<ManagedSnippet>, ApiError> {
     let json = sakka_db::settings::build::custom_snippets_migrated(pool).await?;
     serde_json::from_str(&json)
         .map_err(|e| ApiError::internal(format!("Invalid stored snippets: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn section_variants_inherit_and_filter_invalid_style_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["base", "child"] { std::fs::create_dir(tmp.path().join(name)).unwrap(); }
+        std::fs::write(tmp.path().join("base/theme.toml"), "[structure.section-carousel]\ncontrol='select'\noptions=['cards','banners']\n[structure.section-video]\ncontrol='select'\noptions=['wide','bad key']\n").unwrap();
+        std::fs::write(tmp.path().join("child/theme.toml"), "inherits='base'\n[structure.section-carousel]\ncontrol='select'\noptions=['characters']\n").unwrap();
+        let styles = section_styles(tmp.path(), "child").unwrap();
+        assert_eq!(styles["carousel"], ["characters"]);
+        assert_eq!(styles["video"], ["wide"]);
+    }
 }

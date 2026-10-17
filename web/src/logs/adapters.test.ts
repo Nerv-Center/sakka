@@ -132,14 +132,14 @@ describe('honeypotToLogEntries', () => {
 })
 
 describe('encodeToLogEntries', () => {
-  const job = (over: Record<string, unknown>) => ({ id: 1, media_filename: 'a.mp4', backend: 'b', kind: 'video', status: 'done', progress: 100, attempts: 1, created_at: 1_700_000_000, completed_at: 1_700_000_050, ...over })
+  const job = (over: Partial<import('@/api/types').BaitaiJobView>): import('@/api/types').BaitaiJobView => ({ id: 1, media_filename: 'a.mp4', backend: 'b', kind: 'video', status: 'done', progress: 100, attempts: 1, created_at: 1_700_000_000, completed_at: 1_700_000_050, ...over })
   it('includes only terminal jobs', () => {
-    const res = { encoder_online: true, jobs: [job({ id: 1, status: 'done' }), job({ id: 2, status: 'processing' }), job({ id: 3, status: 'pending' }), job({ id: 4, status: 'failed' }), job({ id: 5, status: 'canceled' })] } as any
+    const res = { encoder_online: true, jobs: [job({ id: 1, status: 'done' }), job({ id: 2, status: 'processing' }), job({ id: 3, status: 'pending' }), job({ id: 4, status: 'failed' }), job({ id: 5, status: 'canceled' })] }
     const out = encodeToLogEntries(res, t)
     expect(out.map(e => e.id).sort()).toEqual(['encode:1', 'encode:4', 'encode:5'])
   })
   it('maps status to severity and uses completed_at (else created_at)', () => {
-    const res = { encoder_online: true, jobs: [job({ id: 4, status: 'failed', completed_at: null })] } as any
+    const res = { encoder_online: true, jobs: [job({ id: 4, status: 'failed', completed_at: null })] }
     const [e] = encodeToLogEntries(res, t) as [LogEntry]
     expect(e.severity).toBe('error'); expect(e.at).toBe(1_700_000_000_000)  // fell back to created_at
     expect(e.summary).toBe('Encode job #4 failed')

@@ -13,7 +13,7 @@ const i18n = createI18n({
 })
 
 // Shared helper for all describe blocks
-function makeProps(overrides: Record<string, any> = {}) {
+function makeProps(overrides: Partial<InstanceType<typeof ManuscriptHead>['$props']> = {}) {
   return {
     postId: 12,
     space: 'drafts',

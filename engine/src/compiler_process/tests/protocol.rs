@@ -1,0 +1,261 @@
+use super::*;
+use std::io::Cursor;
+
+fn request() -> CompileRequest {
+    CompileRequest {
+        body: "= 桜\n#import \"helpers.typ\": greet\n#greet(\"夜\")".into(),
+        modules: vec![(
+            "helpers.typ".into(),
+            "#let greet(name) = [Hello #name]".into(),
+        )],
+        spoiler_labels_json: "{\"en\":\"Reveal\"}".into(),
+        media_base: "/media".into(),
+    }
+}
+
+#[test]
+fn helper_heavy_request_uses_bounded_batches_and_preserves_every_byte() {
+    #[derive(Default)]
+    struct Writes {
+        bytes: Vec<u8>,
+        calls: usize,
+    }
+    impl Write for Writes {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut source = request();
+    source.modules = (0..MAX_MODULES)
+        .map(|n| (format!("helper{n}.typ"), "#let x = 1".repeat(16)))
+        .collect();
+    let mut output = Writes::default();
+    write_request(&mut output, &source).unwrap();
+    assert!(
+        output.calls <= 16,
+        "{} pipe writes for small helpers",
+        output.calls
+    );
+    assert_eq!(
+        read_request(&mut Cursor::new(output.bytes)).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn buffered_frame_flush_errors_reach_the_caller() {
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert!(matches!(
+        write_request(&mut Broken, &request()),
+        Err(CompileError::Protocol(_))
+    ));
+    assert!(matches!(
+        write_response(&mut Broken, &Ok("<p>hello</p>".into())),
+        Err(CompileError::Protocol(_))
+    ));
+}
+
+#[test]
+fn helper_heavy_request_does_not_read_the_pipe_once_per_field() {
+    struct Reads {
+        bytes: Cursor<Vec<u8>>,
+        calls: usize,
+    }
+    impl Read for Reads {
+        fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            self.bytes.read(bytes)
+        }
+    }
+    let mut source = request();
+    source.modules = (0..MAX_MODULES)
+        .map(|n| (format!("helper{n}.typ"), "#let x = 1".repeat(16)))
+        .collect();
+    let mut wire = Vec::new();
+    write_request(&mut wire, &source).unwrap();
+    let mut input = Reads {
+        bytes: Cursor::new(wire),
+        calls: 0,
+    };
+    assert_eq!(read_request(&mut input).unwrap(), source);
+    assert!(
+        input.calls <= 16,
+        "{} pipe reads for small helpers",
+        input.calls
+    );
+}
+
+#[test]
+fn virtual_sources_and_unicode_survive_transport() {
+    let expected = request();
+    let mut wire = Vec::new();
+    write_request(&mut wire, &expected).unwrap();
+    assert_eq!(read_request(&mut Cursor::new(wire)).unwrap(), expected);
+}
+
+#[test]
+fn oversized_manifest_is_rejected_before_payload_read() {
+    let mut wire = b"SAKKAC01".to_vec();
+    wire.extend(u64::MAX.to_be_bytes());
+    assert!(matches!(
+        read_request(&mut Cursor::new(wire)),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn reserved_escaping_and_duplicate_module_names_are_rejected() {
+    for name in [
+        "../bad.typ",
+        "dir/file.typ",
+        "dir\\file.typ",
+        "C:bad.typ",
+        "SAKKA.typ",
+        "bad\0.typ",
+    ] {
+        let mut source = request();
+        source.modules.push((name.into(), "= bad".into()));
+        assert!(
+            matches!(
+                write_request(&mut Vec::new(), &source),
+                Err(CompileError::InvalidInput(_))
+            ),
+            "{name:?}"
+        );
+    }
+    let mut source = request();
+    source
+        .modules
+        .push(("helpers.typ".into(), "= different".into()));
+    assert!(matches!(
+        write_request(&mut Vec::new(), &source),
+        Err(CompileError::InvalidInput(_))
+    ));
+}
+
+fn raw_request(manifest: serde_json::Value, data: &[u8]) -> Vec<u8> {
+    let json = serde_json::to_vec(&manifest).unwrap();
+    let mut bytes = b"SAKKAC01".to_vec();
+    bytes.extend((json.len() as u64).to_be_bytes());
+    bytes.extend(json);
+    bytes.extend(data);
+    bytes
+}
+
+#[test]
+fn request_boundaries_reject_truncation_trailing_data_and_invalid_utf8() {
+    let mut valid = Vec::new();
+    write_request(&mut valid, &request()).unwrap();
+    for end in 0..valid.len() {
+        assert!(
+            read_request(&mut Cursor::new(&valid[..end])).is_err(),
+            "length {end}"
+        );
+    }
+    valid.push(0);
+    assert!(read_request(&mut Cursor::new(valid)).is_err());
+    let manifest =
+        serde_json::json!({"body_bytes":1, "modules":[], "labels":"{}", "media":"/media"});
+    assert!(read_request(&mut Cursor::new(raw_request(manifest, &[255]))).is_err());
+}
+
+#[test]
+fn source_lengths_and_counts_are_checked_before_payload_allocation() {
+    for manifest in [
+        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES + 1, "modules":[], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":0, "modules":[{"name":"a.typ", "bytes":u64::MAX}], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":MAX_DOCUMENT_BYTES, "modules":[{"name":"a.typ", "bytes":MAX_SOURCE_BYTES}], "labels":"", "media":""}),
+        serde_json::json!({"body_bytes":0, "modules":(0..257).map(|n| serde_json::json!({"name":format!("{n}.typ"), "bytes":0})).collect::<Vec<_>>(), "labels":"", "media":""}),
+    ] {
+        assert!(matches!(
+            read_request(&mut Cursor::new(raw_request(manifest, &[]))),
+            Err(CompileError::InputLimit)
+        ));
+    }
+    let mut source = request();
+    source.body = "x".repeat(MAX_DOCUMENT_BYTES + 1);
+    let mut output = Vec::new();
+    assert!(validate_request(&source).is_err());
+    assert!(write_request(&mut output, &source).is_err());
+    assert!(output.is_empty());
+}
+
+#[test]
+fn responses_are_bounded_typed_and_have_one_result() {
+    for expected in [
+        Ok("<p>桜</p>".to_owned()),
+        Err(CompileError::Source("invalid source".into())),
+        Err(CompileError::OutputLimit),
+    ] {
+        let mut wire = Vec::new();
+        write_response(&mut wire, &expected).unwrap();
+        let received = read_response(&mut Cursor::new(&wire)).unwrap();
+        assert_eq!(
+            received.as_ref().map_err(ToString::to_string),
+            expected.as_ref().map_err(ToString::to_string)
+        );
+        wire.push(0);
+        assert!(read_response(&mut Cursor::new(wire)).is_err());
+    }
+    let mut wire = b"SAKKAR01".to_vec();
+    wire.push(0);
+    wire.extend(u64::MAX.to_be_bytes());
+    assert!(matches!(
+        read_response(&mut Cursor::new(wire)),
+        Err(CompileError::OutputLimit)
+    ));
+    assert!(
+        write_response(
+            &mut Vec::new(),
+            &Ok("x".repeat(super::super::MAX_HTML_BYTES + 1))
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn response_rejects_bad_order_and_truncation() {
+    let mut wire = Vec::new();
+    write_response(&mut wire, &Ok("Hello".to_owned())).unwrap();
+    for end in 0..wire.len() {
+        assert!(read_response(&mut Cursor::new(&wire[..end])).is_err());
+    }
+    wire[8] = 255;
+    assert!(read_response(&mut Cursor::new(wire)).is_err());
+}
+
+#[test]
+fn unknown_versions_fields_and_excessive_json_depth_are_rejected() {
+    let mut wire = Vec::new();
+    write_request(&mut wire, &request()).unwrap();
+    wire[7] = b'2';
+    assert!(read_request(&mut Cursor::new(wire)).is_err());
+    let extra = serde_json::json!({"body_bytes":0,"modules":[],"labels":"","media":"","path":"/etc/shadow"});
+    assert!(read_request(&mut Cursor::new(raw_request(extra, &[]))).is_err());
+    let deep = format!("{}0{}", "[".repeat(200), "]".repeat(200));
+    let mut wire = b"SAKKAC01".to_vec();
+    wire.extend((deep.len() as u64).to_be_bytes());
+    wire.extend(deep.as_bytes());
+    assert!(read_request(&mut Cursor::new(wire)).is_err());
+}
+
+proptest::proptest! {
+    #[test]
+    fn arbitrary_frames_fail_without_panicking(bytes in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..8192)) {
+        let _ = read_request(&mut Cursor::new(&bytes));
+        let _ = read_response(&mut Cursor::new(&bytes));
+    }
+}

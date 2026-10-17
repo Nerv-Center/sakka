@@ -163,6 +163,7 @@ fn make_frontmatter(title: &str, date: &str) -> Frontmatter {
         parent_slug: None,
         license: None,
         cover: None,
+        byline: None,
     }
 }
 
@@ -295,6 +296,7 @@ pub(crate) fn build_test_graph() -> ContentGraph {
         parent_slug: None,
         license: None,
         cover: None,
+        byline: None,
     };
 
     let goku = graph.add_node(NodeKind::Content(ContentData {
@@ -318,9 +320,11 @@ pub(crate) fn build_test_graph() -> ContentGraph {
     let mut cg = ContentGraph {
         graph,
         site,
+        owned: Default::default(),
         slug_index: HashMap::new(),
         space_slug_index: HashMap::new(),
         structure_by_theme: HashMap::new(),
+        portals: HashMap::new(),
     };
     cg.rebuild_slug_indexes();
     cg
@@ -441,9 +445,11 @@ pub(crate) fn build_visibility_test_graph() -> ContentGraph {
     let mut cg = ContentGraph {
         graph,
         site,
+        owned: Default::default(),
         slug_index: HashMap::new(),
         space_slug_index: HashMap::new(),
         structure_by_theme: HashMap::new(),
+        portals: HashMap::new(),
     };
     cg.rebuild_slug_indexes();
     cg

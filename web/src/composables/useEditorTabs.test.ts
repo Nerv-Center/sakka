@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
+import { START_LOCATION, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { useEditorTabs } from './useEditorTabs'
 
 function mockRoute(tab?: string) {
-  return ref({ query: tab ? { tab } : {} } as any)
+  return ref<RouteLocationNormalizedLoaded>({ ...START_LOCATION, query: tab ? { tab } : {} })
 }
 
 function mockRouter() {
@@ -41,20 +42,20 @@ describe('useEditorTabs', () => {
   })
 
   it('rejects array values from multi-param URLs (?tab=a&tab=b)', () => {
-    const route = ref({ query: { tab: ['settings', 'editor'] } } as any)
+    const route = ref<RouteLocationNormalizedLoaded>({ ...START_LOCATION, query: { tab: ['settings', 'editor'] } })
     const { activeTab } = useEditorTabs(route, mockRouter())
     expect(activeTab.value).toBe('editor')
   })
 
   it('reactively updates when route query changes', async () => {
-    const route = ref({ query: {} as Record<string, any> } as any)
+    const route = mockRoute()
     const { activeTab } = useEditorTabs(route, mockRouter())
     expect(activeTab.value).toBe('editor')
 
-    route.value = { query: { tab: 'attachments' } }
+    route.value.query = { tab: 'attachments' }
     expect(activeTab.value).toBe('attachments')
 
-    route.value = { query: { tab: 'invalid' } }
+    route.value.query = { tab: 'invalid' }
     expect(activeTab.value).toBe('editor')
   })
 })

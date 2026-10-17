@@ -293,7 +293,7 @@ async fn saved_theme_creation_succeeds_when_optional_palette_lookup_fails() {
 
     let root = tempfile::tempdir().unwrap();
     write_theme(&root.path().join("themes"), "base", "", &tokens());
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     let state = Arc::new(crate::serve::test_app_state(root.path(), pool).await);
     state.pool.close().await;
     let payload = serde_json::from_value(json!({"name":"Created", "from":"base"})).unwrap();

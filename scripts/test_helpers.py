@@ -92,6 +92,24 @@ class TestProdServe(unittest.TestCase):
 
 
 class TestTestsRunner(unittest.TestCase):
+    def test_failed_probe_build_stops_rust_tests(self):
+        with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=1)) as run, \
+             mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]):
+            with self.assertRaises(SystemExit) as stopped:
+                _tests.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0], ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"])
+
+    def test_probe_is_built_before_locked_rust_tests(self):
+        with mock.patch.object(_tests.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
+             mock.patch.object(_tests.sys, "argv", ["_tests.py", "engine"]):
+            _tests.main()
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"],
+            ["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1"],
+        ])
+
     def test_web_suite_uses_string_command_with_shell(self):
         # Regression: a LIST + shell=True is broken on POSIX — sh -c receives
         # only "pnpm" (the remaining items become the shell's positional

@@ -3,23 +3,30 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en.json'
 import SectionPageEditor from './SectionPageEditor.vue'
+import { listAllPosts } from '@/api/client'
 
-const api = vi.hoisted(() => ({ getPageEditor: vi.fn(), getPageEditorCatalog: vi.fn(), savePageDraft: vi.fn(), publishPageDraft: vi.fn(), previewPageDraft: vi.fn() }))
+const api = vi.hoisted(() => ({ getPageEditor: vi.fn(), getPageEditorCatalog: vi.fn(), savePageDraft: vi.fn(), publishPageDraft: vi.fn(), previewPageDraft: vi.fn(), getPublication: vi.fn() }))
+const sidebarApi = vi.hoisted(() => ({ getSidebar: vi.fn(), saveSidebar: vi.fn(), publishSidebar: vi.fn(), previewSidebar: vi.fn(), listSidebarTargets: vi.fn() }))
 const navigation = vi.hoisted(() => ({ leave: undefined as undefined | (() => boolean), update: undefined as undefined | (() => boolean) }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: (guard: () => boolean) => { navigation.leave = guard }, onBeforeRouteUpdate: (guard: () => boolean) => { navigation.update = guard } }))
 vi.mock('@/api/page-editor', () => api)
+vi.mock('@/api/sidebars', () => sidebarApi)
 vi.mock('@/api/client', () => ({ listAllPosts: vi.fn().mockResolvedValue([]), listSpaces: vi.fn().mockResolvedValue([]), getSettings: vi.fn().mockResolvedValue({ config: { default_theme: 'vanilla-base' } }) }))
 const initial = () => ({ slug: 'release', revision: 1, published_revision: null, draft: {
   title: 'Release', in_nav: false, nav_order: 0, document: { version: 1, theme: null, space: null, css: '', css_enabled: true, script: null, script_enabled: true,
     sections: [{ id: 'hero-1', name: 'Hero', type: 'hero', title: 'First', subtitle: '', cta_text: '', cta_url: '', hero_image: '', hero_style: 'split', css: '', css_enabled: true, script: null, script_enabled: true }] },
 } })
-async function render() {
+async function render(sidebar = false) {
   api.getPageEditor.mockResolvedValue(initial())
   api.getPageEditorCatalog.mockResolvedValue({ types: [{ name: 'hero', label: 'Hero', fields: [{ name: 'title', label: 'Heading', field_type: 'text', default: '' }] }],
     themes: [{ slug: 'vanilla-base', name: 'Vanilla' }], spaces: [], allow_custom_js: true,
     snippets: [{ id: 'script-1', name: 'Interaction', type: 'js', code: 'root.addEventListener("click", () => {})', enabled: true, placement: 'pages', sort_order: 0 }] })
   api.previewPageDraft.mockResolvedValue({ token: 'test-token' })
-  const wrapper = mount(SectionPageEditor, { props: { slug: 'release' }, global: {
+  const base = initial()
+  sidebarApi.getSidebar.mockResolvedValue({ ...base, draft: { title: 'Sidebar', document: { ...base.draft.document, theme: 'vanilla-base' }, targets: [{ kind: 'page', slug: 'news' }] } })
+  sidebarApi.listSidebarTargets.mockResolvedValue([{ target: { kind: 'page', slug: 'news' }, name: 'News', theme: 'vanilla-base' }])
+  sidebarApi.previewSidebar.mockResolvedValue({ token: 'sidebar-preview' })
+  const wrapper = mount(SectionPageEditor, { props: { slug: 'release', sidebar }, global: {
     plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
     stubs: { RouterLink: { template: '<a><slot /></a>' }, SectionFields: true, BaseModal: { template: '<div><slot /></div>' } },
   } })
@@ -30,6 +37,22 @@ function button(wrapper: Awaited<ReturnType<typeof render>>, text: string) { ret
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers() })
 
 describe('section composer', () => {
+  it('edits shared scope and previews the assigned page through the sidebar API', async () => {
+    const wrapper = await render(true)
+    expect(wrapper.get('.used-on').text()).toContain('News')
+    expect(wrapper.findAll('label').some(l => l.text().includes('Show on'))).toBe(true)
+    await button(wrapper, 'Edit').trigger('click')
+    expect(wrapper.find('fieldset.assignments').exists()).toBe(true)
+    expect(wrapper.find('input[readonly]').exists()).toBe(false)
+    await wrapper.find('fieldset.assignments input').setValue(false)
+    expect(wrapper.get('.used-on').text()).toContain('Not assigned')
+    await wrapper.find('fieldset.assignments input').setValue(true)
+    await wrapper.get('button[aria-label="Refresh preview"]').trigger('click')
+    await flushPromises()
+    expect(sidebarApi.previewSidebar).toHaveBeenCalledWith('release', expect.objectContaining({ targets: [{ kind: 'page', slug: 'news' }] }), { kind: 'page', slug: 'news' }, false)
+    expect(api.previewPageDraft).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
   it('keeps mobile controls/preview switches separate from theme settings', async () => {
     const wrapper = await render()
     expect(wrapper.attributes('data-pane')).toBe('controls')
@@ -87,4 +110,13 @@ describe('section composer', () => {
     expect(api.previewPageDraft).toHaveBeenLastCalledWith('release', expect.any(Object), false)
     wrapper.unmount()
   })
+})
+
+it('keeps section controls available when only the post inventory fails', async () => {
+  vi.mocked(listAllPosts).mockRejectedValueOnce(new Error('Posts unavailable'))
+  const wrapper = await render()
+  try {
+    expect(wrapper.text()).toContain('Posts unavailable')
+    expect(wrapper.get('.inspector-head button').attributes('disabled')).toBeUndefined()
+  } finally { wrapper.unmount() }
 })

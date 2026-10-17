@@ -13,6 +13,19 @@ const i18n = createI18n({
 })
 
 describe('EditorTabStrip', () => {
+  it('keeps the compact pane switch beside functional Save actions', async () => {
+    const w = mount(EditorTabStrip, {
+      props: { activeTab: 'editor', attachmentsCount: 0, versionsCount: 0,
+        canSave: true, isDirty: true, saveState: 'dirty', postStatus: 'published', hasScheduledDate: false },
+      slots: { 'view-switch': '<button>Preview</button>' },
+      global: { plugins: [i18n] },
+    })
+    expect(w.get('.view-switch').text()).toBe('Preview')
+    await w.get('[data-testid="tab-save-btn"]').trigger('click')
+    expect(w.emitted('update')).toHaveLength(1)
+    expect(w.emitted('publish')).toBeUndefined()
+    w.unmount()
+  })
   function makeWrapper(overrides = {}) {
     return mount(EditorTabStrip, {
       props: {

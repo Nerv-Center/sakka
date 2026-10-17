@@ -234,7 +234,7 @@ describe('request() schema validation', () => {
     // Extra keys from a buggy/hostile backend must never reach reactive state.
     // Value.Clean is called after a successful Value.Check, mutating in place.
     const spaceWithExtra = {
-      slug: 'tech', name: 'Tech', space_type: 'blog', visibility: 'public',
+      slug: 'tech', name: 'Tech', space_type: 'blog', visibility: 'public', category_count: 2,
       evil_extra: 'x',
     }
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(spaceWithExtra) })

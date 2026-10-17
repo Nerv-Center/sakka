@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { makeWikilinkSource, rankNotes } from './wikilinkAutocomplete'
-import type { CompletionContext, Completion } from '@codemirror/autocomplete'
-import type { EditorView } from '@codemirror/view'
+import { CompletionContext, type Completion } from '@codemirror/autocomplete'
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import type { PostLight } from '@/api/types'
 
 // `Completion.apply` is typed `string | ((view, completion, from, to) => void)`;
@@ -9,21 +10,20 @@ import type { PostLight } from '@/api/types'
 type ApplyFn = (view: EditorView, completion: Completion, from: number, to: number) => void
 
 // ---------------------------------------------------------------------------
-// Minimal fake CompletionContext
+// Real CodeMirror context and editor fixtures
 // ---------------------------------------------------------------------------
 
 function fakeContext(text: string, pos: number): CompletionContext {
-  return {
-    state: { sliceDoc: (from: number, to: number) => text.slice(from, to) } as any,
-    pos,
-    matchBefore(re: RegExp) {
-      const upto = text.slice(0, pos)
-      const m = upto.match(new RegExp(re.source + '$'))
-      if (!m) return null
-      return { from: pos - m[0].length, to: pos, text: m[0] }
-    },
-    explicit: false,
-  } as any
+  return new CompletionContext(EditorState.create({ doc: text }), pos, false)
+}
+
+const views: EditorView[] = []
+afterEach(() => { views.splice(0).forEach(view => view.destroy()) })
+
+function makeView(context: CompletionContext) {
+  const view = new EditorView({ state: context.state })
+  views.push(view)
+  return view
 }
 
 // ---------------------------------------------------------------------------
@@ -187,16 +187,15 @@ describe('makeWikilinkSource — apply()', () => {
     expect(result.options.length).toBeGreaterThan(0)
 
     const completion = result.options[0]!
-    const dispatchMock = vi.fn()
-    const fakeView = { dispatch: dispatchMock } as any
+    const fakeView = makeView(ctx)
+    const dispatchMock = vi.spyOn(fakeView, 'dispatch')
 
     // from = 2 (after [[), to = 4 (cursor)
     ;(completion.apply as ApplyFn)(fakeView, completion, 2, 4)
 
     expect(dispatchMock).toHaveBeenCalledOnce()
-    const call = dispatchMock.mock.calls[0]![0]
-    expect(call.changes).toEqual({ from: 2, to: 4, insert: 'rust-syntax]]' })
-    expect(call.selection).toEqual({ anchor: 2 + 'rust-syntax'.length + 2 })
+    expect(fakeView.state.doc.toString()).toBe('[[rust-syntax]]')
+    expect(fakeView.state.selection.main.head).toBe(2 + 'rust-syntax'.length + 2)
   })
 })
 
@@ -254,15 +253,14 @@ describe('makeWikilinkSource — Create new note row', () => {
     const result = source(ctx)!
     const createOpt = result.options.find(o => o.label.startsWith('Create new note'))!
 
-    const dispatchMock = vi.fn()
-    const fakeView = { dispatch: dispatchMock } as any
+    const fakeView = makeView(ctx)
+    const dispatchMock = vi.spyOn(fakeView, 'dispatch')
 
     await (createOpt.apply as ApplyFn)(fakeView, createOpt, 2, 9)
 
     expect(onCreateNew).toHaveBeenCalledWith('myquery')
     expect(dispatchMock).toHaveBeenCalledOnce()
-    const call = dispatchMock.mock.calls[0]![0]
-    expect(call.changes.insert).toBe('new-note-slug]]')
+    expect(fakeView.state.doc.toString()).toBe('[[new-note-slug]]')
   })
 
   it('apply() does not dispatch when onCreateNew returns null', async () => {
@@ -272,8 +270,8 @@ describe('makeWikilinkSource — Create new note row', () => {
     const result = source(ctx)!
     const createOpt = result.options.find(o => o.label.startsWith('Create new note'))!
 
-    const dispatchMock = vi.fn()
-    const fakeView = { dispatch: dispatchMock } as any
+    const fakeView = makeView(ctx)
+    const dispatchMock = vi.spyOn(fakeView, 'dispatch')
 
     await (createOpt.apply as ApplyFn)(fakeView, createOpt, 2, 9)
 

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NavigationDraft",
+  "type": "object",
+  "properties": {
+    "menus": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/NavigationItem"
+        }
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "menus"
+  ],
+  "$defs": {
+    "ContentKey": {
+      "description": "An opaque identity, independent of a mutable content path.",
+      "type": "string"
+    },
+    "Destination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "portal"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "category"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "url"
+          ]
+        }
+      ]
+    },
+    "NavigationItem": {
+      "type": "object",
+      "properties": {
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "new_tab": {
+          "type": "boolean",
+          "default": false
+        },
+        "section_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "target": {
+          "$ref": "#/$defs/Destination"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "target",
+        "section_id",
+        "new_tab",
+        "icon"
+      ]
+    },
+    "SpaceSelector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "this_space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "key"
+          ]
+        }
+      ]
+    }
+  }
+}

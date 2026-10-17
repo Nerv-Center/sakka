@@ -175,22 +175,21 @@ pub async fn restore(
     let (mut fm, body) = parse_frontmatter(&raw)?;
     fm.deleted_at = None;
 
-    let fm_toml = toml::to_string_pretty(&fm)
-        .map_err(|e| anyhow::anyhow!("Failed to serialize frontmatter: {}", e))?;
-    std::fs::write(&target_path, format!("---\n{}---\n\n{}", fm_toml, body))?;
-
-    // Remove from trash and clean empty parent dirs
-    std::fs::remove_file(&trash_path)?;
-    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
-
-    // Sync the restored post back into the DB index.
-    // author_id is not recovered on restore (was cleared when trashed).
-    if let Err(e) = sakka_db::posts::upsert(
-        &state.pool,
-        &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &target_path, None),
-    ).await {
-        eprintln!("DB upsert after restore failed: {}", e);
+    let content=fm.serialize_with_body(&body).map_err(|e|anyhow::anyhow!(e))?;
+    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::restore_in(&mut tx,
+        &sakka_db::posts::row_from_fm(&space,&category,&slug,&fm,&trash_path,None)).await?;
+    crate::api::posts::write_new_source(&target_path,content.as_bytes())?;
+    if let Err(error)=std::fs::remove_file(&trash_path) {
+        std::fs::remove_file(&target_path).map_err(|undo|ApiError::internal(format!("Restore failed: {error}; cleanup failed: {undo}")))?;
+        return Err(error.into());
     }
+    if let Err(error)=tx.commit().await {
+        crate::api::posts::write_new_source(&trash_path,raw.as_bytes()).map_err(|undo|ApiError::internal(format!("Restore commit failed: {error}; trash restoration failed: {undo:?}")))?;
+        std::fs::remove_file(&target_path).map_err(|undo|ApiError::internal(format!("Restore commit failed: {error}; cleanup failed: {undo}")))?;
+        return Err(error.into());
+    }
+    clean_empty_parents(&state.project_dir.join(".trash"),&trash_path);
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(&state, &space, vec![rel], format!("Restore {}/{}/{}", space, category, slug)).await;
@@ -233,30 +232,15 @@ pub async fn destroy(
         )));
     }
 
+    let raw=std::fs::read(&trash_path)?;
+    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::forget_trashed_in(&mut tx,&space,&category,&slug).await?;
     std::fs::remove_file(&trash_path)?;
-    clean_empty_parents(&state.project_dir.join(".trash"), &trash_path);
-
-    // Phase-2 wiki: orphan any direct children that pointed at this post as
-    // parent. The DB row was removed at soft-delete time, but children's
-    // parent_slug column still holds the dangling reference — clear it now
-    // that the parent is gone for good, so children render as top-level.
-    // Soft-delete (trashing) deliberately does NOT call this, so restore
-    // can re-attach the subtree.
-    //
-    // Log-and-swallow (not `?`) to match the sibling pattern in
-    // `cascade_slug_rename` and `posts::delete` — by this point the file has
-    // already been purged from `.trash/`, so failing the response would leave
-    // the filesystem changed but the git commit unrun and the client unable
-    // to retry (404 on the next attempt). A `sync_from_dir` will reconcile
-    // dangling children later if the SQL fails.
-    if let Err(e) = sakka_db::posts::orphan_children(
-        &state.pool,
-        &space,
-        &category,
-        &slug,
-    ).await {
-        eprintln!("orphan_children after destroy failed: {}", e);
+    if let Err(error)=tx.commit().await {
+        crate::api::posts::write_new_source(&trash_path,&raw).map_err(|undo|ApiError::internal(format!("Purge commit failed: {error}; trash restoration failed: {undo:?}")))?;
+        return Err(error.into());
     }
+    clean_empty_parents(&state.project_dir.join(".trash"),&trash_path);
 
     let rel = format!("content/{}/{}/{}.typ", space, category, slug);
     super::commit_for_space(&state, &space, vec![rel], format!("Permanently delete {}/{}/{}", space, category, slug)).await;

@@ -476,11 +476,11 @@ pub async fn footer_text(pool: &Pool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn site_default_visibility_round_trips() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // The key is seeded as empty by the migration; GET should return no value
         // (empty string → None via non_empty).
         let before = get_site_overrides(&pool).await.unwrap();
@@ -511,13 +511,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_unknown_key_returns_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(get(&pool, "nonexistent_key").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_set_and_get_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "custom_key", "hello world").await.unwrap();
         let val = get(&pool, "custom_key").await.unwrap().expect("must exist");
         assert_eq!(val, "hello world");
@@ -525,7 +525,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_set_overwrites_existing_value() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, REGISTRATION_OPEN, "false").await.unwrap();
         set(&pool, REGISTRATION_OPEN, "true").await.unwrap();
         let val = get(&pool, REGISTRATION_OPEN).await.unwrap().unwrap();
@@ -534,7 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_all_contains_seeded_defaults() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let all = get_all(&pool).await.unwrap();
         assert_eq!(all.get(REGISTRATION_OPEN).map(|s| s.as_str()), Some("false"));
         assert_eq!(all.get(DEFAULT_ROLE).map(|s| s.as_str()), Some("author"));
@@ -543,33 +543,33 @@ mod tests {
 
     #[tokio::test]
     async fn test_registration_open_parses_false() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(!registration_open(&pool).await.unwrap());
     }
 
     #[tokio::test]
     async fn test_registration_open_parses_true() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, REGISTRATION_OPEN, "true").await.unwrap();
         assert!(registration_open(&pool).await.unwrap());
     }
 
     #[tokio::test]
     async fn test_invite_ttl_hours_parses_u64() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(invite_ttl_hours(&pool).await.unwrap(), 72);
     }
 
     #[tokio::test]
     async fn test_invite_ttl_hours_custom_value() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, INVITE_TTL_HOURS, "168").await.unwrap();
         assert_eq!(invite_ttl_hours(&pool).await.unwrap(), 168);
     }
 
     #[tokio::test]
     async fn test_sql_injection_in_key() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DROP TABLE settings; --";
         set(&pool, injection, "value").await.unwrap();
         // Table must survive.
@@ -581,7 +581,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_value() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DROP TABLE settings; --";
         set(&pool, "test_key", injection).await.unwrap();
         let val = get(&pool, "test_key").await.unwrap().expect("must exist");
@@ -590,7 +590,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_seed_site_settings_seeds_on_first_run() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         seed_site_settings(&pool, "My Blog", Some("A blog"), None, None, None, Some(10))
             .await
             .unwrap();
@@ -602,7 +602,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_seed_site_settings_does_not_overwrite_user_changes() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Simulate user setting the title via PUT /settings
         set(&pool, SITE_TITLE, "User Title").await.unwrap();
         // Seed should NOT overwrite because updated_at is now > 0
@@ -617,13 +617,13 @@ mod tests {
     async fn layout_overrides_absent_by_default() {
         // Fresh instance: no layout.* rows (the 0061 migration removed any
         // factory seeds) → everything inherits.
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(layout_overrides(&pool).await, LayoutOverrides::default());
     }
 
     #[tokio::test]
     async fn layout_overrides_present_after_set_absent_after_delete() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, LAYOUT_STICKY_NAV, "true").await.unwrap();
         set(&pool, LAYOUT_MAX_WIDTH, "60").await.unwrap();
         let ov = layout_overrides(&pool).await;
@@ -637,7 +637,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_site_overrides_returns_none_for_empty_values() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // All site.* keys start as empty strings in migration
         let overrides = get_site_overrides(&pool).await.unwrap();
         assert!(overrides.title.is_none());
@@ -646,7 +646,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_all_export_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Customize some settings
         set(&pool, SITE_TITLE, "My Wiki").await.unwrap();
         set(&pool, LAYOUT_MAX_WIDTH, "60").await.unwrap();
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(exported.get(SP_BLUR_AMOUNT).unwrap(), "12");
 
         // Simulate import into a fresh DB
-        let pool2 = init_in_memory().await.unwrap();
+        let pool2 = test_database().await;
         for (key, value) in &exported {
             set(&pool2, key, value).await.unwrap();
         }
@@ -672,7 +672,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_import_overwrites_existing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, SITE_TITLE, "Original").await.unwrap();
 
         // Import overwrites
@@ -683,7 +683,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_import_adds_new_keys() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Import a key that doesn't exist in defaults
         set(&pool, "custom.imported.key", "hello").await.unwrap();
         let val = get(&pool, "custom.imported.key").await.unwrap().unwrap();
@@ -692,7 +692,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_set_batch_inserts_and_upserts() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, SITE_TITLE, "Original").await.unwrap();
 
         let entries = vec![
@@ -710,13 +710,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_snippets_default_empty() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(custom_snippets(&pool).await, "[]");
     }
 
     #[tokio::test]
     async fn test_custom_snippets_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let snippets = r#"[{"id":"1","name":"Test","type":"css","code":"body{}","enabled":true,"sort_order":0}]"#;
         set(&pool, SITE_CUSTOM_SNIPPETS, snippets).await.unwrap();
         assert_eq!(custom_snippets(&pool).await, snippets);
@@ -724,7 +724,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_snippets_migration_from_css() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, SITE_CUSTOM_CSS, "body { color: red; }").await.unwrap();
         let result = custom_snippets_migrated(&pool).await;
         let parsed: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
@@ -739,7 +739,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_snippets_migration_from_both() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, SITE_CUSTOM_CSS, ".foo{}").await.unwrap();
         set(&pool, SITE_CUSTOM_JS, "alert(1)").await.unwrap();
         let result = custom_snippets_migrated(&pool).await;
@@ -754,7 +754,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_snippets_migration_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, SITE_CUSTOM_CSS, ".test{}").await.unwrap();
         let first = custom_snippets_migrated(&pool).await;
         let second = custom_snippets_migrated(&pool).await;
@@ -763,7 +763,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_snippets_no_migration_when_exists() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let existing = r#"[{"id":"x","name":"Existing","type":"css","code":"ok","enabled":true,"sort_order":0}]"#;
         set(&pool, SITE_CUSTOM_SNIPPETS, existing).await.unwrap();
         set(&pool, SITE_CUSTOM_CSS, "should-not-migrate").await.unwrap();
@@ -775,13 +775,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_custom_css_default_empty() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(custom_css(&pool).await, "");
     }
 
     #[tokio::test]
     async fn test_custom_css_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let css = ":root { --accent: red; }\n.site-nav { background: blue; }";
         set(&pool, SITE_CUSTOM_CSS, css).await.unwrap();
         assert_eq!(custom_css(&pool).await, css);
@@ -789,7 +789,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_set_batch_empty_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let count = set_batch(&pool, &[]).await.unwrap();
         assert_eq!(count, 0);
     }
@@ -798,17 +798,17 @@ mod tests {
 #[cfg(test)]
 mod invite_policy_tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn role_ceiling_defaults_to_editor() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(invite_role_ceiling(&pool, "tech").await, "editor");
     }
 
     #[tokio::test]
     async fn customization_policy_defaults_true_is_space_scoped_and_fails_closed() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
 
         assert!(space_admin_customization_allowed(&pool, "tech").await);
 
@@ -834,7 +834,7 @@ mod invite_policy_tests {
 
     #[tokio::test]
     async fn role_ceiling_global_then_space_override() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Global default raised to author.
         set(&pool, INVITE_ROLE_CEILING, "author").await.unwrap();
         assert_eq!(invite_role_ceiling(&pool, "tech").await, "author");
@@ -846,7 +846,7 @@ mod invite_policy_tests {
 
     #[tokio::test]
     async fn caps_default_and_override() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Defaults.
         assert_eq!(invite_max_uses_cap(&pool, "tech").await, 25);
         assert_eq!(invite_ttl_cap_hours(&pool, "tech").await, 720);
@@ -866,7 +866,7 @@ mod invite_policy_tests {
     /// panics with "min > max" and causes a 500.
     #[tokio::test]
     async fn max_uses_cap_zero_and_negative_are_floored_to_one() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // "0" parses to 0 → must be floored to 1.
         set(&pool, INVITE_MAX_USES_CAP, "0").await.unwrap();
         assert_eq!(invite_max_uses_cap(&pool, "tech").await, 1,

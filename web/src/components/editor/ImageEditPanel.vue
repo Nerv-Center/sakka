@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MediaParams } from '@/editor/mediaParams'
 import RangeSlider from '@/components/ui/RangeSlider.vue'
@@ -15,34 +15,25 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const fit = ref(props.params.fit || 'cover')
-const width = ref(parseInt(props.params.width ?? '100', 10))
-const height = ref(props.params.height === 'auto' || !props.params.height ? 0 : parseInt(props.params.height, 10))
-const scaling = ref(props.params.scaling || 'smooth')
-const align = ref(props.params.align || 'left')
-
-function emitUpdate() {
-  const updated: MediaParams = {
-    filename: props.params.filename,
-    align: align.value !== 'left' ? align.value : undefined,
-    width: width.value + '%',
-    height: height.value === 0 ? 'auto' : height.value + 'pt',
-    fit: fit.value,
-    scaling: scaling.value !== 'smooth' ? scaling.value : undefined,
-    alt: props.params.alt,
-  }
-  emit('update', updated)
+// Each control changes its own argument; selecting an image never edits source.
+function field(key: 'fit' | 'scaling' | 'align', fallback: string) {
+  return computed({
+    get: () => props.params[key] ?? fallback,
+    set: (value: string) => emit('update', { filename: props.params.filename, [key]: value }),
+  })
 }
-
-watch([fit, width, height, scaling, align], emitUpdate)
-
-watch(() => props.params.filename, () => {
-  fit.value = props.params.fit || 'cover'
-  width.value = parseInt(props.params.width ?? '100', 10)
-  height.value = props.params.height === 'auto' || !props.params.height ? 0 : parseInt(props.params.height, 10)
-  scaling.value = props.params.scaling || 'smooth'
-  align.value = props.params.align || 'left'
+const fit = field('fit', 'cover')
+const scaling = field('scaling', 'smooth')
+const align = field('align', 'left')
+const width = computed({
+  get: () => parseFloat(props.params.width ?? '100'),
+  set: (value: number) => emit('update', { filename: props.params.filename, width: value + '%' }),
 })
+const height = computed({
+  get: () => !props.params.height || props.params.height === 'auto' ? 0 : parseFloat(props.params.height),
+  set: (value: number) => emit('update', { filename: props.params.filename, height: value === 0 ? 'auto' : value + 'pt' }),
+})
+
 </script>
 
 <template>

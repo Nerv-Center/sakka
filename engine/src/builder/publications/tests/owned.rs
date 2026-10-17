@@ -1,0 +1,259 @@
+use super::*;
+use sakka_content::{
+    navigation::identity::{OwnedSnapshots, SpacePageExport},
+    space_page::SpacePageDraft,
+};
+
+async fn prepare(project: &std::path::Path, pool: &sakka_db::Pool) -> (Operation, OwnedSnapshots) {
+    std::fs::create_dir_all(project.join("content/game")).unwrap();
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('game','Game')")
+        .execute(pool)
+        .await
+        .unwrap();
+    let page = sakka_db::space_pages::create(
+        pool,
+        "game",
+        &SpacePageDraft::blank("Characters", "characters"),
+    )
+    .await
+    .unwrap();
+    let op = publications::enqueue_space_page(pool, "game", page.key.as_str(), 1, "first")
+        .await
+        .unwrap()
+        .unwrap();
+    let publications::Input::SpacePage(snapshot) = publications::input(pool, &op).await.unwrap()
+    else {
+        panic!()
+    };
+    let snapshots = OwnedSnapshots {
+        portals: vec![],
+        pages: vec![snapshot],
+        navigation: vec![],
+        references: sakka_db::space_exports::references(pool).await.unwrap(),
+    };
+    sakka_db::space_pages::save_state(
+        pool,
+        "game",
+        page.key.as_str(),
+        &SpacePageDraft::blank("New draft", "cast"),
+        1,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    (op, snapshots)
+}
+
+#[tokio::test]
+async fn activated_owned_page_exports_captured_revision_and_recovers_after_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (op, snapshots) = prepare(tmp.path(), &pool).await;
+    let generation = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    publications::start(&pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+        .await
+        .unwrap();
+    std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    let export: SpacePageExport = serde_json::from_slice(
+        &std::fs::read(tmp.path().join(format!(
+            "content/game/_pages/{}.json",
+            snapshots.pages[0].key.as_str()
+        )))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(export.page.draft.title, "Characters");
+    assert_eq!(export.page.draft.slug, "characters");
+    assert_eq!(
+        sakka_db::space_pages::get(&pool, "game", export.page.key.as_str())
+            .await
+            .unwrap()
+            .unwrap()
+            .draft
+            .title,
+        "New draft"
+    );
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+}
+
+#[tokio::test]
+async fn owned_export_conflict_is_recoverable_and_never_overwrites_user_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (op, snapshots) = prepare(tmp.path(), &pool).await;
+    let destination = tmp.path().join(format!(
+        "content/game/_pages/{}.json",
+        snapshots.pages[0].key.as_str()
+    ));
+    std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    std::fs::write(&destination, "user data").unwrap();
+    let generation = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    publications::start(&pool, &op.id, generation.id())
+        .await
+        .unwrap();
+    sakka_db::space_exports::capture(&pool, generation.id(), &snapshots)
+        .await
+        .unwrap();
+    std::fs::write(generation.path().join("index.html"), "Accepted page").unwrap();
+    generation.publish().unwrap();
+    let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    assert!(reconcile(&pool, &next, tmp.path()).await.is_err());
+    assert_eq!(std::fs::read_to_string(&destination).unwrap(), "user data");
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "building"
+    );
+    std::fs::remove_file(destination).unwrap();
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+}
+
+#[tokio::test]
+async fn exports_follow_owner_renames_but_reject_a_different_owner_key() {
+    use sakka_content::navigation::{NavigationDraft, NavigationSnapshot, identity::ContentKind};
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    let (_, mut snapshots) = prepare(tmp.path(), &pool).await;
+    snapshots
+        .portals
+        .push(sakka_content::space_portal::PortalSnapshot {
+            space: "game".into(),
+            revision: 1,
+            draft: sakka_content::space_portal::SpacePortalDraft {
+                document: PageDocument::default(),
+            },
+        });
+    snapshots.navigation.push(NavigationSnapshot {
+        space: "game".into(),
+        revision: 1,
+        draft: NavigationDraft::default(),
+    });
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    std::fs::rename(
+        tmp.path().join("content/game"),
+        tmp.path().join("content/renamed"),
+    )
+    .unwrap();
+    snapshots.pages[0].space = "renamed".into();
+    snapshots.portals[0].space = "renamed".into();
+    snapshots.navigation[0].space = "renamed".into();
+    snapshots
+        .references
+        .iter_mut()
+        .find(|r| r.kind == ContentKind::Space)
+        .unwrap()
+        .slug = "renamed".into();
+    let mut foreign = snapshots.clone();
+    foreign
+        .references
+        .iter_mut()
+        .find(|r| r.kind == ContentKind::Space)
+        .unwrap()
+        .key = uuid::Uuid::new_v4().to_string().try_into().unwrap();
+    assert!(owned_exports::validate(tmp.path(), &foreign).is_err());
+    owned_exports::finalize_snapshot(tmp.path(), &snapshots).unwrap();
+    let portal: sakka_content::navigation::identity::PortalExport = serde_json::from_slice(
+        &std::fs::read(tmp.path().join("content/renamed/_portal.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(portal.portal.space, "renamed");
+    owned_exports::validate(tmp.path(), &snapshots).unwrap();
+}
+
+#[tokio::test]
+async fn portal_receipt_recovers_the_captured_reference_metadata() {
+    use sakka_content::navigation::identity::{ContentKind, PortalExport};
+    let tmp = tempfile::tempdir().unwrap();
+    let pool = sakka_db::test_support::pool().await;
+    std::fs::create_dir_all(tmp.path().join("content/news")).unwrap();
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('news','News')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let op = portal_request(&pool, "& {color:red}", 0, "receipt").await;
+    let publications::Input::SpacePortal(portal) = publications::input(&pool, &op).await.unwrap()
+    else {
+        panic!()
+    };
+    let snapshots = OwnedSnapshots {
+        portals: vec![portal],
+        references: sakka_db::space_exports::references(&pool).await.unwrap(),
+        ..Default::default()
+    };
+    let later = sakka_content::space_portal::SpacePortalDraft {
+        document: PageDocument {
+            css: "& {color:blue}".into(),
+            ..Default::default()
+        },
+    };
+    sakka_db::space_portals::save_state(&pool, "news", &later, 1)
+        .await
+        .unwrap()
+        .unwrap();
+    let stage = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    publications::start(&pool, &op.id, stage.id())
+        .await
+        .unwrap();
+    sakka_db::space_exports::capture(&pool, stage.id(), &snapshots)
+        .await
+        .unwrap();
+    std::fs::write(stage.path().join("index.html"), "Captured").unwrap();
+    stage.publish().unwrap();
+    let next = BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+    reconcile(&pool, &next, tmp.path()).await.unwrap();
+    let export: PortalExport = serde_json::from_slice(
+        &std::fs::read(tmp.path().join("content/news/_portal.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(export.portal.revision, 1);
+    assert_eq!(export.portal.draft.document.css, "& {color:red}");
+    assert!(
+        export
+            .references
+            .iter()
+            .any(|r| r.kind == ContentKind::Space && r.slug == "news")
+    );
+    assert_eq!(
+        sakka_db::space_portals::get(&pool, "news")
+            .await
+            .unwrap()
+            .unwrap()
+            .draft
+            .document
+            .css,
+        "& {color:blue}"
+    );
+    assert_eq!(
+        publications::get(&pool, &op.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+}

@@ -97,7 +97,7 @@ pub async fn unlink(pool: &Pool, user_id: i64, provider: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "oidcuser", "$2b$hash", crate::users::Role::User)
@@ -107,7 +107,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_link_and_find() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         link(&pool, uid, "github", "gh|12345").await.unwrap();
         let found = find_by_subject(&pool, "github", "gh|12345").await.unwrap();
@@ -116,14 +116,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_missing_returns_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let found = find_by_subject(&pool, "github", "unknown").await.unwrap();
         assert!(found.is_none());
     }
 
     #[tokio::test]
     async fn test_list_for_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         link(&pool, uid, "github", "gh|1").await.unwrap();
         link(&pool, uid, "google", "goog|2").await.unwrap();
@@ -133,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_unlink() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         link(&pool, uid, "github", "gh|1").await.unwrap();
         let removed = unlink(&pool, uid, "github").await.unwrap();
@@ -143,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_providers_for_users() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid1 = make_user(&pool).await;
         // second user needs a different username
         crate::users::create(&pool, "user2", "$2b$hash", crate::users::Role::User)
@@ -172,7 +172,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_unique_constraint() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         link(&pool, uid, "github", "gh|1").await.unwrap();
         let dup = link(&pool, uid, "github", "gh|1").await;

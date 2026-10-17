@@ -26,6 +26,7 @@ const globalPlugins = { plugins: [i18n] }
 function mkSpace(slug: string, space_type: string, name: string = slug): SpaceInfo {
   return {
     slug, name, description: null, theme: null, space_type,
+    category_count: 0,
     layout: null, cover: null, cover_remix_id: null,
     visibility: 'public', default_visibility: null, default_license: null,
     backend_name: null, git_remote: null,

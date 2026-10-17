@@ -385,7 +385,7 @@ mod tests {
     use tower::ServiceExt; // oneshot
 
     async fn state_with_baitai_token(tmp: &std::path::Path) -> (Arc<AppState>, String) {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let state = Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await);
         // Owner user + a baitai-scoped token.
         let hash = crate::api::auth_core::hash_password("password12345").unwrap();
@@ -450,7 +450,7 @@ mod tests {
         // worker-plane calls pass up to the burst, then 429 with a Retry-After
         // header, and a DIFFERENT key has its own independent budget.
         let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         // Deterministic bucket: burst 3, NO refill, so the 4th call on a key is
         // always throttled regardless of wall-clock timing during the test.

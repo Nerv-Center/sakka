@@ -68,7 +68,7 @@ mod tests {
 
     #[tokio::test]
     async fn crud_preferences() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         // Create a test user
         crate::users::create(&pool, "testuser", "hash123", crate::users::Role::Admin).await.unwrap();

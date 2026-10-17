@@ -91,15 +91,18 @@ pub struct SettingDef {
     pub key: &'static str,
     pub scope: SettingScope,
     /// UI grouping only; has no bearing on storage or validation.
+    #[cfg_attr(not(test), expect(dead_code, reason = "Read by the test-built frontend metadata exporter"))]
     pub section: &'static str,
     pub ty: SettingType,
     pub flags: &'static [SettingFlag],
     pub store: Store,
     /// The pre-manifest field name this key replaces, if any — lets a
     /// one-time migration gate assert every legacy key survived the move.
+    #[cfg_attr(not(test), expect(dead_code, reason = "Read by the metadata exporter and migration parity tests"))]
     pub legacy_field: Option<&'static str>,
     /// For space-scope keys only: the instance key this setting inherits
     /// from when no space-level override is set.
+    #[cfg_attr(not(test), expect(dead_code, reason = "Read by the metadata exporter and inheritance parity tests"))]
     pub inherits_instance: Option<&'static str>,
     /// Extra validation beyond what `ty` alone expresses (e.g. "is this
     /// string valid JSON matching a particular shape").
@@ -756,6 +759,7 @@ pub static MANIFEST: &[SettingDef] = &[
 /// encoding: an absent bound means unbounded. `u32::MAX` (used by
 /// `media.convert.video.max_height`) fits an `f64` exactly and is emitted
 /// normally.
+#[cfg(test)]
 pub fn manifest_meta_json() -> serde_json::Value {
     fn scope_str(s: SettingScope) -> &'static str {
         match s {

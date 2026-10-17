@@ -64,7 +64,7 @@ tokio-stream       = { workspace = true, optional = true }
 notify             = { version = "8", optional = true }
 tower              = { workspace = true, optional = true }
 tower-http         = { version = "0.7", features = ["fs", "cors", "compression-gzip", "compression-br", "trace", "timeout"], optional = true }
-tracing            = { workspace = true, optional = true }
+tracing            = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 rust-embed         = { version = "8", optional = true }
 mime_guess         = { workspace = true, optional = true }
@@ -75,20 +75,23 @@ url                = { workspace = true, optional = true }
 ureq               = { workspace = true, optional = true, features = ["json"] }
 totp-rs            = { version = "5", features = ["otpauth"], optional = true }
 qrcode             = { version = "0.14", optional = true }
-zip                = { version = "8", default-features = false, features = ["deflate"], optional = true }
+zip                = { version = "9.0.4", default-features = false, features = ["deflate"], optional = true }
 rquickjs           = { version = "0.12", features = ["parallel", "loader", "allocator"], optional = true }
 fs2                = "0.4"
+tempfile           = { workspace = true }
 tower_governor     = { version = "0.8", optional = true }
 rpassword          = "7"
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_ProcessSnapshotting", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-landlock           = { workspace = true, optional = true }
+landlock           = { workspace = true }
+libc               = "0.2.186"
 
 [dev-dependencies]
-tempfile         = { workspace = true }
+sakka-db         = { path = "crates/sakka-db", default-features = false, features = ["test-support"] }
 proptest         = { workspace = true }
 tower            = { workspace = true }
 http-body-util   = { workspace = true }
@@ -96,6 +99,7 @@ bytes            = "1"
 h2               = "0.4.20"
 event-listener   = "5.4"
 static_assertions = "1.1"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 sqlx             = { workspace = true, features = ["sqlite"] }
 # Integration tests spin up the real hub router in-process to verify the
 # Sakka→hub submit contract. Dev-only: the engine binary never links the hub.
@@ -117,7 +121,6 @@ serve = [
     "dep:tower-http",
     "dep:rust-embed",
     "dep:mime_guess",
-    "dep:tracing",
     "dep:tracing-subscriber",
     "dep:webauthn-rs",
     "dep:uuid",
@@ -128,10 +131,13 @@ serve = [
     "dep:qrcode",
     "dep:zip",
     "dep:rquickjs",
-    "dep:landlock",
     "dep:tower_governor",
 ]
 s3 = ["sakka-media/s3"]
 analytics = ["dep:sakka-analytics"]
 monitor = ["dep:sakka-monitor"]
 monitor-sentry = ["monitor", "sakka-monitor/sentry"]
+
+[[bench]]
+name = "compiler_isolation"
+harness = false

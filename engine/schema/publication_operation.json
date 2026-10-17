@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PublicationOperation",
+  "type": "object",
+  "properties": {
+    "details": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "status": {
+      "$ref": "#/$defs/PublicationStatus"
+    }
+  },
+  "required": [
+    "id",
+    "revision",
+    "status",
+    "details"
+  ],
+  "$defs": {
+    "PublicationStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "building",
+        "succeeded",
+        "failed",
+        "interrupted"
+      ]
+    }
+  }
+}

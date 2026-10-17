@@ -1,6 +1,7 @@
 //! Database-backed account administration commands.
 
 use crate::commands::*;
+use std::io::{self, BufRead, Write};
 
 #[cfg(feature = "serve")]
 pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
@@ -389,7 +390,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_creates_admin() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let uid = create_admin(&pool, "myadmin", "securepass123").await.unwrap();
         let user = sakka_db::users::find_by_id(&pool, uid).await.unwrap().unwrap();
         assert_eq!(user.username, "myadmin");
@@ -400,7 +401,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_rejects_duplicate_username() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         create_admin(&pool, "myadmin", "securepass123").await.unwrap();
         let err = create_admin(&pool, "myadmin", "otherpass456").await;
         assert!(err.is_err());
@@ -410,14 +411,14 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_rejects_short_password() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let err = create_admin(&pool, "myadmin", "short").await;
         assert!(err.is_err());
     }
 
     #[tokio::test]
     async fn test_setup_rejects_invalid_username() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let err = create_admin(&pool, "ab", "securepass123").await;
         assert!(err.is_err(), "username too short must be rejected");
     }
@@ -426,7 +427,7 @@ mod setup_tests {
     async fn test_totp_enrollment_with_valid_code() {
         use totp_rs::{Algorithm, Secret, TOTP};
 
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let uid = create_admin(&pool, "totpadmin", "securepass123").await.unwrap();
 
         // Generate a known secret
@@ -451,7 +452,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_totp_enrollment_rejects_invalid_code() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let uid = create_admin(&pool, "totpadmin2", "securepass123").await.unwrap();
 
         let base32 = "JBSWY3DPEHPK3PXP"; // well-known test secret
@@ -518,7 +519,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_rejects_password_too_long() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let long_password = "a".repeat(257);
         let err = create_admin(&pool, "myadmin", &long_password).await;
         assert!(err.is_err(), "password >256 chars must be rejected");
@@ -526,7 +527,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_accepts_password_at_boundary() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         // Exactly 8 chars (minimum) should succeed
         let uid = create_admin(&pool, "minadmin", "12345678").await.unwrap();
         assert!(uid > 0);
@@ -539,7 +540,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_rejects_username_too_long() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let long_name = "a".repeat(65);
         let err = create_admin(&pool, &long_name, "securepass123").await;
         assert!(err.is_err(), "username >64 chars must be rejected");
@@ -547,7 +548,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_rejects_username_special_chars() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         for name in ["has space", "has@at", "has/slash", "has.dot", "café"] {
             let err = create_admin(&pool, name, "securepass123").await;
             assert!(err.is_err(), "username '{name}' with special chars must be rejected");
@@ -556,7 +557,7 @@ mod setup_tests {
 
     #[tokio::test]
     async fn test_setup_accepts_valid_username_chars() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         // Underscore and hyphen are allowed alongside alphanumeric
         create_admin(&pool, "my_admin", "securepass123").await.unwrap();
         create_admin(&pool, "my-admin", "securepass123").await.unwrap();

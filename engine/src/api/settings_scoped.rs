@@ -382,6 +382,7 @@ async fn apply_space(
     slug: &str,
     entries: Vec<ValidatedEntry>,
 ) -> Result<Vec<&'static str>, ApiError> {
+    crate::api::space_portals::check_legacy_write(state,slug,entries.iter().any(|entry|matches!(entry.def.key,"layout"|"sections"))).await?;
     let mut row = sakka_db::spaces::get(&state.pool, slug)
         .await?
         .ok_or_else(|| ApiError::not_found(format!("space '{slug}' not found")))?;

@@ -5,21 +5,15 @@ use super::Pool;
 /// Assign a `bit_index` to a post if it doesn't already have one.
 /// Returns the (possibly pre-existing) bit_index.
 ///
-/// Uses an explicit transaction to prevent TOCTOU races: the SELECT MAX
-/// and UPDATE run atomically so concurrent callers cannot be assigned the
-/// same index.
+/// Acquires the content writer lock before reading MAX(bit_index), so
+/// concurrent callers cannot select the same next index.
 pub async fn ensure_bit_index(
     pool: &Pool,
     space: &str,
     category: &str,
     slug: &str,
 ) -> Result<u32, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-
-    // SQLite: use BEGIN IMMEDIATE (acquired via pool.begin()) and set a
-    // generous busy timeout so concurrent writers wait instead of failing.
-    #[cfg(feature = "sqlite")]
-    sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
+    let mut tx = crate::content_references::begin_write(pool).await?;
 
     // Check if already assigned
     let existing: Option<(i64,)> = sqlx::query_as(
@@ -208,7 +202,7 @@ pub async fn list_users_with_grants(pool: &Pool) -> Result<Vec<(i64, String, Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
@@ -243,7 +237,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_bit_index_assigns_zero_to_first_post() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "first")).await.unwrap();
 
         let idx = ensure_bit_index(&pool, "blog", "general", "first").await.unwrap();
@@ -252,7 +246,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_bit_index_assigns_sequential_indices() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "a")).await.unwrap();
         crate::posts::upsert(&pool, &post_row("blog", "general", "b")).await.unwrap();
 
@@ -264,7 +258,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_bit_index_is_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         let first = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
@@ -272,11 +266,46 @@ mod tests {
         assert_eq!(first, second);
     }
 
+    #[tokio::test]
+    async fn concurrent_bit_indices_are_distinct_and_persisted() {
+        let pool = test_database().await;
+        crate::posts::upsert(&pool, &post_row("blog", "general", "a")).await.unwrap();
+        crate::posts::upsert(&pool, &post_row("blog", "general", "b")).await.unwrap();
+        #[cfg(feature = "postgres")]
+        let mut blocker = pool.begin().await.unwrap();
+        #[cfg(feature = "postgres")]
+        sqlx::query("SELECT slug FROM posts FOR UPDATE")
+            .fetch_all(&mut *blocker).await.unwrap();
+        let a_pool = pool.clone();
+        let b_pool = pool.clone();
+        let a = tokio::spawn(async move { ensure_bit_index(&a_pool, "blog", "general", "a").await });
+        let b = tokio::spawn(async move { ensure_bit_index(&b_pool, "blog", "general", "b").await });
+        #[cfg(feature = "postgres")]
+        {
+            // Hold both post rows until both callers are waiting. Without a
+            // writer lock, both have already read the same MAX(bit_index).
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name=current_setting('application_name') AND cardinality(pg_blocking_pids(pid)) > 0")
+                        .fetch_one(&pool).await.unwrap();
+                    if waiting >= 2 { break; }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }).await.expect("both access-index writers must reach a database lock");
+            blocker.commit().await.unwrap();
+        }
+        let (a, b) = (a.await.unwrap().unwrap(), b.await.unwrap().unwrap());
+        assert_ne!(a, b);
+        assert_eq!(get_bit_index(&pool, "blog", "general", "a").await.unwrap(), Some(a));
+        assert_eq!(get_bit_index(&pool, "blog", "general", "b").await.unwrap(), Some(b));
+        crate::test_support::cleanup(pool).await;
+    }
+
     // ── get_bit_index ─────────────────────────────────────────────
 
     #[tokio::test]
     async fn get_bit_index_returns_none_before_ensure() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         assert!(get_bit_index(&pool, "blog", "general", "post").await.unwrap().is_none());
@@ -284,7 +313,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_bit_index_returns_some_after_ensure() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         let expected = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
@@ -296,7 +325,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_share_nonce_returns_none_initially() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         assert!(get_share_nonce(&pool, "blog", "general", "post").await.unwrap().is_none());
@@ -304,7 +333,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_share_nonce_creates_nonce() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         let nonce = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
@@ -316,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_share_nonce_is_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         let first = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
@@ -328,7 +357,7 @@ mod tests {
 
     #[tokio::test]
     async fn rotate_share_nonce_produces_new_value() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
 
         let original = ensure_share_nonce(&pool, "blog", "general", "post").await.unwrap();
@@ -343,7 +372,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_user_mask_empty_for_new_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         let mask = get_user_mask(&pool, uid).await.unwrap();
@@ -354,7 +383,7 @@ mod tests {
 
     #[tokio::test]
     async fn grant_enables_access() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
         let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
@@ -366,7 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn grant_is_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         crate::posts::upsert(&pool, &post_row("blog", "general", "post")).await.unwrap();
         let idx = ensure_bit_index(&pool, "blog", "general", "post").await.unwrap();
@@ -384,7 +413,7 @@ mod tests {
 
     #[tokio::test]
     async fn revoke_removes_access() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 0).await.unwrap();
@@ -396,7 +425,7 @@ mod tests {
 
     #[tokio::test]
     async fn revoke_on_ungranted_bit_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         // Should not error even though user has no grants at all
@@ -406,7 +435,7 @@ mod tests {
 
     #[tokio::test]
     async fn revoke_sets_null_when_mask_empty() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 0).await.unwrap();
@@ -422,7 +451,7 @@ mod tests {
 
     #[tokio::test]
     async fn grant_multiple_posts() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 0).await.unwrap();
@@ -437,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn revoke_one_does_not_affect_others() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 0).await.unwrap();
@@ -455,7 +484,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_access_empty_for_new_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         assert!(list_access(&pool, uid).await.unwrap().is_empty());
@@ -463,7 +492,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_access_returns_all_granted_indices() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 2).await.unwrap();
@@ -477,7 +506,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_access_reflects_revoke() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 1).await.unwrap();
@@ -491,7 +520,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_users_with_grants_excludes_users_without_mask() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let alice = make_user(&pool, "alice").await;
         let _bob = make_user(&pool, "bob").await;
 
@@ -506,7 +535,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_users_with_grants_empty_after_full_revoke() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         grant(&pool, uid, 0).await.unwrap();
@@ -519,7 +548,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_users_with_grants_includes_multiple_users() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let alice = make_user(&pool, "alice").await;
         let bob = make_user(&pool, "bob").await;
 
@@ -540,7 +569,7 @@ mod tests {
     /// could race on SELECT MAX / UPDATE and assign the same index.
     #[tokio::test]
     async fn regression_ensure_bit_index_distinct_for_different_posts() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::posts::upsert(&pool, &post_row("blog", "a", "post-x")).await.unwrap();
         crate::posts::upsert(&pool, &post_row("blog", "a", "post-y")).await.unwrap();
 

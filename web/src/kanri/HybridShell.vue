@@ -6,7 +6,7 @@
  * tabs + grouped sub-nav come from useShellNav. The context header and rail
  * active state are derived from shell.level/shell.space, not query params.
  */
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { listSpaces } from '@/api/client'
@@ -18,22 +18,50 @@ import { spaceViewPath } from './shell-nav-map'
 import { buildShellSearch } from './shell-search'
 import SearchPalette from './SearchPalette.vue'
 import WorkspaceNavigation from './WorkspaceNavigation.vue'
+import { useBreakpoint } from '@/composables/useBreakpoint'
+import { useNavigationI18n } from '@/composables/useNavigationI18n'
+import type { ShellSearchItem } from './shell-search'
 
 const { t } = useI18n()
+const { t: navText } = useNavigationI18n()
 
 const { user, logout } = useAuth()
 const router = useRouter()
 
 const launcherOpen = ref(false)
+const spacePickerOpen = ref(false)
 
 const spaces = ref<SpaceInfo[]>([])
-onMounted(async () => {
-  try { spaces.value = await listSpaces() } catch { /* keep empty on failure */ }
-})
+const spacesLoading = ref(true)
+const spacesError = ref(false)
+async function loadSpaces() {
+  spacesLoading.value = true; spacesError.value = false
+  try { spaces.value = await listSpaces() } catch { spacesError.value = true }
+  finally { spacesLoading.value = false }
+}
+onMounted(loadSpaces)
 
 const { shell, spacePerm, goView, goDomain } = useShellNav(user)
+const compactRail = useBreakpoint('(max-width: 600px), (max-height: 600px)')
+const shortRail = useBreakpoint('(max-height: 500px)')
+const recentSpaces = ref<string[]>([])
+watch(() => shell.value.space, slug => {
+  if (slug) recentSpaces.value = [slug, ...recentSpaces.value.filter(s => s !== slug)].slice(0, 4)
+}, { immediate: true })
+const railSpaces = computed(() => {
+  const allowed = new Map(spaces.value.map(space => [space.slug, space]))
+  const ordered = [...new Set([shell.value.space, ...recentSpaces.value, ...allowed.keys()])]
+  return ordered.flatMap(slug => slug && allowed.has(slug) ? [allowed.get(slug)!] : [])
+    .slice(0, shortRail.value ? 0 : compactRail.value ? 2 : 4)
+})
+const spaceItems = computed<ShellSearchItem[]>(() => spaces.value.map(space => ({
+  id: space.slug, label: space.name, location: space.slug, kind: 'space',
+  path: spaceViewPath(space.slug, 'overview'), scope: space.slug,
+})))
+function openSpacePicker() { launcherOpen.value = false; acctMenuOpen.value = false; spacePickerOpen.value = true }
+function _handleSpaceNavigate(path: string) { spacePickerOpen.value = false; void router.push(path) }
 
-const isVisualEditor = computed(() => ['layout', 'portal'].includes(shell.value.view))
+const isVisualEditor = computed(() => ['layout', 'portal'].includes(shell.value.view) || (shell.value.level === 'space' && ['pages', 'navigation'].includes(shell.value.view)))
 
 const isAdmin = computed(() => user.value?.role === 'admin')
 const activeSpace = computed(() => spaces.value.find(s => s.slug === shell.value.space) || null)
@@ -50,6 +78,7 @@ function goHouse() { router.push(isAdmin.value ? '/admin/dashboard' : '/home') }
 function goSpace(slug: string) { router.push(spaceViewPath(slug, 'overview')) }
 function goSettings() { router.push('/admin/settings') }
 function _handleNewSpace() {
+  spacePickerOpen.value = false
   if (isAdmin.value) void router.push({ path: '/admin/spaces', query: { create: 'space' } })
 }
 function _onSpaceCreated(space: SpaceInfo) {
@@ -85,12 +114,12 @@ function cycleMode() {
 
 // One search surface for fields, pages, and reader-visible spaces.
 const searchItems = computed(() => buildShellSearch({ nav: shell.value, isAdmin: isAdmin.value, spaces: spaces.value }, t))
-function openLauncher() { acctMenuOpen.value = false; launcherOpen.value = true }
+function openLauncher() { spacePickerOpen.value = false; acctMenuOpen.value = false; launcherOpen.value = true }
 function closeLauncher() { launcherOpen.value = false }
 function _handleSearchNavigate(path: string) { closeLauncher(); router.push(path) }
 
 function onKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || event.repeat) return
+  if (event.defaultPrevented || event.isComposing || event.repeat || spacePickerOpen.value) return
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (launcherOpen.value) closeLauncher(); else openLauncher()
@@ -115,19 +144,21 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         @click="goHouse"
       >さ</button>
 
-      <div class="kanri-rail-div"></div>
+      <button class="kanri-rail-space kanri-rail-picker" data-testid="kanri-rail-spaces" :aria-label="navText('spaces')" :aria-expanded="spacePickerOpen" aria-haspopup="dialog" @click="openSpacePicker">
+        <span class="i-carbon-apps" aria-hidden="true" /><small>{{ navText('spaces') }}</small>
+      </button>
 
       <button
-        v-for="s in spaces" :key="s.slug"
+        v-for="s in railSpaces" :key="s.slug"
         class="kanri-rail-space" :class="{ on: shell.level === 'space' && s.slug === shell.space }"
-        :title="s.name" :data-testid="`kanri-rail-space-${s.slug}`"
+        :title="s.name" :aria-label="s.name" :aria-current="shell.level === 'space' && s.slug === shell.space ? 'page' : undefined" :data-testid="`kanri-rail-space-${s.slug}`"
         @click="goSpace(s.slug)"
       >
         <span v-if="shell.level === 'space' && s.slug === shell.space" class="kanri-rail-ind"></span>
         {{ spaceInitial(s) }}
       </button>
 
-      <button v-if="isAdmin" class="kanri-rail-add" :title="t('kanri.shell.hybridShell.railNewSpaceTitle')"
+      <button v-if="isAdmin && !shortRail" class="kanri-rail-add" :title="t('kanri.shell.hybridShell.railNewSpaceTitle')"
         :aria-label="t('kanri.shell.hybridShell.railNewSpaceTitle')" data-testid="kanri-rail-new" @click="_handleNewSpace">
         <span class="i-carbon-add" aria-hidden="true"></span>
       </button>
@@ -237,12 +268,18 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <div v-if="acctMenuOpen" class="kanri-acct-scrim" @click="acctMenuOpen = false"></div>
 
     <SearchPalette v-if="launcherOpen" :items="searchItems" :context="shell" @close="closeLauncher" @navigate="_handleSearchNavigate" />
+    <SearchPalette v-if="spacePickerOpen" :title="navText('spaces')" :items="spaceItems" :context="shell" :loading="spacesLoading" :error="spacesError ? navText('spaceError') : ''" @retry="loadSpaces" @close="spacePickerOpen = false" @navigate="_handleSpaceNavigate">
+      <template v-if="isAdmin" #actions>
+        <button class="btn-secondary" @click="_handleSpaceNavigate('/admin/spaces')">{{ navText('manageSpaces') }}</button>
+        <button class="btn-secondary" data-testid="picker-new-space" @click="_handleNewSpace"><span class="i-carbon-add" aria-hidden="true" /> {{ navText('newSpace') }}</button>
+      </template>
+    </SearchPalette>
   </div>
 </template>
 
 <style scoped>
 .kanri-shell {
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   background: var(--admin-bg);
   color: var(--admin-fg);
@@ -273,6 +310,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   transition: background .14s, border-radius .14s;
 }
 .kanri-rail-space:hover { background: rgba(255,255,255,.16); border-radius: 13px; }
+.kanri-rail > button, .kanri-rail-foot { flex-shrink: 0; }
+.kanri-rail-picker { height: 52px; flex-direction: column; gap: 2px; }
+.kanri-rail-picker small { font-size: 10px; font-weight: 400; }
+.kanri-rail button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: 2px; }
 .kanri-rail-space.on { background: #fff; color: var(--admin-accent); } /* theme-token-allow: active marker on always-dark rail */
 .kanri-rail-ind {
   position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
@@ -406,5 +447,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   .kanri-tabs { gap: 0; }
   .kanri-tab { flex: 1; justify-content: center; padding-inline: 4px; letter-spacing: .05em; }
   .kanri-tab > span { display: none; }
+}
+@media(max-width:600px) {
+  .kanri-rail { width: 56px; padding-block: 10px; gap: 8px; }
+  .kanri-rail > button, .kanri-rail-gear, .kanri-rail-acct { width: 44px; min-height: 44px; }
+  .kanri-rail-ind { left: -6px; }
+  .kanri-rail-picker { height: 52px; }
+  .kanri-jump { width: 44px; height: 44px; }
 }
 </style>

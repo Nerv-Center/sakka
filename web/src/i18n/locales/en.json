@@ -508,6 +508,7 @@
       "allSettingsLink": "All editor settings →"
     },
     "titleBlock": {
+      "label": "Title",
       "placeholder": "Post title"
     },
     "summaryBlock": {
@@ -546,6 +547,7 @@
       "insertImages": "Insert {n} images"
     },
     "publishingBlock": {
+      "byline": "Byline",
       "statusDraft": "Draft",
       "statusScheduled": "Scheduled",
       "statusPublished": "Published",
@@ -1157,6 +1159,7 @@
       },
       "postsPanel": {
         "allSpaces": "All spaces",
+        "allPosts": "All",
         "allStatus": "All status",
         "published": "Published",
         "draft": "Draft",

@@ -3,7 +3,7 @@ use crate::builder::enrichment::resolve_custom_snippets;
 
 #[tokio::test]
 async fn placement_preserves_legacy_snippets_and_excludes_page_attachments() {
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::settings::set(&pool, sakka_db::settings::SITE_CUSTOM_SNIPPETS, &serde_json::json!([
         {"id":"old","name":"Old","type":"js","enabled":true,"code":"legacy();","sort_order":0},
         {"id":"site","name":"Site","type":"js","enabled":true,"code":"site();","sort_order":1,"placement":"site"},

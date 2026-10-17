@@ -41,16 +41,14 @@ struct CmsAssets;
 
 /// Maximum number of simultaneously active LSP WebSocket connections.
 /// Each connection spawns a tinymist child process, so this caps resource usage.
-const MAX_LSP_CONNECTIONS: usize = 5;
+const MAX_LSP_CONNECTIONS: usize = 2;
 
 /// Maximum concurrent media conversion tasks (image variants + video
 /// thumbnails). Each is CPU-heavy in `spawn_blocking`, so capping
 /// prevents exhausting tokio's blocking thread pool under upload bursts.
 const MAX_CONVERSION_TASKS: usize = 4;
 
-/// Maximum concurrent Typst preview compilations. Each runs in `spawn_blocking`
-/// with a 30s budget; capping concurrency bounds total CPU so a burst of
-/// previews can't starve the blocking pool.
+/// Bound section-preview rendering separately from the shared native compiler.
 const MAX_CONCURRENT_PREVIEWS: usize = 4;
 
 /// Per-user preview budget: a burst of 60 compiles, refilled at 3/second. The
@@ -83,7 +81,9 @@ pub use bootstrap::run;
 pub(crate) use policy::{build_ip_reputation_checker_with_carried, build_ip_reputation_checker};
 #[cfg(test)]
 pub(crate) use policy::build_ip_reputation_config;
-use policy::{static_cache_control, apply_security_headers};
+use policy::{apply_cache_headers, apply_security_headers};
+#[cfg(test)]
+use policy::static_cache_control;
 use handlers::{serve_robots_txt, serve_media, honeypot_trap, serve_cms, shutdown_signal, tarpit_response};
 #[cfg(test)]
 use bootstrap::{check_dev_mode_consent, downgrade_bind_for_dev, is_loopback_bind};

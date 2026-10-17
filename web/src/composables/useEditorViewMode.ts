@@ -69,7 +69,7 @@ export function useEditorViewMode(opts: UseEditorViewModeOptions) {
 
   function handleImageClick(line: number) {
     const view = opts.editorView.value
-    if (!view) return
+    if (!view || !Number.isInteger(line) || line < 1 || line > view.state.doc.lines) return
 
     const docLine = view.state.doc.line(line)
     const params = parseMediaCall(docLine.text)
@@ -82,6 +82,10 @@ export function useEditorViewMode(opts: UseEditorViewModeOptions) {
     if (!editingImage.value || !opts.editorView.value) return
 
     const line = editingImage.value.line
+    if (line > opts.editorView.value.state.doc.lines) {
+      closeImageEditor()
+      return
+    }
     const docLine = opts.editorView.value.state.doc.line(line)
     const newText = replaceMediaOnLine(docLine.text, params)
 
@@ -89,7 +93,7 @@ export function useEditorViewMode(opts: UseEditorViewModeOptions) {
       changes: { from: docLine.from, to: docLine.to, insert: newText },
     })
 
-    editingImage.value = { ...editingImage.value, params }
+    editingImage.value = { ...editingImage.value, params: parseMediaCall(newText) ?? params }
   }
 
   function closeImageEditor() {

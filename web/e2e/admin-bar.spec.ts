@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures'
+import type { APIRequestContext } from './fixtures'
 
-async function triggerBuild(request: any) {
+async function triggerBuild(request: APIRequestContext) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const res = await request.post('/api/build')
     if (res.ok()) return

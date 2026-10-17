@@ -57,6 +57,7 @@ export function deriveShell(
         ...g,
         views: g.views
           .filter(v => v.id !== 'write' || spacePerm?.can_write || isAdmin)
+          .filter(v => v.id !== 'pages' || spacePerm?.role === 'space-admin' || isAdmin)
           .map(v => ({ ...v, path: spaceViewPath(space, v.id) })),
       }))
       const firstPath = resolvedGroups[0]!.views[0]!.path

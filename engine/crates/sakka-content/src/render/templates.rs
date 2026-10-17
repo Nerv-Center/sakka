@@ -1,3 +1,5 @@
+//! Loads inherited theme templates and invalidates previews when an ancestor changes.
+//! Theme directories remain within the configured root; child templates win.
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -5,8 +7,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 use anyhow::{anyhow, Result};
 use tera::{Context, Tera};
 
+#[derive(Clone)]
 pub struct TemplateEngine {
-    engines: HashMap<String, Tera>,
+    engines: HashMap<String, Arc<Tera>>,
+    themes_dir: std::path::PathBuf,
+    sidebar_themes: std::collections::HashSet<String>,
+    navigation_slots: HashMap<String, Vec<crate::navigation::MenuSlot>>,
+    pub(crate) shared_sidebars: Arc<crate::render::pages::SharedSidebars>,
 }
 
 impl TemplateEngine {
@@ -17,7 +24,7 @@ impl TemplateEngine {
     ///
     /// [`load`]: Self::load
     /// [`load_lenient`]: Self::load_lenient
-    fn load_one(themes_dir: &Path, name: &str) -> Result<Tera> {
+    fn load_one(themes_dir: &Path, name: &str) -> Result<(Tera,Vec<crate::navigation::MenuSlot>)> {
         let theme_path = themes_dir.join(name);
         if !theme_path.exists() {
             return Err(anyhow!("Theme directory not found: {}", theme_path.display()));
@@ -35,21 +42,15 @@ impl TemplateEngine {
         // override base entries by rel-name key. BTreeMap is used so iteration
         // order is deterministic (easier to reason about and test).
         let mut template_map: BTreeMap<String, String> = BTreeMap::new();
+        let mut slots=super::manifest::ThemeManifest::default().menu_slots()?;
 
-        // If this theme inherits a base, load the base templates first.
-        if let Some(base_name) = theme_inherits(&theme_path) {
-            let base_path = themes_dir.join(&base_name);
-            if !base_path.exists() {
-                return Err(anyhow!(
-                    "Theme '{}' inherits '{}' but base directory not found: {}",
-                    name,
-                    base_name,
-                    base_path.display()
-                ));
+        for root in theme_directories(themes_dir, name)? {
+            if let Some(manifest)=super::manifest::ThemeManifest::load(&root)? {
+                if manifest.navigation_slots.is_some() { slots=manifest.menu_slots()?; }
             }
-            for path in collect_html_files(&base_path) {
+            for path in collect_html_files(&root) {
                 let rel = path
-                    .strip_prefix(&base_path)
+                    .strip_prefix(&root)
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .replace('\\', "/");
@@ -59,34 +60,31 @@ impl TemplateEngine {
             }
         }
 
-        // Walk the theme's own templates, overriding any base entries.
-        for path in collect_html_files(&theme_path) {
-            let rel = path
-                .strip_prefix(&theme_path)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let content = std::fs::read_to_string(&path)
-                .map_err(|e| anyhow!("Failed to read {}: {}", path.display(), e))?;
-            template_map.insert(rel, content);
-        }
-
         let mut tera = Tera::default();
+        tera.register_filter("urlencode", |value: String, _: tera::Kwargs, _: &tera::State| {
+            url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>().replace('+', "%20")
+        });
+        tera.register_filter("tag_url_segment", |value: String, _: tera::Kwargs, _: &tera::State| {
+            crate::navigation::tags::url_segment(&value)
+        });
         let refs: Vec<(&str, &str)> =
             template_map.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
         tera.add_raw_templates(refs)
             .map_err(|e| anyhow!("Failed to load templates in theme '{}': {}", name, e))?;
 
-        Ok(tera)
+        Ok((tera,slots))
     }
 
     pub fn load(themes_dir: &Path, theme_names: &[&str]) -> Result<Self> {
         let mut engines = HashMap::new();
+        let mut navigation_slots=HashMap::new();
         for name in theme_names {
-            let tera = Self::load_one(themes_dir, name)?;
-            engines.insert(name.to_string(), tera);
+            let (tera,slots) = Self::load_one(themes_dir, name)?;
+            navigation_slots.insert(name.to_string(),slots);
+            engines.insert(name.to_string(), Arc::new(tera));
         }
-        Ok(TemplateEngine { engines })
+        let sidebar_themes=sidebar_themes(themes_dir,engines.keys());
+        Ok(TemplateEngine { engines, themes_dir: themes_dir.to_path_buf(), sidebar_themes, navigation_slots, shared_sidebars:Default::default() })
     }
 
     /// Like [`load`](Self::load), but a theme whose templates fail to load
@@ -111,10 +109,12 @@ impl TemplateEngine {
     ) -> Result<(Self, Vec<(String, String)>)> {
         let mut engines = HashMap::new();
         let mut excluded = Vec::new();
+        let mut navigation_slots=HashMap::new();
         for name in theme_names {
             match Self::load_one(themes_dir, name) {
-                Ok(tera) => {
-                    engines.insert(name.to_string(), tera);
+                Ok((tera,slots)) => {
+                    navigation_slots.insert(name.to_string(),slots);
+                    engines.insert(name.to_string(), Arc::new(tera));
                 }
                 Err(e) if *name == default_theme => {
                     return Err(e.context(format!(
@@ -128,7 +128,8 @@ impl TemplateEngine {
                 }
             }
         }
-        Ok((TemplateEngine { engines }, excluded))
+        let sidebar_themes=sidebar_themes(themes_dir,engines.keys());
+        Ok((TemplateEngine { engines, themes_dir: themes_dir.to_path_buf(), sidebar_themes, navigation_slots, shared_sidebars:Default::default() }, excluded))
     }
 
     /// Like [`load`](Self::load) for a single theme, but reuses a cached parsed
@@ -141,7 +142,7 @@ impl TemplateEngine {
     /// using [`load`](Self::load) (one-shot, always fresh).
     pub fn load_cached(themes_dir: &Path, theme: &str) -> Result<Arc<Self>> {
         let key = format!("{}\0{}", themes_dir.display(), theme);
-        let sig = template_signature(themes_dir, theme);
+        let sig = template_signature(themes_dir, theme)?;
         if let Some(c) = ENGINE_CACHE.lock().unwrap().get(&key) {
             if c.signature == sig {
                 return Ok(Arc::clone(&c.engine));
@@ -169,6 +170,30 @@ impl TemplateEngine {
             .map(|t| t.get_template_names().any(|n| n == template))
             .unwrap_or(false)
     }
+
+    pub fn themes_dir(&self) -> &Path { &self.themes_dir }
+    pub fn supports_sidebar(&self,theme:&str)->bool {self.sidebar_themes.contains(theme)}
+    pub fn menu_slots(&self,theme:&str)->Result<&[crate::navigation::MenuSlot]> {
+        self.navigation_slots.get(theme).map(Vec::as_slice).ok_or_else(||anyhow!("Theme menu locations are unavailable"))
+    }
+    /// Bind fresh snapshots to one render session without mutating the parsed
+    /// template cache or reusing a collection index from another content graph.
+    pub fn with_sidebars(&self, sidebars:Arc<crate::render::pages::SharedSidebars>) -> Result<Self> {
+        let mut result=self.clone();
+        for theme in sidebars.themes() {
+            if !result.engines.contains_key(theme) {
+                let cached=Self::load_cached(&self.themes_dir,theme)?;
+                result.engines.extend(cached.engines.clone());
+                result.navigation_slots.extend(cached.navigation_slots.clone());
+            }
+        }
+        result.shared_sidebars=sidebars;
+        Ok(result)
+    }
+}
+
+fn sidebar_themes<'a>(root:&Path,themes:impl Iterator<Item=&'a String>)->std::collections::HashSet<String> {
+    themes.filter(|theme|crate::render::manifest::ThemeManifest::load(&root.join(theme)).ok().flatten().is_some_and(|m|m.regions.sidebar)).cloned().collect()
 }
 
 /// One cached, parsed engine plus the signature it was valid for.
@@ -188,18 +213,14 @@ static ENGINE_CACHE: LazyLock<Mutex<HashMap<String, CachedEngine>>> =
 /// changes it, so a cached engine is reused only while the templates are
 /// untouched. Walking + statting is far cheaper than re-reading and re-parsing
 /// every template, which is the cost this avoids on a cache hit.
-fn template_signature(themes_dir: &Path, theme: &str) -> u64 {
+fn template_signature(themes_dir: &Path, theme: &str) -> Result<u64> {
     use std::hash::{Hash, Hasher};
-    let theme_path = themes_dir.join(theme);
-    let mut roots = vec![theme_path.clone()];
-    if let Some(base) = theme_inherits(&theme_path) {
-        roots.push(themes_dir.join(base));
-    }
+    let roots = theme_directories(themes_dir, theme)?;
     let mut entries: Vec<(String, u64, u64)> = Vec::new();
     for root in &roots {
-        for path in collect_html_files(root) {
+        for path in collect_html_files(root).into_iter().chain(std::iter::once(root.join("theme.toml"))) {
             let rel = path
-                .strip_prefix(root)
+                .strip_prefix(themes_dir)
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
@@ -221,7 +242,35 @@ fn template_signature(themes_dir: &Path, theme: &str) -> u64 {
     entries.sort();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     entries.hash(&mut hasher);
-    hasher.finish()
+    Ok(hasher.finish())
+}
+
+/// Resolve ancestor directories root first, preserving child override order.
+/// Reject missing parents, cycles, and paths that escape the configured theme root.
+pub fn theme_directories(themes_dir: &Path, theme: &str) -> Result<Vec<std::path::PathBuf>> {
+    let canonical_root = themes_dir.canonicalize()?;
+    let mut chain = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut current = Some(theme.to_owned());
+    while let Some(name) = current {
+        let mut parts = Path::new(&name).components();
+        if !matches!(parts.next(), Some(std::path::Component::Normal(_))) || parts.next().is_some() {
+            return Err(anyhow!("Invalid theme name '{name}'"));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(anyhow!("Theme inheritance cycle at '{name}'"));
+        }
+        let directory = themes_dir.join(&name);
+        let canonical = directory.canonicalize()
+            .map_err(|e| anyhow!("Theme directory not found for '{name}': {e}"))?;
+        if !canonical.starts_with(&canonical_root) || !canonical.is_dir() {
+            return Err(anyhow!("Theme '{name}' is outside the theme directory"));
+        }
+        current = theme_inherits(&directory);
+        chain.push(directory);
+    }
+    chain.reverse();
+    Ok(chain)
 }
 
 /// Read a theme's parent from `<theme_dir>/theme.toml`'s `inherits` key, if any.

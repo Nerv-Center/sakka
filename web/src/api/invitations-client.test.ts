@@ -20,7 +20,7 @@ describe('space invitation client fns', () => {
 
   it('listSpaceInvitations hits the space-scoped path', async () => {
     await listSpaceInvitations('tech')
-    const call = (fetch as any).mock.calls[0][0] as string
+    const call = vi.mocked(fetch).mock.calls[0]![0] as string
     expect(call).toBe('/api/spaces/tech/invitations')
   })
 
@@ -31,14 +31,14 @@ describe('space invitation client fns', () => {
       headers: new Headers(),
     } as Response)))
     await createSpaceInvitation('tech', { role: 'author' })
-    const [url, opts] = (fetch as any).mock.calls[0]
+    const [url, opts] = vi.mocked(fetch).mock.calls[0]!
     expect(url).toBe('/api/spaces/tech/invitations')
     expect((opts as RequestInit).method).toBe('POST')
   })
 
   it('revokeSpaceInvitation DELETEs the token under the space path', async () => {
     await revokeSpaceInvitation('tech', 'abc123')
-    const [url, opts] = (fetch as any).mock.calls[0]
+    const [url, opts] = vi.mocked(fetch).mock.calls[0]!
     expect(url).toBe('/api/spaces/tech/invitations/abc123')
     expect((opts as RequestInit).method).toBe('DELETE')
   })

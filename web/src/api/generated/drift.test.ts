@@ -53,7 +53,7 @@ describe('PostLight (the tags drift class)', () => {
 })
 
 describe('SpaceInfo', () => {
-  const valid = { slug: 's', name: 'N', space_type: 'blog', visibility: 'public' }
+  const valid = { slug: 's', name: 'N', space_type: 'blog', visibility: 'public', category_count: 0 }
   it('accepts a minimal payload (Option fields omitted)', () => {
     expect(Value.Check(SpaceInfo, valid)).toBe(true)
   })

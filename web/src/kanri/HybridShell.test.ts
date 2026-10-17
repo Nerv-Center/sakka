@@ -93,6 +93,41 @@ beforeEach(() => {
   vi.mocked(getMySpacePermission).mockResolvedValue({ role: 'space-admin', can_write: true } as never)
 })
 
+describe('Large space inventory', () => {
+  it('keeps the current space in a bounded rail and reaches all spaces through search', async () => {
+    vi.mocked(listSpaces).mockResolvedValue(Array.from({ length: 301 }, (_, i) => ({ ...SPACES[0]!, category_count: 0, slug: `circle-${i}`, name: `Circle ${i}` })))
+    const wrapper = await mountShell('/s/circle-300/overview')
+    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]')).toHaveLength(4)
+    expect(wrapper.get('[data-testid="kanri-rail-space-circle-300"]').classes()).toContain('on')
+    await wrapper.get('[data-testid="kanri-rail-spaces"]').trigger('click')
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(30)
+    for (let n = 0; n < 10; n++) await wrapper.get('button[aria-label="Next page"]').trigger('click')
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(1)
+    expect(wrapper.get('[role="option"]').text()).toContain('Circle 300')
+    expect(wrapper.get('button[aria-label="Next page"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('input[aria-label="Search spaces…"]').setValue('circle-299')
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(1)
+    await wrapper.get('input[aria-label="Search spaces…"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/s/circle-299/overview')
+    expect(wrapper.find('[data-testid="kanri-space-picker"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="kanri-rail-space-circle-299"]').classes()).toContain('on')
+    expect(wrapper.findAll('[data-testid^="kanri-rail-space-"]').map(row => row.attributes('data-testid')).slice(0, 2)).toEqual(['kanri-rail-space-circle-299', 'kanri-rail-space-circle-300'])
+  })
+
+  it('reports failed space loading and retries without admin actions for readers', async () => {
+    user.value = { role: 'author', username: 'tester', display_name: null }
+    vi.mocked(listSpaces).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(SPACES as never)
+    const wrapper = await mountShell('/s/alpha/overview')
+    await wrapper.get('[data-testid="kanri-rail-spaces"]').trigger('click')
+    expect(wrapper.text()).toContain('Could not load spaces')
+    expect(wrapper.find('[data-testid="picker-new-space"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="picker-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(2)
+  })
+})
+
 describe('HybridShell', () => {
   it('retains named navigation groups for Settings', async () => {
     const wrapper = await mountShell('/admin/settings/general', 'settings')
@@ -160,10 +195,10 @@ describe('HybridShell', () => {
     expect(rows.length).toBeGreaterThan(0)
 
     // Spy on the router's push so we can capture what each row calls.
-    const pushCalls: string[] = []
-    const router = wrapper.vm.$router as any
+    const pushCalls: Parameters<typeof router.push>[0][] = []
+    const router = wrapper.vm.$router
     const originalPush = router.push.bind(router)
-    router.push = vi.fn((path: string) => { pushCalls.push(path); return originalPush(path) })
+    router.push = vi.fn((path: Parameters<typeof router.push>[0]) => { pushCalls.push(path); return originalPush(path) })
 
     // Click every house-kind row (all rows before the space-separator entries
     // are view rows; we simply click ALL rows and check none push '').

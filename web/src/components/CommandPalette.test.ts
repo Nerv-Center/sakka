@@ -50,6 +50,7 @@ function makeSpace(slug: string, name: string, type: string): SpaceInfo {
     slug,
     name,
     space_type: type,
+    category_count: 0,
     theme: null,
     description: null,
     layout: null,

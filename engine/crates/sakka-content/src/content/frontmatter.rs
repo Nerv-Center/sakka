@@ -29,6 +29,9 @@ pub struct Frontmatter {
     pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// Authored public credit. Independent of accounts and edit history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub byline: Option<String>,
     #[serde(default)]
     pub draft: bool,
     #[serde(
@@ -104,6 +107,15 @@ pub fn parse_frontmatter(raw: &str) -> Result<(Frontmatter, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_byline_survives_read_and_write() {
+        let raw = "---\ntitle = \"News\"\ndate = \"2026-10-12\"\nbyline = \"Shanghai Alice\"\n---\nBody";
+        let (fm, body) = parse_frontmatter(raw).unwrap();
+        let saved = fm.serialize_with_body(&body).unwrap();
+        assert!(saved.contains("byline = \"Shanghai Alice\""));
+        assert!(!saved.contains("email"));
+    }
 
     #[test]
     fn test_parse_frontmatter() {
@@ -279,6 +291,7 @@ Content"#;
             parent_slug: None,
             license: None,
             cover: None,
+        byline: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(!serialized.contains("publish_at"), "publish_at=None should not appear");
@@ -330,6 +343,7 @@ Content"#;
             parent_slug: None,
             license: None,
             cover: None,
+        byline: None,
         };
         let serialized = fm.serialize_with_body("Body").unwrap();
         assert!(serialized.contains("publish_at"), "publish_at should appear");

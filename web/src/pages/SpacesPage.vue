@@ -3,10 +3,10 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  getSettings, listSpaces, listCategories,
+  getSettings, listSpaces,
   createSpace, updateSpace,
 } from '@/api/client'
-import type { SpaceInfo, CategoryInfo } from '@/api/types'
+import type { SpaceInfo } from '@/api/types'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ErrorBanner from '@/components/ui/ErrorBanner.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -24,7 +24,6 @@ const emit = defineEmits<{ 'space-created': [space: SpaceInfo] }>()
 const { t } = useI18n()
 
 const spaces = ref<SpaceInfo[]>([])
-const spaceCategories = ref<Record<string, CategoryInfo[]>>({})
 const themes = ref<string[]>([])
 const defaultTheme = ref('vanilla-base')
 
@@ -45,12 +44,6 @@ const { loading } = usePageLoad(async () => {
   defaultTheme.value = settings.config.default_theme ?? 'vanilla-base'
   spaces.value = sbs
 
-  const catResults = await Promise.all(
-    sbs.map(sb => listCategories(sb.slug).then(cats => [sb.slug, cats] as const))
-  )
-  for (const [slug, cats] of catResults) {
-    spaceCategories.value[slug] = cats
-  }
 }, error)
 
 watch([showNewSpace, loading], async ([open, busy]) => {
@@ -81,7 +74,6 @@ async function _handleCreateSpace() {
     })
     spaces.value.push(sb)
     emit('space-created', sb)
-    spaceCategories.value[sb.slug] = []
     newSpaceName.value = ''
     newSpaceTheme.value = ''
     showNewSpace.value = false
@@ -172,7 +164,7 @@ const themeOptions = computed(() => [
                   @update:model-value="(val: string | string[]) => handleSpaceThemeChange(sb.slug, val as string)"
                 />
                 <div class="w-20 text-right text-xs text-admin-muted">
-                  {{ t('pages.spacesPage.categoryCount', { n: spaceCategories[sb.slug]?.length ?? 0 }) }}
+                  {{ t('pages.spacesPage.categoryCount', { n: sb.category_count }) }}
                 </div>
               </ItemRow>
             </div>

@@ -1,0 +1,28 @@
+-- Only committed public inputs invalidate a generation; private drafts remain editable.
+CREATE TABLE public_build_state (id BIGINT PRIMARY KEY CHECK(id=1), revision BIGINT NOT NULL);
+INSERT INTO public_build_state VALUES(1,0);
+CREATE FUNCTION bump_public_build_revision() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE public_build_state SET revision=revision+1 WHERE id=1; RETURN NULL; END; $$;
+CREATE TRIGGER public_spaces_change AFTER INSERT OR UPDATE OR DELETE ON spaces FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_categories_change AFTER INSERT OR UPDATE OR DELETE ON categories FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_posts_change AFTER INSERT OR UPDATE OR DELETE ON posts FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_settings_change AFTER INSERT OR UPDATE OR DELETE ON settings FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_theme_assignments_change AFTER INSERT OR UPDATE OR DELETE ON theme_assignments FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_theme_configs_change AFTER INSERT OR UPDATE OR DELETE ON theme_configs FOR EACH STATEMENT EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_pages_insert AFTER INSERT ON space_pages FOR EACH ROW WHEN (NEW.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_pages_update AFTER UPDATE OF published_json ON space_pages FOR EACH ROW WHEN (OLD.published_json IS DISTINCT FROM NEW.published_json) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_pages_delete AFTER DELETE ON space_pages FOR EACH ROW WHEN (OLD.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_navigation_insert AFTER INSERT ON space_navigation FOR EACH ROW WHEN (NEW.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_navigation_update AFTER UPDATE OF published_json ON space_navigation FOR EACH ROW WHEN (OLD.published_json IS DISTINCT FROM NEW.published_json) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_navigation_delete AFTER DELETE ON space_navigation FOR EACH ROW WHEN (OLD.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_portals_insert AFTER INSERT ON space_portals FOR EACH ROW WHEN (NEW.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_portals_update AFTER UPDATE OF published_json ON space_portals FOR EACH ROW WHEN (OLD.published_json IS DISTINCT FROM NEW.published_json) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_space_portals_delete AFTER DELETE ON space_portals FOR EACH ROW WHEN (OLD.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_sidebars_insert AFTER INSERT ON sidebars FOR EACH ROW WHEN (NEW.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_sidebars_update AFTER UPDATE OF published_json ON sidebars FOR EACH ROW WHEN (OLD.published_json IS DISTINCT FROM NEW.published_json) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_sidebars_delete AFTER DELETE ON sidebars FOR EACH ROW WHEN (OLD.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_pages_insert AFTER INSERT ON pages FOR EACH ROW WHEN (NEW.mode<>'sections') EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_pages_update AFTER UPDATE ON pages FOR EACH ROW WHEN (OLD.mode<>'sections' OR NEW.mode<>'sections' OR OLD.slug<>NEW.slug) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_pages_delete AFTER DELETE ON pages FOR EACH ROW WHEN (OLD.mode<>'sections') EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_page_drafts_insert AFTER INSERT ON page_drafts FOR EACH ROW WHEN (NEW.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_page_drafts_update AFTER UPDATE OF published_json ON page_drafts FOR EACH ROW WHEN (OLD.published_json IS DISTINCT FROM NEW.published_json) EXECUTE FUNCTION bump_public_build_revision();
+CREATE TRIGGER public_page_drafts_delete AFTER DELETE ON page_drafts FOR EACH ROW WHEN (OLD.published_json IS NOT NULL) EXECUTE FUNCTION bump_public_build_revision();

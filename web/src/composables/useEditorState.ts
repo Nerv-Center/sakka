@@ -6,6 +6,7 @@ import type { SpaceInfo, CategoryInfo, TagInfo, PostFull, SiteConfig } from '@/a
 const postId = ref<number | null>(null)
 const title = ref('')
 const summary = ref('')
+const byline = ref('')
 const tags = ref<string[]>([])
 const selectedSpace = ref('')
 const selectedCategory = ref('')
@@ -80,6 +81,7 @@ export function useEditorState() {
     tags.value = [...post.tags]
     draft.value = post.draft
     summary.value = post.summary ?? ''
+    byline.value = post.byline ?? ''
     body.value = post.body
     slug.value = routeSlug
     publishAt.value = post.publish_at ?? null
@@ -96,6 +98,7 @@ export function useEditorState() {
     postId.value = null
     title.value = ''
     summary.value = ''
+    byline.value = ''
     tags.value = []
     selectedSpace.value = ''
     selectedCategory.value = ''
@@ -124,7 +127,7 @@ export function useEditorState() {
     // Post identity (null for new posts or when API doesn't surface id)
     postId,
     // Form state
-    title, summary, tags, selectedSpace, selectedCategory,
+    title, summary, byline, tags, selectedSpace, selectedCategory,
     customSlug, slugManuallyEdited, slugEditing, slug, date,
     draft, body, versionNote, publishAt, visibility, sticky, parentCategory, parentSlug, license, cover,
     // Reference data

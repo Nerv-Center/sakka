@@ -1,9 +1,14 @@
-{% if section.type == "hero" %}
+{% if section.type == "group" %}
+<div class="page-group">{{ section.content|safe }}</div>
+{% elif section.type == "hero" %}
 <div class="page-hero page-hero--{{ section.hero_style }}">
+  {% if section.background_video %}<video class="page-hero-video" data-hero-autoplay="{{ section.video_autoplay }}" src="{{ section.background_video }}"{% if section.video_poster %} poster="{{ section.video_poster }}"{% endif %} muted playsinline preload="none"{% if section.video_loop %} loop{% endif %} aria-hidden="true"></video><button type="button" class="page-hero-video-toggle" hidden aria-label="Play background video">Play background video</button>{% endif %}
+  {% for layer in section.layers %}{% if layer.src %}<picture class="page-hero-layer page-hero-layer--{{ layer.placement }}" data-layer-id="{{ layer.id }}">{% if layer.mobile_src %}<source media="(max-width: 767px)" srcset="{{ layer.mobile_src }}">{% endif %}<img src="{{ layer.src }}" alt="{{ layer.alt }}"{% if not first_section %} loading="lazy"{% endif %}></picture>{% endif %}{% endfor %}
   <div class="page-hero-copy">
     {% if section.title %}{% if first_section %}<h1>{{ section.title }}</h1>{% else %}<h2>{{ section.title }}</h2>{% endif %}{% endif %}
     {% if section.subtitle %}<p>{{ section.subtitle }}</p>{% endif %}
     {% if section.cta_url and section.cta_text %}<a class="page-button" href="{{ section.cta_url }}">{{ section.cta_text }}</a>{% endif %}
+    <div class="page-buttons">{% for item in section.buttons %}{% if item.url and item.label %}<a class="page-button" href="{{ item.url }}">{% if item.image %}<img src="{{ item.image }}" alt="{{ item.label }}">{% else %}{{ item.label }}{% endif %}</a>{% endif %}{% endfor %}</div>
   </div>
   {% if section.hero_image %}<img class="page-hero-image" src="{{ section.hero_image }}" alt="" loading="lazy">{% endif %}
 </div>
@@ -11,13 +16,34 @@
 {% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
 <div class="page-gallery">
 {% for image in section.images %}
-  {% if image.src %}<figure><img src="{{ image.src }}" alt="{{ image.alt }}" loading="lazy">{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endif %}
+  {% if image.src %}<figure>{% if image.url %}<a href="{{ image.url }}">{% endif %}<img src="{{ image.src }}" alt="{{ image.alt }}" loading="lazy">{% if image.url %}</a>{% endif %}{% if image.caption %}<figcaption>{{ image.caption }}</figcaption>{% endif %}</figure>{% endif %}
 {% endfor %}
+</div>
+{% elif section.type == "carousel" %}
+{% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
+<div class="sakka-carousel page-carousel" data-loop="{{ section.loop_slides }}" data-autoplay="{{ section.autoplay }}" data-interval="{{ section.interval }}" aria-label="{% if section.title %}{{ section.title }}{% else %}Slideshow{% endif %}">
+  <div class="carousel-track">{% for slide in section.slides %}<div class="carousel-slide" data-slide-id="{{ slide.id }}"{% if slide.thumbnail %} data-thumbnail="{{ slide.thumbnail }}"{% endif %}>
+    {% if slide.image %}<picture>{% if slide.mobile_image %}<source media="(max-width: 767px)" srcset="{{ slide.mobile_image }}">{% endif %}<img src="{{ slide.image }}" alt="{{ slide.alt }}" loading="lazy"></picture>{% endif %}
+    <div class="page-slide-copy">{% if slide.heading_image %}<img src="{{ slide.heading_image }}" alt="{{ slide.title }}">{% elif slide.title %}<h3>{{ slide.title }}</h3>{% endif %}<div>{{ slide.body | safe }}</div>{% if slide.details %}<dl>{% for detail in slide.details %}<dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd>{% endfor %}</dl>{% endif %}{% if slide.url %}<a href="{{ slide.url }}">{% if slide.label %}{{ slide.label }}{% else %}Read more{% endif %}</a>{% endif %}</div>
+  </div>{% endfor %}</div>
+  <button type="button" class="carousel-prev" aria-label="Previous slide">‹</button><button type="button" class="carousel-next" aria-label="Next slide">›</button><div class="carousel-dots"></div>
+</div>
+{% elif section.type == "video" %}
+{% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
+{% if section.player.url %}<div class="page-video" data-video-url="{{ section.player.url }}" data-video-remote="{{ section.player.remote }}" data-video-presentation="{{ section.presentation }}" data-video-title="{{ section.title }}">
+  <button type="button" class="page-video-open" aria-label="Play {% if section.title %}{{ section.title }}{% else %}video{% endif %}">{% if section.poster %}<img src="{{ section.poster }}" alt="" loading="lazy">{% endif %}<span>Play video</span></button>
+  <a class="page-video-link" href="{% if section.player.remote %}{{ section.url }}{% else %}{{ section.player.url }}{% endif %}" target="_blank" rel="noopener noreferrer">Open video</a>
+</div>{% endif %}
+{% elif section.type == "tabs" %}
+{% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
+<div class="page-tabs" data-page-tabs>
+  <div role="tablist" aria-label="{% if section.title %}{{ section.title }}{% else %}Sections{% endif %}">{% for tab in section.tabs %}<button type="button" id="tab-{{ section.id }}:{{ tab.id }}" role="tab" aria-controls="panel-{{ section.id }}:{{ tab.id }}" aria-selected="{{ loop.first }}">{{ tab.label }}</button>{% endfor %}</div>
+  {% for tab in section.tabs %}<div id="panel-{{ section.id }}:{{ tab.id }}" role="tabpanel" aria-labelledby="tab-{{ section.id }}:{{ tab.id }}" tabindex="0">{{ tab.content | safe }}</div>{% endfor %}
 </div>
 {% else %}
 {% if section.title %}<h2>{{ section.title }}</h2>{% endif %}
 <div class="page-prose">{{ section.body | safe }}</div>
 {% if section.type == "buttons" %}
-<div class="page-buttons">{% for item in section.items %}{% if item.url and item.label %}<a class="page-button" href="{{ item.url }}">{{ item.label }}</a>{% endif %}{% endfor %}</div>
+<div class="page-buttons">{% for item in section.items %}{% if item.url and item.label %}<a class="page-button" href="{{ item.url }}">{% if item.image %}<img src="{{ item.image }}" alt="{{ item.label }}" loading="lazy">{% else %}{{ item.label }}{% endif %}</a>{% endif %}{% endfor %}</div>
 {% endif %}
 {% endif %}

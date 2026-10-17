@@ -1,0 +1,5 @@
+{
+  "date": "Publication date",
+  "time": "Time (optional)",
+  "invalid": "Enter a valid date and local time."
+}

@@ -10,6 +10,7 @@
     var root = document.documentElement;
     var toc = document.querySelector('.toc-float');
     var isPostPage = !!document.querySelector('.post-body, .wiki-body');
+    var isMobile = window.innerWidth < 768;
 
     // ── Settings persistence ──────────────────────────────────────────
 
@@ -127,22 +128,19 @@
 
         var toggle = container.querySelector('.sakka-bar-toggle');
         var panel = container.querySelector('.sakka-bar-panel');
+        var setOpen = wirePanelState(toggle, panel);
         toggle.addEventListener('click', function (e) {
             e.stopPropagation();
-            var open = panel.classList.toggle('open');
-            toggle.setAttribute('aria-expanded', String(open));
+            setOpen(!panel.classList.contains('open'));
         });
         document.addEventListener('click', function (e) {
             if (panel.classList.contains('open') && !container.contains(e.target)) {
-                panel.classList.remove('open');
-                toggle.setAttribute('aria-expanded', 'false');
+                setOpen(false);
             }
         });
     }
 
     // ── Top strip ─────────────────────────────────────────────────────
-
-    var isMobile = window.innerWidth < 768;
 
     function buildStrip() {
         container = document.createElement('div');
@@ -172,8 +170,9 @@
         backdrop.className = 'sakka-bar-backdrop';
         document.body.appendChild(backdrop);
 
-        function openPanel() { panel.classList.add('open'); backdrop.classList.add('open'); }
-        function closePanel() { panel.classList.remove('open'); backdrop.classList.remove('open'); }
+        var setOpen = wirePanelState(btn, panel, backdrop);
+        function openPanel() { setOpen(true); }
+        function closePanel() { setOpen(false); }
 
         btn.addEventListener('click', function (e) {
             e.stopPropagation();
@@ -191,9 +190,35 @@
         if (isMobile) wireSwipeDismiss(panel, closePanel);
     }
 
+    function wirePanelState(button, panel, backdrop) {
+        panel.id = container.id + '-settings';
+        button.setAttribute('aria-controls', panel.id);
+        function setOpen(open) {
+            panel.classList.toggle('open', open);
+            panel.toggleAttribute('inert', !open);
+            button.setAttribute('aria-expanded', String(open));
+            if (backdrop) backdrop.classList.toggle('open', open);
+            if (!open && panel.contains(document.activeElement)) button.focus();
+        }
+        setOpen(false);
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && panel.classList.contains('open')) {
+                event.preventDefault();
+                setOpen(false);
+                button.focus();
+            }
+        });
+        document.addEventListener('focusin', function (event) {
+            if (panel.classList.contains('open') && !panel.contains(event.target) && event.target !== button) {
+                setOpen(false);
+            }
+        });
+        return setOpen;
+    }
+
     function wireSwipeDismiss(panel, onClose) {
         var startY = 0, currentY = 0, dragging = false;
-        panel.addEventListener('touchstart', function (e) {
+        panel.querySelector('.sakka-bar-sheet-handle').addEventListener('touchstart', function (e) {
             startY = e.touches[0].clientY;
             currentY = startY;
             dragging = true;
@@ -319,13 +344,29 @@
             stripSlot.innerHTML = shtml;
         }
 
-        // Wire rebuild buttons
+        function waitForBuild(res) {
+            if (!res.ok) throw new Error('Build request failed');
+            return res.json().then(function (operation) {
+                if (operation.status === 'succeeded' && operation.result) return true;
+                if (operation.status === 'failed') return false;
+                if ((operation.status !== 'queued' && operation.status !== 'building') || typeof operation.id !== 'string') {
+                    throw new Error('Invalid build status');
+                }
+                return new Promise(function (resolve) { setTimeout(resolve, 1000); })
+                    .then(function () {
+                        return fetch('/api/build/' + encodeURIComponent(operation.id), { credentials: 'include', cache: 'no-store' });
+                    }).then(waitForBuild);
+            });
+        }
+
+        // Keep the action busy until the accepted generation actually finishes.
         container.querySelectorAll('.sakka-bar-rebuild').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 btn.disabled = true; btn.textContent = 'Building\u2026';
                 fetch('/api/build', { method: 'POST', credentials: 'include' })
-                    .then(function (res) {
-                        btn.textContent = res.ok ? 'Done' : 'Failed';
+                    .then(waitForBuild)
+                    .then(function (succeeded) {
+                        btn.textContent = succeeded ? 'Done' : 'Failed';
                         setTimeout(function () { btn.textContent = 'Rebuild'; btn.disabled = false; }, 2000);
                     })
                     .catch(function () {

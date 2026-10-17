@@ -165,7 +165,7 @@ describe('loadPost', () => {
     title: 'Test Title',
     date: '2026-01-15',
     tags: ['rust', 'web'],
-    summary: 'A summary',
+    summary: 'A summary', byline: 'Aya',
     draft: false,
     publish_at: '2026-06-01T00:00:00Z',
     visibility: 'private',
@@ -185,6 +185,7 @@ describe('loadPost', () => {
     expect(state.tags.value).toEqual(['rust', 'web'])
     expect(state.draft.value).toBe(false)
     expect(state.summary.value).toBe('A summary')
+    expect(state.byline.value).toBe('Aya')
     expect(state.body.value).toBe('# Hello\n\nBody text')
     expect(state.slug.value).toBe('route-slug')
     expect(state.publishAt.value).toBe('2026-06-01T00:00:00Z')
@@ -218,6 +219,7 @@ describe('loadPost', () => {
     }
     state.loadPost(minimalPost, 'minimal')
     expect(state.summary.value).toBe('')
+    expect(state.byline.value).toBe('')
     expect(state.publishAt.value).toBeNull()
     expect(state.visibility.value).toBe('public')
     expect(state.sticky.value).toBe(false)
@@ -235,6 +237,7 @@ describe('reset', () => {
     // Dirty everything
     state.title.value = 'dirty'
     state.summary.value = 'dirty'
+    state.byline.value = 'Aya'
     state.tags.value = ['a', 'b']
     state.selectedSpace.value = 'blog'
     state.selectedCategory.value = 'tech'
@@ -253,7 +256,7 @@ describe('reset', () => {
     state.parentSlug.value = 'parent'
     state.license.value = 'MIT'
     state.cover.value = '/cover.webp'
-    state.allSpaces.value = [{ slug: 's', name: 'S', description: null, theme: null, space_type: 'blog', layout: null, cover: null, visibility: 'public', default_visibility: null, default_license: null }]
+    state.allSpaces.value = [{ slug: 's', name: 'S', category_count: 0, description: null, theme: null, space_type: 'blog', layout: null, cover: null, visibility: 'public', default_visibility: null, default_license: null }]
     state.categories.value = [{ slug: 'c', name: 'C', description: null, icon: null, color: null, post_count: 0 }]
     state.allTags.value = [{ name: 't', count: 1 }]
     state.isNew.value = false
@@ -262,6 +265,7 @@ describe('reset', () => {
 
     expect(state.title.value).toBe('')
     expect(state.summary.value).toBe('')
+    expect(state.byline.value).toBe('')
     expect(state.tags.value).toEqual([])
     expect(state.selectedSpace.value).toBe('')
     expect(state.selectedCategory.value).toBe('')

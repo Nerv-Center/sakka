@@ -21,7 +21,7 @@ steps:
   # ── Fast checks (every push + tag) ─────────────────────────────────────
 
   audit-deps:
-    image: rust:1.94
+    image: rust:1.94-bookworm
     when:
       - event: [push, tag]
     commands:
@@ -32,11 +32,13 @@ steps:
       - cargo vet --locked
 
   test-engine:
-    image: rust:1.94
+    image: rust:1.94-bookworm
     when:
       - event: [push, tag]
     commands:
-      - cargo test --workspace --locked
+      - cargo check -p sakka --locked --no-default-features
+      - cargo build -p sakka --locked --example compiler_probe
+      - cargo test --workspace --locked -- --test-threads=1
       # API-contract staleness gate (Rust half): re-emit the JSON Schemas and
       # fail if a response struct changed without regenerating (just gen-api-schema).
       - cargo test -p sakka export_ --locked -- --ignored
@@ -67,7 +69,7 @@ steps:
       - pnpm run build
 
   build-amd64:
-    image: rust:1.94
+    image: rust:1.94-bookworm
     when:
       - event: tag
     commands:
@@ -80,8 +82,18 @@ steps:
       - find . -maxdepth 2 -name '*.cdx.json' -exec cp {} dist/sbom.cdx.json \; 2>/dev/null || true
     depends_on: [test-engine, test-web]
 
+  build-tinymist:
+    image: rust:1.94-bookworm
+    when:
+      - event: tag
+    commands:
+      - apt-get update -qq && apt-get install -yqq python3 git
+      - python3 scripts/_tinymist.py --output dist/tinymist-sakka
+      - python3 scripts/_tinymist.py --output dist/tinymist-sakka --check
+    depends_on: [test-engine]
+
   build-arm64:
-    image: rust:1.94
+    image: rust:1.94-bookworm
     when:
       - event: tag
     commands:
@@ -109,21 +121,17 @@ steps:
       SAKKA_E2E_BINARY: ../dist/sakka-linux-x86_64
       TOKIO_WORKER_THREADS: "2"
       RAYON_NUM_THREADS: "2"
-      SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist
+      SAKKA_TINYMIST_PATH: /usr/local/bin/tinymist-sakka
     commands:
       - apt-get update -qq && apt-get install -yqq sqlite3 ffmpeg git
-      # Use the same pinned LSP archive and checksum as the runtime container.
-      - curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/tinymist.tar.gz https://github.com/Myriad-Dreamin/tinymist/releases/download/v0.14.10/tinymist-x86_64-unknown-linux-musl.tar.gz
-      - echo "235301eb14c46f35dac1cb014e5c09f2bac131d315ad8f8713c5df6b355c1a41  /tmp/tinymist.tar.gz" | sha256sum -c -
-      - tar -xzf /tmp/tinymist.tar.gz -C /tmp
-      - install /tmp/tinymist-x86_64-unknown-linux-musl/tinymist /usr/local/bin/tinymist
-      - tinymist --version
+      - install dist/tinymist-sakka /usr/local/bin/tinymist-sakka
+      - tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
       - corepack enable
       - cd web
       - pnpm install --frozen-lockfile --config.engine-strict=true
       - pnpm exec playwright install --with-deps chromium
       - pnpm run test:e2e --workers=2
-    depends_on: [build-amd64]
+    depends_on: [build-amd64, build-tinymist]
 
   # ── Checksums + signing ──────────────────────────────────────────────
 

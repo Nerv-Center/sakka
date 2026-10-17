@@ -510,7 +510,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         sakka_db::theme_configs::set(
             &pool,
@@ -555,7 +555,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // No overrides yet → manifest default surfaces.
         let v = resolve_appearance(&pool, &themes, "cosmos", "space.kernel", BACKGROUND_KEY)
@@ -649,7 +649,7 @@ mod tests {
         let themes = tmp.path().join("themes");
         write_theme(&themes);        // cosmos: effect = "starfield"
         write_terminal_theme(&themes); // terminal: effect = "none"
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // cosmos is the site default (→ "default" and "homepage" scopes use it).
         sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
@@ -765,7 +765,7 @@ mod tests {
 
     async fn put_test_state(tmp: &std::path::Path) -> Arc<AppState> {
         std::fs::create_dir_all(tmp.join("themes").join("cosmos")).unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool).await)
     }
 
@@ -958,7 +958,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme(&themes); // cosmos
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::theme_assignments::set(&pool, "default", "cosmos").await.unwrap();
 
         // A malicious background as if written through the generic config door.
@@ -980,7 +980,7 @@ mod tests {
     }
     #[tokio::test]
     async fn resolve_scope_map_propagates_database_failure() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         pool.close().await;
         assert!(resolve_scope_map(&pool, Path::new("."), BACKGROUND_KEY).await.is_err());
     }

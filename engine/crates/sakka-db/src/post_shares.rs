@@ -137,10 +137,10 @@ pub async fn list_users_for_post(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn setup() -> Pool {
-        init_in_memory().await.unwrap()
+        test_database().await
     }
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {

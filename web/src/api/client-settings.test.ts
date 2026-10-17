@@ -26,7 +26,7 @@ interface RecordedCall {
   body: unknown
 }
 
-const SPACE_STUB = { name: 'Tech', slug: 'tech', space_type: 'blog', visibility: 'public' }
+const SPACE_STUB = { name: 'Tech', slug: 'tech', space_type: 'blog', visibility: 'public', category_count: 0 }
 const USER_VALUES = { 'vim-mode': true, 'font-size': 14 }
 
 // The real backend only ever reports restart_required for manifest keys
@@ -185,7 +185,8 @@ describe('updateSettings', () => {
   })
 
   it('throws a descriptive error for a field with no manifest mapping', async () => {
-    await expect(updateSettings({ nonexistent_field: 'x' } as any))
+    // @ts-expect-error Exercise rejection of an unsupported field at runtime.
+    await expect(updateSettings({ nonexistent_field: 'x' }))
       .rejects.toThrow(/nonexistent_field.*no settings-manifest mapping/)
   })
 })

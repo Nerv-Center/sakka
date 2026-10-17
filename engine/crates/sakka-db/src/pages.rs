@@ -28,13 +28,24 @@ pub struct PageSummary {
     pub template: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Space selected in the saved section-page draft; legacy pages are unassigned.
+    pub space: Option<String>,
 }
 
 pub async fn list(pool: &Pool) -> Result<Vec<PageSummary>, sqlx::Error> {
-    sqlx::query_as::<_, PageSummary>(
-        crate::sq("SELECT id, slug, title, mode, layout, in_nav, nav_order, template, created_at, updated_at
-            FROM pages ORDER BY nav_order ASC, title ASC"),
-    )
+    // Extract only the assigned space in one query, without returning or parsing
+    // every section document in the admin list's request path.
+    #[cfg(feature = "sqlite")]
+    let query = "SELECT p.id,p.slug,p.title,p.mode,p.layout,p.in_nav,p.nav_order,p.template,p.created_at,p.updated_at,
+        json_extract(d.draft_json, '$.document.space') AS space FROM pages p
+        LEFT JOIN page_drafts d ON d.page_id=p.id AND p.mode='sections'
+        ORDER BY p.nav_order,p.title,p.slug";
+    #[cfg(feature = "postgres")]
+    let query = "SELECT p.id,p.slug,p.title,p.mode,p.layout,p.in_nav,p.nav_order,p.template,p.created_at,p.updated_at,
+        d.draft_json::jsonb #>> '{document,space}' AS space FROM pages p
+        LEFT JOIN page_drafts d ON d.page_id=p.id AND p.mode='sections'
+        ORDER BY p.nav_order,p.title,p.slug";
+    sqlx::query_as::<_, PageSummary>(crate::sq(query))
     .fetch_all(pool)
     .await
 }
@@ -139,11 +150,17 @@ pub async fn update(
 }
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query(crate::sq("DELETE FROM pages WHERE slug = $1"))
+    let mut tx = crate::content_references::begin_write(pool).await?;
+    let removed: Option<i64> = sqlx::query_scalar(crate::sq("DELETE FROM pages WHERE slug = $1 AND NOT EXISTS (SELECT 1 FROM publication_operations o WHERE o.resource_kind='page' AND o.resource_id=pages.id AND o.status IN ('queued','building')) RETURNING id"))
         .bind(slug)
-        .execute(pool)
+        .fetch_optional(&mut *tx)
         .await?;
-    Ok(result.rows_affected() > 0)
+    if let Some(id) = removed {
+        crate::content_dependencies::clear(&mut tx, "page", id, "published").await?;
+        crate::content_dependencies::clear(&mut tx, "page", id, "pending").await?;
+    }
+    tx.commit().await?;
+    Ok(removed.is_some())
 }
 
 /// Migrate contacts page data from settings keys to a pages row.
@@ -211,21 +228,46 @@ mod tests {
 
     #[tokio::test]
     async fn list_empty() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let pages = list(&pool).await.unwrap();
         assert!(pages.is_empty());
     }
 
     #[tokio::test]
+    async fn summaries_use_saved_space_without_exposing_draft_content() {
+        use sakka_content::page_document::{PageDraft, PageDocument};
+        let pool = crate::test_support::pool().await;
+        let mut draft = PageDraft {
+            title: "Game".into(), in_nav: false, nav_order: 0,
+            document: PageDocument { space: Some("original".into()), css: "private draft CSS".into(), ..Default::default() },
+        };
+        crate::page_drafts::create(&pool, "unrelated-url", &draft, "blank-sections").await.unwrap();
+        crate::page_drafts::promote(&pool, "unrelated-url", 0).await.unwrap();
+        draft.document.space = Some("new-circle".into());
+        crate::page_drafts::save(&pool, "unrelated-url", &draft, 0).await.unwrap();
+        create(&pool, "legacy", "Legacy", "block", "[]", "default", false, 0, None).await.unwrap();
+        let rows = serde_json::to_value(list(&pool).await.unwrap()).unwrap();
+        let game = rows.as_array().unwrap().iter().find(|p| p["slug"] == "unrelated-url").unwrap();
+        assert_eq!(game.get("space"), Some(&serde_json::json!("new-circle")));
+        assert!(!game.to_string().contains("private draft CSS"));
+        let legacy = rows.as_array().unwrap().iter().find(|p| p["slug"] == "legacy").unwrap();
+        assert_eq!(legacy.get("space"), Some(&serde_json::Value::Null));
+        draft.document.space = None;
+        crate::page_drafts::save(&pool, "unrelated-url", &draft, 1).await.unwrap();
+        let rows = serde_json::to_value(list(&pool).await.unwrap()).unwrap();
+        assert!(rows.as_array().unwrap().iter().all(|p| p["space"].is_null()));
+    }
+
+    #[tokio::test]
     async fn get_by_slug_missing() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let page = get_by_slug(&pool, "nope").await.unwrap();
         assert!(page.is_none());
     }
 
     #[tokio::test]
     async fn create_and_get() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let id = create(&pool, "about", "About Us", "block", "[]", "default", false, 0, Some("blank-block")).await.unwrap();
         assert!(id > 0);
 
@@ -241,7 +283,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_duplicate_slug_fails() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
         let result = create(&pool, "about", "Other", "block", "[]", "default", false, 0, None).await;
         assert!(result.is_err());
@@ -249,7 +291,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_page() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
         update(&pool, "about", "About Us", "block", r#"[{"type":"text"}]"#, "default", true, 1).await.unwrap();
 
@@ -262,7 +304,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_page() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "about", "About", "block", "[]", "default", false, 0, None).await.unwrap();
         let deleted = delete(&pool, "about").await.unwrap();
         assert!(deleted);
@@ -273,14 +315,14 @@ mod tests {
 
     #[tokio::test]
     async fn delete_nonexistent_returns_false() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let deleted = delete(&pool, "nope").await.unwrap();
         assert!(!deleted);
     }
 
     #[tokio::test]
     async fn list_returns_summaries_ordered() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "pricing", "Pricing", "block", "[]", "default", true, 2, None).await.unwrap();
         create(&pool, "about", "About", "block", "[]", "default", true, 1, None).await.unwrap();
         create(&pool, "faq", "FAQ", "code", "<h1>FAQ</h1>", "blank", false, 0, None).await.unwrap();
@@ -294,7 +336,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrate_contacts_creates_page() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         use crate::settings;
         settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"GitHub","url":"https://github.com","icon":"github"}]"#).await.unwrap();
         settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();
@@ -320,7 +362,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrate_contacts_idempotent() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         // No contacts data — should return false.
         let migrated = migrate_contacts_to_pages(&pool).await.unwrap();
         assert!(!migrated);
@@ -328,7 +370,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrate_contacts_skips_if_page_exists() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         use crate::settings;
         settings::set(&pool, settings::CONTACTS_LINKS, r#"[{"label":"X","url":"https://x.com"}]"#).await.unwrap();
         settings::set(&pool, settings::CONTACTS_PATH, "contact").await.unwrap();

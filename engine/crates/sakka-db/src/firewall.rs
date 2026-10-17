@@ -1,9 +1,10 @@
-//! Firewall database — separate SQLite file for security state.
+//! Firewall storage isolated from content tables and their migration history.
 //!
 //! Stores manual allow/blocklists. Isolated from the content DB so
 //! security state can be backed up, rotated, or wiped independently.
 
 use std::net::IpAddr;
+#[cfg(feature = "sqlite")]
 use std::path::Path;
 
 use anyhow::Result;
@@ -40,21 +41,9 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
 }
 
 #[cfg(feature = "postgres")]
-pub async fn init(_project_dir: &Path) -> Result<Pool> {
-    use sqlx::postgres::PgPoolOptions;
-    let url = std::env::var("FIREWALL_DATABASE_URL")
-        .or_else(|_| std::env::var("DATABASE_URL"))
-        .map_err(|_| anyhow::anyhow!("FIREWALL_DATABASE_URL or DATABASE_URL must be set"))?;
-    let pool = PgPoolOptions::new()
-        .max_connections(4)
-        .min_connections(1)
-        .acquire_timeout(std::time::Duration::from_secs(3))
-        .idle_timeout(std::time::Duration::from_secs(600))
-        .connect(&url)
-        .await?;
-    sqlx::migrate!("./firewall-migrations-pg").run(&pool).await?;
-    Ok(pool)
-}
+mod postgres;
+#[cfg(feature = "postgres")]
+pub use postgres::init;
 
 /// In-memory firewall pool for unit tests.
 #[cfg(feature = "sqlite")]
@@ -192,7 +181,7 @@ pub struct BlocklistEntry {
 pub async fn allow_add(pool: &Pool, ip: &str, note: &str) -> Result<AllowEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
     )
     .bind(ip)
     .bind(note)
@@ -212,8 +201,8 @@ pub async fn allow_remove(pool: &Pool, ip: &str) -> Result<bool> {
 /// Paginated allowlist, most recent first.
 pub async fn allow_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<AllowEntry>> {
     let rows = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("SELECT id, ip, note, created_at FROM allowlist
-         ORDER BY created_at DESC
+        crate::sq("SELECT id, ip, note, CAST(created_at AS TEXT) AS created_at FROM allowlist
+         ORDER BY allowlist.created_at DESC
          LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
@@ -268,7 +257,7 @@ pub async fn allow_contains(pool: &Pool, ip: &str) -> Result<bool> {
 pub async fn block_add(pool: &Pool, ip: &str, reason: &str) -> Result<BlocklistEntry> {
     validate_ip_or_cidr(ip)?;
     let row = sqlx::query_as::<_, BlocklistEntry>(
-        crate::sq("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, created_at"),
+        crate::sq("INSERT INTO blocklist (ip, reason) VALUES ($1, $2) RETURNING id, ip, reason, CAST(created_at AS TEXT) AS created_at"),
     )
     .bind(ip)
     .bind(reason)
@@ -288,8 +277,8 @@ pub async fn block_remove(pool: &Pool, ip: &str) -> Result<bool> {
 /// Paginated blocklist, most recent first.
 pub async fn block_list_paginated(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<BlocklistEntry>> {
     let rows = sqlx::query_as::<_, BlocklistEntry>(
-        crate::sq("SELECT id, ip, reason, created_at FROM blocklist
-         ORDER BY created_at DESC
+        crate::sq("SELECT id, ip, reason, CAST(created_at AS TEXT) AS created_at FROM blocklist
+         ORDER BY blocklist.created_at DESC
          LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
@@ -367,19 +356,24 @@ pub async fn log_block(
     country: Option<&str>,
     hits_delta: u32,
 ) -> Result<()> {
+    #[cfg(feature = "sqlite")]
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    #[cfg(feature = "postgres")]
+    let now = chrono::Utc::now().naive_utc();
     let delta = hits_delta as i64;
     sqlx::query(crate::sq(
-        "INSERT INTO connection_log (ip, reason, score, provider, country, hits) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO connection_log (ip, reason, score, provider, country, hits, first_seen, last_seen) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
          ON CONFLICT(ip, reason) DO UPDATE SET \
-           hits = connection_log.hits + $7, \
-           last_seen = $8, \
+           hits = connection_log.hits + $9, \
+           last_seen = $10, \
            score = COALESCE(excluded.score, connection_log.score), \
            country = COALESCE(excluded.country, connection_log.country)"
     ))
     .bind(ip).bind(reason).bind(score).bind(provider).bind(country)
     .bind(delta)
+    .bind(&now)
+    .bind(&now)
     .bind(delta)
     .bind(&now)
     .execute(pool)
@@ -392,9 +386,11 @@ pub async fn log_block(
 pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u64> {
     let cutoff = chrono::Utc::now()
         .checked_sub_signed(chrono::Duration::days(retention_days))
-        .unwrap()
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string();
+        .unwrap();
+    #[cfg(feature = "sqlite")]
+    let cutoff = cutoff.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    #[cfg(feature = "postgres")]
+    let cutoff = cutoff.naive_utc();
     let result = sqlx::query(crate::sq("DELETE FROM connection_log WHERE last_seen < $1"))
         .bind(&cutoff)
         .execute(pool)
@@ -405,9 +401,10 @@ pub async fn delete_log_older_than(pool: &Pool, retention_days: i64) -> Result<u
 /// Paginated connection log, most recent first.
 pub async fn log_list(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<ConnectionLogEntry>> {
     let rows = sqlx::query_as::<_, ConnectionLogEntry>(
-        crate::sq("SELECT id, ip, reason, score, provider, country, hits, first_seen, last_seen
+        crate::sq("SELECT id, ip, reason, score, provider, country, hits,
+                 CAST(first_seen AS TEXT) AS first_seen, CAST(last_seen AS TEXT) AS last_seen
          FROM connection_log
-         ORDER BY last_seen DESC
+         ORDER BY connection_log.last_seen DESC
          LIMIT $1 OFFSET $2"),
     )
     .bind(limit)
@@ -438,7 +435,7 @@ pub async fn move_block_to_allow(pool: &Pool, ip: &str) -> Result<AllowEntry> {
         .await?;
 
     let row = sqlx::query_as::<_, AllowEntry>(
-        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, created_at"),
+        crate::sq("INSERT INTO allowlist (ip, note) VALUES ($1, $2) RETURNING id, ip, note, CAST(created_at AS TEXT) AS created_at"),
     )
     .bind(ip)
     .bind("Moved from blocklist")
@@ -582,7 +579,7 @@ mod tests {
 
     #[tokio::test]
     async fn allowlist_crud() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // Add
         let entry = allow_add(&pool, "1.2.3.4", "trusted server").await.unwrap();
@@ -607,7 +604,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocklist_crud() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         let entry = block_add(&pool, "91.132.147.89", "abuse reports").await.unwrap();
         assert_eq!(entry.ip, "91.132.147.89");
@@ -622,7 +619,7 @@ mod tests {
 
     #[tokio::test]
     async fn cidr_allowlist() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         allow_add(&pool, "10.0.0.0/8", "internal network").await.unwrap();
         assert!(allow_contains(&pool, "10.1.2.3").await.unwrap());
@@ -632,7 +629,7 @@ mod tests {
 
     #[tokio::test]
     async fn cidr_blocklist() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         block_add(&pool, "198.51.100.0/24", "known bad range").await.unwrap();
         assert!(block_contains(&pool, "198.51.100.1").await.unwrap());
@@ -642,7 +639,7 @@ mod tests {
 
     #[tokio::test]
     async fn duplicate_ip_rejected() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         allow_add(&pool, "1.2.3.4", "first").await.unwrap();
         let dup = allow_add(&pool, "1.2.3.4", "second").await;
@@ -651,7 +648,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_ip_rejected() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         let result = allow_add(&pool, "not-an-ip", "bad").await;
         assert!(result.is_err());
@@ -669,7 +666,7 @@ mod tests {
     /// DB layer they call — same smell, same fix as the honeypot list.
     #[tokio::test]
     async fn allow_and_block_lists_enforce_limit_and_report_total() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // More rows than a single page holds.
         for i in 0..150u32 {
@@ -707,7 +704,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_log_insert_and_dedup() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // First block
         log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 1).await.unwrap();
@@ -732,7 +729,7 @@ mod tests {
 
     #[tokio::test]
     async fn log_block_insert_sets_explicit_hits_delta() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
         let entries = log_list(&pool, 50, 0).await.unwrap();
@@ -742,7 +739,7 @@ mod tests {
 
     #[tokio::test]
     async fn log_block_conflict_adds_delta() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 3).await.unwrap();
         log_block(&pool, "1.2.3.4", "tor", None, "tor-list", Some("DE"), 2).await.unwrap();
@@ -753,8 +750,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn connection_log_wide_counters_and_historical_retention() {
+        let pool = crate::test_support::firewall_pool().await;
+        log_block(&pool, "1.2.3.4", "tor", Some(3_000_000_000), "tor-list", None, 3_000_000_000).await.unwrap();
+        let entries = log_list(&pool, 10, 0).await.unwrap();
+        assert_eq!(entries[0].score, Some(3_000_000_000));
+        assert_eq!(entries[0].hits, 3_000_000_000);
+        assert!(!entries[0].first_seen.is_empty());
+        sqlx::query(crate::sq("UPDATE connection_log SET last_seen = '2000-01-01 00:00:00' WHERE ip = $1"))
+            .bind("1.2.3.4").execute(&pool).await.unwrap();
+        assert!(log_list(&pool, 10, 0).await.unwrap()[0].last_seen.starts_with("2000-01-01"));
+        assert_eq!(delete_log_older_than(&pool, 1).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
     async fn connection_log_count() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         assert_eq!(log_count(&pool).await.unwrap(), 0);
         log_block(&pool, "10.0.0.1", "vpn", None, "vpn-list", None, 1).await.unwrap();
@@ -764,7 +775,7 @@ mod tests {
 
     #[tokio::test]
     async fn connection_log_pagination() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         for i in 1..=5 {
             log_block(&pool, &format!("10.0.0.{i}"), "tor", None, "tor-list", None, 1).await.unwrap();
@@ -780,7 +791,7 @@ mod tests {
 
     #[tokio::test]
     async fn move_block_to_allow_works() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         block_add(&pool, "5.6.7.8", "suspicious").await.unwrap();
         assert!(block_contains(&pool, "5.6.7.8").await.unwrap());
@@ -796,7 +807,7 @@ mod tests {
 
     #[tokio::test]
     async fn move_to_allow_works_without_blocklist_entry() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // IP not in blocklist — should still add to allowlist
         let entry = move_block_to_allow(&pool, "9.9.9.9").await.unwrap();
@@ -819,7 +830,7 @@ mod tests {
     /// logic runs.
     #[tokio::test]
     async fn scalability_firewall_lookups_hit_db_every_call() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
         block_add(&pool, "10.0.0.1", "test").await.unwrap();
         allow_add(&pool, "192.168.1.0/24", "trusted net").await.unwrap();
 
@@ -850,7 +861,7 @@ mod tests {
     /// appear only after the next cache refresh cycle.
     #[tokio::test]
     async fn scalability_firewall_mutations_visible_immediately() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // Not blocked yet
         assert!(!block_contains(&pool, "10.0.0.1").await.unwrap());
@@ -875,7 +886,7 @@ mod tests {
     /// (e.g. unique constraint), the blocklist removal rolls back too.
     #[tokio::test]
     async fn move_block_to_allow_is_atomic() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
 
         // Pre-populate: IP already in allowlist + blocklist
         allow_add(&pool, "5.5.5.5", "pre-existing").await.unwrap();
@@ -898,7 +909,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_load_and_exact_match() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
         allow_add(&pool, "1.2.3.4", "trusted").await.unwrap();
         block_add(&pool, "9.8.7.6", "malicious").await.unwrap();
 
@@ -912,7 +923,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_cidr_matching() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
         allow_add(&pool, "10.0.0.0/8", "private").await.unwrap();
         block_add(&pool, "198.51.100.0/24", "test range").await.unwrap();
 
@@ -931,7 +942,7 @@ mod tests {
     /// of the cache is to avoid DB dependency on every request.
     #[tokio::test]
     async fn snapshot_survives_closed_pool() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = crate::test_support::firewall_pool().await;
         block_add(&pool, "10.0.0.1", "test").await.unwrap();
         allow_add(&pool, "192.168.1.0/24", "net").await.unwrap();
 

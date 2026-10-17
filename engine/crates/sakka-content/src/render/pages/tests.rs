@@ -107,6 +107,8 @@ fn extract_toc_strips_inner_tags() {
 
 fn dummy_post(title: &str) -> PostView {
     PostView {
+        date_iso: String::new(),
+        byline: String::new(),
         title: title.to_string(),
         date: String::new(),
         tags: Vec::new(),
@@ -443,6 +445,8 @@ mod proptests {
 #[test]
 fn featured_from_post_maps_fields() {
     let p = PostView {
+        date_iso: "2026-04-01".into(),
+        byline: String::new(),
         title: "Lisbon in spring".into(),
         date: "2026-04-01".into(),
         tags: vec!["travel".into(), "europe".into()],

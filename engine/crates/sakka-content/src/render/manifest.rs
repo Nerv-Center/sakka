@@ -33,6 +33,12 @@ pub const DEFAULT_TOKENS_FILE: &str = "tokens.json";
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeManifest {
+    /// Menu locations the theme renders. Absence keeps standard header/footer slots.
+    #[serde(default)]
+    pub navigation_slots: Option<Vec<crate::navigation::MenuSlot>>,
+    /// Shared document regions placed by this theme's templates.
+    #[serde(default)]
+    pub regions: ThemeRegions,
     /// Human-readable theme name. Falls back to the directory name when absent.
     #[serde(default)]
     pub name: Option<String>,
@@ -130,6 +136,23 @@ pub struct ThemeManifest {
     /// registry and ignores what it doesn't model.
     #[serde(default)]
     pub components: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ThemeRegions {
+    pub sidebar: bool,
+}
+
+impl ThemeManifest {
+    pub fn menu_slots(&self) -> Result<Vec<crate::navigation::MenuSlot>> {
+        let slots = self.navigation_slots.clone().unwrap_or_else(|| vec![
+            crate::navigation::MenuSlot { id: "header".into(), label: "Header".into() },
+            crate::navigation::MenuSlot { id: "footer".into(), label: "Footer".into() },
+        ]);
+        crate::navigation::validate_menu_slots(&slots)?;
+        Ok(slots)
+    }
 }
 
 /// Theme-shipped layout posture — the theme-default leg of the layout cascade.
@@ -503,6 +526,7 @@ impl ThemeManifest {
         };
         let manifest: ThemeManifest = toml::from_str(&text)
             .with_context(|| format!("parsing theme manifest {}", toml_path.display()))?;
+        manifest.menu_slots()?;
         Ok(Some(manifest))
     }
 

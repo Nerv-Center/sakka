@@ -25,7 +25,7 @@ use crate::serve::AppState;
 use super::{validate_style_key, validate_slug, ApiError};
 
 // Re-export font items so existing `crate::api::themes::X` paths keep working.
-pub use fonts::{font_meta_from_filename, list_fonts, upload_font, delete_font};
+pub use fonts::{list_fonts, upload_font, delete_font};
 // Per-scope token customization handlers.
 pub use tokens::{get_manifest, get_overrides, get_tokens, put_tokens, scope_tokens_css};
 // Per-scope structural-variant customization handlers.

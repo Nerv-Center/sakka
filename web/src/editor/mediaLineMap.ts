@@ -1,3 +1,6 @@
+import { parser } from './typst-parser.js'
+import { parseMediaCall } from './mediaParams'
+
 /**
  * Maps media filenames to their source line numbers by scanning the
  * Typst source for #media("filename") calls.
@@ -7,16 +10,23 @@
 export function buildMediaLineMap(source: string): Map<string, number> {
   const map = new Map<string, number>()
   const lines = source.split('\n')
-  // Match #media("filename" or media("filename" (inside function calls like #figure)
-  const re = /#?media\(\s*"([^"]+)"/g
-
-  for (let i = 0; i < lines.length; i++) {
-    let match: RegExpExecArray | null
-    re.lastIndex = 0
-    while ((match = re.exec(lines[i]!)) !== null) {
-      map.set(match[1]!, i + 1) // 1-based line number
-    }
-  }
+  const duplicates = new Set<string>()
+  let line = 0
+  let offset = 0
+  let parsedLine = -1
+  // The whole-document tokenizer excludes multiline comments and raw examples.
+  parser.parse(source).iterate({ enter(node) {
+    if (node.name !== 'CodeExpr' || source.slice(node.from, node.to) !== '#media') return
+    while (offset + lines[line]!.length < node.from) offset += lines[line++]!.length + 1
+    if (parsedLine === line) return
+    parsedLine = line
+    const params = parseMediaCall(lines[line]!)
+    if (!params) return
+    if (map.has(params.filename)) duplicates.add(params.filename)
+    map.set(params.filename, line + 1)
+  } })
+  // A filename alone cannot identify which repeated image was clicked.
+  for (const filename of duplicates) map.delete(filename)
   return map
 }
 
@@ -27,18 +37,23 @@ export function buildMediaLineMap(source: string): Map<string, number> {
 export function injectMediaLineAttrs(html: string, lineMap: Map<string, number>): string {
   if (lineMap.size === 0) return html
 
+  const mediaTags = /<(img|video)\s([^>]*?)src="([^"]*)"([^>]*?)>/gi
+  const keyFor = (src: string) => src.startsWith('/media/') ? src.slice('/media/'.length) :
+    src.startsWith('__MEDIA_BASE__/') ? src.slice('__MEDIA_BASE__/'.length) : src
+  const counts = new Map<string, number>()
+  for (const match of html.matchAll(mediaTags)) {
+    const key = keyFor(match[3]!)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+
   // Match <img src="..."> and <video src="...">
   return html.replace(
-    /<(img|video)\s([^>]*?)src="([^"]*)"([^>]*?)>/gi,
+    mediaTags,
     (full, tag, before, src, after) => {
-      // Extract just the filename from the src URL
-      // src could be "/media/photo.jpg" or "https://..." or "__MEDIA_BASE__/photo.jpg"
-      const filename = src.split('/').pop() ?? src
-      // Also try the full relative path (e.g. "space/photo.jpg")
-      const mediaPrefix = '/media/'
-      const relPath = src.startsWith(mediaPrefix) ? src.slice(mediaPrefix.length) : filename
-
-      const line = lineMap.get(relPath) ?? lineMap.get(filename)
+      const key = keyFor(src)
+      // Compilation may repeat a call or emit an unsupported call with the same
+      // source. Never attach a single source location to multiple rendered images.
+      const line = counts.get(key) === 1 ? lineMap.get(key) : undefined
       if (line != null) {
         return `<${tag} ${before}src="${src}"${after} data-media-line="${line}">`
       }

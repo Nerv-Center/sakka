@@ -301,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn crawler_observation_stream_preserves_response_and_records_payload_bytes() {
         let tmp = tempfile::tempdir().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let state = super::super::test_app_state(tmp.path(), pool).await;
         let mut config = ObservationConfig::default();
         config.limits.bytes = 2;

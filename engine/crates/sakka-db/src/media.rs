@@ -41,7 +41,7 @@ pub async fn upsert(
     .bind(row.uploaded_at)
     .bind(row.uploaded_by)
     .bind(&row.backend)
-    .bind(row.is_private as i64)
+    .bind(row.is_private)
     .execute(executor)
     .await?;
     Ok(())
@@ -89,7 +89,7 @@ pub async fn find_many(pool: &Pool, filenames: &[String]) -> Result<HashMap<Stri
 /// Affects zero rows if the file doesn't exist (no error).
 pub async fn set_visibility(pool: &Pool, filename: &str, is_private: bool) -> Result<()> {
     sqlx::query(crate::sq("UPDATE media SET is_private = $1 WHERE filename = $2"))
-        .bind(is_private as i64)
+        .bind(is_private)
         .bind(filename)
         .execute(pool)
         .await?;
@@ -178,7 +178,7 @@ pub async fn list_with_usernames(
 /// per filesystem entry).
 pub async fn list_private(pool: &Pool) -> Result<Vec<MediaRow>> {
     let rows = sqlx::query_as::<_, MediaRow>(
-        crate::sq("SELECT * FROM media WHERE is_private = 1"),
+        crate::sq("SELECT * FROM media WHERE is_private = TRUE"),
     )
     .fetch_all(pool)
     .await?;
@@ -318,7 +318,7 @@ pub async fn sync_from_manifest(pool: &Pool, manifest_path: &Path) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
     use tempfile::TempDir;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
@@ -343,7 +343,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_and_find() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let row = make_row("photo.png");
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, "photo.png").await.unwrap().expect("must find");
@@ -354,7 +354,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_is_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let row = make_row("img.png");
         upsert(&pool, &row).await.unwrap();
         upsert(&pool, &row).await.unwrap();
@@ -367,7 +367,7 @@ mod tests {
     /// the contract that lets the bulk media handlers collapse a per-file N+1.
     #[tokio::test]
     async fn test_find_many_matches_per_file_find() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         for name in ["a.png", "b.png", "c.png"] {
             upsert(&pool, &make_row(name)).await.unwrap();
         }
@@ -391,7 +391,7 @@ mod tests {
     /// Empty input returns an empty map without issuing a query.
     #[tokio::test]
     async fn test_find_many_empty_input() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let map = find_many(&pool, &[]).await.unwrap();
         assert!(map.is_empty());
     }
@@ -402,7 +402,7 @@ mod tests {
     /// changes land) and rollback-on-drop (no partial state leaks).
     #[tokio::test]
     async fn test_upsert_delete_via_transaction_commit_and_rollback() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row("old.png")).await.unwrap();
 
         // Commit path: migrate old.png → new.png inside one transaction.
@@ -426,7 +426,7 @@ mod tests {
     /// present, after a single commit (the write half of `bulk_move`).
     #[tokio::test]
     async fn test_move_rows_migrates_batch_atomically() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row("a.png")).await.unwrap();
         upsert(&pool, &make_row("b.png")).await.unwrap();
 
@@ -445,13 +445,13 @@ mod tests {
     /// Empty input is a no-op and opens no transaction.
     #[tokio::test]
     async fn test_move_rows_empty_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         move_rows(&pool, &[]).await.unwrap();
     }
 
     #[tokio::test]
     async fn test_upsert_updates_on_conflict() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let row = make_row("doc.pdf");
         upsert(&pool, &row).await.unwrap();
 
@@ -476,7 +476,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_removes_row() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let row = make_row("rm.png");
         upsert(&pool, &row).await.unwrap();
         delete(&pool, "rm.png").await.unwrap();
@@ -485,13 +485,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_nonexistent_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         delete(&pool, "ghost.png").await.unwrap();
     }
 
     #[tokio::test]
     async fn test_list_ordered_by_uploaded_at_desc() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let now = chrono::Utc::now().timestamp();
         for i in 0..3_u32 {
             let row = MediaRow {
@@ -515,7 +515,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_by_uploader() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         let mut r1 = make_row("a.png");
         r1.uploaded_by = Some(uid);
@@ -530,7 +530,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_null_uploaded_by_for_anonymous() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let row = make_row("anon.jpg");
         upsert(&pool, &row).await.unwrap();
         let found = find(&pool, "anon.jpg").await.unwrap().unwrap();
@@ -539,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sync_from_manifest_imports_entries() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tmp = TempDir::new().unwrap();
         let media_dir = tmp.path();
 
@@ -564,7 +564,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sync_from_manifest_is_noop_when_table_nonempty() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tmp = TempDir::new().unwrap();
 
         // Pre-populate the table.
@@ -587,7 +587,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sync_from_manifest_no_manifest_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tmp = TempDir::new().unwrap();
         let manifest_path = tmp.path().join(".manifest.json");
         // Manifest doesn't exist — must not error.
@@ -597,7 +597,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sync_skips_missing_files() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tmp = TempDir::new().unwrap();
         // File listed in manifest but doesn't exist on disk.
         let manifest = serde_json::json!({"files": {"ghost.png": "sha"}});
@@ -610,7 +610,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_filename() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DROP TABLE media; --";
         let row = MediaRow {
             filename:     injection.to_string(),
@@ -631,7 +631,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_unicode_in_filename() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let filename = "照片-🦀-صورة.jpg";
         let row = MediaRow {
             filename:     filename.to_string(),
@@ -652,7 +652,7 @@ mod tests {
     /// Pagination: limit and offset must work correctly.
     #[tokio::test]
     async fn test_list_pagination() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let now = chrono::Utc::now().timestamp();
         for i in 0..5_u32 {
             let row = MediaRow {
@@ -685,7 +685,7 @@ mod tests {
     /// Deleting a user must SET NULL on uploaded_by (ON DELETE SET NULL).
     #[tokio::test]
     async fn test_user_delete_sets_null_on_media() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "uploader").await;
         let mut row = make_row("owned.png");
         row.uploaded_by = Some(uid);
@@ -702,7 +702,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_with_usernames_joins_display_name() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
 
         // Set a display name on the user.
@@ -735,7 +735,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_with_usernames_falls_back_to_username() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
         // display_name is NULL by default from make_user.
 
@@ -764,7 +764,7 @@ mod tests {
 
     #[tokio::test]
     async fn upsert_persists_is_private() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row_with_privacy("test/private.png", true)).await.unwrap();
         let row = find(&pool, "test/private.png").await.unwrap().unwrap();
         assert!(row.is_private);
@@ -772,7 +772,7 @@ mod tests {
 
     #[tokio::test]
     async fn upsert_persists_public_default() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row_with_privacy("test/public.png", false)).await.unwrap();
         let row = find(&pool, "test/public.png").await.unwrap().unwrap();
         assert!(!row.is_private);
@@ -780,7 +780,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_visibility_flips_the_column() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row_with_privacy("test/file.png", false)).await.unwrap();
 
         set_visibility(&pool, "test/file.png", true).await.unwrap();
@@ -793,15 +793,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_private_includes_only_private_media() {
+        let pool = test_database().await;
+        upsert(&pool, &make_row_with_privacy("test/private.png", true)).await.unwrap();
+        upsert(&pool, &make_row_with_privacy("test/public.png", false)).await.unwrap();
+
+        let rows = list_private(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].filename, "test/private.png");
+    }
+
+    #[tokio::test]
     async fn set_visibility_on_missing_file_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Should not error, just affect zero rows.
         set_visibility(&pool, "nonexistent.png", true).await.unwrap();
     }
 
     #[tokio::test]
     async fn upsert_preserves_is_private_on_conflict() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row_with_privacy("doc.pdf", true)).await.unwrap();
         // Simulates a re-upload: same filename, but caller mistakenly passes
         // is_private=false. The ON CONFLICT clause must preserve the original.
@@ -812,7 +823,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_probe_json_round_trips() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         upsert(&pool, &make_row("video.mp4")).await.unwrap();
         let probe = r#"{"codec":"h264","width":1920,"height":1080,"fps":29.97,"duration_secs":60.0}"#;
         set_probe_json(&pool, "video.mp4", probe).await.unwrap();
@@ -822,7 +833,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_probe_json_on_missing_file_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Must not error even if the file does not exist.
         set_probe_json(&pool, "ghost.mp4", "{}").await.unwrap();
     }

@@ -4,8 +4,9 @@ import { useI18n } from 'vue-i18n'
 import type { PostEntry, UpdatePost, TagInfo } from '@/api/types'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
-import DateInput from '@/components/ui/DateInput.vue'
+import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
 import LicensePicker from '@/components/ui/LicensePicker.vue'
+import { isPublicationDateValid } from '@/utils/publication-date'
 
 const { t } = useI18n()
 
@@ -35,7 +36,7 @@ const titleInput = ref<HTMLInputElement | null>(null)
 const id = useId()
 
 const tagOptions = computed(() => props.allTags.map(tag => ({ name: tag.name, count: tag.count })))
-const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving)
+const canSave = computed(() => editTitle.value.trim().length > 0 && !props.saving && isPublicationDateValid(editDate.value))
 
 function buildPayload(): UpdatePost | null {
   const data: UpdatePost = {}
@@ -116,7 +117,7 @@ onMounted(() => titleInput.value?.focus())
             <span>{{ t('content.quickEditRow.labelTags') }}</span>
             <SearchSelect v-model="editTags" :options="tagOptions" label-key="name" value-key="name" secondary-key="count" :aria-label="t('content.quickEditRow.labelTags')" :placeholder="t('content.quickEditRow.tagPlaceholder')" multiple creatable full-width :disabled="saving" />
           </div>
-          <label class="quick-field" :for="`${id}-date`">{{ t('content.quickEditRow.labelDate') }}<DateInput :id="`${id}-date`" v-model="editDate" /></label>
+          <PublicationDateInput v-model="editDate" />
           <div class="quick-toggles">
             <label>{{ t('content.quickEditRow.labelDraft') }}<ToggleSwitch v-model="editDraft" :aria-label="t('content.quickEditRow.labelDraft')" color="amber" :disabled="saving" /></label>
             <label>{{ t('content.quickEditRow.labelSticky') }}<ToggleSwitch v-model="editSticky" :aria-label="t('content.quickEditRow.labelSticky')" :disabled="saving" /></label>

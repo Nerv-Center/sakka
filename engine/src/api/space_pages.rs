@@ -1,0 +1,296 @@
+//! Owner-authorized supporting pages; saving never publishes or changes routes.
+use crate::{
+    api::{ApiError, auth::AuthUser, space_portals},
+    serve::AppState,
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    routing::{delete, get, post},
+};
+use sakka_content::{
+    navigation::ContentKey,
+    publication_operation::PublicationOperation,
+    space_page::{SpacePageDraft, SpacePageEditorState, SpacePageList, SpacePageStatus},
+    space_portal::SpacePortalDraft,
+};
+use serde::Deserialize;
+use std::sync::Arc;
+pub(crate) mod errors;
+mod preview;
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/spaces/{space}/pages", get(list).post(create))
+        .route("/spaces/{space}/pages/templates", get(templates))
+        .route("/spaces/{space}/pages/{key}", delete(remove))
+        .route(
+            "/spaces/{space}/pages/{key}/editor",
+            get(get_editor).put(save),
+        )
+        .route("/spaces/{space}/pages/{key}/catalog", get(catalog))
+        .route(
+            "/spaces/{space}/pages/{key}/preview",
+            post(preview::preview),
+        )
+        .route("/spaces/{space}/pages/{key}/publish", post(publish))
+        .route(
+            "/spaces/{space}/pages/{key}/publications/{id}",
+            get(publication),
+        )
+}
+
+async fn load(state: &AppState, space: &str, key: &str) -> Result<SpacePageEditorState, ApiError> {
+    ContentKey::try_from(key.to_owned()).map_err(|_| ApiError::not_found("Page not found"))?;
+    let stored = sakka_db::space_pages::get(&state.pool, space, key)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Page not found"))?;
+    let mut config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
+    config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
+    Ok(SpacePageEditorState {
+        key: stored.key,
+        space: space.into(),
+        public_url: format!(
+            "{}/blogs/{space}/{}/",
+            config.base_url.trim_end_matches('/'),
+            stored
+                .published_slug
+                .as_deref()
+                .unwrap_or(&stored.draft.slug)
+        ),
+        draft: stored.draft,
+        revision: stored.revision,
+        published_revision: stored.published_revision,
+        publication: sakka_db::publications::latest_space_page(&state.pool, space, key)
+            .await?
+            .map(|op| op.response())
+            .transpose()?,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListQuery {
+    #[serde(default)]
+    q: String,
+    status: Option<SpacePageStatus>,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+async fn list(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<SpacePageList>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    if query.q.len() > 256 || query.offset < 0 {
+        return Err(ApiError::bad_request("Invalid page search"));
+    }
+    Ok(Json(
+        sakka_db::space_pages::list(
+            &state.pool,
+            &space,
+            &query.q,
+            query.status,
+            query.limit.unwrap_or(25),
+            query.offset,
+        )
+        .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateRequest {
+    title: String,
+    slug: String,
+    template: Option<String>,
+    copy_from: Option<ContentKey>,
+}
+async fn templates(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<Vec<&'static crate::api::pages_handler::PageTemplate>>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    Ok(Json(
+        crate::api::pages_handler::TEMPLATES
+            .iter()
+            .filter(|template| template.mode == "sections")
+            .collect(),
+    ))
+}
+async fn create(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<CreateRequest>,
+) -> Result<(StatusCode, Json<SpacePageEditorState>), ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    let template = body.template.as_deref().unwrap_or("blank-sections");
+    if !crate::api::pages_handler::TEMPLATES
+        .iter()
+        .any(|entry| entry.id == template && entry.mode == "sections")
+    {
+        return Err(ApiError::bad_request("Unknown section template"));
+    }
+    let mut draft = SpacePageDraft::blank(&body.title, &body.slug);
+    if let Some(key) = body.copy_from {
+        if body.template.is_some() {
+            return Err(ApiError::bad_request(
+                "Choose a template or a page to duplicate",
+            ));
+        }
+        let source = load(&state, &space, key.as_str()).await?;
+        draft.document = source.draft.document;
+        draft.sidebar = source.draft.sidebar;
+    } else {
+        draft.document =
+            crate::api::pages_handler::editor::initial_draft(&body.title, template).document;
+    }
+    validate(
+        &state,
+        &user,
+        &space,
+        &draft,
+        &SpacePageDraft::blank(&body.title, &body.slug),
+    )
+    .await?;
+    let page = sakka_db::space_pages::create(&state.pool, &space, &draft)
+        .await
+        .map_err(errors::mutation)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(load(&state, &space, page.key.as_str()).await?),
+    ))
+}
+async fn get_editor(
+    State(state): State<Arc<AppState>>,
+    Path((space, key)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<SpacePageEditorState>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    Ok(Json(load(&state, &space, &key).await?))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveRequest {
+    draft: SpacePageDraft,
+    expected_revision: i64,
+}
+async fn validate(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    draft: &SpacePageDraft,
+    previous: &SpacePageDraft,
+) -> Result<(), ApiError> {
+    draft.validate(space).map_err(ApiError::bad_request)?;
+    space_portals::validate(
+        state,
+        user,
+        space,
+        &SpacePortalDraft {
+            document: draft.document.clone(),
+        },
+        &SpacePortalDraft {
+            document: previous.document.clone(),
+        },
+    )
+    .await
+}
+async fn save(
+    State(state): State<Arc<AppState>>,
+    Path((space, key)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<SaveRequest>,
+) -> Result<Json<SpacePageEditorState>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    let previous = load(&state, &space, &key).await?;
+    validate(&state, &user, &space, &body.draft, &previous.draft).await?;
+    sakka_db::space_pages::save_state(
+        &state.pool,
+        &space,
+        &key,
+        &body.draft,
+        body.expected_revision,
+    )
+    .await
+    .map_err(errors::mutation)?
+    .ok_or_else(|| ApiError::conflict("Page changed. Reload before saving."))?;
+    Ok(Json(load(&state, &space, &key).await?))
+}
+async fn remove(
+    State(state): State<Arc<AppState>>,
+    Path((space, key)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<StatusCode, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    load(&state, &space, &key).await?;
+    if !sakka_db::space_pages::delete(&state.pool, &space, &key)
+        .await
+        .map_err(errors::mutation)?
+    {
+        return Err(ApiError::not_found("Page not found"));
+    }
+    state.build_queue.build_background();
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn catalog(
+    State(state): State<Arc<AppState>>,
+    Path((space, key)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<crate::api::space_portals::catalog::PortalCatalog>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    load(&state, &space, &key).await?;
+    space_portals::catalog::catalog(State(state), Path(space), Extension(user)).await
+}
+async fn publish(
+    State(state): State<Arc<AppState>>,
+    Path((space, key)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
+) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    tokio::spawn(async move {
+        space_portals::authorize(&state, &user, &space).await?;
+        let current = load(&state, &space, &key).await?;
+        validate(&state, &user, &space, &current.draft, &current.draft).await?;
+        let request = crate::api::space_navigation::request_id(body.request_id)?;
+        let op = sakka_db::publications::enqueue_space_page(
+            &state.pool,
+            &space,
+            &key,
+            body.expected_revision,
+            &request,
+        )
+        .await
+        .map_err(errors::mutation)?
+        .ok_or_else(|| {
+            ApiError::conflict("Page changed or publication is pending. Reload before publishing.")
+        })?;
+        if matches!(op.status.as_str(), "queued" | "building") {
+            state.build_queue.build_background();
+        }
+        Ok((StatusCode::ACCEPTED, Json(op.response()?)))
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Publication acceptance failed: {e}")))?
+}
+async fn publication(
+    State(state): State<Arc<AppState>>,
+    Path((space, key, id)): Path<(String, String, String)>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<PublicationOperation>, ApiError> {
+    space_portals::authorize(&state, &user, &space).await?;
+    let owner = sakka_db::space_pages::get(&state.pool, &space, &key)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Publication not found"))?;
+    let op = sakka_db::publications::get(&state.pool, &id)
+        .await?
+        .filter(|op| op.resource_kind == "space_page" && op.resource_id == owner.id)
+        .ok_or_else(|| ApiError::not_found("Publication not found"))?;
+    Ok(Json(op.response()?))
+}

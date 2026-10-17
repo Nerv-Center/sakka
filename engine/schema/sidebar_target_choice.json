@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SidebarTargetChoice",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/$defs/SidebarTarget"
+    },
+    "theme": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "target",
+    "name",
+    "theme"
+  ],
+  "$defs": {
+    "SidebarTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "space"
+            },
+            "slug": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "slug"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "slug": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "slug"
+          ]
+        }
+      ]
+    }
+  }
+}

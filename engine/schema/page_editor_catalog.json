@@ -6,6 +6,18 @@
     "allow_custom_js": {
       "type": "boolean"
     },
+    "bylines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BylineChoice"
+      }
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CategoryChoice"
+      }
+    },
     "snippets": {
       "type": "array",
       "items": {
@@ -16,6 +28,18 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/CatalogChoice"
+      }
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "themes": {
@@ -35,10 +59,27 @@
     "types",
     "themes",
     "spaces",
+    "categories",
     "snippets",
-    "allow_custom_js"
+    "allow_custom_js",
+    "styles"
   ],
   "$defs": {
+    "BylineChoice": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "space",
+        "name"
+      ]
+    },
     "CatalogChoice": {
       "type": "object",
       "properties": {
@@ -50,6 +91,25 @@
         }
       },
       "required": [
+        "slug",
+        "name"
+      ]
+    },
+    "CategoryChoice": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "space": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "space",
         "slug",
         "name"
       ]

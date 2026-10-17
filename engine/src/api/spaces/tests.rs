@@ -3,6 +3,38 @@ use axum::http::StatusCode;
 use crate::api::settings_scoped::patch_space_settings;
 use tempfile::TempDir;
 
+#[tokio::test]
+async fn directory_batches_category_counts_without_disclosing_hidden_spaces() {
+    let tmp = TempDir::new().unwrap();
+    let state = make_state(tmp.path()).await;
+    let admin = create_user(&state, "owner", sakka_db::users::Role::Admin).await;
+    let slug = create_space_as_admin(&state, admin, "circle-000").await;
+    let base = sakka_db::spaces::get(&state.pool, &slug).await.unwrap().unwrap();
+    for i in 1..302 {
+        let mut row = base.clone();
+        row.slug = format!("circle-{i:03}");
+        row.name = row.slug.clone();
+        row.visibility = match i { 300 => "private", 301 => "unlisted", _ => "public" }.into();
+        sakka_db::spaces::insert(&state.pool, &row).await.unwrap();
+        for j in 0..(i % 3) {
+            sakka_db::categories::insert(&state.pool, &sakka_db::categories::CategoryRow {
+                space: row.slug.clone(), slug: format!("category-{j}"), name: "Category".into(),
+                description: None, icon: None, color: None, sort_order: j,
+            }).await.unwrap();
+        }
+    }
+    let result = serde_json::to_value(list(State(state.clone()), HeaderMap::new()).await.unwrap().0).unwrap();
+    let rows = result.as_array().unwrap();
+    assert_eq!(rows.len(), 300);
+    for (slug, expected) in [("circle-000", 1), ("circle-002", 2), ("circle-003", 0), ("circle-299", 2)] {
+        let row = rows.iter().find(|r| r["slug"] == slug).unwrap();
+        assert_eq!(row["category_count"], expected, "count for {slug}");
+    }
+    assert!(rows.iter().all(|r| r["slug"] != "circle-300" && r["slug"] != "circle-301"));
+    let detail = serde_json::to_value(get_one(State(state), Path("circle-002".into()), HeaderMap::new()).await.unwrap().0).unwrap();
+    assert_eq!(detail["category_count"], 2);
+}
+
 /// Build a manifest-keyed PATCH body the way a real `patch_space_settings`
 /// caller would — same shape as `settings_scoped.rs::http_tests::patch_body`.
 fn patch_body(pairs: &[(&str, serde_json::Value)]) -> serde_json::Map<String, serde_json::Value> {
@@ -32,7 +64,7 @@ fn check_card_source_allowlists_known_values() {
 }
 
 async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-    let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+    let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
 }
 
@@ -294,7 +326,7 @@ async fn space_admin_can_edit_sections() {
     let row = sakka_db::spaces::get(&state.pool, &space_slug).await.unwrap().unwrap();
     let stored = row.sections_json.clone().expect("sections_json persisted");
     assert!(stored.contains("post_grid"));
-    let info = space_info_from_row(row, None);
+    let info = space_info_from_row(row, None, 1);
     let got = info.sections.as_ref().expect("sections returned");
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].section_type, "masthead");

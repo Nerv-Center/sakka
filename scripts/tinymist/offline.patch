@@ -1,0 +1,74 @@
+--- a/crates/tinymist-package/src/registry/http.rs
++++ b/crates/tinymist-package/src/registry/http.rs
+@@ -263,6 +263,9 @@
+     /// # Panics
+     /// Panics if the package spec namespace isn't `preview`.
+     pub fn download_package(&self, spec: &PackageSpec, package_dir: &Path) -> PackageResult<()> {
++        if offline() {
++            return Err(PackageError::NetworkFailed(Some(eco_format!("package downloads are disabled"))));
++        }
+         assert!(spec.is_preview(), "only preview packages can be downloaded");
+ 
+         let url = format!(
+@@ -292,11 +295,20 @@
+     }
+ }
+ 
++fn offline() -> bool {
++    std::env::var_os("SAKKA_TINYMIST_OFFLINE").is_some_and(|value| value == "1")
++}
++
+ pub(crate) fn threaded_http<T: Send + Sync>(
+     url: &str,
+     cert_path: Option<&Path>,
+     f: impl FnOnce(Result<Response, reqwest::Error>) -> T + Send + Sync,
+ ) -> Option<T> {
++    // Stop before initializing reqwest or a platform networking runtime.
++    // The embedding server sets this value; document configuration cannot.
++    if offline() {
++        return None;
++    }
+     std::thread::scope(|s| {
+         s.spawn(move || {
+             let client_builder = reqwest::blocking::Client::builder();
+@@ -320,3 +332,29 @@
+         .ok()
+     })
+ }
++
++#[cfg(test)]
++mod sakka_offline_tests {
++    use super::*;
++
++    #[test]
++    fn offline_registry_caches_an_empty_index_and_rejects_downloads() {
++        assert_eq!(std::env::var("SAKKA_TINYMIST_OFFLINE").as_deref(), Ok("1"));
++        let storage = PackageStorage::new(None, None, None, Arc::new(Mutex::new(DummyNotifier)));
++        assert!(storage.download_index().is_empty());
++        assert!(storage.cached_index().is_some_and(|index| index.is_empty()));
++        let spec: PackageSpec = "@preview/sakka-offline-probe:0.0.0".parse().unwrap();
++        let destination = std::env::temp_dir().join(format!("sakka-offline-probe-{}", std::process::id()));
++        assert!(!destination.exists());
++        let error = storage.download_package(&spec, &destination).unwrap_err();
++        assert!(error.to_string().contains("disabled"));
++        assert!(!destination.exists());
++    }
++
++    #[test]
++    fn offline_http_never_initializes_a_client_or_calls_the_consumer() {
++        assert_eq!(std::env::var("SAKKA_TINYMIST_OFFLINE").as_deref(), Ok("1"));
++        let result = threaded_http("not a URL", None, |_| true);
++        assert!(result.is_none(), "Offline HTTP must stop before creating a client");
++    }
++}
+--- a/crates/tinymist-cli/src/main.rs
++++ b/crates/tinymist-cli/src/main.rs
+@@ -59,7 +59,7 @@
+ static RUNTIMES: LazyLock<Runtimes> = LazyLock::new(Runtimes::default);
+ 
+ #[derive(Debug, Clone, clap::Parser)]
+-#[clap(name = "tinymist", author, version, about, long_version(tinymist::LONG_VERSION.as_str()))]
++#[clap(name = "tinymist", author, version, about, long_version(format!("{}\n{}\nsakka-offline: 1", env!("CARGO_PKG_VERSION"), tinymist::LONG_VERSION.as_str())))]
+ struct Args {
+     /// Mode of the binary
+     #[clap(subcommand)]

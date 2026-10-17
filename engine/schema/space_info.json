@@ -33,6 +33,10 @@
         "null"
       ]
     },
+    "category_count": {
+      "type": "integer",
+      "format": "int64"
+    },
     "cover": {
       "type": [
         "string",
@@ -114,6 +118,7 @@
   "required": [
     "slug",
     "name",
+    "category_count",
     "space_type",
     "visibility"
   ]

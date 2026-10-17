@@ -7,7 +7,8 @@ use super::{Pool, q};
 
 use sakka_content::content::frontmatter::parse_frontmatter;
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "sqlite", derive(sqlx::FromRow))]
 pub struct PostRow {
     pub space: String,
     pub category: String,
@@ -36,102 +37,12 @@ pub struct PostRow {
     pub cover: Option<String>,
 }
 
-pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
-    // Use ON CONFLICT DO UPDATE (not INSERT OR REPLACE) so that the AFTER UPDATE
-    // trigger fires on existing rows, keeping the FTS5 index in sync.
-    // INSERT OR REPLACE fires a DELETE + INSERT internally, but SQLite suppresses
-    // AFTER DELETE triggers during REPLACE conflict resolution unless
-    // recursive_triggers is enabled — causing stale FTS entries.
-    //
-    // author_id is included in INSERT but intentionally excluded from the
-    // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
-    sqlx::query(
-        crate::sq("INSERT INTO posts
-         (space, category, slug, title, date, summary, draft, sticky,
-          visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-         ON CONFLICT(space, category, slug) DO UPDATE SET
-           title           = excluded.title,
-           date            = excluded.date,
-           summary         = excluded.summary,
-           draft           = excluded.draft,
-           sticky          = excluded.sticky,
-           visibility      = excluded.visibility,
-           publish_at      = excluded.publish_at,
-           content_type    = excluded.content_type,
-           parent_category = excluded.parent_category,
-           parent_slug     = excluded.parent_slug,
-           tags            = excluded.tags,
-           file_mtime      = excluded.file_mtime,
-           license         = excluded.license,
-           cover           = excluded.cover"),
-    )
-    .bind(&row.space)
-    .bind(&row.category)
-    .bind(&row.slug)
-    .bind(&row.title)
-    .bind(&row.date)
-    .bind(&row.summary)
-    .bind(row.draft as i64)
-    .bind(row.sticky as i64)
-    .bind(&row.visibility)
-    .bind(&row.publish_at)
-    .bind(&row.content_type)
-    .bind(&row.parent_category)
-    .bind(&row.parent_slug)
-    .bind({
-        #[cfg(feature = "sqlite")]
-        { &row.tags }
-        #[cfg(feature = "postgres")]
-        { serde_json::from_str::<Vec<String>>(&row.tags).unwrap_or_default() }
-    })
-    .bind(row.file_mtime)
-    .bind(row.author_id)
-    .bind(&row.license)
-    .bind(&row.cover)
-    .execute(pool)
-    .await?;
-
-    Ok(())
-}
-
-pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
-    sqlx::query(crate::sq("DELETE FROM posts WHERE space = $1 AND category = $2 AND slug = $3"))
-        .bind(space)
-        .bind(category)
-        .bind(slug)
-        .execute(pool)
-        .await?;
-
-    Ok(())
-}
-
-/// Update the category slug for all posts in a space when a category is renamed.
-pub async fn rename_category(pool: &Pool, space: &str, old_cat: &str, new_cat: &str) -> Result<u64> {
-    let result = sqlx::query(
-        crate::sq("UPDATE posts SET category = $1 WHERE space = $2 AND category = $3")
-    )
-        .bind(new_cat)
-        .bind(space)
-        .bind(old_cat)
-        .execute(pool)
-        .await?;
-    Ok(result.rows_affected())
-}
-
-/// Move all posts from one space/category to another space/category.
-pub async fn move_category_posts(pool: &Pool, from_space: &str, from_cat: &str, to_space: &str, to_cat: &str) -> Result<u64> {
-    let result = sqlx::query(
-        crate::sq("UPDATE posts SET space = $1, category = $2 WHERE space = $3 AND category = $4")
-    )
-        .bind(to_space)
-        .bind(to_cat)
-        .bind(from_space)
-        .bind(from_cat)
-        .execute(pool)
-        .await?;
-    Ok(result.rows_affected())
-}
+mod mutations;
+#[cfg(feature = "postgres")]
+mod postgres_row;
+pub use mutations::{upsert, delete, trash, restore, relocate, rename_category, move_category_posts};
+pub use mutations::{upsert_in, relocate_in, remove_in, restore_in, forget_trashed_in};
+pub(crate) use mutations::rename_category_in;
 
 pub async fn list_all(pool: &Pool, limit: i64, offset: i64) -> Result<Vec<PostRow>> {
     let rows = sqlx::query_as::<_, PostRow>(
@@ -351,10 +262,7 @@ pub async fn find_post_metadata(
     category: &str,
     slug:     &str,
 ) -> Result<Option<PostMetaRow>> {
-    // draft is stored as INTEGER (0/1) in both SQLite and PostgreSQL — see
-    // 0001_posts.sql in both migration trees.  Decode as i64 and convert
-    // to bool here for a portable tuple-style read.
-    let row: Option<(String, i64, Option<i64>)> = sqlx::query_as(
+    let row: Option<(String, bool, Option<i64>)> = sqlx::query_as(
         crate::sq("SELECT visibility, draft, author_id FROM posts
              WHERE space = $1 AND category = $2 AND slug = $3"),
     )
@@ -366,7 +274,7 @@ pub async fn find_post_metadata(
 
     Ok(row.map(|(v, d, a)| PostMetaRow {
         visibility: v,
-        draft:      d != 0,
+        draft:      d,
         author_id:  a,
     }))
 }
@@ -404,7 +312,7 @@ pub async fn find_post_metadata_many(
         let sql = q(&raw);
         let mut query = sqlx::query_as::<
             _,
-            (String, String, String, String, i64, Option<i64>),
+            (String, String, String, String, bool, Option<i64>),
         >(sqlx::AssertSqlSafe(sql));
         for (space, category, slug) in chunk {
             query = query.bind(space).bind(category).bind(slug);
@@ -412,7 +320,7 @@ pub async fn find_post_metadata_many(
         for (space, category, slug, visibility, draft, author_id) in query.fetch_all(pool).await? {
             out.insert(
                 (space, category, slug),
-                PostMetaRow { visibility, draft: draft != 0, author_id },
+                PostMetaRow { visibility, draft, author_id },
             );
         }
     }
@@ -546,6 +454,10 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         return Ok(());
     }
 
+    // Hold the same writer as address changes before observing filesystem paths.
+    let mut tx=crate::content_references::begin_write(pool).await?;
+    let mut contributor_updates=Vec::new();
+
     // Collect (space, category, slug, path) for all .typ files on disk.
     let mut on_disk: Vec<(String, String, String, std::path::PathBuf)> = Vec::new();
 
@@ -588,14 +500,16 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 
     // Fetch all current DB mtimes in a single query.
     let db_mtimes: HashMap<(String, String, String), i64> = {
-        let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
-            crate::sq("SELECT space, category, slug, file_mtime FROM posts"),
+        let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+            crate::sq("SELECT space, category, slug, file_mtime, date FROM posts"),
         )
-        .fetch_all(pool)
+        .fetch_all(&mut *tx)
         .await?;
 
         rows.into_iter()
-            .map(|(sp, cat, sl, mt)| ((sp, cat, sl), mt))
+            // Reindex old raw timestamps once, even when source files are unchanged.
+            .filter(|(_, _, _, _, date)| sakka_content::publication_date::index_value(date) == *date)
+            .map(|(sp, cat, sl, mt, _)| ((sp, cat, sl), mt))
             .collect()
     };
 
@@ -605,7 +519,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         let rows: Vec<(String, Option<String>)> = sqlx::query_as(
             crate::sq("SELECT slug, git_remote FROM spaces"),
         )
-        .fetch_all(pool)
+        .fetch_all(&mut *tx)
         .await?;
         rows.into_iter().collect()
     };
@@ -649,7 +563,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
             author_id: None, // filesystem sync has no user context
         };
 
-        upsert(pool, &row).await?;
+        mutations::upsert_in(&mut tx, &row).await?;
 
         // Reconcile wiki contributors from git history.  Local-only spaces
         // (no codename) have no git mirror, so they skip this step — web
@@ -657,9 +571,7 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
         if let Some(project_dir) = content_dir.parent()
             && let Some(Some(codename)) = space_codenames.get(space)
         {
-            reconcile_contributors_from_git(
-                pool, project_dir, codename, space, category, slug,
-            ).await;
+            contributor_updates.push((project_dir.to_owned(),codename.clone(),space.clone(),category.clone(),slug.clone()));
         }
     }
 
@@ -671,10 +583,14 @@ pub async fn sync_from_dir(pool: &Pool, content_dir: &Path) -> Result<()> {
 
     for key in db_mtimes.keys() {
         if !on_disk_keys.contains(key) {
-            delete(pool, &key.0, &key.1, &key.2).await?;
+            mutations::remove_in(&mut tx, &key.0, &key.1, &key.2, crate::content_references::ReferenceState::Deleted).await?;
         }
     }
 
+    tx.commit().await?;
+    for (project_dir,codename,space,category,slug) in contributor_updates {
+        reconcile_contributors_from_git(pool,&project_dir,&codename,&space,&category,&slug).await;
+    }
     Ok(())
 }
 
@@ -893,3 +809,5 @@ pub async fn cascade_category_rename(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod row_tests;

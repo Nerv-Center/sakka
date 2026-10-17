@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn published_html_must_revalidate_before_browser_reuse() {
+    for path in ["/", "/lostword-characters/", "/blogs/example/general/post/", "/index.html"] {
+        let mut response = axum::response::Response::new(axum::body::Body::empty());
+        apply_cache_headers(path, &mut response);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, no-cache", "{path}");
+    }
+}
+
+#[test]
+fn page_cache_policy_preserves_private_handlers_and_api_boundaries() {
+    for path in ["/private/", "/media/private.jpg", "/api/preview/html/token"] {
+        let mut response = axum::response::Response::new(axum::body::Body::empty());
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+        apply_cache_headers(path, &mut response);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "private, no-store");
+    }
+    for path in ["/api/posts", "/_kanri/admin/pages"] {
+        let mut response = axum::response::Response::new(axum::body::Body::empty());
+        apply_cache_headers(path, &mut response);
+        assert!(!response.headers().contains_key(header::CACHE_CONTROL));
+    }
+}
+
     fn site_default_headers() -> Vec<(HeaderName, HeaderValue)> {
         // A stand-in for the resolved site headers: the weaker, script-allowing CSP.
         vec![(
@@ -56,10 +80,10 @@ use super::*;
         assert_eq!(static_cache_control("/static/bg-config.js"), "public, no-cache");
         assert_eq!(static_cache_control("/static/deco-config.js"), "public, no-cache");
         assert_eq!(static_cache_control("/static/custom.js"), "public, no-cache");
-        // Static theme JS that only changes on engine upgrade keeps immutable.
+        // Unhashed theme scripts also change on rebuild or engine upgrade.
         assert_eq!(
             static_cache_control("/static/backgrounds.js"),
-            "public, max-age=31536000, immutable",
+            "public, no-cache",
         );
         // Hashed build assets + fonts + media keep the immutable fast path.
         assert_eq!(
@@ -170,3 +194,11 @@ use super::*;
             ("127.0.0.1".to_string(), true),
         );
     }
+
+#[test]
+fn rebuilt_theme_scripts_revalidate() {
+    for path in ["/static/components.js", "/static/themes/vanilla-base/components.js", "/static/backgrounds.js"] {
+        assert_eq!(static_cache_control(path), "public, no-cache", "{path}");
+    }
+    assert_eq!(static_cache_control("/static/assets/index-abc123.js"), "public, max-age=31536000, immutable");
+}

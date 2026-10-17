@@ -3,11 +3,12 @@ import { useI18n } from 'vue-i18n'
 import type { PreviewMode } from './PreviewPane.vue'
 import EditorToolbarButton from './EditorToolbarButton.vue'
 
-defineProps<{
+withDefaults(defineProps<{
   mode: PreviewMode
   locked: boolean
   status: 'idle' | 'compiling' | 'ok' | 'error'
-}>()
+  showSplitLock?: boolean
+}>(), { showSplitLock: true })
 const emit = defineEmits<{
   mode: [mode: PreviewMode]
   'toggle-lock': []
@@ -40,6 +41,7 @@ const { t } = useI18n()
     <span class="preview-tool-separator" aria-hidden="true"></span>
     <div class="preview-tool-group" role="group" :aria-label="t('editor.toolbar.groups.view')">
       <EditorToolbarButton
+        v-if="showSplitLock"
         :label="locked ? t('pages.editorPage.unlockSplit') : t('pages.editorPage.lockSplit')"
         :group="t('editor.toolbar.groups.view')"
         :icon="locked ? 'i-carbon-locked' : 'i-carbon-unlocked'"

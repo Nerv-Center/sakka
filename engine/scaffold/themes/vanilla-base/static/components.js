@@ -122,128 +122,170 @@ document.querySelectorAll('.sp-redacted:not([data-enhanced])').forEach(function(
 // JS adds sliding, dots, arrows, swipe, keyboard, and optional autoplay.
 
 document.querySelectorAll('.sakka-carousel:not([data-enhanced])').forEach(function(carousel) {
+    var track = carousel.querySelector('.carousel-track');
+    if (!track) return;
+    var slides = Array.from(track.children).filter(function(el) { return el.classList.contains('carousel-slide'); });
+    if (slides.length < 2) return;
     carousel.dataset.enhanced = '1';
-    var track  = carousel.querySelector('.carousel-track');
-    var slides = Array.from(carousel.querySelectorAll('.carousel-slide'));
     var prevBtn = carousel.querySelector('.carousel-prev');
     var nextBtn = carousel.querySelector('.carousel-next');
     var dotsEl = carousel.querySelector('.carousel-dots');
-    if (!track || slides.length < 2) return;
-
-    var total    = slides.length;
-    var loop     = carousel.dataset.loop !== 'false';
-    var autoplay = carousel.dataset.autoplay === 'true'
-        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var interval = parseInt(carousel.dataset.interval) || 5000;
-    var timer    = null;
+    var total = slides.length;
+    var loop = carousel.dataset.loop !== 'false';
+    var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var autoplay = carousel.dataset.autoplay === 'true';
+    var paused = motion.matches;
+    var hovering = false;
+    var interval = Math.max(1000, Math.min(60000, parseInt(carousel.dataset.interval) || 5000));
+    var timer = null;
+    var transitionTimer = null;
     var transitioning = false;
+    var pauseBtn = null;
 
-    // Clone first and last slides for seamless infinite loop
     if (loop) {
-        var firstClone = slides[0].cloneNode(true);
-        var lastClone  = slides[total - 1].cloneNode(true);
-        firstClone.classList.add('carousel-clone');
-        lastClone.classList.add('carousel-clone');
-        track.appendChild(firstClone);
-        track.insertBefore(lastClone, slides[0]);
+        [slides[total - 1], slides[0]].forEach(function(slide, i) {
+            var clone = slide.cloneNode(true);
+            clone.classList.add('carousel-clone');
+            clone.setAttribute('inert', '');
+            clone.setAttribute('aria-hidden', 'true');
+            clone.removeAttribute('id');
+            clone.querySelectorAll('[id]').forEach(function(el) { el.removeAttribute('id'); });
+            if (i === 0) track.insertBefore(clone, slides[0]);
+            else track.appendChild(clone);
+        });
     }
-
     var pos = loop ? 1 : 0;
-    track.style.transition = 'transform 0.4s ease';
+    track.style.transition = 'none';
     track.style.transform = 'translateX(-' + (pos * 100) + '%)';
 
-    // Build dots
     var dots = [];
     if (dotsEl) {
         slides.forEach(function(_, i) {
             var dot = document.createElement('button');
-            dot.className = 'carousel-dot' + (i === 0 ? ' carousel-dot-active' : '');
+            dot.type = 'button';
+            dot.className = 'carousel-dot';
             dot.setAttribute('aria-label', 'Go to slide ' + (i + 1));
+            if (slides[i].dataset.thumbnail) {
+                var thumb = document.createElement('img');
+                thumb.src = slides[i].dataset.thumbnail;
+                thumb.alt = '';
+                thumb.loading = 'lazy';
+                dot.classList.add('carousel-thumbnail');
+                dot.appendChild(thumb);
+            }
             dot.addEventListener('click', function() { goTo(i); });
             dotsEl.appendChild(dot);
             dots.push(dot);
         });
     }
+    if (autoplay) {
+        pauseBtn = document.createElement('button');
+        pauseBtn.type = 'button';
+        pauseBtn.className = 'carousel-pause';
+        var pointerPaused = null;
+        pauseBtn.addEventListener('pointerdown', function() { pointerPaused = paused; });
+        pauseBtn.addEventListener('pointercancel', function() { pointerPaused = null; });
+        pauseBtn.addEventListener('click', function() {
+            if (motion.matches) return;
+            paused = !(pointerPaused === null ? paused : pointerPaused);
+            pointerPaused = null;
+            resetAutoplay();
+        });
+        carousel.appendChild(pauseBtn);
+    }
 
-    function updateDots() {
-        var realIdx = loop ? pos - 1 : pos;
+    function updateState() {
+        var realIdx = ((loop ? pos - 1 : pos) + total) % total;
         dots.forEach(function(d, i) {
             d.classList.toggle('carousel-dot-active', i === realIdx);
+            d.setAttribute('aria-current', i === realIdx ? 'true' : 'false');
         });
+        slides.forEach(function(slide, i) {
+            slide.toggleAttribute('inert', i !== realIdx);
+            slide.setAttribute('aria-hidden', i === realIdx ? 'false' : 'true');
+        });
+        if (prevBtn) prevBtn.setAttribute('aria-disabled', String(!loop && realIdx === 0));
+        if (nextBtn) nextBtn.setAttribute('aria-disabled', String(!loop && realIdx === total - 1));
     }
-
+    function finishTransition() {
+        window.clearTimeout(transitionTimer);
+        transitioning = false;
+        if (loop && (pos === 0 || pos === total + 1)) {
+            pos = pos === 0 ? total : 1;
+            track.style.transition = 'none';
+            track.style.transform = 'translateX(-' + (pos * 100) + '%)';
+        }
+        updateState();
+    }
     function goTo(realIdx) {
         if (transitioning) return;
-        pos = loop ? realIdx + 1 : Math.max(0, Math.min(total - 1, realIdx));
-        transitioning = true;
-        track.style.transition = 'transform 0.4s ease';
+        var nextPos = loop ? realIdx + 1 : Math.max(0, Math.min(total - 1, realIdx));
+        if (nextPos === pos) return;
+        pos = nextPos;
+        transitioning = !motion.matches;
+        track.style.transition = motion.matches ? 'none' : 'transform 0.4s ease';
         track.style.transform = 'translateX(-' + (pos * 100) + '%)';
-        updateDots();
+        updateState();
+        // A hidden/detached track or an interrupted transition may emit no event.
+        if (transitioning) transitionTimer = window.setTimeout(finishTransition, 450);
+        else finishTransition();
         resetAutoplay();
     }
-
-    function slideNext() {
-        if (transitioning) return;
-        pos++;
-        transitioning = true;
-        track.style.transition = 'transform 0.4s ease';
-        track.style.transform = 'translateX(-' + (pos * 100) + '%)';
-        updateDots();
-        resetAutoplay();
-    }
-
-    function slidePrev() {
-        if (transitioning) return;
-        pos--;
-        transitioning = true;
-        track.style.transition = 'transform 0.4s ease';
-        track.style.transform = 'translateX(-' + (pos * 100) + '%)';
-        updateDots();
-        resetAutoplay();
-    }
-
-    // After transition ends, silently jump if on a clone
-    track.addEventListener('transitionend', function() {
-        transitioning = false;
-        if (!loop) return;
-        if (pos >= total + 1) {
-            pos = 1;
-            track.style.transition = 'none';
-            track.style.transform = 'translateX(-' + (pos * 100) + '%)';
-        }
-        if (pos <= 0) {
-            pos = total;
-            track.style.transition = 'none';
-            track.style.transform = 'translateX(-' + (pos * 100) + '%)';
-        }
-        updateDots();
+    function slideNext() { goTo(loop ? pos : pos + 1); }
+    function slidePrev() { goTo(loop ? pos - 2 : pos - 1); }
+    track.addEventListener('transitionend', function(e) {
+        if (e.target === track && (!e.propertyName || e.propertyName === 'transform')) finishTransition();
     });
-
+    track.addEventListener('transitioncancel', function(e) {
+        if (e.target === track) finishTransition();
+    });
     if (prevBtn) prevBtn.addEventListener('click', slidePrev);
     if (nextBtn) nextBtn.addEventListener('click', slideNext);
 
-    // Keyboard
     carousel.setAttribute('tabindex', '0');
     carousel.addEventListener('keydown', function(e) {
-        if (e.key === 'ArrowLeft')  { e.preventDefault(); slidePrev(); }
+        if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); slidePrev(); }
         if (e.key === 'ArrowRight') { e.preventDefault(); slideNext(); }
     });
-
-    // Swipe
-    var startX = 0;
+    var startX = null;
+    var startY = 0;
     carousel.addEventListener('touchstart', function(e) {
+        if (e.touches.length !== 1) { startX = null; return; }
         startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
     }, { passive: true });
     carousel.addEventListener('touchend', function(e) {
+        if (startX === null || !e.changedTouches.length) return;
         var dx = e.changedTouches[0].clientX - startX;
-        if (Math.abs(dx) > 40) { dx < 0 ? slideNext() : slidePrev(); }
+        var dy = e.changedTouches[0].clientY - startY;
+        startX = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? slideNext() : slidePrev(); }
     }, { passive: true });
-
-    // Autoplay
     function resetAutoplay() {
-        if (timer) clearInterval(timer);
-        if (autoplay) timer = setInterval(slideNext, interval);
+        window.clearInterval(timer);
+        timer = null;
+        if (pauseBtn) {
+            pauseBtn.textContent = paused || motion.matches ? 'Play' : 'Pause';
+            pauseBtn.setAttribute('aria-label', paused || motion.matches ? 'Play slideshow' : 'Pause slideshow');
+            pauseBtn.disabled = motion.matches;
+        }
+        if (autoplay && !paused && !hovering && !motion.matches && !document.hidden) {
+            timer = window.setInterval(function() {
+                if (!carousel.isConnected) { window.clearInterval(timer); return; }
+                slideNext();
+            }, interval);
+        }
     }
+    carousel.addEventListener('focusin', function() { paused = true; resetAutoplay(); });
+    carousel.addEventListener('mouseenter', function() { hovering = true; resetAutoplay(); });
+    carousel.addEventListener('mouseleave', function() { hovering = false; resetAutoplay(); });
+    document.addEventListener('visibilitychange', resetAutoplay);
+    motion.addEventListener('change', function() {
+        if (motion.matches) { paused = true; finishTransition(); track.style.transition = 'none'; }
+        resetAutoplay();
+    });
+    updateState();
     resetAutoplay();
 });
 
@@ -467,24 +509,60 @@ window.addEventListener('message', function(e) {
     }
 });
 
-// ── Figure lightbox — click figure images to view fullscreen ──────────────
+// ── Figure lightbox — keyboard and pointer image enlargement ──────────────
 
 (function() {
-    document.addEventListener('click', function(e) {
-        var img = e.target;
-        if (img.tagName !== 'IMG' || !img.closest('figure')) return;
-        e.preventDefault();
-        var overlay = document.createElement('div');
+    var overlay = null;
+    var trigger = null;
+    function close() {
+        if (!overlay) return;
+        overlay.close();
+        overlay.remove();
+        overlay = null;
+        if (trigger && trigger.isConnected) trigger.focus();
+        trigger = null;
+    }
+    function open(img) {
+        if (overlay) return;
+        trigger = img;
+        overlay = document.createElement('dialog');
         overlay.className = 'figure-lightbox';
-        overlay.innerHTML = '<img src="' + img.src + '" alt="' + (img.alt || '') + '">';
-        overlay.addEventListener('click', function() { overlay.remove(); });
+        overlay.setAttribute('aria-label', img.alt || 'Image preview');
+        var enlarged = document.createElement('img');
+        enlarged.src = img.currentSrc || img.src;
+        enlarged.alt = img.alt || '';
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'figure-lightbox-close';
+        closeBtn.textContent = 'Close';
+        closeBtn.setAttribute('aria-label', 'Close image preview');
+        closeBtn.addEventListener('click', close);
+        overlay.appendChild(enlarged);
+        overlay.appendChild(closeBtn);
+        overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+        overlay.addEventListener('cancel', function(e) { e.preventDefault(); close(); });
+        // The dialog has a single interactive control. Keep Tab inside it.
+        overlay.addEventListener('keydown', function(e) {
+            if (e.key === 'Tab') { e.preventDefault(); closeBtn.focus(); }
+        });
         document.body.appendChild(overlay);
+        overlay.showModal();
+        closeBtn.focus();
+    }
+    document.querySelectorAll('figure img:not([data-lightbox])').forEach(function(img) {
+        if (img.closest('a, button') || img.hasAttribute('tabindex')) return;
+        img.dataset.lightbox = '1';
+        img.setAttribute('role', 'button');
+        img.setAttribute('tabindex', '0');
+        img.setAttribute('aria-haspopup', 'dialog');
+        img.setAttribute('aria-label', img.alt ? 'Enlarge image: ' + img.alt : 'Enlarge image');
+        img.addEventListener('click', function() { open(img); });
+        img.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(img); }
+        });
     });
     document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            var lb = document.querySelector('.figure-lightbox');
-            if (lb) lb.remove();
-        }
+        if (e.key === 'Escape' && overlay) { e.preventDefault(); close(); }
     });
 })();
 
@@ -671,5 +749,153 @@ document.querySelectorAll('.np-item .np-row:not([data-enhanced])').forEach(funct
         var open = item.classList.contains('is-open');
         item.parentNode.querySelectorAll('.np-item.is-open').forEach(function(o) { o.classList.remove('is-open'); });
         if (!open) item.classList.add('is-open');
+    });
+});
+
+
+// Authored tab panels: all content remains available if scripting is unavailable.
+document.querySelectorAll('[data-page-tabs]:not([data-tabs-ready])').forEach(function(group) {
+    group.dataset.tabsReady = '1';
+    var list = group.querySelector(':scope > [role="tablist"]');
+    if (!list) return;
+    var tabs = Array.from(list.querySelectorAll(':scope > [role="tab"]'));
+    function select(index, focus) {
+        tabs.forEach(function(tab, i) {
+            var panel = document.getElementById(tab.getAttribute('aria-controls'));
+            tab.setAttribute('aria-selected', String(i === index));
+            tab.tabIndex = i === index ? 0 : -1;
+            if (panel && panel.parentElement === group) panel.hidden = i !== index;
+        });
+        if (focus && tabs[index]) tabs[index].focus();
+    }
+    tabs.forEach(function(tab, i) {
+        tab.addEventListener('click', function() { select(i, false); });
+        tab.addEventListener('keydown', function(e) {
+            var target = i;
+            if (e.key === 'ArrowRight') target = (i + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft') target = (i + tabs.length - 1) % tabs.length;
+            else if (e.key === 'Home') target = 0;
+            else if (e.key === 'End') target = tabs.length - 1;
+            else return;
+            e.preventDefault();
+            e.stopPropagation();
+            select(target, true);
+        });
+    });
+    select(0, false);
+});
+
+// Video providers are loaded only in response to the visitor's Play action.
+// Decorative local video starts only when visible and motion is permitted.
+// User intent is separate from temporary offscreen/visibility suspension.
+document.querySelectorAll('.page-hero-video:not([data-video-ready])').forEach(function(video) {
+    var toggle = video.parentElement.querySelector('.page-hero-video-toggle');
+    if (!toggle) return;
+    video.dataset.videoReady = '1';
+    var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var wantsPlay = video.dataset.heroAutoplay === 'true';
+    var visible = !window.IntersectionObserver;
+    var pending = false;
+    var failed = false;
+    var active = true;
+    var observer = window.IntersectionObserver ? new window.IntersectionObserver(function(entries) {
+        visible = entries[0].isIntersecting;
+        sync();
+    }) : null;
+    function allowed() { return active && wantsPlay && visible && !document.hidden && !motion.matches && !failed; }
+    function label() {
+        var text = video.paused ? 'Play background video' : 'Pause background video';
+        toggle.textContent = text;
+        toggle.setAttribute('aria-label', text);
+        toggle.disabled = motion.matches;
+        toggle.hidden = failed;
+    }
+    function sync() {
+        if (!allowed()) video.pause();
+        else if (video.paused && !pending) {
+            pending = true;
+            video.play().then(function() {
+                pending = false;
+                if (!allowed()) video.pause();
+                label();
+            }).catch(function() { pending = false; wantsPlay = false; label(); });
+        }
+        label();
+    }
+    toggle.addEventListener('click', function() { wantsPlay = video.paused; sync(); });
+    video.addEventListener('play', label);
+    video.addEventListener('pause', label);
+    video.addEventListener('ended', function() { wantsPlay = false; label(); });
+    video.addEventListener('error', function() { failed = true; sync(); });
+    function attach() {
+        active = true;
+        motion.addEventListener('change', sync);
+        document.addEventListener('visibilitychange', sync);
+        if (observer) observer.observe(video);
+        sync();
+    }
+    window.addEventListener('pagehide', function() {
+        active = false; video.pause();
+        motion.removeEventListener('change', sync);
+        document.removeEventListener('visibilitychange', sync);
+        if (observer) observer.disconnect();
+    });
+    window.addEventListener('pageshow', attach);
+    attach();
+});
+
+document.querySelectorAll('.page-video:not([data-video-ready])').forEach(function(container) {
+    var trigger = container.querySelector('.page-video-open');
+    if (!trigger) return;
+    container.dataset.videoReady = '1';
+    var player = null;
+    trigger.addEventListener('click', function() {
+        if (player) return;
+        var source = container.dataset.videoUrl || '';
+        var remote = container.dataset.videoRemote === 'true';
+        if (remote && !/^https:\/\/www\.youtube-nocookie\.com\/embed\/[a-zA-Z0-9_-]{11}$/.test(source)) return;
+        if (!remote && !/^\/media\/[^\\]+\.(mp4|webm|ogv)([?#].*)?$/i.test(source)) return;
+        var title = container.dataset.videoTitle || 'Video';
+        player = document.createElement(remote ? 'iframe' : 'video');
+        player.src = source + (remote ? '?autoplay=1' : '');
+        if (remote) {
+            player.title = title;
+            player.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
+            player.setAttribute('allowfullscreen', '');
+            player.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+            player.referrerPolicy = 'strict-origin-when-cross-origin';
+        } else {
+            player.controls = true;
+            player.autoplay = true;
+            player.setAttribute('playsinline', '');
+        }
+        if (container.dataset.videoPresentation === 'overlay') {
+            var dialog = document.createElement('dialog');
+            dialog.className = 'page-video-dialog';
+            dialog.setAttribute('aria-label', title);
+            var close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'page-video-close';
+            close.textContent = 'Close';
+            close.setAttribute('aria-label', 'Close video');
+            function dismiss() {
+                dialog.close();
+                dialog.remove();
+                player = null;
+                trigger.focus();
+            }
+            close.addEventListener('click', dismiss);
+            dialog.addEventListener('cancel', function(e) { e.preventDefault(); dismiss(); });
+            dialog.addEventListener('click', function(e) { if (e.target === dialog) dismiss(); });
+            dialog.appendChild(close);
+            dialog.appendChild(player);
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            close.focus();
+        } else {
+            trigger.hidden = true;
+            container.insertBefore(player, trigger);
+            player.focus();
+        }
     });
 });

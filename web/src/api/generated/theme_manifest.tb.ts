@@ -805,6 +805,26 @@ export const ThemeManifest = Type.Object(
         }),
       ])
     ),
+    navigation_slots: Type.Optional(
+      Type.Union([
+        Type.Array(
+          Type.Object(
+            { id: Type.String(), label: Type.String() },
+            { additionalProperties: false }
+          ),
+          {
+            description:
+              "Menu locations the theme renders. Absence keeps standard header/footer slots.",
+            default: null,
+          }
+        ),
+        Type.Null({
+          description:
+            "Menu locations the theme renders. Absence keeps standard header/footer slots.",
+          default: null,
+        }),
+      ])
+    ),
     presets: Type.Optional(
       Type.Array(
         Type.Object(
@@ -824,6 +844,17 @@ export const ThemeManifest = Type.Object(
           description:
             "Curated token bundles the editor offers as one-click presets (e.g. a\ntheme's three sanctioned palettes).",
           default: [],
+        }
+      )
+    ),
+    regions: Type.Optional(
+      Type.Object(
+        { sidebar: Type.Optional(Type.Boolean({ default: false })) },
+        {
+          description:
+            "Shared document regions placed by this theme's templates.",
+          default: { sidebar: false },
+          additionalProperties: false,
         }
       )
     ),
@@ -1763,6 +1794,12 @@ export const ThemeManifest = Type.Object(
         },
         additionalProperties: false,
       },
+      MenuSlot: {
+        type: "object",
+        properties: { id: { type: "string" }, label: { type: "string" } },
+        additionalProperties: false,
+        required: ["id", "label"],
+      },
       PostSource: {
         description:
           "The public POST field a section's per-item slot surfaces — the safety\nallowlist, the post-side analogue of [`CardSource`]. A section can only ever\nread one of these off a post; `deny_unknown_fields` plus this enum reject any\nother source at manifest-parse time. Variants map to the fields the bespoke\n`section_post_*` partials surfaced.",
@@ -2163,6 +2200,11 @@ export const ThemeManifest = Type.Object(
             default: null,
           },
         },
+        additionalProperties: false,
+      },
+      ThemeRegions: {
+        type: "object",
+        properties: { sidebar: { type: "boolean", default: false } },
         additionalProperties: false,
       },
     },

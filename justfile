@@ -54,7 +54,7 @@ test scope="all":
 # `just bench -- --save-baseline before`, then `just bench -- --baseline before`.
 # For HTTP capacity against an already-running server, use `loadtest` instead.
 bench *args:
-    cargo bench -p sakka-content -p sakka-security {{args}}
+    cargo bench -p sakka -p sakka-content -p sakka-security {{args}}
 
 # Full dependency-safety suite (mirrors CI audit-deps): cargo deny + audit + vet + pnpm audit.
 
@@ -69,9 +69,9 @@ audit:
 clean:
     {{python}} scripts/_clean.py
 
-# Install or verify tinymist (Typst LSP), pinned version.
-tinymist:
-    {{python}} scripts/_tinymist.py
+# Build or verify the pinned offline Tinymist used by the confined LSP.
+tinymist *args:
+    {{python}} scripts/_tinymist.py {{args}}
 
 # Regenerate API contracts (Rust structs -> JSON Schema -> TypeBox).
 # `just gen-api-schema --check` = CI staleness gate (fails if outputs are stale).

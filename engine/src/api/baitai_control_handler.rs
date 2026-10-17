@@ -175,7 +175,7 @@ mod tests {
     use tower::ServiceExt;
 
     async fn state_with_submit_key(tmp: &std::path::Path) -> (Arc<AppState>, String) {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let state = Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await);
         let raw = "submit-secret";
         let hash = crate::api::auth::sha256_hex(raw);
@@ -189,7 +189,7 @@ mod tests {
     /// rooted at a distinct directory, so a same-named object on "other" is
     /// genuinely different bytes from the one on the default "local" backend.
     async fn state_with_two_backends(tmp: &std::path::Path) -> (Arc<AppState>, String) {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let mut st = crate::serve::test_app_state(tmp, pool.clone()).await;
         let other_dir = tmp.join("other-backend");
         st.media_backends.insert(

@@ -6,7 +6,7 @@ use crate::builder::PageData;
 use crate::builder::ThemeExclusion;
 use crate::builder::assets::refresh_appended_static_variants;
 use crate::builder::assets::refresh_precompressed_variants;
-use crate::builder::render::render_into;
+use crate::builder::render::render_with_portals;
 use crate::builder::pipeline;
 use crate::publication::BuildGeneration;
 use crate::builder::render::resolve_default_theme;
@@ -14,6 +14,13 @@ use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
+
+#[derive(Debug)]
+pub(super) struct ActivatedBuildError(anyhow::Error);
+impl std::fmt::Display for ActivatedBuildError {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {write!(f,"Published generation needs export recovery: {}",self.0)}
+}
+impl std::error::Error for ActivatedBuildError {}
 
 /// Resolve one scope's effective theme from `theme_assignments`, falling
 /// back to `default_theme` when the assigned slug has no directory under
@@ -81,8 +88,54 @@ pub(super) async fn build_in_generation(
     generation: BuildGeneration,
     include_drafts: bool,
     pool: sakka_db::Pool,
+    input: Option<sakka_db::publications::Input>,
 ) -> Result<BuildReport> {
+    // Initialize persistent defaults before capturing public inputs. The reads
+    // below must still invalidate the build if another writer changes them.
+    prepare_build_settings(&pool).await?;
+    let public_revision=sakka_db::build_revision::read(&pool).await?;
     let output_dir = generation.path().to_path_buf();
+    let (page_override,sidebar_override,portal_override,owned_override,navigation_override)=match input {
+        Some(sakka_db::publications::Input::Page(page))=>(Some(page),None,None,None,None),
+        Some(sakka_db::publications::Input::Sidebar(sidebar))=>(None,Some(sidebar),None,None,None),
+        Some(sakka_db::publications::Input::SpacePortal(portal))=>(None,None,Some(portal),None,None),
+        Some(sakka_db::publications::Input::SpacePage(page))=>(None,None,None,Some(page),None),
+        Some(sakka_db::publications::Input::SpaceNavigation(navigation))=>(None,None,None,None,Some(navigation)),
+        None=>(None,None,None,None,None),
+    };
+    let mut owned = sakka_content::navigation::identity::OwnedSnapshots {
+        portals:vec![],
+        pages:sakka_db::space_pages::list_published(&pool).await?,
+        navigation:sakka_db::space_navigation::list_published(&pool).await?,
+        references:sakka_db::space_exports::references(&pool).await?,
+    };
+    if let Some(page)=owned_override {
+        owned.pages.retain(|p|p.key!=page.key);
+        owned.pages.push(page);
+    }
+    for page in &owned.pages {
+        let reference=owned.references.iter_mut().find(|r|r.key==page.key)
+            .ok_or_else(||anyhow::anyhow!("Published page identity is missing"))?;
+        reference.slug=page.draft.slug.clone();
+    }
+    if let Some(navigation)=navigation_override {
+        owned.navigation.retain(|n|n.space!=navigation.space);
+        owned.navigation.push(navigation);
+    }
+    let mut portals = sakka_db::space_portals::list_published(&pool).await?;
+    if let Some(portal) = portal_override {
+        portals.retain(|existing| existing.space != portal.space);
+        portals.push(portal);
+    }
+    owned.portals=portals.clone();
+    let mut sidebar_snapshots=sakka_db::sidebars::list_published(&pool).await?;
+    if let Some(sidebar)=sidebar_override {
+        sidebar_snapshots.retain(|s|s.slug!=sidebar.slug);
+        sidebar_snapshots.push(sidebar);
+    }
+    let snippets:Vec<sakka_content::page_document::ManagedSnippet>=serde_json::from_str(&sakka_db::settings::build::custom_snippets_migrated(&pool).await?)?;
+    let config=sakka_content::config::SiteConfig::load(&project_dir)?;
+    let shared_sidebars=std::sync::Arc::new(sakka_content::render::pages::SharedSidebars::new(sidebar_snapshots,snippets.clone(),config.security.allow_custom_js,false)?);
     let minify = true;
     let mut overrides = sakka_db::settings::get_site_overrides(&pool).await?;
     let active_theme = sakka_db::theme_assignments::get_default(&pool).await?;
@@ -114,9 +167,19 @@ pub(super) async fn build_in_generation(
 
     // Standalone pages
     let standalone_pages: Vec<PageData> = {
-        let rows = sakka_db::pages::list_full(&pool).await?;
-        let snippets = sakka_db::settings::build::custom_snippets_migrated(&pool).await?;
-        let snippets = std::sync::Arc::new(serde_json::from_str(&snippets)?);
+        let mut rows = sakka_db::pages::list_full(&pool).await?;
+        if let Some(page) = page_override {
+            let mut row = sakka_db::pages::get_by_slug(&pool, &page.slug).await?
+                .ok_or_else(|| anyhow::anyhow!("Requested page no longer exists"))?;
+            row.title = page.draft.title;
+            row.in_nav = page.draft.in_nav;
+            row.nav_order = page.draft.nav_order;
+            row.body = serde_json::to_string(&page.draft.document)?;
+            rows.retain(|existing| existing.slug != page.slug);
+            rows.push(row);
+            rows.sort_by(|a,b| a.nav_order.cmp(&b.nav_order).then_with(|| a.title.cmp(&b.title)));
+        }
+        let snippets = std::sync::Arc::new(snippets.clone());
         rows.into_iter().map(|r| PageData {
             slug: r.slug,
             title: r.title,
@@ -229,12 +292,12 @@ pub(super) async fn build_in_generation(
     std::thread::Builder::new()
         .name("sakka-build".into())
         .spawn(move || {
-            let result = render_into(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants);
+            let result = render_with_portals(&proj_for_build, &out, include_drafts, &overrides, &spoiler_labels_json, &home_sections, &standalone_pages, canary.as_deref(), minify, Some(&preloaded), &video_variants, shared_sidebars, Some(&portals), &snippets, Some(owned));
             let _ = tx.send((generation, result));
         })
         .map_err(|e| anyhow::anyhow!("Failed to spawn build thread: {e}"))?;
     let (generation, result) = rx.await.map_err(|_| anyhow::anyhow!("Build thread panicked"))?;
-    let mut report = result?;
+    let (mut report,owned_exports) = result?;
     // Dangling-assignment notices, discovered during preload above, come
     // first — chronologically earlier than any exclusion `build()`'s own
     // `load_lenient` pass finds while actually loading templates.
@@ -265,8 +328,40 @@ pub(super) async fn build_in_generation(
     #[cfg(feature = "analytics")]
     inject_analytics(&project_dir, &output_dir)?;
 
-    tokio::task::spawn_blocking(move || pipeline::finish(&project_dir, generation, minify)).await??;
+    let export_project=project_dir.clone(); let check_exports=owned_exports.clone();
+    tokio::task::spawn_blocking(move || crate::builder::publications::owned_exports::validate(&export_project,&check_exports)).await??;
+    sakka_db::space_exports::capture(&pool,generation.id(),&owned_exports).await?;
+    let generation=tokio::task::spawn_blocking(move || {
+        pipeline::prepare(&project_dir,&generation,minify)?;
+        Ok::<_,anyhow::Error>((project_dir,generation.prepare_publication()?))
+    }).await??;
+    // Keep the database guard only through the final activation/export step,
+    // after compilation, hooks and compression have finished.
+    let guard=sakka_db::build_revision::guard(&pool,public_revision).await?;
+    let published=tokio::task::spawn_blocking(move || {
+        let published=pipeline::activate(generation.1)?;
+        crate::builder::publications::owned_exports::finalize_snapshot(&generation.0,&owned_exports).map_err(|e|anyhow::Error::new(ActivatedBuildError(e)))?;
+        Ok::<_,anyhow::Error>(published)
+    }).await??;
+    guard.commit().await.map_err(|e|ActivatedBuildError(e.into()))?;
+    tokio::task::spawn_blocking(move || published.cleanup()).await.map_err(|e|ActivatedBuildError(e.into()))?;
     Ok(report)
+}
+
+async fn prepare_build_settings(pool: &sakka_db::Pool) -> Result<()> {
+    sakka_db::settings::build::custom_snippets_migrated(pool).await?;
+    let policy = sakka_db::settings::build::crawler_policy(pool).await?;
+    let policy = sakka_security::crawlers::CrawlerPolicy::from_str_lossy(&policy);
+    let flags = if policy == sakka_security::crawlers::CrawlerPolicy::Custom {
+        let settings = sakka_db::settings::build::crawler_custom_flags(pool).await?;
+        sakka_security::crawlers::CrawlerFlags::from_db_settings(&settings)
+    } else {
+        sakka_security::crawlers::CrawlerFlags::from_policy(policy)
+    };
+    if sakka_security::crawlers::canary_active(&flags) {
+        sakka_db::settings::build::canary_secret(pool).await?;
+    }
+    Ok(())
 }
 
 /// Read `[analytics]` from sakka.toml and inject the script into all HTML files.

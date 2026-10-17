@@ -22,9 +22,9 @@ export interface TableFilterDef<T, V = string> {
  * Chains page-level filter predicates into one `filtered` computed.
  * Use this instead of hand-rolling a giant `.filter()` in every page.
  */
-export function useTableFilters<T>(
+export function useTableFilters<T, Values extends unknown[] = string[]>(
   rows: Ref<T[]> | ComputedRef<T[]>,
-  filters: TableFilterDef<T, any>[],
+  filters: [...{ [Index in keyof Values]: TableFilterDef<T, Values[Index]> }],
 ) {
   const filtered = computed(() => {
     return rows.value.filter(row =>
@@ -40,8 +40,9 @@ export function useTableFilters<T>(
 
   function clear() {
     for (const f of filters) {
-      if (typeof f.value.value === 'string') {
-        f.value.value = '' as any
+      const value: Ref<unknown> = f.value
+      if (typeof value.value === 'string') {
+        value.value = ''
       }
     }
   }

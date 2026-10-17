@@ -30,6 +30,51 @@ fn hooks(project: &Path, command: &str) {
     writeln!(file, "\n[hooks]\npost_build = [{}]", serde_json::to_string(command).unwrap()).unwrap();
 }
 
+#[tokio::test]
+async fn activation_rejects_concurrent_public_edits_but_allows_private_drafts() {
+    for public_change in [false,true] {
+        let tmp=project();let output=tmp.path().join("public");let before=seed(&output);
+        let pool=sakka_db::test_support::pool().await;
+        // Also exercise first-build migration before the snapshot is captured.
+        sakka_db::settings::set(&pool,sakka_db::settings::SITE_CUSTOM_CSS,".legacy {color:red}").await.unwrap();
+        let command=if cfg!(windows) {
+            fs::write(tmp.path().join("hold.ps1"),r#"
+Set-Content -LiteralPath 'ready' -Value 'ready'
+$limit = [DateTime]::UtcNow.AddSeconds(30)
+while (!(Test-Path -LiteralPath 'release')) {
+    if ([DateTime]::UtcNow -gt $limit) { exit 8 }
+    Start-Sleep -Milliseconds 10
+}
+"#).unwrap();
+            "powershell -NoProfile -NonInteractive -File hold.ps1"
+        } else {
+            fs::write(tmp.path().join("hold.sh"),"echo ready > ready\ni=0\nwhile [ ! -f release ]; do i=$((i+1)); [ $i -lt 3000 ] || exit 8; sleep 0.01; done\n").unwrap();
+            "sh hold.sh"
+        };
+        hooks(tmp.path(),command);
+        let queue=crate::builder::BuildQueue::new(tmp.path().into(),output.clone(),pool.clone());
+        let build=tokio::spawn(async move {queue.build().await});
+        tokio::time::timeout(std::time::Duration::from_secs(30),async {
+            while !tmp.path().join("ready").exists() {tokio::time::sleep(std::time::Duration::from_millis(10)).await;}
+        }).await.unwrap();
+        if public_change {
+            sakka_db::settings::set(&pool,sakka_db::settings::SITE_CUSTOM_CSS,".changed {color:blue}").await.unwrap();
+        } else {
+            let draft=sakka_content::page_document::PageDraft {title:"Private".into(),document:Default::default(),in_nav:false,nav_order:0};
+            sakka_db::page_drafts::create(&pool,"private",&draft,"blank-sections").await.unwrap();
+        }
+        fs::write(tmp.path().join("release"),"release").unwrap();
+        let result=build.await.unwrap();
+        if public_change {
+            assert!(result.unwrap_err().to_string().contains("Public content changed"));
+            assert_eq!(Snapshot::open(&output).unwrap().path(),before.path());
+        } else {
+            result.unwrap();
+            assert_ne!(Snapshot::open(&output).unwrap().path(),before.path());
+        }
+    }
+}
+
 #[test]
 fn compilation_failure_retains_previous_generation() {
     let tmp = project();
@@ -42,6 +87,35 @@ fn compilation_failure_retains_previous_generation() {
     let after = Snapshot::open(&output).unwrap();
     assert_eq!(before.path(), after.path());
     assert_eq!(fs::read_to_string(after.path().join("index.html")).unwrap(), "previous complete site");
+}
+
+#[test]
+fn compiler_isolation_invalidates_helpers_and_preserves_publication_on_runaway_source() {
+    let tmp = project();
+    let output = tmp.path().join("public");
+    fs::create_dir(tmp.path().join("lib")).unwrap();
+    let helper = tmp.path().join("lib/helpers.typ");
+    let article = tmp.path().join("content/blog/misc/hello.typ");
+    let source = "---\ntitle='Hello'\ndate='2026-01-01'\n---\n#import \"helpers.typ\": greeting\n#greeting";
+    fs::write(&helper, "#let greeting = [First helper]").unwrap();
+    fs::write(&article, source).unwrap();
+    sync_build(tmp.path(), &output).unwrap();
+    let path = "blogs/blog/misc/hello/index.html";
+    assert!(fs::read_to_string(Snapshot::open(&output).unwrap().path().join(path)).unwrap().contains("First helper"));
+    fs::write(&helper, "#let greeting = [Changed helper]").unwrap();
+    sync_build(tmp.path(), &output).unwrap();
+    let live = Snapshot::open(&output).unwrap();
+    let original = fs::read(live.path().join(path)).unwrap();
+    assert!(String::from_utf8_lossy(&original).contains("Changed helper"), "unchanged article must not reuse stale helper output");
+    let cache = fs::read(tmp.path().join(".sakka-cache")).unwrap();
+    fs::write(&article, "---\ntitle='Hello'\ndate='2026-01-01'\n---\n#while true {}").unwrap();
+    assert!(sync_build(tmp.path(), &output).is_err());
+    assert_eq!(Snapshot::open(&output).unwrap().path(), live.path());
+    assert_eq!(fs::read(live.path().join(path)).unwrap(), original);
+    assert_eq!(fs::read(tmp.path().join(".sakka-cache")).unwrap(), cache);
+    fs::write(&article, source).unwrap();
+    sync_build(tmp.path(), &output).unwrap();
+    assert!(fs::read_to_string(Snapshot::open(&output).unwrap().path().join(path)).unwrap().contains("Changed helper"));
 }
 
 #[test]
@@ -59,7 +133,7 @@ async fn async_publish_includes_enrichment_before_one_post_hook() {
     let tmp = project();
     let output = tmp.path().join("public");
     let before = seed(&output);
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::settings::set(&pool, sakka_db::settings::SITE_CUSTOM_SNIPPETS,
         r#"[{"enabled":true,"type":"css","name":"publication","code":".publication-marker { color: red; }"}]"#)
         .await.unwrap();
@@ -113,7 +187,7 @@ async fn request_during_active_build_survives_waiter_cancellation() {
     let tmp = project();
     let output = tmp.path().join("public");
     let before = seed(&output);
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     let command = if cfg!(windows) {
         fs::write(tmp.path().join("queue-hook.ps1"), r#"
 $ErrorActionPreference = 'Stop'
@@ -232,7 +306,7 @@ async fn public_queue_never_serves_drafts_future_posts_or_private_spaces() {
 async fn privacy_project() -> (TempDir, PathBuf, sakka_db::Pool) {
     let tmp = project();
     let output = tmp.path().join("public");
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     for (slug, visibility) in [("blog", "public"), ("secret", "private")] {
         sakka_db::spaces::insert(&pool, &sakka_db::spaces::SpaceRow {
             slug: slug.into(), name: slug.into(), description: None,

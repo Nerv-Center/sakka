@@ -1,0 +1,445 @@
+use super::*;
+
+#[test]
+#[allow(unsafe_code)]
+fn windows_denies_registry_writes_with_a_real_positive_control() {
+    use windows_sys::Win32::System::Registry::*;
+    let unique = tempfile::tempdir().unwrap();
+    let key = format!(
+        "Software\\SakkaIsolationTest-{}",
+        unique.path().file_name().unwrap().to_string_lossy()
+    );
+    struct Cleanup(Vec<u16>);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            // This exact volatile key was created by this test's positive control.
+            unsafe {
+                RegDeleteTreeW(HKEY_CURRENT_USER, self.0.as_ptr());
+            }
+        }
+    }
+    let cleanup = Cleanup(key.encode_utf16().chain(Some(0)).collect());
+    let input = serde_json::json!({"operation":"registry", "key":key});
+    assert_eq!(unconfined(&input)["write"], true);
+    assert_eq!(confined(&input)["write"], false);
+    let name = cleanup.0.clone();
+    drop(cleanup);
+    let mut handle = std::ptr::null_mut();
+    let status =
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_READ, &mut handle) };
+    if status == 0 {
+        unsafe {
+            RegCloseKey(handle);
+        }
+    }
+    assert_eq!(
+        status,
+        windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND,
+        "Registry canary cleanup failed"
+    );
+}
+
+#[test]
+fn windows_closes_unlisted_inheritable_handles_and_denies_parent_access() {
+    let (_directory, _file, handle) = crate::compiler_process::tests::support::inherited_canary();
+    let input = serde_json::json!({"operation":"handle", "handle":handle});
+    assert_eq!(unconfined(&input)["read"], true);
+    assert_eq!(confined(&input)["read"], false);
+    let input = serde_json::json!({"operation":"other-process", "pid":std::process::id()});
+    assert_eq!(unconfined(&input)["access"], true);
+    assert_eq!(confined(&input)["access"], false);
+}
+
+#[test]
+fn abrupt_parent_death_kills_the_job_and_recovers_profile_grants() {
+    let result = crate::compiler_process::tests::support::kill_broker();
+    let profile = std::path::PathBuf::from(result["profile"].as_str().unwrap());
+    assert!(profile.exists(), "crashed owner leaves a recovery record");
+    assert_eq!(confined(&input_probe())["hello"], true);
+    assert!(
+        !profile.exists(),
+        "next launch must reclaim exactly the abandoned profile"
+    );
+}
+use crate::compiler_process::tests::support::*;
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
+
+#[test]
+fn windows_starts_valid_code_without_ambient_environment() {
+    assert_eq!(unconfined(&input_probe())["hello"], true);
+    let output = confined(&input_probe());
+    assert_eq!(output["hello"], true);
+    assert_eq!(output["appcontainer"], true);
+    assert_eq!(output["username"], false);
+}
+
+#[test]
+fn windows_denies_real_protected_file_access() {
+    let fixture = tempfile::tempdir().unwrap();
+    let secret = fixture.path().join("private.txt");
+    std::fs::write(&secret, "private canary").unwrap();
+    let input = serde_json::json!({"operation":"file", "path":secret});
+    assert_eq!(unconfined(&input)["read"], true);
+    assert_eq!(unconfined(&input)["write"], true);
+    let output = confined(&input);
+    assert_eq!(output["read"], false);
+    assert_eq!(output["write"], false);
+}
+
+#[test]
+fn windows_denies_profile_writes_with_a_real_positive_control() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut process = spawn(LaunchSpec {
+        executable: probe_path(),
+        args: vec!["--probe".into()],
+        policy: ProcessPolicy::Probe,
+        limits: ProcessLimits::COMPILER,
+        workspace: workspace.path().to_owned(),
+        runtime_reads: vec![],
+    })
+    .unwrap();
+    let profile = process.workspace().to_owned();
+    let input = serde_json::json!({"operation":"write", "path":profile.join("canary.txt")});
+    assert_eq!(unconfined(&input)["write"], true);
+    assert_eq!(finish_probe(&mut process, &input)["write"], false);
+    drop(process);
+    assert!(!profile.exists(), "Temporary profile must be removed");
+}
+
+#[test]
+fn windows_denies_loopback_tcp_udp_and_children() {
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = tcp.local_addr().unwrap();
+    let udp = std::net::UdpSocket::bind(address).unwrap();
+    udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    tcp.set_nonblocking(true).unwrap();
+    let input = serde_json::json!({"operation":"network", "address":address.to_string()});
+    let positive = unconfined(&input);
+    assert_eq!(positive["tcp"], true);
+    assert_eq!(positive["udp"], true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match tcp.accept() {
+            Ok(_) => break,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            Err(error) => panic!("Positive TCP control did not reach listener: {error}"),
+        }
+    }
+    udp.recv(&mut [0; 32]).unwrap();
+    tcp.set_nonblocking(true).unwrap();
+    udp.set_nonblocking(true).unwrap();
+    let negative = confined(&input);
+    assert_eq!(negative["tcp"], false);
+    assert_eq!(negative["udp"], false);
+    assert_eq!(
+        tcp.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        udp.recv(&mut [0; 32]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let child = serde_json::json!({"operation":"child"});
+    assert_eq!(unconfined(&child)["child"], true);
+    assert_eq!(confined(&child)["child"], false);
+}
+
+#[test]
+fn windows_compiles_real_typst_with_yaml_and_virtual_helpers() {
+    let workspace = tempfile::tempdir().unwrap();
+    let mut process = spawn(LaunchSpec {
+        executable: probe_path(),
+        args: vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+        policy: ProcessPolicy::Compiler,
+        limits: ProcessLimits::COMPILER,
+        workspace: workspace.path().to_owned(),
+        runtime_reads: vec![],
+    })
+    .unwrap();
+    let request = crate::compiler_process::CompileRequest {
+        body: include_str!("../../../benches/fixtures/compiler/small.typ").into(),
+        modules: vec![(
+            "helpers.typ".into(),
+            "#let greet(name) = [Hello, #name!]".into(),
+        )],
+        spoiler_labels_json: "{}".into(),
+        media_base: "/media".into(),
+    };
+    let mut stdin = process.take_stdin().unwrap();
+    crate::compiler_process::protocol::write_request(&mut stdin, &request).unwrap();
+    drop(stdin);
+    let mut stdout = process.take_stdout().unwrap();
+    let reader =
+        std::thread::spawn(move || crate::compiler_process::protocol::read_response(&mut stdout));
+    let mut stderr = process.take_stderr().unwrap();
+    let diagnostics = std::thread::spawn(move || {
+        let mut text = String::new();
+        stderr.read_to_string(&mut text).unwrap();
+        text
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !process.poll().unwrap().exited && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    process.terminate_and_reap().unwrap();
+    let diagnostics = diagnostics.join().unwrap();
+    let html = reader
+        .join()
+        .unwrap()
+        .unwrap_or_else(|error| panic!("{error}: {diagnostics}"))
+        .unwrap();
+    assert!(html.contains("Reimu"));
+    assert!(html.contains("桜"));
+    assert!(html.contains("<table"));
+}
+
+#[test]
+fn windows_pins_granted_files_until_the_child_is_reaped() {
+    let workspace = tempfile::tempdir().unwrap();
+    let runtime = workspace.path().join("runtime.txt");
+    std::fs::write(&runtime, "trusted runtime data").unwrap();
+    assert!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&runtime)
+            .is_ok()
+    );
+    let mut process = spawn(LaunchSpec {
+        executable: probe_path(),
+        args: vec!["--probe".into()],
+        policy: ProcessPolicy::Probe,
+        limits: ProcessLimits::COMPILER,
+        workspace: workspace.path().to_owned(),
+        runtime_reads: vec![runtime.clone()],
+    })
+    .unwrap();
+    let writable = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&runtime)
+        .is_ok();
+    let moved = std::fs::rename(&runtime, workspace.path().join("replaced.txt")).is_ok();
+    process.terminate_and_reap().unwrap();
+    drop(process);
+    assert!(
+        !writable,
+        "A granted file must remain immutable while the child can read it"
+    );
+    assert!(!moved, "A granted file must not be replaceable");
+    assert!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&runtime)
+            .is_ok()
+    );
+}
+
+#[test]
+fn windows_partial_launch_failure_and_concurrent_grants_clean_up() {
+    let workspace = tempfile::tempdir().unwrap();
+    let before = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap()
+        .join("Sakka/compiler-workers");
+    let count = || {
+        std::fs::read_dir(&before)
+            .map(|entries| entries.count())
+            .unwrap_or(0)
+    };
+    let baseline = count();
+    for (args, reads) in [
+        (vec!["invalid\0argument".into()], vec![]),
+        (
+            vec!["--probe".into()],
+            vec![workspace.path().join("missing-runtime")],
+        ),
+    ] {
+        assert!(
+            spawn(LaunchSpec {
+                executable: probe_path(),
+                args,
+                policy: ProcessPolicy::Probe,
+                limits: ProcessLimits::COMPILER,
+                workspace: workspace.path().to_owned(),
+                runtime_reads: reads
+            })
+            .is_err()
+        );
+        assert_eq!(
+            count(),
+            baseline,
+            "Failed launch must remove its grant journal"
+        );
+    }
+    let launch = || {
+        spawn(LaunchSpec {
+            executable: probe_path(),
+            args: vec!["--probe".into()],
+            policy: ProcessPolicy::Probe,
+            limits: ProcessLimits::COMPILER,
+            workspace: workspace.path().to_owned(),
+            runtime_reads: vec![],
+        })
+        .unwrap()
+    };
+    let mut first = launch();
+    let mut second = launch();
+    let profiles = [first.workspace().to_owned(), second.workspace().to_owned()];
+    assert_eq!(finish_probe(&mut first, &input_probe())["hello"], true);
+    drop(first);
+    assert_eq!(finish_probe(&mut second, &input_probe())["hello"], true);
+    drop(second);
+    assert_eq!(count(), baseline);
+    assert!(profiles.iter().all(|path| !path.exists()));
+}
+
+#[test]
+fn windows_enforces_the_production_committed_memory_limit() {
+    let input = serde_json::json!({"operation":"memory", "bytes":ProcessLimits::COMPILER.memory_bytes + 64 * 1024 * 1024});
+    assert_eq!(unconfined(&input)["allocated"], true);
+    assert_eq!(confined(&input)["allocated"], false);
+    let small = serde_json::json!({"operation":"memory", "bytes":32 * 1024 * 1024});
+    assert_eq!(confined(&small)["allocated"], true);
+}
+
+#[test]
+fn windows_enforces_cpu_limits_and_recovers_after_termination() {
+    assert!(
+        unconfined(&serde_json::json!({"operation":"cpu", "milliseconds":50}))["iterations"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    for seconds in [1, ProcessLimits::COMPILER.cpu_seconds] {
+        let workspace = tempfile::tempdir().unwrap();
+        let mut process = spawn(LaunchSpec {
+            executable: probe_path(),
+            args: vec!["--probe".into()],
+            policy: ProcessPolicy::Probe,
+            limits: ProcessLimits {
+                cpu_seconds: seconds,
+                ..ProcessLimits::COMPILER
+            },
+            workspace: workspace.path().to_owned(),
+            runtime_reads: vec![],
+        })
+        .unwrap();
+        process
+            .take_stdin()
+            .unwrap()
+            .write_all(br#"{"operation":"cpu","milliseconds":60000}"#)
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(seconds + 15);
+        let outcome = loop {
+            let outcome = process.poll().unwrap();
+            if outcome.exited {
+                break outcome;
+            }
+            if Instant::now() > deadline {
+                process.terminate_and_reap().unwrap();
+                panic!("CPU limit did not terminate the child");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_ne!(outcome.exit_code, Some(0));
+        assert!(outcome.cpu_time >= Duration::from_secs(seconds.saturating_sub(1)));
+        assert!(
+            outcome.cpu_time < Duration::from_secs(seconds + 3),
+            "CPU observed: {:?}; job user-time limit: {seconds}s",
+            outcome.cpu_time
+        );
+        process.terminate_and_reap().unwrap();
+    }
+    assert_eq!(confined(&input_probe())["hello"], true);
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn windows_lpac_rejects_an_all_application_packages_grant() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::{Authorization::*, *},
+        Storage::FileSystem::*,
+    };
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("all-packages.txt");
+    std::fs::write(&path, "visible to ordinary AppContainers").unwrap();
+    let path = path.canonicalize().unwrap();
+    let mut sid = [0u32; 17];
+    let mut sid_size = std::mem::size_of_val(&sid) as u32;
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        assert_ne!(
+            CreateWellKnownSid(
+                WinBuiltinAnyPackageSid,
+                std::ptr::null_mut(),
+                sid.as_mut_ptr().cast(),
+                &mut sid_size
+            ),
+            0
+        );
+        let mut descriptor = std::ptr::null_mut();
+        let mut dacl = std::ptr::null_mut();
+        assert_eq!(
+            GetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut dacl,
+                std::ptr::null_mut(),
+                &mut descriptor
+            ),
+            0
+        );
+        let grant = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: FILE_GENERIC_READ,
+            grfAccessMode: GRANT_ACCESS,
+            Trustee: TRUSTEE_W {
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP,
+                ptstrName: sid.as_mut_ptr().cast(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut updated = std::ptr::null_mut();
+        assert_eq!(SetEntriesInAclW(1, &grant, dacl, &mut updated), 0);
+        assert_eq!(
+            SetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                updated,
+                std::ptr::null()
+            ),
+            0
+        );
+        LocalFree(descriptor.cast());
+        LocalFree(updated.cast());
+    }
+    let input = serde_json::json!({"operation":"file", "path":path});
+    for (policy, readable) in [
+        (ProcessPolicy::AppContainerProbe, true),
+        (ProcessPolicy::Probe, false),
+    ] {
+        let mut process = spawn(LaunchSpec {
+            executable: probe_path(),
+            args: vec!["--probe".into()],
+            policy,
+            limits: ProcessLimits::COMPILER,
+            workspace: fixture.path().to_owned(),
+            runtime_reads: vec![],
+        })
+        .unwrap();
+        assert_eq!(finish_probe(&mut process, &input)["read"], readable);
+    }
+}

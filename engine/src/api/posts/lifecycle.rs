@@ -1,0 +1,208 @@
+//! Move, trash and restore-safe source mutations with retained content identities.
+use crate::api::posts::*;
+
+#[derive(Deserialize)]
+pub struct MovePost {
+    pub(super) target_space: String,
+    pub(super) target_category: String,
+}
+
+pub async fn move_post(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+    Json(payload): Json<MovePost>,
+) -> Result<Json<PostEntry>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+    validate_slug(&payload.target_space)?;
+    validate_slug(&payload.target_category)?;
+
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_admin(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
+    require_space_write(&state.pool, &auth_user, &payload.target_space).await?;
+
+    let content_dir = state.project_dir.join("content");
+    let src_path = content_dir
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !src_path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    let target_dir = content_dir
+        .join(&payload.target_space)
+        .join(&payload.target_category);
+    if !target_dir.exists() {
+        return Err(ApiError::not_found(format!(
+            "Target category '{}/{}' not found",
+            payload.target_space, payload.target_category
+        )));
+    }
+
+    let dest_path = target_dir.join(format!("{}.typ", slug));
+    if dest_path.exists() {
+        return Err(ApiError::conflict(format!(
+            "Post '{}' already exists in {}/{}",
+            slug, payload.target_space, payload.target_category
+        )));
+    }
+
+    // Read frontmatter before moving (we need it for the response)
+    let raw = std::fs::read_to_string(&src_path)?;
+    let (fm, _) = parse_frontmatter(&raw)?;
+
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::relocate_in(
+        &mut tx,
+        &space,
+        &category,
+        &slug,
+        &sakka_db::posts::row_from_fm(
+            &payload.target_space,
+            &payload.target_category,
+            &slug,
+            &fm,
+            &src_path,
+            author_id,
+        ),
+    )
+    .await?;
+    std::fs::rename(&src_path, &dest_path)?;
+    if let Err(error) = tx.commit().await {
+        std::fs::rename(&dest_path, &src_path).map_err(|undo| {
+            ApiError::internal(format!(
+                "Move commit failed: {error}; source restoration failed: {undo}"
+            ))
+        })?;
+        return Err(error.into());
+    }
+
+    // Commit removal from source space and addition to target space
+    let old_rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    let new_rel = format!(
+        "content/{}/{}/{}.typ",
+        payload.target_space, payload.target_category, slug
+    );
+    let msg = format!(
+        "Move {}/{}/{} to {}/{}/{}",
+        space, category, slug, payload.target_space, payload.target_category, slug
+    );
+    crate::api::commit_for_space(&state, &space, vec![old_rel], msg.clone()).await;
+    crate::api::commit_for_space(&state, &payload.target_space, vec![new_rel], msg).await;
+
+    state.build_queue.build_background();
+
+    Ok(Json(PostEntry {
+        info: post_info(slug, &fm),
+        space: payload.target_space,
+        category: payload.target_category,
+    }))
+}
+
+pub async fn delete(
+    State(state): State<Arc<AppState>>,
+    Extension(auth_user): Extension<AuthUser>,
+    Path((space, category, slug)): Path<(String, String, String)>,
+) -> Result<Json<DeletedName>, ApiError> {
+    validate_slug(&space)?;
+    validate_slug(&category)?;
+    validate_slug(&slug)?;
+
+    let author_id = sakka_db::posts::find_author_id(&state.pool, &space, &category, &slug).await?;
+    require_owner_or_admin(&auth_user, author_id)?;
+    require_space_write(&state.pool, &auth_user, &space).await?;
+
+    let path = state
+        .project_dir
+        .join("content")
+        .join(&space)
+        .join(&category)
+        .join(format!("{}.typ", slug));
+
+    if !path.exists() {
+        return Err(ApiError::not_found(format!(
+            "Post not found: {}/{}/{}",
+            space, category, slug
+        )));
+    }
+
+    // Soft delete: move to .trash/ with deleted_at timestamp
+    let raw = std::fs::read_to_string(&path)?;
+    let (mut fm, body) = sakka_content::content::frontmatter::parse_frontmatter(&raw)?;
+    fm.deleted_at = Some(chrono::Utc::now().to_rfc3339());
+
+    let trash_dir = state
+        .project_dir
+        .join(".trash")
+        .join(&space)
+        .join(&category);
+    std::fs::create_dir_all(&trash_dir)?;
+
+    let trash_path = trash_dir.join(format!("{}.typ", slug));
+    if trash_path.exists() {
+        return Err(ApiError::conflict(
+            "A post with this name is already in Trash",
+        ));
+    }
+    let mut tx = sakka_db::content_references::begin_write(&state.pool).await?;
+    sakka_db::posts::remove_in(
+        &mut tx,
+        &space,
+        &category,
+        &slug,
+        sakka_db::content_references::ReferenceState::Trashed,
+    )
+    .await?;
+    write_new_source(&trash_path, serialize_post(&fm, &body)?.as_bytes())?;
+    if let Err(error) = std::fs::remove_file(&path) {
+        std::fs::remove_file(&trash_path).map_err(|undo| {
+            ApiError::internal(format!("Trash failed: {error}; cleanup failed: {undo}"))
+        })?;
+        return Err(error.into());
+    }
+    if let Err(error) = tx.commit().await {
+        write_new_source(&path, raw.as_bytes()).map_err(|undo| {
+            ApiError::internal(format!(
+                "Trash commit failed: {error}; source restoration failed: {undo:?}"
+            ))
+        })?;
+        std::fs::remove_file(&trash_path).map_err(|undo| {
+            ApiError::internal(format!(
+                "Trash commit failed: {error}; cleanup failed: {undo}"
+            ))
+        })?;
+        return Err(error.into());
+    }
+
+    let _ = sakka_db::audit::log(
+        &state.pool,
+        Some(auth_user.id).filter(|&id| id != 0),
+        sakka_db::audit::actions::POST_DELETE,
+        Some("post"),
+        Some(&format!("{}/{}/{}", space, category, slug)),
+        None,
+        None,
+    )
+    .await;
+
+    let rel = format!("content/{}/{}/{}.typ", space, category, slug);
+    crate::api::commit_for_space(
+        &state,
+        &space,
+        vec![rel],
+        format!("Trash {}/{}/{}", space, category, slug),
+    )
+    .await;
+
+    state.build_queue.build_background();
+
+    Ok(Json(DeletedName { deleted: slug }))
+}

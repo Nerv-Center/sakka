@@ -105,6 +105,18 @@ fn wikilinks_resolves_known_slug() {
 }
 
 #[test]
+fn wikilinks_escape_auto_labels_after_compiler_sanitization() {
+    let title = "<img src=x onerror=alert(1)> & ordinary text";
+    let (_tmp, graph) = graph_with_posts(&[
+        ("blog", "misc", "hello", title, "= Hello"),
+    ]);
+    let html = r#"<a href="__wikilink:hello">hello</a>"#;
+    let resolved = resolve_wikilinks_in_html(html, &graph);
+    assert!(resolved.contains("&lt;img src=x onerror=alert(1)&gt; &amp; ordinary text</a>"), "{resolved}");
+    assert!(!resolved.contains("<img"), "A title must remain text: {resolved}");
+}
+
+#[test]
 fn wikilinks_preserves_custom_label() {
     let (_tmp, graph) = graph_with_posts(&[
         ("blog", "misc", "hello", "Hello World", "= Hello"),

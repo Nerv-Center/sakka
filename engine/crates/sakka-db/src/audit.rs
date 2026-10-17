@@ -146,12 +146,12 @@ pub async fn delete_older_than(pool: &Pool, retention_days: i64) -> Result<u64> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
 
     #[tokio::test]
     async fn test_audit_identity_all_read_paths_and_deleted_users() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("hello"), None, None).await.unwrap();
         log(&pool, None, actions::USER_LOGIN_FAIL, None, None, None, Some("203.0.113.5")).await.unwrap();
@@ -184,7 +184,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_log_and_list() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         log(&pool, Some(uid), actions::POST_CREATE, Some("post"), Some("tech/linux/wayland"), None, Some("127.0.0.1")).await.unwrap();
 
@@ -199,7 +199,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_multiple_entries_ordered_desc() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
         log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
         log(&pool, Some(uid), actions::POST_UPDATE, None, None, None, None).await.unwrap();
@@ -214,7 +214,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_pagination() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "carol").await;
         for i in 0..5 {
             log(&pool, Some(uid), actions::MEDIA_UPLOAD, Some("media"), Some(&i.to_string()), None, None).await.unwrap();
@@ -229,7 +229,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_for_user_filters_correctly() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
         log(&pool, Some(u1), actions::USER_LOGIN, None, None, None, None).await.unwrap();
@@ -243,7 +243,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_for_resource_filters_correctly() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "dave").await;
         log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug-a"), None, None).await.unwrap();
         log(&pool, Some(uid), actions::POST_DELETE, Some("post"), Some("slug-a"), None, None).await.unwrap();
@@ -256,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_null_user_id_for_system_action() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         log(&pool, None, actions::POST_PUBLISH, Some("post"), Some("slug"), None, None).await.unwrap();
 
         let entries = list(&pool, 10, 0).await.unwrap();
@@ -266,7 +266,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_detail_json_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         let detail = r#"{"old_title":"foo","new_title":"bar"}"#;
         log(&pool, Some(uid), actions::POST_UPDATE, Some("post"), Some("slug"), Some(detail), None).await.unwrap();
@@ -277,7 +277,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_action() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DROP TABLE audit_log; --";
         log(&pool, None, injection, None, None, None, None).await.unwrap();
         // Table must survive.
@@ -288,7 +288,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_resource_id() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DELETE FROM audit_log; --";
         log(&pool, None, actions::POST_DELETE, Some("post"), Some(injection), None, None).await.unwrap();
         let entries = list(&pool, 10, 0).await.unwrap();
@@ -298,7 +298,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_ip_addr() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "1.2.3.4'; DROP TABLE audit_log; --";
         log(&pool, None, actions::USER_LOGIN, None, None, None, Some(injection)).await.unwrap();
         let entries = list(&pool, 10, 0).await.unwrap();
@@ -309,7 +309,7 @@ mod tests {
     /// delete_older_than provides retention cleanup.
     #[tokio::test]
     async fn test_delete_older_than_removes_old_entries() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "retention_test").await;
 
         // Insert entries with artificially old timestamps (91 days ago)
@@ -332,7 +332,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_older_than_keeps_recent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "keep_test").await;
 
         log(&pool, Some(uid), actions::POST_CREATE, None, None, None, None).await.unwrap();
@@ -345,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_invite_action_constants_logged() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "inviter").await;
         log(&pool, Some(uid), actions::INVITE_CREATE, Some("invitation"), Some("tokhash"),
             Some("{\"space\":\"tech\",\"role\":\"author\"}"), Some("127.0.0.1")).await.unwrap();

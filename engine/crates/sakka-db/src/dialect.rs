@@ -18,10 +18,7 @@ pub fn q(sql: &str) -> String {
     let mut out = String::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'$'
-            && i + 1 < bytes.len()
-            && bytes[i + 1].is_ascii_digit()
-        {
+        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
             out.push('?');
             i += 1; // skip '$'
             while i < bytes.len() && bytes[i].is_ascii_digit() {
@@ -51,16 +48,20 @@ mod tests {
 
     #[test]
     fn converts_numbered_placeholders() {
-        assert_eq!(
-            q("INSERT INTO t (a, b) VALUES ($1, $2)"),
-            "INSERT INTO t (a, b) VALUES (?, ?)"
-        );
+        #[cfg(feature = "sqlite")]
+        let expected = "INSERT INTO t (a, b) VALUES (?, ?)";
+        #[cfg(feature = "postgres")]
+        let expected = "INSERT INTO t (a, b) VALUES ($1, $2)";
+        assert_eq!(q("INSERT INTO t (a, b) VALUES ($1, $2)"), expected);
     }
 
     #[test]
     fn handles_double_digit_placeholders() {
         let sql = "INSERT INTO t VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
+        #[cfg(feature = "sqlite")]
         let expected = "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        #[cfg(feature = "postgres")]
+        let expected = sql;
         assert_eq!(q(sql), expected);
     }
 
@@ -73,9 +74,12 @@ mod tests {
     #[test]
     fn preserves_dollar_in_non_placeholder_context() {
         let sql = "SELECT '$100' FROM t WHERE id = $1";
-        // '$100' matches the pattern ($ followed by digit), so it gets replaced.
-        // This is acceptable because dollar-literals in SQL strings should use
-        // bind parameters, not inline values. Document this as a known constraint.
-        assert_eq!(q(sql), "SELECT '?' FROM t WHERE id = ?");
+        // SQLite's adapter also replaces dollar-number literals, so callers
+        // must bind those values. PostgreSQL keeps the entire statement intact.
+        #[cfg(feature = "sqlite")]
+        let expected = "SELECT '?' FROM t WHERE id = ?";
+        #[cfg(feature = "postgres")]
+        let expected = sql;
+        assert_eq!(q(sql), expected);
     }
 }

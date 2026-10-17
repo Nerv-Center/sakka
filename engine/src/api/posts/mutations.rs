@@ -1,6 +1,13 @@
 //! Authenticated post creation and editing, including parent validation and indexing.
 use crate::api::posts::*;
 
+fn validate_publication_date(value: &str) -> Result<(), ApiError> {
+    if sakka_content::publication_date::parse(value).is_none() {
+        return Err(ApiError::bad_request("Publication date must be YYYY-MM-DD or an ISO timestamp with a timezone"));
+    }
+    Ok(())
+}
+
 /// Validate the `parent_category` / `parent_slug` pair before a post is
 /// written.
 ///
@@ -119,7 +126,8 @@ pub async fn create(
         payload.parent_slug.as_deref().filter(|s| !s.is_empty()),
     ).await?;
 
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = payload.date.clone().unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
+    validate_publication_date(&today)?;
     let tags = payload.tags.unwrap_or_default();
     let draft = payload.draft.unwrap_or(true);
 
@@ -151,6 +159,7 @@ pub async fn create(
         date: today.clone(),
         tags: tags.clone(),
         summary: payload.summary.clone(),
+        byline: normalize_byline(payload.byline.as_deref())?,
         draft,
         content_type: "post".to_string(),
         refs: vec![],
@@ -259,6 +268,11 @@ pub async fn update(
         }
         fm.summary = Some(summary.clone());
     }
+    if let Some(ref byline) = payload.byline {
+        let value = normalize_byline(Some(byline))?;
+        if value != fm.byline { changes.push("byline"); }
+        fm.byline = value;
+    }
     if let Some(draft) = payload.draft {
         if draft != fm.draft {
             if draft { changes.push("unpublish") } else { changes.push("publish") };
@@ -273,6 +287,7 @@ pub async fn update(
     }
     if let Some(ref date) = payload.date {
         if *date != fm.date {
+            validate_publication_date(date)?;
             changes.push("date");
         }
         fm.date = date.clone();
@@ -393,48 +408,33 @@ pub async fn update(
         .join(&space)
         .join(&category);
 
+    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
     if new_slug != slug {
-        let new_path = cat_dir.join(format!("{}.typ", new_slug));
-        if new_path.exists() {
-            return Err(ApiError::conflict(format!(
-                "Post '{}' already exists",
-                new_slug
-            )));
+        let new_path=cat_dir.join(format!("{new_slug}.typ"));
+        if new_path.exists() { return Err(ApiError::conflict("A post already occupies that URL")); }
+        sakka_db::posts::relocate_in(&mut tx,&space,&category,&slug,
+            &sakka_db::posts::row_from_fm(&space,&category,&new_slug,&fm,&path,author_id)).await?;
+        write_new_source(&new_path,content.as_bytes())?;
+        if let Err(error)=std::fs::remove_file(&path) {
+            std::fs::remove_file(&new_path).map_err(|undo| ApiError::internal(format!("Rename failed: {error}; cleanup failed: {undo}")))?;
+            return Err(error.into());
         }
-        std::fs::write(&new_path, &content)?;
-        std::fs::remove_file(&path)?;
+        if let Err(error)=tx.commit().await {
+            write_new_source(&path,raw.as_bytes()).map_err(|undo| ApiError::internal(format!("Rename commit failed: {error}; source restoration failed: {undo:?}")))?;
+            std::fs::remove_file(&new_path).map_err(|undo| ApiError::internal(format!("Rename commit failed: {error}; cleanup failed: {undo}")))?;
+            return Err(error.into());
+        }
         changes.push("slug");
-
-        // Remove old DB row, insert under new slug.
-        let _ = sakka_db::posts::delete(&state.pool, &space, &category, &slug).await;
-        if let Err(e) = sakka_db::posts::upsert(
-            &state.pool,
-            &sakka_db::posts::row_from_fm(&space, &category, &new_slug, &fm, &new_path, author_id),
-        ).await {
-            eprintln!("DB upsert after slug rename failed: {}", e);
-        }
-
-        // Phase-2: retarget any wiki children whose parent_slug points at the
-        // old slug.  NOT in the same transaction as the rename itself — a crash
-        // between the two would leave children with a dangling parent_slug
-        // until sync_from_dir reconciles.  Acceptable narrow window.
-        if let Err(e) = sakka_db::posts::cascade_slug_rename(
-            &state.pool,
-            &space,
-            &category,
-            &slug,     // old slug
-            &new_slug, // new slug
-        ).await {
-            eprintln!("cascade_slug_rename failed after slug rename: {}", e);
-        }
     } else {
-        std::fs::write(&path, &content)?;
-
-        if let Err(e) = sakka_db::posts::upsert(
-            &state.pool,
-            &sakka_db::posts::row_from_fm(&space, &category, &slug, &fm, &path, author_id),
-        ).await {
-            eprintln!("DB upsert after update failed: {}", e);
+        sakka_db::posts::upsert_in(&mut tx,
+            &sakka_db::posts::row_from_fm(&space,&category,&slug,&fm,&path,author_id)).await?;
+        if let Err(error)=std::fs::write(&path,&content) {
+            std::fs::write(&path,&raw).map_err(|undo| ApiError::internal(format!("Save failed: {error}; source restoration failed: {undo}")))?;
+            return Err(error.into());
+        }
+        if let Err(error)=tx.commit().await {
+            std::fs::write(&path,&raw).map_err(|undo| ApiError::internal(format!("Save commit failed: {error}; source restoration failed: {undo}")))?;
+            return Err(error.into());
         }
     }
 
@@ -511,3 +511,24 @@ pub async fn update(
     Ok(Json(info))
 }
 
+fn normalize_byline(value: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else { return Ok(None) };
+    if value.chars().count() > 200 || value.chars().any(char::is_control) {
+        return Err(ApiError::bad_request("Byline must be at most 200 characters on one line"));
+    }
+    Ok(Some(value.to_owned()))
+}
+
+
+/// Create only a new path; failed writes never replace an existing post.
+pub(crate) fn write_new_source(path: &std::path::Path, bytes: &[u8]) -> Result<(), ApiError> {
+    use std::io::Write;
+    let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let result=file.write_all(bytes).and_then(|_|file.sync_all());
+    drop(file);
+    if let Err(error)=result {
+        std::fs::remove_file(path).map_err(|undo|ApiError::internal(format!("Write failed: {error}; cleanup failed: {undo}")))?;
+        return Err(error.into());
+    }
+    Ok(())
+}

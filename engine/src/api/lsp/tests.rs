@@ -2,8 +2,41 @@ use super::*;
 use std::sync::Arc;
 use tempfile::TempDir;
 
+#[test]
+fn initialize_uses_server_owned_html_settings() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    for options in [
+        serde_json::Value::Null,
+        serde_json::json!({
+            "exportTarget": "paged", "exportPdf": "onType",
+            "rootPath": "/outside", "typstExtraArgs": ["--root", "/outside"],
+            "outputPath": "/outside/generated.pdf"
+        }),
+    ] {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "initializationOptions": options, "capabilities": {} }
+        });
+        let rewritten = rewrite_initialize_root(msg.to_string().as_bytes(), &root).unwrap();
+        let start = find_header_end(&rewritten).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&rewritten[start..]).unwrap();
+        assert_eq!(
+            body["params"]["initializationOptions"],
+            serde_json::json!({
+                "exportTarget": "html", "exportPdf": "never"
+            })
+        );
+        assert_eq!(
+            body["params"]["rootUri"],
+            crate::api::settings::path_to_file_uri(&root)
+        );
+        assert!(!body.to_string().contains("/outside"));
+    }
+}
+
 async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
-    let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+    let pool = sakka_db::test_support::pool().await;
     Arc::new(crate::serve::test_app_state(tmp, pool).await)
 }
 
@@ -15,7 +48,10 @@ async fn redeeming_a_ticket_returns_its_bound_space() {
     let hash = crate::api::auth::sha256_hex(raw);
     state.lsp_tickets.lock().await.insert(
         hash,
-        LspTicket { expiry: std::time::Instant::now() + std::time::Duration::from_secs(60), space: "alpha".into() },
+        LspTicket {
+            expiry: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            space: "alpha".into(),
+        },
     );
     match authenticate_lsp_token(&state, raw).await {
         Some(LspAuth::Space(s)) => assert_eq!(s, "alpha"),
@@ -43,7 +79,10 @@ fn file_uri_to_path_restores_the_absolute_unix_path() {
     // relative one — else uri_within_root's starts_with(root) is always
     // false and the author's own didOpen gets dropped (Linux LSP breakage).
     let p = file_uri_to_path("file:///home/user/site/content/alpha/post.typ").unwrap();
-    assert_eq!(p, std::path::PathBuf::from("/home/user/site/content/alpha/post.typ"));
+    assert_eq!(
+        p,
+        std::path::PathBuf::from("/home/user/site/content/alpha/post.typ")
+    );
 }
 
 #[test]
@@ -64,103 +103,6 @@ fn test_find_header_end_multiple_headers() {
 fn test_find_header_end_not_found() {
     assert_eq!(find_header_end(b"Content-Length: 5\r\n"), None);
     assert_eq!(find_header_end(b""), None);
-}
-
-#[test]
-fn test_parse_content_length_basic() {
-    let header = b"Content-Length: 42\r\n";
-    assert_eq!(parse_content_length(header), Some(42));
-}
-
-#[test]
-fn test_parse_content_length_case_insensitive() {
-    assert_eq!(parse_content_length(b"content-length: 7\r\n"), Some(7));
-    assert_eq!(parse_content_length(b"CONTENT-LENGTH: 100\r\n"), Some(100));
-}
-
-#[test]
-fn test_parse_content_length_with_extra_headers() {
-    let header = b"Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: 99\r\n";
-    assert_eq!(parse_content_length(header), Some(99));
-}
-
-#[test]
-fn test_parse_content_length_missing() {
-    assert_eq!(parse_content_length(b"Content-Type: text/plain\r\n"), None);
-    assert_eq!(parse_content_length(b""), None);
-}
-
-#[test]
-fn test_derive_sakka_uri_unix() {
-    let uri = "file:///home/user/site/blog/posts/general/my-post.typ";
-    assert_eq!(
-        derive_sakka_uri(uri).unwrap(),
-        "file:///home/user/site/blog/posts/general/sakka.typ"
-    );
-}
-
-#[test]
-fn test_derive_sakka_uri_windows() {
-    let uri = "file:///D:/mysite/blog/posts/general/my-post.typ";
-    assert_eq!(
-        derive_sakka_uri(uri).unwrap(),
-        "file:///D:/mysite/blog/posts/general/sakka.typ"
-    );
-}
-
-#[test]
-fn test_maybe_inject_sakka_on_did_open() {
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": "file:///D:/site/blog/posts/general/my-post.typ",
-                "languageId": "typst",
-                "version": 1,
-                "text": "#import \"sakka.typ\": youtube",
-            }
-        }
-    })
-    .to_string();
-    let result = maybe_inject_sakka(msg.as_bytes());
-    assert!(result.is_some(), "should produce injection frame");
-    let frame = result.unwrap();
-    let header_end = find_header_end(&frame).unwrap();
-    let _len = parse_content_length(&frame[..header_end]).unwrap();
-    let body: serde_json::Value =
-        serde_json::from_slice(&frame[header_end..]).unwrap();
-    assert_eq!(body["method"].as_str().unwrap(), "textDocument/didOpen");
-    assert_eq!(
-        body["params"]["textDocument"]["uri"].as_str().unwrap(),
-        "file:///D:/site/blog/posts/general/sakka.typ"
-    );
-    assert!(body["params"]["textDocument"]["text"]
-        .as_str()
-        .unwrap()
-        .contains("youtube"));
-}
-
-#[test]
-fn test_maybe_inject_sakka_skips_other_methods() {
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didChange",
-        "params": {}
-    })
-    .to_string();
-    assert!(maybe_inject_sakka(msg.as_bytes()).is_none());
-}
-
-#[test]
-fn test_lsp_frame_roundtrip() {
-    let body = br#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
-    let frame = lsp_frame(body);
-    // Frame must start with Content-Length header
-    let header_end = find_header_end(&frame).unwrap();
-    let len = parse_content_length(&frame[..header_end]).unwrap();
-    assert_eq!(len, body.len());
-    assert_eq!(&frame[header_end..], body);
 }
 
 /// Regression: spawning the tinymist binary must NOT be controllable from
@@ -205,8 +147,28 @@ fn test_which_tinymist_rejects_relative_path_entries() {
     // We can't mutate $PATH (unsafe under the workspace lint), but we
     // can assert that any result returned by which_tinymist is absolute.
     if let Some(p) = which_tinymist() {
-        assert!(p.is_absolute(), "which_tinymist must only return absolute paths");
+        assert!(
+            p.is_absolute(),
+            "which_tinymist must only return absolute paths"
+        );
     }
+}
+
+#[test]
+fn offline_tinymist_is_preferred_without_accepting_relative_search_paths() {
+    let stock = TempDir::new().unwrap();
+    let compatible = TempDir::new().unwrap();
+    let stock_name = format!("tinymist{}", std::env::consts::EXE_SUFFIX);
+    let offline_name = format!("tinymist-sakka{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(stock.path().join(&stock_name), "stock").unwrap();
+    std::fs::write(compatible.path().join(&offline_name), "offline").unwrap();
+    let paths =
+        std::env::join_paths([stock.path(), std::path::Path::new("."), compatible.path()]).unwrap();
+    assert_eq!(
+        which_tinymist_in(&paths),
+        Some(compatible.path().join(offline_name))
+    );
+    assert!(which_tinymist_in(std::ffi::OsStr::new(".")).is_none());
 }
 
 #[test]
@@ -222,7 +184,10 @@ fn uri_within_root_rejects_parent_segments_even_if_the_result_is_inside() {
         format!("{root_uri}/posts/%2e%2e/p.typ"),
         format!("{root_uri}/posts/%2E./p.typ"),
     ] {
-        assert!(!uri_within_root(&uri, &root), "parent segment must be rejected: {uri}");
+        assert!(
+            !uri_within_root(&uri, &root),
+            "parent segment must be rejected: {uri}"
+        );
     }
 }
 
@@ -248,7 +213,10 @@ fn uri_within_root_rejects_symlink_followed_by_parent_segment() {
         format!("{root_uri}/link/../secret.typ"),
         format!("{root_uri}/link/%2e%2e/secret.typ"),
     ] {
-        assert!(!uri_within_root(&uri, &root), "symlink and parent segment must be rejected: {uri}");
+        assert!(
+            !uri_within_root(&uri, &root),
+            "symlink and parent segment must be rejected: {uri}"
+        );
     }
 }
 
@@ -261,10 +229,16 @@ fn uri_within_root_accepts_in_tree_and_rejects_escapes() {
     let inside = crate::api::settings::path_to_file_uri(&root.join("posts/p.typ"));
     assert!(uri_within_root(&inside, &root));
     // sibling space
-    let outside = format!("{}/../beta/secret.typ", crate::api::settings::path_to_file_uri(&root));
+    let outside = format!(
+        "{}/../beta/secret.typ",
+        crate::api::settings::path_to_file_uri(&root)
+    );
     assert!(!uri_within_root(&outside, &root));
     // percent-encoded dot-dot
-    let enc = format!("{}/%2e%2e/beta/secret.typ", crate::api::settings::path_to_file_uri(&root));
+    let enc = format!(
+        "{}/%2e%2e/beta/secret.typ",
+        crate::api::settings::path_to_file_uri(&root)
+    );
     assert!(!uri_within_root(&enc, &root));
     // non-file scheme / garbage
     assert!(!uri_within_root("untitled:Untitled-1", &root));
@@ -338,9 +312,8 @@ fn rewrite_initialize_forces_root_and_passes_through_others() {
     // backslashes, no stray '?').
     let out_bytes = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
     let header_end = find_header_end(&out_bytes).expect("framed output must have header");
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&out_bytes[header_end..])
-            .expect("rewritten body must be valid JSON");
+    let parsed: serde_json::Value = serde_json::from_slice(&out_bytes[header_end..])
+        .expect("rewritten body must be valid JSON");
     let root_uri = parsed["params"]["rootUri"]
         .as_str()
         .expect("params.rootUri must be a string");
@@ -363,9 +336,18 @@ fn rewrite_initialize_forces_root_and_passes_through_others() {
     // S5 regression: initializationOptions carrying a root must be stripped.
     let evil = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file:///x","initializationOptions":{"typstExtraArgs":["--root","/evil/project"]},"capabilities":{"x":1}}}"#;
     let body2 = String::from_utf8(rewrite_initialize_root(evil, &root).unwrap()).unwrap();
-    assert!(!body2.contains("typstExtraArgs"), "initializationOptions stripped");
-    assert!(!body2.contains("/evil/project"), "init-options root dropped");
-    assert!(body2.contains("capabilities"), "client capabilities preserved");
+    assert!(
+        !body2.contains("typstExtraArgs"),
+        "initializationOptions stripped"
+    );
+    assert!(
+        !body2.contains("/evil/project"),
+        "init-options root dropped"
+    );
+    assert!(
+        body2.contains("capabilities"),
+        "client capabilities preserved"
+    );
     // a non-initialize message is left alone
     let other = br#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{}}"#;
     assert!(rewrite_initialize_root(other, &root).is_none());
@@ -400,8 +382,7 @@ fn rewrite_initialize_strips_verbatim_prefix_on_windows() {
     let out = rewrite_initialize_root(init, &root).expect("initialize is rewritten");
     let header_end = find_header_end(&out).expect("framed output must have header");
     let parsed: serde_json::Value =
-        serde_json::from_slice(&out[header_end..])
-            .expect("rewritten body must be valid JSON");
+        serde_json::from_slice(&out[header_end..]).expect("rewritten body must be valid JSON");
     let root_uri = parsed["params"]["rootUri"]
         .as_str()
         .expect("params.rootUri must be a string");
@@ -421,395 +402,4 @@ fn rewrite_initialize_strips_verbatim_prefix_on_windows() {
         "rootUri must not contain backslashes (got: {})",
         root_uri
     );
-}
-
-// -----------------------------------------------------------------------
-// SECURITY REGRESSION: classify_inbound enforcement (Task 5)
-//
-// These are always-on unit tests — they do not require tinymist to be
-// installed. They prove that the enforcement decision function correctly
-// rewrites initialize, drops out-of-space opens, and forwards everything
-// else. This is the mandated security regression for per-space LSP scoping.
-// -----------------------------------------------------------------------
-
-#[test]
-fn classify_inbound_initialize_is_rewritten() {
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root_dir).unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    // An initialize request with a client-supplied rootUri must be Rewritten.
-    let init = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "rootUri": "file:///evil/project",
-            "capabilities": {}
-        }
-    })
-    .to_string();
-    let action = classify_inbound(init.as_bytes(), &root);
-    // The action must be Rewritten, not Forward or Drop.
-    match action {
-        InboundAction::Rewritten(framed) => {
-            let header_end = find_header_end(&framed).unwrap();
-            let body: serde_json::Value =
-                serde_json::from_slice(&framed[header_end..]).unwrap();
-            let root_uri = body["params"]["rootUri"].as_str().unwrap();
-            assert!(
-                root_uri.contains("alpha"),
-                "rootUri must be forced to the scoped dir, got: {}",
-                root_uri
-            );
-            assert!(
-                !root_uri.contains("evil"),
-                "client rootUri must not survive, got: {}",
-                root_uri
-            );
-        }
-        other => panic!("expected Rewritten, got {:?}", other),
-    }
-}
-
-#[test]
-fn classify_inbound_out_of_root_textdocument_is_dropped() {
-    let tmp = TempDir::new().unwrap();
-    // Two sibling spaces: alpha (the scoped root) and beta (off-limits).
-    let alpha = tmp.path().join("content").join("alpha");
-    let beta = tmp.path().join("content").join("beta");
-    std::fs::create_dir_all(&alpha).unwrap();
-    std::fs::create_dir_all(&beta).unwrap();
-    let root = alpha.canonicalize().unwrap();
-
-    let beta_uri = crate::api::settings::path_to_file_uri(&beta.join("secret.typ"));
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": beta_uri,
-                "languageId": "typst",
-                "version": 1,
-                "text": "SECRET_BETA"
-            }
-        }
-    })
-    .to_string();
-
-    assert_eq!(
-        classify_inbound(msg.as_bytes(), &root),
-        InboundAction::Drop,
-        "a textDocument/didOpen pointing at a sibling space must be dropped"
-    );
-}
-
-#[test]
-fn classify_inbound_in_root_textdocument_is_forwarded() {
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("content").join("alpha");
-    let posts = root_dir.join("posts");
-    std::fs::create_dir_all(&posts).unwrap();
-    // Create the file so canonicalize can resolve it.
-    std::fs::write(posts.join("my-post.typ"), b"").unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    let in_root_uri = crate::api::settings::path_to_file_uri(&posts.join("my-post.typ"));
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": in_root_uri,
-                "languageId": "typst",
-                "version": 1,
-                "text": "Hello"
-            }
-        }
-    })
-    .to_string();
-
-    assert_eq!(
-        classify_inbound(msg.as_bytes(), &root),
-        InboundAction::Forward,
-        "a textDocument/didOpen inside the scoped root must be forwarded"
-    );
-}
-
-#[test]
-fn classify_inbound_drops_non_allowlisted_methods() {
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root_dir).unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    // workspace/didChangeConfiguration can reset tinymist's --root after the
-    // scoped initialize; workspace/executeCommand is an unmediated command
-    // surface. The editor never sends either — default-deny both, and any
-    // other method not on the allow-list.
-    for method in [
-        "workspace/didChangeConfiguration",
-        "workspace/executeCommand",
-        "workspace/symbol",
-        "somethingUnknown",
-    ] {
-        let msg = serde_json::json!({
-            "jsonrpc": "2.0", "id": 1, "method": method, "params": {}
-        })
-        .to_string();
-        assert_eq!(
-            classify_inbound(msg.as_bytes(), &root),
-            InboundAction::Drop,
-            "{method} is not on the editor allow-list and must be dropped"
-        );
-    }
-}
-
-#[test]
-fn classify_inbound_forwards_allowlisted_editor_methods() {
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root_dir).unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    for method in ["initialized", "completionItem/resolve", "$/cancelRequest"] {
-        let msg = serde_json::json!({
-            "jsonrpc": "2.0", "method": method, "params": {}
-        })
-        .to_string();
-        assert_eq!(
-            classify_inbound(msg.as_bytes(), &root),
-            InboundAction::Forward,
-            "{method} is a legitimate editor message and must be forwarded"
-        );
-    }
-}
-
-#[test]
-fn classify_inbound_forwards_jsonrpc_responses() {
-    // The editor replies to server-initiated requests (e.g. registerCapability)
-    // with a response carrying no `method`. These must pass so the handshake
-    // does not hang; the editor always replies `result: null` and advertises
-    // no config-pull capability, so there is no data channel to abuse.
-    let tmp = TempDir::new().unwrap();
-    let root = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-
-    for body in [
-        serde_json::json!({ "jsonrpc": "2.0", "id": 7, "result": null }),
-        serde_json::json!({ "jsonrpc": "2.0", "id": 8, "error": { "code": -32601, "message": "x" } }),
-    ] {
-        assert_eq!(
-            classify_inbound(body.to_string().as_bytes(), &root),
-            InboundAction::Forward,
-            "a JSON-RPC response must be forwarded: {body}"
-        );
-    }
-    // A bare object that is neither a method nor a response is dropped, as is
-    // an unparseable frame.
-    let junk = serde_json::json!({ "jsonrpc": "2.0", "params": {} }).to_string();
-    assert_eq!(classify_inbound(junk.as_bytes(), &root), InboundAction::Drop);
-    assert_eq!(classify_inbound(b"not json at all", &root), InboundAction::Drop);
-}
-
-#[test]
-fn classify_inbound_binary_executecommand_is_dropped() {
-    // Frame-type parity: the allow-list governs Binary frames too, so
-    // workspace/executeCommand can't be smuggled in as binary.
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root_dir).unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    let bytes = serde_json::json!({
-        "jsonrpc": "2.0", "id": 1, "method": "workspace/executeCommand",
-        "params": { "command": "tinymist.doThing" }
-    })
-    .to_string()
-    .into_bytes();
-    assert_eq!(
-        classify_inbound(&bytes, &root),
-        InboundAction::Drop,
-        "binary workspace/executeCommand must be dropped like its text equivalent"
-    );
-}
-
-#[test]
-fn inbound_doc_uri_extracts_textdocument_uri() {
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/hover",
-        "params": {
-            "textDocument": { "uri": "file:///some/path/foo.typ" },
-            "position": { "line": 0, "character": 0 }
-        }
-    })
-    .to_string();
-    assert_eq!(
-        inbound_doc_uri(msg.as_bytes()),
-        Some("file:///some/path/foo.typ".to_string())
-    );
-}
-
-#[test]
-fn inbound_doc_uri_returns_none_for_non_textdocument() {
-    let msg = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "initialized",
-        "params": {}
-    })
-    .to_string();
-    assert_eq!(inbound_doc_uri(msg.as_bytes()), None);
-}
-
-// -----------------------------------------------------------------------
-// SECURITY REGRESSION: binary-frame bypass closed
-//
-// A WebSocket client can send any JSON payload as either a Text or Binary
-// frame. The enforcement must be frame-type-agnostic: the same
-// classify_inbound decision applies to both. These tests verify that
-// delivering an `initialize` or out-of-root `textDocument/didOpen` as raw
-// binary bytes (as the Binary arm receives them) produces the same
-// classification as the equivalent Text frame.
-// -----------------------------------------------------------------------
-
-#[test]
-fn classify_inbound_binary_initialize_is_rewritten() {
-    let tmp = TempDir::new().unwrap();
-    let root_dir = tmp.path().join("alpha");
-    std::fs::create_dir_all(&root_dir).unwrap();
-    let root = root_dir.canonicalize().unwrap();
-
-    // Bytes that a Binary-frame client would deliver: identical JSON
-    // payload, just arriving via Message::Binary instead of Message::Text.
-    let init_bytes = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "rootUri": "file:///evil/project",
-            "capabilities": {}
-        }
-    })
-    .to_string()
-    .into_bytes();
-
-    match classify_inbound(&init_bytes, &root) {
-        InboundAction::Rewritten(framed) => {
-            let header_end = find_header_end(&framed).unwrap();
-            let body: serde_json::Value =
-                serde_json::from_slice(&framed[header_end..]).unwrap();
-            let root_uri = body["params"]["rootUri"].as_str().unwrap();
-            assert!(
-                root_uri.contains("alpha"),
-                "binary initialize: rootUri must be forced to scoped dir, got: {}",
-                root_uri
-            );
-            assert!(
-                !root_uri.contains("evil"),
-                "binary initialize: client rootUri must not survive, got: {}",
-                root_uri
-            );
-        }
-        other => panic!("binary initialize: expected Rewritten, got {:?}", other),
-    }
-}
-
-#[test]
-fn classify_inbound_binary_out_of_root_textdocument_is_dropped() {
-    let tmp = TempDir::new().unwrap();
-    let alpha = tmp.path().join("content").join("alpha");
-    let beta = tmp.path().join("content").join("beta");
-    std::fs::create_dir_all(&alpha).unwrap();
-    std::fs::create_dir_all(&beta).unwrap();
-    let root = alpha.canonicalize().unwrap();
-
-    let beta_uri = crate::api::settings::path_to_file_uri(&beta.join("secret.typ"));
-
-    // Same JSON as the Text-frame test, delivered as binary bytes.
-    let msg_bytes = serde_json::json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": {
-            "textDocument": {
-                "uri": beta_uri,
-                "languageId": "typst",
-                "version": 1,
-                "text": "SECRET_BETA"
-            }
-        }
-    })
-    .to_string()
-    .into_bytes();
-
-    assert_eq!(
-        classify_inbound(&msg_bytes, &root),
-        InboundAction::Drop,
-        "binary out-of-root textDocument/didOpen must be dropped just like its Text-frame equivalent"
-    );
-}
-
-#[test]
-fn injected_libraries_include_helpers_at_the_open_documents_directory() {
-    let modules = vec![("helpers.typ".to_string(), "#let greet(name) = [Hello, #name!]".to_string())];
-    let msg = br#"{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///project/content/example/general/post.typ"}}}"#;
-    let frames = maybe_inject_libraries(msg, &modules).unwrap();
-    let text = String::from_utf8(frames.0).unwrap();
-    assert!(text.contains("file:///project/content/example/general/helpers.typ"));
-    assert!(text.contains("#let greet(name)"));
-    assert!(text.contains("file:///project/content/example/general/sakka.typ"));
-    assert!(!text.contains("file:///project/lib"));
-}
-
-#[test]
-fn injected_library_names_cannot_escape_the_document_directory() {
-    let modules = vec![("../secret.typ".to_string(), "secret".to_string()), ("safe name.typ".to_string(), "safe".to_string())];
-    let msg = br#"{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///project/space/post.typ"}}}"#;
-    let text = String::from_utf8(maybe_inject_libraries(msg, &modules).unwrap().0).unwrap();
-    assert!(!text.contains("secret"));
-    assert!(text.contains("safe%20name.typ"));
-}
-
-#[test]
-fn library_buffers_are_read_only_and_root_checks_still_apply() {
-    let tmp = TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    let uri = crate::api::settings::path_to_file_uri(&root.join("helpers.typ"));
-    let modules = vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())];
-    let opened = serde_json::json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":crate::api::settings::path_to_file_uri(&root.join("post.typ"))}}}).to_string();
-    let (_, injected) = maybe_inject_libraries(opened.as_bytes(), &modules).unwrap();
-    for method in ["textDocument/didOpen", "textDocument/didChange", "textDocument/didSave", "textDocument/didClose"] {
-        let message = serde_json::json!({"method":method,"params":{"textDocument":{"uri":uri}}}).to_string();
-        assert!(matches!(classify_editor_message(message.as_bytes(), &root, &injected), InboundAction::Drop));
-    }
-    let hover = serde_json::json!({"method":"textDocument/hover","params":{"textDocument":{"uri":uri}}}).to_string();
-    assert!(matches!(classify_editor_message(hover.as_bytes(), &root, &injected), InboundAction::Forward));
-    let outside = br#"{"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///outside/secret.typ"}}}"#;
-    assert!(matches!(classify_editor_message(outside, &root, &injected), InboundAction::Drop));
-}
-
-#[test]
-fn library_loader_only_reads_top_level_typst_modules_within_its_budget() {
-    let tmp = TempDir::new().unwrap();
-    std::fs::create_dir(tmp.path().join("lib")).unwrap();
-    std::fs::write(tmp.path().join("lib/helpers.typ"), "#let greet() = [hi]").unwrap();
-    std::fs::write(tmp.path().join("lib/secret.txt"), "not a module").unwrap();
-    std::fs::write(tmp.path().join("lib/large.typ"), vec![b'x'; MAX_LSP_MSG_BYTES + 1]).unwrap();
-    let modules = load_lsp_modules(tmp.path());
-    assert_eq!(modules, vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())]);
-}
-
-
-#[test]
-fn post_named_like_a_library_remains_editable_and_is_not_overwritten() {
-    let tmp = TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    let uri = crate::api::settings::path_to_file_uri(&root.join("helpers.typ"));
-    let modules = vec![("helpers.typ".to_string(), "#let greet() = [hi]".to_string())];
-    let open = serde_json::json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri}}}).to_string();
-    assert!(matches!(classify_editor_message(open.as_bytes(), &root, &std::collections::HashSet::new()), InboundAction::Forward));
-    let frames = String::from_utf8(maybe_inject_libraries(open.as_bytes(), &modules).unwrap().0).unwrap();
-    assert!(!frames.contains("#let greet()"), "must not inject over the active post");
 }

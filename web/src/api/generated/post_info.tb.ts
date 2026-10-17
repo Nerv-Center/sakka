@@ -20,6 +20,16 @@ import { Value } from "@sinclair/typebox/value";
 export type PostInfo = Static<typeof PostInfo>;
 export const PostInfo = Type.Object(
   {
+    byline: Type.Optional(
+      Type.Union([
+        Type.String({
+          description: "Authored public credit, included by single-post reads.",
+        }),
+        Type.Null({
+          description: "Authored public credit, included by single-post reads.",
+        }),
+      ])
+    ),
     content_type: Type.String(),
     cover: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     date: Type.String(),

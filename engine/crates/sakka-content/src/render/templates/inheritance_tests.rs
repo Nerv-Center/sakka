@@ -2,6 +2,33 @@ use super::*;
 use std::fs;
 use tera::Context;
 
+#[test]
+fn nested_theme_templates_and_cache_follow_all_ancestors() {
+    let tmp = tempfile::tempdir().unwrap();
+    setup_fixture(tmp.path());
+    let grandchild = tmp.path().join("grandchild");
+    fs::create_dir(&grandchild).unwrap();
+    fs::write(grandchild.join("theme.toml"), "inherits = \"child\"\n").unwrap();
+    fs::write(grandchild.join("shared.html"), "GRANDCHILD").unwrap();
+    let before = TemplateEngine::load_cached(tmp.path(), "grandchild").unwrap();
+    assert_eq!(before.render("grandchild", "home.html", &Context::new()).unwrap(), "BASE-HOME");
+    assert_eq!(before.render("grandchild", "shared.html", &Context::new()).unwrap(), "GRANDCHILD");
+    fs::write(tmp.path().join("base/home.html"), "CHANGED BASE HOME").unwrap();
+    let after = TemplateEngine::load_cached(tmp.path(), "grandchild").unwrap();
+    assert!(!Arc::ptr_eq(&before, &after));
+    assert_eq!(after.render("grandchild", "home.html", &Context::new()).unwrap(), "CHANGED BASE HOME");
+}
+
+#[test]
+fn theme_inheritance_rejects_cycles_and_external_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    setup_fixture(tmp.path());
+    fs::write(tmp.path().join("base/theme.toml"), "inherits = \"child\"\n").unwrap();
+    assert!(TemplateEngine::load(tmp.path(), &["child"]).is_err());
+    fs::write(tmp.path().join("child/theme.toml"), "inherits = \"../outside\"\n").unwrap();
+    assert!(TemplateEngine::load(tmp.path(), &["child"]).is_err());
+}
+
 /// Build a temporary directory tree for theme inheritance tests.
 ///
 /// Layout created under `tmp_root`:
@@ -204,4 +231,17 @@ fn load_cached_reuses_until_templates_change() {
     assert!(!Arc::ptr_eq(&e1, &e3), "a template edit invalidates the cache");
 
     std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[test]
+fn load_cached_refreshes_manifest_only_sidebar_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(theme.join("page.html"), "page").unwrap();
+    let before = TemplateEngine::load_cached(tmp.path(), "test").unwrap();
+    assert!(!before.supports_sidebar("test"));
+    std::fs::write(theme.join("theme.toml"), "[regions]\nsidebar = true\n").unwrap();
+    let after = TemplateEngine::load_cached(tmp.path(), "test").unwrap();
+    assert!(after.supports_sidebar("test"));
 }

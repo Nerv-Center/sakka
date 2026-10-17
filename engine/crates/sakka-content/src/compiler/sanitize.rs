@@ -108,6 +108,62 @@ pub fn sanitize_html(html: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn dependency_css_url_quotes_stay_inside_the_url() {
+        // Exercise Ammonia's optional CSS filter even though Sakka preserves
+        // inline styles. A dependency downgrade must not reintroduce injection.
+        let mut builder = Builder::new();
+        builder.add_generic_attributes(&["style"]);
+        builder.filter_style_properties(set(&["background-image"]));
+        builder.add_url_schemes(&["cid"]);
+        let html = r#"<p style='background-image:url("cid:\"")'>Image</p>"#;
+        assert_eq!(
+            builder.clean(html).to_string(),
+            r#"<p style="background-image:url(&quot;cid:\&quot;&quot;)">Image</p>"#
+        );
+    }
+
+    #[test]
+    fn dependency_svg_animation_variants_cannot_set_javascript_links() {
+        for element in ["animateMotion", "animateTransform", "animateColor"] {
+            let mut builder = Builder::new();
+            builder.add_tags(&["svg", "animateMotion", "animateTransform", "animateColor"]);
+            builder.add_tag_attributes(element, &["attributeName", "to", "from", "values"]);
+            for attribute in ["to", "from", "values"] {
+                let html = format!(
+                    "<svg><a href=\"https://example.test/\"><{element} attributeName=\"href\" \
+                     {attribute}=\"javascript:alert(1)\"></{element}>Link</a></svg>"
+                );
+                let clean = builder.clean(&html).to_string();
+                assert!(
+                    !clean.contains("javascript:"),
+                    "{element} {attribute}: {clean}"
+                );
+                assert!(clean.contains("https://example.test/"));
+            }
+        }
+    }
+
+    #[test]
+    fn svg_animation_variants_remain_outside_the_site_allowlist() {
+        for element in [
+            "animate",
+            "set",
+            "animateMotion",
+            "animateTransform",
+            "animateColor",
+        ] {
+            let html = format!(
+                "<svg><{element} attributeName=\"href\" to=\"javascript:alert(1)\">\
+                 </{element}><polyline points=\"0,0 1,1\"></polyline></svg>"
+            );
+            let clean = sanitize_html(&html);
+            assert!(!clean.contains(&format!("<{element}")));
+            assert!(!clean.contains("javascript:"));
+            assert!(clean.contains("<polyline"));
+        }
+    }
+
     // ── Dangerous content stripped ───────────────────────────────────
 
     #[test]

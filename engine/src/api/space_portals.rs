@@ -1,0 +1,254 @@
+//! Space-owned Portal editing. Drafts are private and publication uses captured
+//! revisions; the route owner controls theme, authorization and public URLs.
+
+use crate::{
+    api::{ApiError, access, auth::AuthUser},
+    serve::AppState,
+};
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{get, post},
+};
+use sakka_content::{
+    config::SiteConfig,
+    content::space::SpaceConfig,
+    publication_operation::PublicationOperation,
+    space_portal::{SpacePortalDraft, SpacePortalEditorState, legacy_portal_document},
+};
+use serde::Deserialize;
+use std::sync::Arc;
+pub(crate) mod catalog;
+mod preview;
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/spaces/{space}/portal/editor", get(get_editor).put(save))
+        .route("/spaces/{space}/portal/catalog", get(catalog::catalog))
+        .route("/spaces/{space}/portal/preview", post(preview::preview))
+        .route("/spaces/{space}/portal/publish", post(publish))
+        .route("/spaces/{space}/portal/publications/{id}", get(publication))
+}
+
+pub(crate) async fn authorize(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+) -> Result<sakka_db::spaces::SpaceRow, ApiError> {
+    crate::api::validate_slug(space)?;
+    crate::api::require_space_admin(&state.pool, user, space).await?;
+    let role = access::user_space_role(state, user, space).await?;
+    if !access::can_customize_space(state, user, space, role).await {
+        return Err(ApiError::forbidden(
+            "Space customization is disabled by the instance administrator",
+        ));
+    }
+    let row = sakka_db::spaces::get(&state.pool, space)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Space not found"))?;
+    if row.space_type != "blog" {
+        return Err(ApiError::bad_request(
+            "Portal, Pages and Navigation require a blog space",
+        ));
+    }
+    Ok(row)
+}
+
+pub(crate) async fn check_legacy_write(
+    state: &AppState,
+    space: &str,
+    changes_layout: bool,
+) -> Result<(), ApiError> {
+    if changes_layout && sakka_db::space_portals::has_published(&state.pool, space).await? {
+        return Err(ApiError::conflict(
+            "This space has a published Portal. Edit its layout in Portal.",
+        ));
+    }
+    Ok(())
+}
+
+async fn load(
+    state: &AppState,
+    row: &sakka_db::spaces::SpaceRow,
+) -> Result<SpacePortalEditorState, ApiError> {
+    let stored = sakka_db::space_portals::get(&state.pool, &row.slug).await?;
+    let (draft, revision, published_revision) = if let Some(stored) = stored {
+        (stored.draft, stored.revision, stored.published_revision)
+    } else {
+        let sections: Option<Vec<sakka_content::content::space::Section>> = row
+            .sections_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?;
+        let config: SpaceConfig = serde_json::from_value(serde_json::json!({
+            "name":row.name,"description":row.description,"layout":row.layout,"space_type":row.space_type,"sections":sections
+        }))?;
+        (
+            SpacePortalDraft {
+                document: legacy_portal_document(&config)
+                    .map_err(|e| ApiError::conflict(format!("Cannot open legacy Portal: {e:#}")))?,
+            },
+            0,
+            None,
+        )
+    };
+    let mut config = SiteConfig::load(&state.project_dir)?;
+    config.apply_overrides(&sakka_db::settings::get_site_overrides(&state.pool).await?);
+    Ok(SpacePortalEditorState {
+        space: row.slug.clone(),
+        public_url: format!(
+            "{}/blogs/{}/",
+            config.base_url.trim_end_matches('/'),
+            row.slug
+        ),
+        draft,
+        revision,
+        published_revision,
+        publication: sakka_db::publications::latest_portal(&state.pool, &row.slug)
+            .await?
+            .map(|op| op.response())
+            .transpose()?,
+    })
+}
+
+async fn get_editor(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<SpacePortalEditorState>, ApiError> {
+    let row = authorize(&state, &user, &space).await?;
+    Ok(Json(load(&state, &row).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveRequest {
+    draft: SpacePortalDraft,
+    expected_revision: i64,
+}
+
+pub(crate) async fn validate(
+    state: &AppState,
+    user: &AuthUser,
+    space: &str,
+    draft: &SpacePortalDraft,
+    previous: &SpacePortalDraft,
+) -> Result<(), ApiError> {
+    draft.validate(space).map_err(ApiError::bad_request)?;
+    let allowed = access::is_system_admin(user)
+        && SiteConfig::load(&state.project_dir)?
+            .security
+            .allow_custom_js;
+    let scripts = |draft: &SpacePortalDraft| -> Result<Vec<(String, String, bool)>, ApiError> {
+        let document = &draft.document;
+        let mut values = Vec::new();
+        if let Some(id) = &document.script {
+            values.push(("portal".into(), id.clone(), document.script_enabled));
+        }
+        for section in document.all_sections().map_err(ApiError::bad_request)? {
+            if let Some(id) = &section.script {
+                values.push((section.id.clone(), id.clone(), section.script_enabled));
+            }
+        }
+        Ok(values)
+    };
+    if !allowed {
+        let previous = scripts(previous)?;
+        if scripts(draft)?.iter().any(|(root, id, enabled)| {
+            !previous.iter().any(|(old_root, old_id, old_enabled)| {
+                root == old_root && id == old_id && (!enabled || *old_enabled)
+            })
+        }) {
+            return Err(ApiError::forbidden(
+                "Only instance administrators may attach or enable scripts",
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn save(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<SaveRequest>,
+) -> Result<Json<SpacePortalEditorState>, ApiError> {
+    let row = authorize(&state, &user, &space).await?;
+    let previous = load(&state, &row).await?;
+    validate(&state, &user, &space, &body.draft, &previous.draft).await?;
+    let saved = sakka_db::space_portals::save_state(
+        &state.pool,
+        &space,
+        &body.draft,
+        body.expected_revision,
+    )
+    .await?
+    .ok_or_else(|| ApiError::conflict("Portal changed. Reload before saving."))?;
+    Ok(Json(SpacePortalEditorState {
+        draft: saved.draft,
+        revision: saved.revision,
+        published_revision: saved.published_revision,
+        ..previous
+    }))
+}
+
+async fn publish(
+    State(state): State<Arc<AppState>>,
+    Path(space): Path<String>,
+    Extension(user): Extension<AuthUser>,
+    Json(body): Json<crate::api::pages_handler::editor::PublishRequest>,
+) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    tokio::spawn(async move {
+        let row = authorize(&state, &user, &space).await?;
+        let current = load(&state, &row).await?;
+        validate(&state, &user, &space, &current.draft, &current.draft).await?;
+        let id = body
+            .request_id
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        if id.is_empty()
+            || id.len() > 64
+            || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(ApiError::bad_request("Invalid publication request ID"));
+        }
+        let operation = sakka_db::publications::enqueue_portal(
+            &state.pool,
+            &space,
+            body.expected_revision,
+            &id,
+        )
+        .await
+        .map_err(crate::api::space_pages::errors::mutation)?
+        .ok_or_else(|| {
+            ApiError::conflict(
+                "Portal changed or publication is pending. Reload before publishing.",
+            )
+        })?;
+        if matches!(operation.status.as_str(), "queued" | "building") {
+            state.build_queue.build_background();
+        }
+        Ok((StatusCode::ACCEPTED, Json(operation.response()?)))
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Publication acceptance failed: {e}")))?
+}
+
+async fn publication(
+    State(state): State<Arc<AppState>>,
+    Path((space, id)): Path<(String, String)>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<PublicationOperation>, ApiError> {
+    authorize(&state, &user, &space).await?;
+    let owner = sakka_db::space_portals::get(&state.pool, &space)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Publication not found"))?;
+    let operation = sakka_db::publications::get(&state.pool, &id)
+        .await?
+        .filter(|op| op.resource_kind == "space_portal" && op.resource_id == owner.id)
+        .ok_or_else(|| ApiError::not_found("Publication not found"))?;
+    Ok(Json(operation.response()?))
+}
+
+#[cfg(test)]
+mod tests;

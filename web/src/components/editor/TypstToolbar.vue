@@ -22,6 +22,8 @@ function pick(id: string) {
 
 <template>
   <div class="toolbar">
+    <div class="toolbar-controls">
+    <div class="toolbar-scroll">
     <div data-testid="toolbar-group-format" class="group" role="group" :aria-label="t('editor.toolbar.groups.text')">
       <EditorToolbarButton
         v-for="item in formatItems"
@@ -63,6 +65,8 @@ function pick(id: string) {
         :aria-controls="moreId"
         @click="moreOpen = !moreOpen"
       />
+    </div>
+    </div>
       <div v-if="moreOpen" :id="moreId" class="more-popover" @click.stop>
         <button
           v-for="item in moreItems"
@@ -98,6 +102,14 @@ function pick(id: string) {
   border-radius: 4px;
   padding: 2px;
   position: relative;
+}
+.toolbar-controls { position: relative; min-width: 0; max-width: 100%; }
+.toolbar-scroll { display: flex; gap: 8px; }
+@media (max-width: 699px) {
+  .toolbar { padding: 4px 12px; }
+  .toolbar-scroll { overflow-x: auto; scrollbar-width: thin; }
+  .group { flex-shrink: 0; }
+  .more-item { min-height: 44px; }
 }
 .more-popover {
   position: absolute;

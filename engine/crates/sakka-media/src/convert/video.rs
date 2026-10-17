@@ -316,22 +316,7 @@ pub fn transcode(source: &[u8], src_name: &str, opts: &VideoOpts) -> Result<Tran
     Ok(TranscodeOutcome::Produced(read_res?))
 }
 
-/// Variant path for a transcoded video. `format` is `"mp4"` or `"av1"`.
-///
-/// - `("clip.mkv", "mp4")` → `".variants/clip.mkv.mp4"`
-/// - `("blog/clip.mkv", "mp4")` → `"blog/.variants/clip.mkv.mp4"`
-/// - `("blog/clip.mkv", "av1")` → `"blog/.variants/clip.mkv.av1.mp4"`
-///
-/// The path is derived from the filename inside `VARIANTS_DIR` — traversal-safe,
-/// matching the `image_variant_paths` convention.
-pub fn video_variant_path(filename: &str, format: &str) -> String {
-    let ext = if format == "av1" { "av1.mp4" } else { "mp4" };
-    if let Some((dir, name)) = filename.rsplit_once('/') {
-        format!("{}/{}/{}.{}", dir, super::VARIANTS_DIR, name, ext)
-    } else {
-        format!("{}/{}.{}", super::VARIANTS_DIR, filename, ext)
-    }
-}
+pub use sakka_content::video_paths::video_variant_path;
 
 /// Variant path for a video thumbnail.
 /// E.g. `"clip.mp4"` → `".variants/clip.mp4.thumb.jpg"`

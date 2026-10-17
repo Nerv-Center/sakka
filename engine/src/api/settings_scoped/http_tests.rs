@@ -635,7 +635,7 @@ async fn patch_space_settings_enqueues_commit_and_triggers_rebuild() {
     assert!(!tmp.path().join(".git").exists(),
         "no commit has been enqueued yet — the repo must not exist before the PATCH");
 
-    patch_space_settings(
+    let _ = patch_space_settings(
         State(state),
         Extension(admin_auth()),
         Path("blog".to_string()),

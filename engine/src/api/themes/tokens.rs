@@ -510,7 +510,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme_fixtures(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // No delta yet → empty sheet.
         let css = resolve_scope_css(&pool, &themes, "terminal", "space.kernel")
@@ -531,7 +531,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme_fixtures(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // A site-wide (default) override is inherited by a space scope.
         set_delta(&pool, "terminal", "default", &[("dimension.radius", "0px")]).await;
@@ -554,7 +554,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme_fixtures(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // A stored DARK override emits into the `[data-theme="dark"]` block,
         // parallel to the light `:root` overrides.
@@ -677,7 +677,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let themes = tmp.path().join("themes");
         write_theme_fixtures(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // terminal is the default theme; "kernel" inherits it, "paper" overrides to vanilla-base.
         sakka_db::theme_assignments::set(&pool, "default", "terminal").await.unwrap();

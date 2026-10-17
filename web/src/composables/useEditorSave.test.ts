@@ -20,7 +20,7 @@ type UseEditorSaveOptions = Parameters<typeof useEditorSave>[0]
 function makeOpts(overrides: Partial<UseEditorSaveOptions> = {}): UseEditorSaveOptions {
   return {
     title: ref('Test Post'),
-    summary: ref(''),
+    summary: ref(''), byline: ref(''),
     tags: ref([]),
     body: ref('content'),
     draft: ref(true),
@@ -66,7 +66,7 @@ describe('useEditorSave', () => {
     it('creates a separate private draft from current fields without changing the source', async () => {
       const opts = makeOpts({
         title: ref('Original'), body: ref('unsaved edits'), tags: ref(['work']),
-        summary: ref('Summary'), slug: ref('original'),
+        summary: ref('Summary'), byline: ref('Aya'), slug: ref('original'),
         isEditing: computed(() => true), draft: ref(false),
         visibility: ref('public'), publishAt: ref('2026-12-01T12:00:00Z'),
       })
@@ -78,7 +78,7 @@ describe('useEditorSave', () => {
       expect(createPost).toHaveBeenCalledOnce()
       expect(createPost).toHaveBeenCalledWith('blog', 'general', expect.objectContaining({
         title: 'Original (copy)', body: 'unsaved edits', tags: ['work'],
-        summary: 'Summary', draft: true, visibility: 'private',
+        summary: 'Summary', byline: 'Aya', draft: true, visibility: 'private',
       }))
       const created = vi.mocked(createPost).mock.calls[0]![2]
       expect(created.slug).toMatch(/^original-copy-[a-z0-9]+$/)
@@ -143,6 +143,16 @@ describe('useEditorSave', () => {
   // ── canSave ───────────────────────────────────────────────────────
 
   describe('canSave', () => {
+    it('blocks an incomplete publication date and sends the exact valid timestamp on create', async () => {
+      const opts = makeOpts({ date: ref('T10:00:53') })
+      const editor = useEditorSave(opts)
+      expect(editor.canSave.value).toBe(false)
+      await editor.saveDraft()
+      expect(createPost).not.toHaveBeenCalled()
+      opts.date.value = '2026-10-09T07:00:53.123+09:00'
+      await editor.saveDraft()
+      expect(createPost).toHaveBeenCalledWith('blog', 'general', expect.objectContaining({ date: opts.date.value }))
+    })
     it('returns true when all required fields are filled', () => {
       const opts = makeOpts()
       const { canSave } = useEditorSave(opts)
@@ -358,4 +368,14 @@ it('cannot save metadata before the server document is loaded', () => {
   expect(save.canSave.value).toBe(false)
   loaded.value = true
   expect(save.canSave.value).toBe(true)
+})
+
+it('saves and explicitly clears the public byline', async () => {
+  const opts = makeOpts({ isEditing: computed(() => true), slug: ref('test-slug'), byline: ref('Aya') })
+  const editor = useEditorSave(opts)
+  await editor.updatePublished()
+  expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ byline: 'Aya' }))
+  opts.byline.value = ''
+  await editor.updatePublished()
+  expect(updatePost).toHaveBeenLastCalledWith('blog', 'general', 'test-slug', expect.objectContaining({ byline: '' }))
 })

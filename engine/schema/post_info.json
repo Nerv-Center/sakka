@@ -3,6 +3,13 @@
   "title": "PostInfo",
   "type": "object",
   "properties": {
+    "byline": {
+      "description": "Authored public credit, included by single-post reads.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "content_type": {
       "type": "string"
     },

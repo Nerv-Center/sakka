@@ -158,7 +158,7 @@ pub async fn list_for_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     /// Insert a user and return its auto-assigned id.  Tests bind real user
     /// ids because `post_contributors.user_id REFERENCES users(id)` is enforced
@@ -171,7 +171,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_edit_inserts_new_row() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
@@ -186,7 +186,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_edit_increments_count_on_repeat() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
@@ -201,7 +201,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_edit_keeps_existing_display_name_when_new_is_null() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", Some(uid), Some("Alice Smith"), 1000).await.unwrap();
@@ -213,7 +213,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_edit_never_demotes_user_id_to_null() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();
@@ -225,7 +225,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_edit_from_git_uses_min_first_max_last_max_count() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         record_edit_from_git(&pool, "docs", "general", "intro",
                              "bob@external.com", Some("Bob"),
                              1000, 2000, 2).await.unwrap();
@@ -240,7 +240,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_for_post_returns_ordered_by_last_seen_desc() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let alice = make_user(&pool, "alice").await;
         let bob   = make_user(&pool, "bob").await;
         let carol = make_user(&pool, "carol").await;
@@ -259,7 +259,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_for_identity_returns_all_posts_a_user_has_edited() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         record_edit(&pool, "docs", "general", "intro",
                     "alice@example.com", Some(uid), Some("Alice"), 1000).await.unwrap();

@@ -41,6 +41,7 @@ function mkSpace(slug: string, space_type: string): SpaceInfo {
   return {
     slug,
     name: slug,
+    category_count: 0,
     description: null,
     theme: null,
     space_type,

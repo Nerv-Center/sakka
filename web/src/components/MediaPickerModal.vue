@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listMedia } from '@/api/client'
 import type { MediaEntry } from '@/api/types'
 import { toErrorMessage } from '@/utils/error'
 import BaseModal from './ui/BaseModal.vue'
 import MediaBrowser from './editor/MediaBrowser.vue'
+import { fileExtension } from '@/utils/mediaTypes'
+
+const props = defineProps<{ extensions?: string[]; title?: string }>()
 
 const emit = defineEmits<{
   select: [url: string]
@@ -16,6 +19,11 @@ const { t } = useI18n()
 const files = ref<MediaEntry[]>([])
 const loading = ref(true)
 const error = ref('')
+const accepted = (name: string) => !props.extensions || props.extensions.includes(fileExtension(name))
+const matchingFiles = computed(() => files.value.filter(file => accepted(file.name)))
+function select(url: string) {
+  if (accepted(url)) emit('select', url)
+}
 
 onMounted(async () => {
   try {
@@ -39,10 +47,10 @@ function onMediaChanged() {
     </div>
     <div class="flex-1 overflow-y-auto">
       <MediaBrowser
-        :media-items="files"
+        :media-items="matchingFiles"
         :loading="loading"
-        title="Images"
-        @select="emit('select', $event)"
+        :title="title"
+        @select="select"
         @media-changed="onMediaChanged"
       />
     </div>

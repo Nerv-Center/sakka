@@ -36,7 +36,7 @@ async fn firewall_gates_the_public_surface_not_just_api() {
     use tower::ServiceExt; // oneshot
 
     let tmp = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     let state = std::sync::Arc::new(crate::serve::test_app_state(tmp.path(), pool).await);
 
     // Seed the firewall cache to block 9.9.9.9.
@@ -256,7 +256,7 @@ fn regression_git_config_read_requires_admin() {
 // Regression: fix(engine) RBAC — post create must reject viewers
 #[test]
 fn regression_post_create_rejects_viewer() {
-    let src = include_str!("posts.rs");
+    let src = include_str!("posts/mutations.rs");
     let pc = src.find("pub async fn create").expect("create handler must exist");
     let next = src[pc + 1..].find("pub async fn").map_or(src.len(), |p| p + pc + 1);
     let body = &src[pc..next];
@@ -335,7 +335,7 @@ mod global_token_ua {
     const RAW_TOKEN: &str = "test-global-token-abc123";
 
     async fn make_state_with_global_token(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         let hash = auth::hash_password(RAW_TOKEN).expect("hash password");
         Arc::new(AppState {
             api_token_hash: Some(hash),
@@ -691,7 +691,7 @@ fn security_cookie_token_no_header() {
 /// catch the cache-only-no-op bug that a behavioral test does.
 #[test]
 fn regression_cli_reset_password_invalidates_sessions() {
-    let src = include_str!("../commands.rs");
+    let src = include_str!("../commands/server.rs");
     let fn_start = src.find("fn reset_password").expect("reset_password must exist");
     // Scope to the function body (up to the next top-level fn)
     let fn_end = src[fn_start + 1..].find("\nfn ").or_else(|| src[fn_start + 1..].find("\npub fn "))

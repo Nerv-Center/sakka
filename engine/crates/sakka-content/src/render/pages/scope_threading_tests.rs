@@ -204,6 +204,8 @@ fn space_hero_section_carries_featured_items() {
     props.insert("hero_style".to_string(), toml::Value::String("focus".into()));
     let sections = vec![Section { section_type: "hero".into(), props }];
     let posts = vec![PostView {
+        date_iso: "2026-01-01".into(),
+        byline: String::new(),
         title: "P1".into(), date: "2026-01-01".into(), tags: vec!["t".into()], summary: "s".into(),
         slug: "p1".into(), body: String::new(), url: "/b/x/p1/".into(), sticky: false,
         visibility: "public".into(), parent: String::new(), license: String::new(),

@@ -304,7 +304,7 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
         crate::serve::build_ip_reputation_checker(&state.pool).await.unwrap().map(Arc::new);
     assert!(state.ip_reputation.read().await.is_none(), "precondition: enabled but unconfigured");
 
-    put_instance_secret(
+    let _ = put_instance_secret(
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),
@@ -312,7 +312,7 @@ async fn put_and_delete_instance_secret_hot_apply_reputation_provider_keys() {
     ).await.unwrap();
     assert!(state.ip_reputation.read().await.is_some(), "PUTting the only provider key must hot-apply a checker");
 
-    delete_instance_secret(
+    let _ = delete_instance_secret(
         State(state.clone()),
         Extension(admin_auth()),
         Path("security.abuseipdb_key".to_string()),

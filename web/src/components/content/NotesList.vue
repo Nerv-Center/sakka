@@ -5,6 +5,7 @@ import type { PostEntry, TagInfo } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Badge from '@/components/ui/Badge.vue'
+import { comparePublicationDates } from '@/utils/publication-date'
 
 const { t } = useI18n()
 const { formatDate } = useLocale()
@@ -23,7 +24,7 @@ const emit = defineEmits<{
 
 // Notes: most recent first
 const sorted = computed(() =>
-  props.posts.slice().sort((a, b) => b.date.localeCompare(a.date))
+  props.posts.slice().sort((a, b) => comparePublicationDates(b.date, a.date))
 )
 </script>
 

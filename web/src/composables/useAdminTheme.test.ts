@@ -22,8 +22,8 @@ const mockMatchMedia = (matches: boolean) => {
   const mql = {
     matches,
     media: '(prefers-color-scheme: dark)',
-    addEventListener: (_: string, cb: any) => listeners.add(cb),
-    removeEventListener: (_: string, cb: any) => listeners.delete(cb),
+    addEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) => listeners.add(cb),
+    removeEventListener: (_: string, cb: (event: MediaQueryListEvent) => void) => listeners.delete(cb),
     dispatchEvent: () => true,
   }
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue(mql))

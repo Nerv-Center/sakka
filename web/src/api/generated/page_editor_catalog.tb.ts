@@ -21,6 +21,16 @@ export type PageEditorCatalog = Static<typeof PageEditorCatalog>;
 export const PageEditorCatalog = Type.Object(
   {
     allow_custom_js: Type.Boolean(),
+    bylines: Type.Optional(
+      Type.Array(Type.Object({ name: Type.String(), space: Type.String() }))
+    ),
+    categories: Type.Array(
+      Type.Object({
+        name: Type.String(),
+        slug: Type.String(),
+        space: Type.String(),
+      })
+    ),
     snippets: Type.Array(
       Type.Object({
         code: Type.String(),
@@ -36,6 +46,10 @@ export const PageEditorCatalog = Type.Object(
     ),
     spaces: Type.Array(
       Type.Object({ name: Type.String(), slug: Type.String() })
+    ),
+    styles: Type.Record(
+      Type.String(),
+      Type.Record(Type.String(), Type.Array(Type.String()))
     ),
     themes: Type.Array(
       Type.Object({ name: Type.String(), slug: Type.String() })
@@ -119,10 +133,24 @@ export const PageEditorCatalog = Type.Object(
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $defs: {
+      BylineChoice: {
+        type: "object",
+        properties: { name: { type: "string" }, space: { type: "string" } },
+        required: ["space", "name"],
+      },
       CatalogChoice: {
         type: "object",
         properties: { name: { type: "string" }, slug: { type: "string" } },
         required: ["slug", "name"],
+      },
+      CategoryChoice: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          slug: { type: "string" },
+          space: { type: "string" },
+        },
+        required: ["space", "slug", "name"],
       },
       FieldDef: {
         type: "object",

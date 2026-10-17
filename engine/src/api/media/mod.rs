@@ -129,7 +129,7 @@ mod enqueue_policy_tests {
     #[tokio::test]
     async fn encoding_defaults_resolve_future_uploads_and_clear_back_to_custom() {
         use sakka_db::encoding_presets as presets;
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let recipes = baitai_types::encoding::EncodingRecipe::builtin_templates();
         let mut video = recipes.iter().find(|t| t.id == "video-mobile").unwrap().recipe.clone();
         let row = presets::create(&pool, "Mobile", &serde_json::to_string(&video).unwrap()).await.unwrap();
@@ -205,7 +205,7 @@ mod enqueue_policy_tests {
     /// H.264 (av1=false): an out-of-range CRF stored as 200 must clamp to 51.
     #[tokio::test]
     async fn crf_clamp_h264_out_of_range() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
         let p = load_video_params(&pool).await;
@@ -215,7 +215,7 @@ mod enqueue_policy_tests {
     /// AV1 (av1=true): an out-of-range CRF stored as 200 must clamp to 63.
     #[tokio::test]
     async fn crf_clamp_av1_out_of_range() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "200").await.unwrap();
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "true").await.unwrap();
         let p = load_video_params(&pool).await;
@@ -225,7 +225,7 @@ mod enqueue_policy_tests {
     /// In-range values pass through unchanged.
     #[tokio::test]
     async fn crf_in_range_passes_through() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_CRF, "28").await.unwrap();
         sakka_db::settings::set(&pool, sakka_db::settings::MEDIA_CONVERT_VIDEO_AV1, "false").await.unwrap();
         let p = load_video_params(&pool).await;
@@ -1911,7 +1911,7 @@ mod tests {
         async fn state_with_s3_backend(
             tmp: &std::path::Path,
         ) -> (Arc<AppState>, sakka_content::config::MediaConfig) {
-            let pool = sakka_db::init_in_memory().await.unwrap();
+            let pool = sakka_db::test_support::pool().await;
             let mut state = crate::serve::test_app_state(tmp, pool).await;
 
             let s3_backend = sakka_media::s3::S3Backend::from_backend_config(&s3_backend_config(), "remote")

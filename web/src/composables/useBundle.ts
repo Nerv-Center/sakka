@@ -9,7 +9,7 @@ const KNOWN_BUNDLES: Set<string> = new Set(['admin', 'editor', 'mod'])
  * Pure helper for tests — extracts the active bundle from a route's meta.
  * Falls back to 'admin' when missing or unrecognized.
  */
-export function resolveBundleFromMeta(meta: Record<string, any> | undefined): BundleId {
+export function resolveBundleFromMeta(meta: Record<string, unknown> | undefined): BundleId {
   const id = meta?.bundle
   if (typeof id === 'string' && KNOWN_BUNDLES.has(id)) {
     return id as BundleId
@@ -24,7 +24,7 @@ export function resolveBundleFromMeta(meta: Record<string, any> | undefined): Bu
 export function useBundle() {
   const route = useRoute()
 
-  const activeBundleId = computed(() => resolveBundleFromMeta(route.meta as Record<string, any>))
+  const activeBundleId = computed(() => resolveBundleFromMeta(route.meta))
   const activeBundle = computed(() => bundles[activeBundleId.value])
 
   return { activeBundleId, activeBundle }

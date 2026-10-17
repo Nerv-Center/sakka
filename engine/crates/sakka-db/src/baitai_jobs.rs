@@ -423,7 +423,7 @@ pub async fn retry(pool: &Pool, id: i64) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     const LEASE: i64 = 600;
     const MAX_ATTEMPTS: i64 = 3;
@@ -439,7 +439,7 @@ mod tests {
 
     #[tokio::test]
     async fn video_variant_manifest_reflects_done_video_jobs() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "vvm").await;
         enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"crf":23}"#)).await;
         enqueue_done(&pool, token, "b.mp4", "video", Some(r#"{"av1":false}"#)).await;
@@ -457,7 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_encodes_do_not_replace_automatic_video_publication() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "manual-manifest").await;
         enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":false}"#)).await;
         enqueue_done(&pool, token, "a.mp4", "video", Some(r#"{"av1":true,"_encoding":{"version":1}}"#)).await;
@@ -469,7 +469,7 @@ mod tests {
 
     #[tokio::test]
     async fn video_variant_manifest_latest_job_wins() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "vvm2").await;
         // Re-encoded: first av1=true, then av1=false. The later job (higher id)
         // wins, reflecting the current encode settings.
@@ -481,7 +481,7 @@ mod tests {
 
     #[tokio::test]
     async fn encoding_retry_refreshes_capabilities_without_changing_the_snapshot() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "retry-caps").await;
         let params = r#"{"crf":23,"_encoding":{"variant_id":"stable"}}"#;
         let id = enqueue_with_refs(&pool, "a.mp4", None, "local", "video", 80, Some(params), None, None, Some("expired-source-cap"), Some("expired-output-caps")).await.unwrap();
@@ -526,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn enqueue_then_claim_transitions_to_processing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "a").await;
         let id = enqueue_one(&pool).await;
 
@@ -541,7 +541,7 @@ mod tests {
 
     #[tokio::test]
     async fn claim_returns_none_when_empty() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "b").await;
         assert!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().is_none());
     }
@@ -551,7 +551,7 @@ mod tests {
         // Backs the per-user enqueue quota: the count must include a user's
         // pending AND processing (in-flight) jobs, exclude finished ones, and
         // never leak across users or count unattributed/system jobs.
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "cpfu").await;
 
         // created_by has no FK, so arbitrary user ids are fine here.
@@ -606,7 +606,7 @@ mod tests {
         // key's in-flight (pending + processing) jobs, exclude finished ones, and
         // — crucially — never cross-count with the per-user `created_by` column,
         // since submit-key ids and user ids live in separate id spaces.
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let token = make_token(&pool, "cpfck").await;
 
         const KEY: i64 = 7;
@@ -649,7 +649,7 @@ mod tests {
 
     #[tokio::test]
     async fn enqueue_with_refs_persists_and_legacy_is_null() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = enqueue_with_refs(
             &pool, "blog/cat.png", Some("blog"), "local", "avif", 80, None, Some(7), None,
             Some("/media-cap/readcap"),
@@ -673,7 +673,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_claimed_job_is_not_reclaimed_while_lease_is_fresh() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid1 = make_token(&pool, "c1").await;
         let tid2 = make_token(&pool, "c2").await;
         enqueue_one(&pool).await;
@@ -686,7 +686,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stale_processing_job_is_reclaimed() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid1 = make_token(&pool, "d1").await;
         let tid2 = make_token(&pool, "d2").await;
         let id = enqueue_one(&pool).await;
@@ -708,7 +708,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_failed_requeues_until_max_then_fails_terminally() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "e").await;
         let id = enqueue_one(&pool).await;
 
@@ -734,7 +734,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_done_sets_done_and_progress() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "f").await;
         let id = enqueue_one(&pool).await;
         claim_next(&pool, tid, LEASE, &[]).await.unwrap();
@@ -747,7 +747,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_progress_only_affects_processing_jobs() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "g").await;
         let id = enqueue_one(&pool).await;
         // Pending job: set_progress is a no-op.
@@ -761,7 +761,7 @@ mod tests {
 
     #[tokio::test]
     async fn enqueue_persists_params_json() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = enqueue(&pool, "clip.mp4", Some("blog"), "local", "video", 0, Some("{\"crf\":23}"))
             .await
             .unwrap();
@@ -772,7 +772,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_resets_failed_job_to_pending() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "r1").await;
         let id = enqueue_one(&pool).await;
 
@@ -796,7 +796,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_is_noop_on_non_failed() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "r2").await;
         let id = enqueue_one(&pool).await;
 
@@ -822,7 +822,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_is_noop_on_missing_id() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let result = retry(&pool, 9999).await.unwrap();
         assert!(!result, "retry on a missing id must return false");
     }
@@ -831,7 +831,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_pending_job_returns_true_and_marks_canceled() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = enqueue_one(&pool).await;
 
         let result = cancel(&pool, id).await.unwrap();
@@ -845,7 +845,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_processing_job_returns_true_then_mark_done_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "cp1").await;
         let id = enqueue_one(&pool).await;
 
@@ -873,7 +873,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_done_job_returns_false() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "cd1").await;
         let id = enqueue_one(&pool).await;
 
@@ -893,7 +893,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_missing_id_returns_false() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let result = cancel(&pool, 9999).await.unwrap();
         assert!(!result, "cancel on a missing id must return false");
     }
@@ -902,7 +902,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_failed_detailed_appends_ordered_attempts() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "mfd1").await;
         let id = enqueue_one(&pool).await;
 
@@ -946,7 +946,7 @@ mod tests {
 
     #[tokio::test]
     async fn mark_failed_detailed_caps_entries_and_log() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "mfd2").await;
         let id = enqueue_one(&pool).await;
 
@@ -996,7 +996,7 @@ mod tests {
     async fn mark_failed_still_terminal_after_max() {
         // Mirrors the existing terminal test but via mark_failed_detailed,
         // and additionally checks that error_log has entries.
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "mfd3").await;
         let id = enqueue_one(&pool).await;
 
@@ -1020,7 +1020,7 @@ mod tests {
 
     #[tokio::test]
     async fn retry_clears_error_log() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "rcl").await;
         let id = enqueue_one(&pool).await;
 
@@ -1047,7 +1047,7 @@ mod tests {
 
     #[tokio::test]
     async fn claim_filters_by_kind() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "kf").await;
         let _vid = enqueue(&pool, "a.mp4", None, "local", "video", 0, None).await.unwrap();
         let bid = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
@@ -1059,7 +1059,7 @@ mod tests {
 
     #[tokio::test]
     async fn claim_video_only_worker_skips_blender() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "vo").await;
         enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
         // only a blender job exists; a video-only worker claims nothing
@@ -1068,7 +1068,7 @@ mod tests {
 
     #[tokio::test]
     async fn claim_empty_kinds_claims_anything() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let tid = make_token(&pool, "any").await;
         let id = enqueue(&pool, "b.blend", None, "local", "blender", 0, None).await.unwrap();
         assert_eq!(claim_next(&pool, tid, LEASE, &[]).await.unwrap().unwrap().id, id);

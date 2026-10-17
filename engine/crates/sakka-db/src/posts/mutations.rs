@@ -1,0 +1,372 @@
+//! Transactional post-address mutations and stable reference lifecycle.
+
+use super::PostRow;
+use crate::content_references::{self as references, Connection, ReferenceState};
+use crate::{Pool, sq};
+use anyhow::{Context, Result, ensure};
+
+pub async fn upsert(pool: &Pool, row: &PostRow) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    upsert_in(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn delete(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
+    remove(pool, space, category, slug, ReferenceState::Deleted).await
+}
+pub async fn trash(pool: &Pool, space: &str, category: &str, slug: &str) -> Result<()> {
+    remove(pool, space, category, slug, ReferenceState::Trashed).await
+}
+async fn remove(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    state: ReferenceState,
+) -> Result<()> {
+    let mut tx = references::begin_write(pool).await?;
+    remove_in(&mut tx, space, category, slug, state).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn remove_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    state: ReferenceState,
+) -> Result<()> {
+    if let Some(record) = references::owned(
+        &mut *conn,
+        "post",
+        space,
+        category,
+        slug,
+        ReferenceState::Active,
+    )
+    .await?
+    {
+        references::set_state(&mut *conn, &record.key, state).await?;
+    }
+    sqlx::query(sq(
+        "DELETE FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn restore(pool: &Pool, row: &PostRow) -> Result<()> {
+    let mut tx = references::begin_write(pool).await?;
+    restore_in(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn restore_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+    let exists: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(&row.space)
+    .bind(&row.category)
+    .bind(&row.slug)
+    .fetch_one(&mut *conn)
+    .await?;
+    ensure!(exists == 0, "A post already occupies the restore path");
+    if let Some(record) = references::owned(
+        &mut *conn,
+        "post",
+        &row.space,
+        &row.category,
+        &row.slug,
+        ReferenceState::Trashed,
+    )
+    .await?
+    {
+        references::set_state(&mut *conn, &record.key, ReferenceState::Active).await?;
+    }
+    upsert_in(&mut *conn, row).await?;
+    Ok(())
+}
+
+pub async fn forget_trashed_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+) -> Result<()> {
+    if let Some(record) = references::owned(
+        &mut *conn,
+        "post",
+        space,
+        category,
+        slug,
+        ReferenceState::Trashed,
+    )
+    .await?
+    {
+        references::set_state(&mut *conn, &record.key, ReferenceState::Deleted).await?;
+    }
+    let replacement: i64 = sqlx::query_scalar(sq(
+        "SELECT COUNT(*) FROM posts WHERE space=$1 AND category=$2 AND slug=$3",
+    ))
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .fetch_one(&mut *conn)
+    .await?;
+    if replacement == 0 {
+        sqlx::query(sq("UPDATE posts SET parent_category=NULL,parent_slug=NULL WHERE space=$1 AND parent_category=$2 AND parent_slug=$3"))
+            .bind(space).bind(category).bind(slug).execute(conn).await?;
+    }
+    Ok(())
+}
+
+/// Relocate the row rather than delete/reinsert it, preserving access identity and shares.
+pub async fn relocate(
+    pool: &Pool,
+    space: &str,
+    category: &str,
+    slug: &str,
+    row: &PostRow,
+) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    relocate_in(&mut tx, space, category, slug, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Caller holds `content_references::begin_write` until its source change succeeds.
+pub async fn relocate_in(
+    conn: &mut Connection,
+    space: &str,
+    category: &str,
+    slug: &str,
+    row: &PostRow,
+) -> Result<()> {
+    references::ensure_owned(&mut *conn, "post", space, category, slug).await?;
+    let record = references::owned(
+        &mut *conn,
+        "post",
+        space,
+        category,
+        slug,
+        ReferenceState::Active,
+    )
+    .await?;
+    let result = sqlx::query(sq(
+        "UPDATE posts SET space=$1,category=$2,slug=$3 WHERE space=$4 AND category=$5 AND slug=$6",
+    ))
+    .bind(&row.space)
+    .bind(&row.category)
+    .bind(&row.slug)
+    .bind(space)
+    .bind(category)
+    .bind(slug)
+    .execute(&mut *conn)
+    .await?;
+    ensure!(result.rows_affected() == 1, "Post no longer exists");
+    if let Some(record) = record {
+        let owner = references::at_address(&mut *conn, "space", "", "", &row.space)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        references::rekey(
+            &mut *conn,
+            &record.key,
+            &owner.key,
+            &row.category,
+            &row.slug,
+        )
+        .await?;
+    }
+    // Identity rows are authored history, not foreign-key-cascaded records.
+    sqlx::query(sq("UPDATE post_contributors SET space=$1,category=$2,slug=$3 WHERE space=$4 AND category=$5 AND slug=$6"))
+        .bind(&row.space).bind(&row.category).bind(&row.slug).bind(space).bind(category).bind(slug).execute(&mut *conn).await?;
+    if space == row.space {
+        sqlx::query(sq("UPDATE posts SET parent_category=$1,parent_slug=$2 WHERE space=$3 AND parent_category=$4 AND parent_slug=$5"))
+            .bind(&row.category).bind(&row.slug).bind(space).bind(category).bind(slug).execute(&mut *conn).await?;
+    }
+    upsert_in(conn, row).await?;
+    Ok(())
+}
+
+pub async fn rename_category(pool: &Pool, space: &str, old: &str, new: &str) -> Result<u64> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    let changed = rename_category_in(&mut tx, space, old, new).await?;
+    tx.commit().await?;
+    Ok(changed)
+}
+pub(crate) async fn rename_category_in(
+    conn: &mut Connection,
+    space: &str,
+    old: &str,
+    new: &str,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query(sq(
+        "UPDATE posts SET category=$1 WHERE space=$2 AND category=$3",
+    ))
+    .bind(new)
+    .bind(space)
+    .bind(old)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(sq(
+        "UPDATE posts SET parent_category=$1 WHERE space=$2 AND parent_category=$3",
+    ))
+    .bind(new)
+    .bind(space)
+    .bind(old)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(sq(
+        "UPDATE post_contributors SET category=$1 WHERE space=$2 AND category=$3",
+    ))
+    .bind(new)
+    .bind(space)
+    .bind(old)
+    .execute(&mut *conn)
+    .await?;
+    if let Some(owner) = references::at_address(&mut *conn, "space", "", "", space).await? {
+        sqlx::query(sq("UPDATE content_references SET category=$1 WHERE owner_key=$2 AND kind='post' AND category=$3 AND state=0"))
+            .bind(new).bind(owner.key).bind(old).execute(conn).await?;
+    }
+    Ok(result.rows_affected())
+}
+
+pub async fn move_category_posts(
+    pool: &Pool,
+    from_space: &str,
+    from_cat: &str,
+    to_space: &str,
+    to_cat: &str,
+) -> Result<u64> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    if from_space != to_space
+        && references::at_address(&mut *tx, "space", "", "", from_space)
+            .await?
+            .is_some()
+    {
+        let target = references::at_address(&mut *tx, "space", "", "", to_space)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let keys:Vec<String>=sqlx::query_scalar(sq("SELECT r.key FROM content_references r JOIN content_references owner ON owner.key=r.owner_key WHERE owner.kind='space' AND owner.slug=$1 AND owner.state=0 AND r.kind='post' AND r.category=$2 AND r.state=0"))
+            .bind(from_space).bind(from_cat).fetch_all(&mut *tx).await?;
+        for key in keys {
+            crate::content_dependencies::guard_move(&mut tx, &key, &target.key).await?;
+        }
+    }
+    let result = sqlx::query(sq(
+        "UPDATE posts SET space=$1,category=$2 WHERE space=$3 AND category=$4",
+    ))
+    .bind(to_space)
+    .bind(to_cat)
+    .bind(from_space)
+    .bind(from_cat)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(source) = references::at_address(&mut *tx, "space", "", "", from_space).await? {
+        let target = references::ensure(&mut tx, "space", "", "", to_space).await?;
+        sqlx::query(sq("UPDATE content_references SET owner_key=$1,category=$2 WHERE owner_key=$3 AND category=$4 AND kind='post' AND state=0"))
+            .bind(target.key).bind(to_cat).bind(source.key).bind(from_cat).execute(&mut *tx).await?;
+    }
+    sqlx::query(sq(
+        "UPDATE post_contributors SET space=$1,category=$2 WHERE space=$3 AND category=$4",
+    ))
+    .bind(to_space)
+    .bind(to_cat)
+    .bind(from_space)
+    .bind(from_cat)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn upsert_in(conn: &mut Connection, row: &PostRow) -> Result<()> {
+    let tags: Vec<String> = serde_json::from_str(&row.tags).context("Invalid post tags")?;
+    #[cfg(feature = "sqlite")]
+    let tags = serde_json::to_string(&tags)?;
+    let scheduled = row
+        .publish_at
+        .as_deref()
+        .filter(|date| !date.is_empty())
+        .is_some_and(|date| {
+            chrono::DateTime::parse_from_rfc3339(date)
+                .map_or(true, |date| date > chrono::Utc::now())
+        });
+    if row.draft || row.visibility == "private" || scheduled {
+        if let Some(reference) = references::owned(
+            &mut *conn,
+            "post",
+            &row.space,
+            &row.category,
+            &row.slug,
+            ReferenceState::Active,
+        )
+        .await?
+        {
+            crate::content_dependencies::guard_delete(conn, &reference.key).await?;
+        }
+    }
+    // Use ON CONFLICT DO UPDATE (not INSERT OR REPLACE) so that the AFTER UPDATE
+    // trigger fires on existing rows, keeping the FTS5 index in sync.
+    // INSERT OR REPLACE fires a DELETE + INSERT internally, but SQLite suppresses
+    // AFTER DELETE triggers during REPLACE conflict resolution unless
+    // recursive_triggers is enabled — causing stale FTS entries.
+    //
+    // author_id is included in INSERT but intentionally excluded from the
+    // ON CONFLICT UPDATE clause — the original author must be preserved on edits.
+    sqlx::query(
+        crate::sq("INSERT INTO posts
+         (space, category, slug, title, date, summary, draft, sticky,
+          visibility, publish_at, content_type, parent_category, parent_slug, tags, file_mtime, author_id, license, cover)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         ON CONFLICT(space, category, slug) DO UPDATE SET
+           title           = excluded.title,
+           date            = excluded.date,
+           summary         = excluded.summary,
+           draft           = excluded.draft,
+           sticky          = excluded.sticky,
+           visibility      = excluded.visibility,
+           publish_at      = excluded.publish_at,
+           content_type    = excluded.content_type,
+           parent_category = excluded.parent_category,
+           parent_slug     = excluded.parent_slug,
+           tags            = excluded.tags,
+           file_mtime      = excluded.file_mtime,
+           license         = excluded.license,
+           cover           = excluded.cover"),
+    )
+    .bind(&row.space)
+    .bind(&row.category)
+    .bind(&row.slug)
+    .bind(&row.title)
+    .bind(sakka_content::publication_date::index_value(&row.date))
+    .bind(&row.summary)
+    .bind(row.draft)
+    .bind(row.sticky)
+    .bind(&row.visibility)
+    .bind(&row.publish_at)
+    .bind(&row.content_type)
+    .bind(&row.parent_category)
+    .bind(&row.parent_slug)
+    .bind(tags)
+    .bind(row.file_mtime)
+    .bind(row.author_id)
+    .bind(&row.license)
+    .bind(&row.cover)
+    .execute(&mut *conn)
+    .await?;
+
+    references::ensure_owned(conn, "post", &row.space, &row.category, &row.slug).await?;
+    Ok(())
+}

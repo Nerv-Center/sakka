@@ -16,6 +16,14 @@ function render() {
 }
 
 describe('PreviewToolbar', () => {
+  it('keeps editing controls but omits the split lock for a full-width preview', async () => {
+    const w = render()
+    await w.setProps({ showSplitLock: false })
+    expect(w.find('button[aria-label="Lock split ratio"]').exists()).toBe(false)
+    await w.get('button[aria-label="Edit elements"]').trigger('click')
+    expect(w.emitted('mode')).toEqual([['block']])
+    expect(w.find('button[aria-label="Focus preview"]').exists()).toBe(true)
+  })
   it('announces the selected interaction without treating focus as a toggle', async () => {
     const w = render()
     const pan = w.get('button[aria-label="Pan"]')

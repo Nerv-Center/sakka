@@ -1,15 +1,17 @@
 //! Draft editing and explicit publication for section pages. Saves never build;
-//! publication uses the existing atomic build queue and restores failed snapshots.
+//! publication acknowledges durable work before the atomic build starts.
 
 pub mod catalog;
-mod preview;
+pub(crate) mod preview;
 use crate::{api::ApiError, serve::AppState};
 use axum::{
     Json,
     extract::{Path, State},
+    http::StatusCode,
 };
 use sakka_content::page_document::{PageDocument, PageDraft, PageEditorState, PageSection};
 use serde::Deserialize;
+use sakka_content::publication_operation::PublicationOperation;
 use std::sync::{Arc, LazyLock};
 
 static PUBLISH_LOCK: LazyLock<tokio::sync::Mutex<()>> =
@@ -28,6 +30,8 @@ pub struct SaveRequest {
 #[derive(Deserialize)]
 pub struct PublishRequest {
     pub expected_revision: i64,
+    #[serde(default)]
+    pub request_id: Option<String>,
 }
 
 pub async fn get(
@@ -64,37 +68,36 @@ pub async fn publish(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
     Json(body): Json<PublishRequest>,
-) -> Result<Json<PageEditorState>, ApiError> {
-    // A disconnect must not release the promotion lock or skip rollback while
-    // the build queue's detached worker is still running.
-    tokio::spawn(async move { publish_owned(state, slug, body.expected_revision).await })
-        .await
-        .map_err(|e| ApiError::internal(format!("Publish task failed: {e}")))?
+) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
+    // A disconnected requester cannot leave a committed job without waking
+    // its worker. This task awaits acceptance only, never site rendering.
+    tokio::spawn(async move { accept_publication(state, slug, body).await })
+        .await.map_err(|e| ApiError::internal(format!("Publication request failed: {e}")))?
 }
 
-async fn publish_owned(
-    state: Arc<AppState>,
-    slug: String,
-    expected_revision: i64,
-) -> Result<Json<PageEditorState>, ApiError> {
+async fn accept_publication(
+    state: Arc<AppState>, slug: String, body: PublishRequest,
+) -> Result<(StatusCode, Json<PublicationOperation>), ApiError> {
     let _guard = PUBLISH_LOCK.lock().await;
     let current = load(&state, &slug).await?;
-    if current.revision != expected_revision {
-        return Err(ApiError::conflict("Page changed; reload before publishing"));
-    }
     validate_draft(&state, &slug, &current.draft, Some(&current.draft)).await?;
-    state
-        .build_queue
-        .publish_page(&slug, expected_revision)
-        .await
-        .map_err(|error| ApiError::internal(format!("Page build failed: {error}")))?
-        .ok_or_else(|| ApiError::conflict("Page changed; reload before publishing"))?;
-    Ok(Json(PageEditorState {
-        slug,
-        draft: current.draft,
-        revision: expected_revision,
-        published_revision: Some(expected_revision),
-    }))
+    let request_id = body.request_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if request_id.len() > 64 || request_id.is_empty() || !request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(ApiError::bad_request("Invalid publication request ID"));
+    }
+    let operation = sakka_db::publications::enqueue_page(&state.pool, &slug, body.expected_revision, &request_id).await
+        .map_err(crate::api::space_pages::errors::mutation)?
+        .ok_or_else(|| ApiError::conflict("Page changed or publication is already pending. Reload before publishing."))?;
+    if matches!(operation.status.as_str(), "queued" | "building") { state.build_queue.build_background(); }
+    Ok((StatusCode::ACCEPTED, Json(operation.response()?)))
+}
+
+pub async fn publication(
+    State(state): State<Arc<AppState>>, Path(id): Path<String>,
+) -> Result<Json<PublicationOperation>, ApiError> {
+    let operation = sakka_db::publications::get(&state.pool, &id).await?
+        .ok_or_else(|| ApiError::not_found("Publication not found"))?;
+    Ok(Json(operation.response()?))
 }
 
 pub(super) async fn validate_draft(
@@ -116,27 +119,27 @@ pub(super) async fn validate_draft(
     }
     let config = sakka_content::config::SiteConfig::load(&state.project_dir)?;
     if !config.security.allow_custom_js {
-        let attachments = |draft: &PageDraft| -> Vec<(String, String)> {
+        let attachments = |draft: &PageDraft| -> Result<Vec<(String, String)>, ApiError> {
             let mut items = Vec::new();
             if let Some(id) = &draft.document.script {
                 items.push(("page".into(), id.clone()));
             }
-            for section in &draft.document.sections {
+            for section in draft.document.all_sections().map_err(|e| ApiError::bad_request(e.to_string()))? {
                 if let Some(id) = &section.script {
                     items.push((section.id.clone(), id.clone()));
                 }
             }
-            items
+            Ok(items)
         };
-        let existing = previous.map(attachments).unwrap_or_default();
-        if attachments(draft).iter().any(|a| !existing.contains(a)) {
+        let existing = previous.map(attachments).transpose()?.unwrap_or_default();
+        if attachments(draft)?.iter().any(|a| !existing.contains(a)) {
             return Err(ApiError::forbidden("Custom JavaScript is disabled"));
         }
     }
     Ok(())
 }
 
-pub(super) fn initial_draft(title: &str, template: &str) -> PageDraft {
+pub(crate) fn initial_draft(title: &str, template: &str) -> PageDraft {
     let mut document = PageDocument::default();
     if template == "game-release" {
         let sections = serde_json::json!([

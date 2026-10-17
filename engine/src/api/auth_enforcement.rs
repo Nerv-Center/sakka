@@ -32,7 +32,7 @@ use AuthLevel::{SpaceAdmin, SpaceRead, SpaceWrite};
 /// Sets `api_token_hash` to a real hash so the auth middleware enforces
 /// authentication instead of injecting the `__dev__` fallback admin.
 async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-    let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+    let pool = sakka_db::test_support::pool().await;
     let token_hash =
         auth::hash_password("enforcement-test-global-token").expect("hash");
     Arc::new(AppState {
@@ -598,13 +598,21 @@ fn extract_route_methods(source: &str, fn_marker: &str) -> BTreeSet<(String, Str
 /// Add the missing entry with the appropriate AuthLevel.
 #[test]
 fn all_routes_covered() {
-    let source = include_str!("routes.rs");
-    let registered = extract_route_methods(source, "pub fn router(");
+    let registered = protected_route_methods();
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
     let missing: Vec<_> = registered.difference(&policy).collect();
     assert!(missing.is_empty(),
         "Router (method, path) missing from ROUTE_POLICIES (would fail-closed 403 at runtime):\n  {missing:?}");
+}
+
+fn protected_route_methods() -> BTreeSet<(String, String)> {
+    let mut routes = extract_route_methods(include_str!("routes.rs"), "pub fn router(");
+    routes.extend(extract_route_methods(include_str!("pages_handler/routes.rs"), "pub fn routes("));
+    routes.extend(extract_route_methods(include_str!("space_portals.rs"), "pub fn routes("));
+    routes.extend(extract_route_methods(include_str!("space_pages.rs"), "pub fn routes("));
+    routes.extend(extract_route_methods(include_str!("space_navigation.rs"), "pub fn routes("));
+    routes
 }
 
 /// (METHOD, path) pairs served by the sub-routers merged into `router()` OUTSIDE
@@ -686,7 +694,7 @@ fn merged_subrouter_routes_are_exactly_allowlisted() {
 /// route fails the build.
 #[test]
 fn every_served_route_is_governed() {
-    let mut served = extract_route_methods(include_str!("routes.rs"), "pub fn router(");
+    let mut served = protected_route_methods();
     served.extend(merged_subrouter_routes());
 
     let mut governed: BTreeSet<(String, String)> = ROUTE_POLICIES
@@ -921,8 +929,7 @@ fn top_level_app_router_is_exactly_allowlisted() {
 /// Catches stale policy entries after route removal or path changes.
 #[test]
 fn no_phantom_policies() {
-    let source = include_str!("routes.rs");
-    let registered = extract_route_methods(source, "pub fn router(");
+    let registered = protected_route_methods();
     let policy: BTreeSet<(String, String)> =
         ROUTE_POLICIES.iter().map(|p| (p.method.to_string(), p.path.to_string())).collect();
     let phantoms: Vec<_> = policy.difference(&registered).collect();

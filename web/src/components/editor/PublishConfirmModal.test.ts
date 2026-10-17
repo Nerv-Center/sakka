@@ -65,40 +65,39 @@ describe('PublishConfirmModal', () => {
       summary: 'A real summary',
       wordCount: 500,
     })
-    // The warnings computed property should be empty
-    const vm = w.vm as any
-    expect(vm.warnings).toHaveLength(0)
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings).toHaveLength(0)
   })
 
   it('includes cover warning when cover is missing', () => {
     const w = makeWrapper({ cover: null })
-    const vm = w.vm as any
-    expect(vm.warnings.length).toBeGreaterThan(0)
-    const warningText = vm.warnings.join('')
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings.length).toBeGreaterThan(0)
+    const warningText = warnings.map(warning => warning.text()).join('')
     expect(warningText.toLowerCase()).toContain('cover')
   })
 
   it('includes tags warning when tags are empty', () => {
     const w = makeWrapper({ tags: [] })
-    const vm = w.vm as any
-    expect(vm.warnings.length).toBeGreaterThan(0)
-    const warningText = vm.warnings.join('')
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings.length).toBeGreaterThan(0)
+    const warningText = warnings.map(warning => warning.text()).join('')
     expect(warningText.toLowerCase()).toContain('tag')
   })
 
   it('includes summary warning when summary is empty', () => {
     const w = makeWrapper({ summary: '' })
-    const vm = w.vm as any
-    expect(vm.warnings.length).toBeGreaterThan(0)
-    const warningText = vm.warnings.join('')
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings.length).toBeGreaterThan(0)
+    const warningText = warnings.map(warning => warning.text()).join('')
     expect(warningText.toLowerCase()).toContain('summary')
   })
 
   it('includes word count warning when below 50', () => {
     const w = makeWrapper({ wordCount: 25 })
-    const vm = w.vm as any
-    expect(vm.warnings.length).toBeGreaterThan(0)
-    const warningText = vm.warnings.join('')
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings.length).toBeGreaterThan(0)
+    const warningText = warnings.map(warning => warning.text()).join('')
     expect(warningText.toLowerCase()).toContain('word')
   })
 
@@ -109,28 +108,25 @@ describe('PublishConfirmModal', () => {
       tags: ['rust'],
       summary: 'A real summary',
     })
-    const vm = w.vm as any
-    expect(vm.warnings).toHaveLength(0)
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings).toHaveLength(0)
   })
 
   it('includes multiple warnings when multiple fields are missing', () => {
     const w = makeWrapper({ cover: null, tags: [], summary: '' })
-    const vm = w.vm as any
-    expect(vm.warnings.length).toBe(3) // cover, tags, summary
+    const warnings = w.findAll('.warnings-list li')
+    expect(warnings.length).toBe(3) // cover, tags, summary
   })
 
   it('resolves post license when explicitly set', () => {
     const w = makeWrapper({ license: 'CC-BY-4.0' })
-    const vm = w.vm as any
-    expect(vm.resolved.slug).toBe('CC-BY-4.0')
-    expect(vm.resolved.fromDefault).toBe(false)
-    expect(vm.resolved.name).toBe('CC BY 4.0')
+    expect(w.text()).toContain('CC BY 4.0')
+    expect(w.find('.row-value-default-suffix').exists()).toBe(false)
   })
 
   it('falls back to default license when post license is null', () => {
     const w = makeWrapper({ license: null })
-    const vm = w.vm as any
-    expect(vm.resolved.fromDefault).toBe(true)
-    expect(vm.resolved.name).toBe('All Rights Reserved')
+    expect(w.text()).toContain('All Rights Reserved')
+    expect(w.get('.row-value-default-suffix').text()).toContain('default')
   })
 })

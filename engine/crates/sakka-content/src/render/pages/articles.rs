@@ -1,6 +1,8 @@
 //! Blog and wiki article rendering, including navigation and public metadata.
 //! Shared collection projections remain in the parent module.
 use crate::render::pages::*;
+#[cfg(test)]
+mod tests;
 
 pub fn render_post_page(
     engine: &TemplateEngine,
@@ -31,6 +33,7 @@ fn render_blog_post_page(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
+    navigation::insert(&mut ctx,engine,graph,sub_id,theme,&graph.url_path(content,&graph.config().base_url))?;
     ctx.insert(
         "space",
         &SpaceNav {
@@ -51,7 +54,8 @@ fn render_blog_post_page(
     ctx.insert("post", &post_view_from_content(graph, content));
 
     // Prev/next post navigation (by date within the same category)
-    let siblings = graph.contents_of(cat_id);
+    let siblings: Vec<_> = graph.contents_of(cat_id).into_iter()
+        .filter(|(_, data)| public_navigation_entry(data)).collect();
     let mut has_cat_prev = false;
     let mut has_cat_next = false;
     if let Some(pos) = siblings.iter().position(|(cid, _)| *cid == content) {
@@ -80,15 +84,22 @@ fn render_blog_post_page(
         }
     }
 
+    let mut space_posts: Vec<(ContentId, &ContentData)> = graph
+        .categories_of(sub_id)
+        .iter()
+        .flat_map(|(cid, _)| graph.contents_of(*cid))
+        .filter(|(_, d)| public_navigation_entry(d))
+        .collect();
+    space_posts.sort_by_cached_key(|(_, data)| std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date)));
+    let recent_posts: Vec<_> = space_posts.iter()
+        .filter(|(id, data)| *id != content && data.frontmatter.content_type == "post")
+        .take(5)
+        .map(|(id, _)| post_card(graph, *id))
+        .collect();
+    ctx.insert("recent_posts", &recent_posts);
+
     // Space-level prev/next — fills in when category nav has no link in that direction
     if !has_cat_prev || !has_cat_next {
-        let mut space_posts: Vec<(ContentId, &ContentData)> = graph
-            .categories_of(sub_id)
-            .iter()
-            .flat_map(|(cid, _)| graph.contents_of(*cid))
-            .filter(|(_, d)| !d.frontmatter.draft)
-            .collect();
-        space_posts.sort_by(|(_, a), (_, b)| b.frontmatter.date.cmp(&a.frontmatter.date));
         if let Some(pos) = space_posts.iter().position(|(cid, _)| *cid == content) {
             if !has_cat_prev && pos + 1 < space_posts.len() {
                 let (prev_id, prev_data) = &space_posts[pos + 1];
@@ -121,6 +132,8 @@ fn render_blog_post_page(
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
         .iter()
+        .filter(|(id, data)| public_navigation_entry(data)
+            && graph.parent_space_of_content(*id).1.config.is_public())
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
             url: graph.url_path(*cid, &graph.config().base_url),
@@ -133,6 +146,7 @@ fn render_blog_post_page(
         let episodes: Vec<SeriesEpisodeView> = graph
             .series_episodes(series_id)
             .iter()
+            .filter(|(_, data, _)| public_navigation_entry(data))
             .map(|(cid, data, ep)| SeriesEpisodeView {
                 title: data.frontmatter.title.clone(),
                 url: graph.url_path(*cid, &graph.config().base_url),
@@ -149,7 +163,7 @@ fn render_blog_post_page(
         );
     }
 
-    engine.render(theme, "post.html", &ctx)
+    sidebars::render(engine,graph,theme,"post.html",&ctx,SidebarRoute::Article(&sub_data.slug))
 }
 
 fn render_wiki_page(
@@ -169,6 +183,7 @@ fn render_wiki_page(
     let mut ctx = Context::new();
     insert_site_scoped(&mut ctx, graph, theme, &space_scope(&sub_data.slug));
     insert_nav(&mut ctx, graph);
+    navigation::insert(&mut ctx,engine,graph,sub_id,theme,&graph.url_path(content,&graph.config().base_url))?;
     ctx.insert(
         "space",
         &SpaceNav {
@@ -217,6 +232,8 @@ fn render_wiki_page(
     let backlinks: Vec<BacklinkView> = graph
         .backlinks_to(content)
         .iter()
+        .filter(|(id, data)| public_navigation_entry(data)
+            && graph.parent_space_of_content(*id).1.config.is_public())
         .map(|(cid, data)| BacklinkView {
             title: data.frontmatter.title.clone(),
             url: graph.url_path(*cid, &graph.config().base_url),
@@ -227,14 +244,23 @@ fn render_wiki_page(
     // Sidebar tree with current page highlighted
     ctx.insert("sidebar", &wiki_sidebar(graph, sub_id, Some(&content_slug)));
 
-    engine.render(theme, "wiki_page.html", &ctx)
+    sidebars::render(engine,graph,theme,"wiki_page.html",&ctx,SidebarRoute::Article(&sub_data.slug))
+}
+
+pub(super) fn public_navigation_entry(data: &ContentData) -> bool {
+    !data.frontmatter.draft && data.frontmatter.visibility == "public"
+        && data.frontmatter.deleted_at.is_none()
+        && !crate::content::graph::is_future_publish_at(&data.frontmatter)
 }
 
 
 #[derive(Serialize)]
 pub(super) struct PostView {
     pub(super) title: String,
+    pub(super) byline: String,
+    #[serde(serialize_with = "crate::publication_date::serialize_calendar")]
     pub(super) date: String,
+    pub(super) date_iso: String,
     pub(super) tags: Vec<String>,
     pub(super) summary: String,
     pub(super) slug: String,
@@ -275,7 +301,10 @@ pub(super) fn post_view_from_content(graph: &ContentGraph, content_id: ContentId
 
     PostView {
         title: data.frontmatter.title.clone(),
+        byline: data.frontmatter.byline.clone().unwrap_or_default(),
         date: data.frontmatter.date.clone(),
+        date_iso: crate::publication_date::parse(&data.frontmatter.date)
+            .map(|_| data.frontmatter.date.clone()).unwrap_or_default(),
         tags: data.frontmatter.tags.clone(),
         summary: data.frontmatter.summary.clone().unwrap_or_default(),
         slug: data.slug.clone(),

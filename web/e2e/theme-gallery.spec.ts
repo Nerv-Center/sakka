@@ -1,7 +1,29 @@
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
-import { test, expect, workerServer, type Page } from './fixtures'
+import { dirname, join, resolve } from 'node:path'
+import { test as base, expect, workerServer, type Page } from './fixtures'
 import type { ThemeInfo } from '../src/api/types'
+
+const test = base.extend<{ createThemeDirectory: (slug: string) => string }>({
+  createThemeDirectory: async ({ perWorkerServer }, use) => {
+    const root = resolve(dirname(perWorkerServer.dbPath), 'themes')
+    const created: string[] = []
+    await use(slug => {
+      const dir = resolve(root, slug)
+      if (dirname(dir) !== root || !slug.startsWith('palette-test-')) {
+        throw new Error('Refusing to create a theme outside fixture themes')
+      }
+      // An existing directory must never become owned by this test.
+      mkdirSync(dir)
+      created.push(dir)
+      return dir
+    })
+    // Playwright runs fixture teardown separately, preserving test failures.
+    for (const dir of created) {
+      if (dirname(dir) !== root) throw new Error('Refusing cleanup outside fixture themes')
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+})
 
 test.describe.configure({ mode: 'serial' })
 
@@ -80,70 +102,60 @@ test('saved default overrides appear without a site build and cards still naviga
   expect((await request.put('/api/themes/terminal/tokens?scope=default', { data: { light: {}, dark: {} } })).ok()).toBe(true)
 })
 
-test('128 installed themes use one listing and no theme assets even after scrolling', async ({ page, request }) => {
+test('128 installed themes use one listing and no theme assets even after scrolling', async ({ page, request, createThemeDirectory }) => {
   const root = resolve(dirname(workerServer().dbPath), 'themes')
   const base = JSON.parse(readFileSync(join(root, 'vanilla-base/tokens.json'), 'utf8'))
-  const created: string[] = []
-  try {
-    for (let i = 0; i < 124; i++) {
-      const slug = `palette-test-${String(i).padStart(3, '0')}`
-      const dir = resolve(root, slug)
-      expect(dir.startsWith(root + sep)).toBe(true)
-      created.push(dir)
-      mkdirSync(join(dir, 'static'), { recursive: true })
-      writeFileSync(join(dir, 'theme.toml'), `name = "Palette test ${i}"\ninherits = "vanilla-base"\n`)
-      const colors = structuredClone(base.color)
-      colors.accent.$value = `#${i.toString(16).padStart(2, '0')}80c0`
-      writeFileSync(join(dir, 'tokens.json'), JSON.stringify({ color: colors }))
-      writeFileSync(join(dir, 'base.html'), '<script src="https://example.invalid/theme.js"></script>')
-      writeFileSync(join(dir, 'static/style.css'), '@import "https://example.invalid/theme.css"; @font-face {font-family:Probe;src:url(https://example.invalid/font.woff2)} body{background:url(https://example.invalid/image.png);font-family:Probe}')
-      writeFileSync(join(dir, 'static/theme.js'), 'throw new Error("Theme script must never run")')
-    }
-    const response = await request.get('/api/themes')
-    const body = await response.body()
-    const themes = JSON.parse(body.toString()) as ThemeInfo[]
-    expect(response.ok()).toBe(true)
-    expect(themes).toHaveLength(128)
-    expect(themes.every(theme => theme.palette)).toBe(true)
-    const audit = await observeAssets(page)
-    const errors: string[] = []
-    page.on('pageerror', error => errors.push(error.message))
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.goto('/_kanri/admin/themes')
-    await expect(page.locator('.theme-thumbnail[data-state="ready"]')).toHaveCount(128)
-    for (let i = 0; i < 124; i += 8) await card(page, `palette-test-${String(i).padStart(3, '0')}`).scrollIntoViewIfNeeded()
-    await card(page, 'vanilla-base').scrollIntoViewIfNeeded()
-    const search = page.getByRole('textbox', { name: 'Search themes...' })
-    await search.fill('palette-test-123')
-    await expect(page.locator('.theme-card')).toHaveCount(1)
-    await expect(page.locator('.eyebrow')).toHaveCSS('background-color', 'rgb(123, 128, 192)')
-    await search.fill('')
-    await expect(page.locator('.theme-card')).toHaveCount(128)
-    await card(page, 'codex').scrollIntoViewIfNeeded()
-    await page.screenshot({ path: test.info().outputPath('themes-128.png'), animations: 'disabled' })
-    const counts = await page.evaluate(() => ({
-      thumbnails: document.querySelectorAll('.theme-thumbnail').length,
-      nodes: document.querySelectorAll('.theme-thumbnail *').length,
-      embeddedResources: document.querySelectorAll('.theme-thumbnail iframe,.theme-thumbnail link,.theme-thumbnail img,.theme-thumbnail script,.theme-thumbnail style,.theme-thumbnail object').length,
-    }))
-    expect(counts.embeddedResources).toBe(0)
-    expect(page.frames()).toHaveLength(1)
-    expect(audit.prohibited).toEqual([])
-    expect(audit.requests.filter(r => r.path === '/api/themes')).toHaveLength(1)
-    expect(errors).toEqual([])
-    const evidence = { themes: themes.length, listingBytes: body.length, frameCount: page.frames().length, ...counts, errors, ...audit }
-    writeFileSync(test.info().outputPath('128-theme-evidence.json'), JSON.stringify(evidence, null, 2))
-    await test.info().attach('128-theme-evidence', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' })
-    console.log(JSON.stringify({ themes: 128, listingBytes: body.length, thumbnailNodes: counts.nodes, themeAssetRequests: audit.prohibited.length }))
-    // Positive control: prove the request guard detects an attempted theme asset.
-    await page.evaluate(() => { const img = document.createElement('img'); img.src = '/static/themes/palette-test-000/probe.png'; document.body.append(img) })
-    await expect.poll(() => audit.prohibited.length).toBe(1)
-  } finally {
-    for (const dir of created) {
-      if (!dir.startsWith(root + sep)) throw new Error('Refusing cleanup outside fixture themes')
-      rmSync(dir, { recursive: true, force: true })
-    }
+  for (let i = 0; i < 124; i++) {
+    const slug = `palette-test-${String(i).padStart(3, '0')}`
+    const dir = createThemeDirectory(slug)
+    mkdirSync(join(dir, 'static'), { recursive: true })
+    writeFileSync(join(dir, 'theme.toml'), `name = "Palette test ${i}"\ninherits = "vanilla-base"\n`)
+    const colors = structuredClone(base.color)
+    colors.accent.$value = `#${i.toString(16).padStart(2, '0')}80c0`
+    writeFileSync(join(dir, 'tokens.json'), JSON.stringify({ color: colors }))
+    writeFileSync(join(dir, 'base.html'), '<script src="https://example.invalid/theme.js"></script>')
+    writeFileSync(join(dir, 'static/style.css'), '@import "https://example.invalid/theme.css"; @font-face {font-family:Probe;src:url(https://example.invalid/font.woff2)} body{background:url(https://example.invalid/image.png);font-family:Probe}')
+    writeFileSync(join(dir, 'static/theme.js'), 'throw new Error("Theme script must never run")')
   }
+  const response = await request.get('/api/themes')
+  const body = await response.body()
+  const themes = JSON.parse(body.toString()) as ThemeInfo[]
+  expect(response.ok()).toBe(true)
+  expect(themes).toHaveLength(128)
+  expect(themes.every(theme => theme.palette)).toBe(true)
+  const audit = await observeAssets(page)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/_kanri/admin/themes')
+  await expect(page.locator('.theme-thumbnail[data-state="ready"]')).toHaveCount(128)
+  for (let i = 0; i < 124; i += 8) await card(page, `palette-test-${String(i).padStart(3, '0')}`).scrollIntoViewIfNeeded()
+  await card(page, 'vanilla-base').scrollIntoViewIfNeeded()
+  const search = page.getByRole('textbox', { name: 'Search themes...' })
+  await search.fill('palette-test-123')
+  await expect(page.locator('.theme-card')).toHaveCount(1)
+  await expect(page.locator('.eyebrow')).toHaveCSS('background-color', 'rgb(123, 128, 192)')
+  await search.fill('')
+  await expect(page.locator('.theme-card')).toHaveCount(128)
+  await card(page, 'codex').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath('themes-128.png'), animations: 'disabled' })
+  const counts = await page.evaluate(() => ({
+    thumbnails: document.querySelectorAll('.theme-thumbnail').length,
+    nodes: document.querySelectorAll('.theme-thumbnail *').length,
+    embeddedResources: document.querySelectorAll('.theme-thumbnail iframe,.theme-thumbnail link,.theme-thumbnail img,.theme-thumbnail script,.theme-thumbnail style,.theme-thumbnail object').length,
+  }))
+  expect(counts.embeddedResources).toBe(0)
+  expect(page.frames()).toHaveLength(1)
+  expect(audit.prohibited).toEqual([])
+  expect(audit.requests.filter(r => r.path === '/api/themes')).toHaveLength(1)
+  expect(errors).toEqual([])
+  const evidence = { themes: themes.length, listingBytes: body.length, frameCount: page.frames().length, ...counts, errors, ...audit }
+  writeFileSync(test.info().outputPath('128-theme-evidence.json'), JSON.stringify(evidence, null, 2))
+  await test.info().attach('128-theme-evidence', { body: JSON.stringify(evidence, null, 2), contentType: 'application/json' })
+  console.log(JSON.stringify({ themes: 128, listingBytes: body.length, thumbnailNodes: counts.nodes, themeAssetRequests: audit.prohibited.length }))
+  // Positive control: prove the request guard detects an attempted theme asset.
+  await page.evaluate(() => { const img = document.createElement('img'); img.src = '/static/themes/palette-test-000/probe.png'; document.body.append(img) })
+  await expect.poll(() => audit.prohibited.length).toBe(1)
 })
 
 test('creation and import return validated palettes immediately', async ({ request }) => {
@@ -165,29 +177,21 @@ test('creation and import return validated palettes immediately', async ({ reque
   }
 })
 
-test('invalid metadata is an unavailable palette, and loading and API errors stay usable', async ({ page, request }) => {
-  const root = resolve(dirname(workerServer().dbPath), 'themes')
-  const dir = resolve(root, 'palette-test-invalid')
-  expect(dir.startsWith(root + sep)).toBe(true)
-  mkdirSync(dir)
-  try {
-    writeFileSync(join(dir, 'theme.toml'), 'name="Invalid palette"\ntokens="../vanilla-base/tokens.json"\n')
-    const response = await request.get('/api/themes')
-    const themes = await response.json() as ThemeInfo[]
-    expect(themes.find(t => t.slug === 'palette-test-invalid')?.palette).toBeNull()
-    await page.goto('/_kanri/admin/themes')
-    await expect(card(page, 'palette-test-invalid').getByText('Colors unavailable')).toBeVisible()
-    await expect(page.locator('.theme-thumbnail[data-state="ready"]')).toHaveCount(4)
-    let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
-    await page.route('**/api/themes', async route => { await gate; await route.fulfill({ status: 500, json: { error: 'Theme listing unavailable' } }) })
-    await page.reload()
-    await expect(page.getByText('Loading themes...')).toBeVisible()
-    release()
-    await expect(page.getByText(/Theme listing unavailable/)).toBeVisible()
-    await test.info().attach('unavailable-palette-response', { body: JSON.stringify(themes.find(t => t.slug === 'palette-test-invalid')), contentType: 'application/json' })
-  } finally {
-    if (!dir.startsWith(root + sep)) throw new Error('Refusing cleanup outside fixture themes')
-    rmSync(dir, { recursive: true, force: true })
-  }
+test('invalid metadata is an unavailable palette, and loading and API errors stay usable', async ({ page, request, createThemeDirectory }) => {
+  const dir = createThemeDirectory('palette-test-invalid')
+  writeFileSync(join(dir, 'theme.toml'), 'name="Invalid palette"\ntokens="../vanilla-base/tokens.json"\n')
+  const response = await request.get('/api/themes')
+  const themes = await response.json() as ThemeInfo[]
+  expect(themes.find(t => t.slug === 'palette-test-invalid')?.palette).toBeNull()
+  await page.goto('/_kanri/admin/themes')
+  await expect(card(page, 'palette-test-invalid').getByText('Colors unavailable')).toBeVisible()
+  await expect(page.locator('.theme-thumbnail[data-state="ready"]')).toHaveCount(4)
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/themes', async route => { await gate; await route.fulfill({ status: 500, json: { error: 'Theme listing unavailable' } }) })
+  await page.reload()
+  await expect(page.getByText('Loading themes...')).toBeVisible()
+  release()
+  await expect(page.getByText(/Theme listing unavailable/)).toBeVisible()
+  await test.info().attach('unavailable-palette-response', { body: JSON.stringify(themes.find(t => t.slug === 'palette-test-invalid')), contentType: 'application/json' })
 })

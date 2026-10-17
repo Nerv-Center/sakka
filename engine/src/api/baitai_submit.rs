@@ -279,7 +279,7 @@ mod hub_cutover_tests {
 
         // A Sakka AppState configured to use the hub.
         let tmp = tempfile::TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.baitai_hub_url = Some(format!("http://{addr}"));
         st.baitai_submit_key = Some(raw.to_string());

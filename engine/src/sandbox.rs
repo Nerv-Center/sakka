@@ -28,7 +28,7 @@ use landlock::{
 /// Call this **after** loading config and opening the DB, but **before**
 /// `axum::serve` starts accepting connections.  All spawned threads and
 /// child processes (avifenc, cjxl, ffmpeg) inherit the sandbox.
-pub fn apply(project_dir: &Path, port: u16) -> Result<(), RulesetError> {
+pub fn apply(project_dir: &Path, port: u16, worker_images: &[std::path::PathBuf]) -> Result<(), RulesetError> {
     let abi = ABI::V5;
 
     // Paths the server legitimately needs read access to.
@@ -41,6 +41,7 @@ pub fn apply(project_dir: &Path, port: u16) -> Result<(), RulesetError> {
         "/etc/resolv.conf",
         "/etc/nsswitch.conf",
         "/etc/hosts",
+        "/etc/ld.so.cache",
         "/proc/self",
         "/dev/null",
         "/dev/urandom",
@@ -61,6 +62,10 @@ pub fn apply(project_dir: &Path, port: u16) -> Result<(), RulesetError> {
         .handle_access(AccessNet::from_all(abi))?
         .create()?
         .add_rules(path_beneath_rules(ro_paths, AccessFs::from_read(abi)))?
+        // These exact executables may live outside the site and /usr. Their
+        // children install a separate, strict worker policy before any input.
+        // Do not grant the executable's parent directory or the live site to it.
+        .add_rules(path_beneath_rules(worker_images.iter().filter(|path| path.is_file()), AccessFs::ReadFile | AccessFs::Execute))?
         .add_rules(path_beneath_rules(rw_paths, AccessFs::from_all(abi)))?
         // Server listen port
         .add_rule(NetPort::new(port, AccessNet::BindTcp))?

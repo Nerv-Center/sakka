@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LinkDestination",
+  "type": "object",
+  "properties": {
+    "section_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target": {
+      "$ref": "#/$defs/Destination"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "target"
+  ],
+  "$defs": {
+    "ContentKey": {
+      "description": "An opaque identity, independent of a mutable content path.",
+      "type": "string"
+    },
+    "Destination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "portal"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "category"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "url"
+          ]
+        }
+      ]
+    },
+    "SpaceSelector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "this_space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "key"
+          ]
+        }
+      ]
+    }
+  }
+}

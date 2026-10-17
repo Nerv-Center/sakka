@@ -10,8 +10,8 @@ config.global.plugins = [i18n]
 const t = (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params ?? {})
 
 const SPACES: SpaceInfo[] = [
-  { slug: 'example', name: 'Example', space_type: 'blog', visibility: 'public' },
-  { slug: 'karryns-prison', name: "Karryn's Prison", space_type: 'blog', visibility: 'public' },
+  { slug: 'example', name: 'Example', space_type: 'blog', visibility: 'public', category_count: 0 },
+  { slug: 'karryns-prison', name: "Karryn's Prison", space_type: 'blog', visibility: 'public', category_count: 0 },
 ]
 
 function post(overrides: Partial<PostEntry>): PostEntry {

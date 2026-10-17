@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NavigationCatalog",
+  "type": "object",
+  "properties": {
+    "slots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MenuSlot"
+      }
+    },
+    "theme": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "theme",
+    "slots"
+  ],
+  "$defs": {
+    "MenuSlot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    }
+  }
+}

@@ -61,7 +61,7 @@ pub async fn enrolled_at(pool: &Pool, user_id: i64) -> Result<Option<i64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool) -> i64 {
         crate::users::create(pool, "totpuser", "$2b$hash", crate::users::Role::User)
@@ -71,7 +71,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_set_and_get_secret() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
         let s = get_secret(&pool, uid).await.unwrap();
@@ -80,7 +80,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_secret_missing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         let s = get_secret(&pool, uid).await.unwrap();
         assert!(s.is_none());
@@ -88,7 +88,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_has_totp() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         assert!(!has_totp(&pool, uid).await.unwrap());
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
@@ -97,7 +97,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_totp() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
         delete(&pool, uid).await.unwrap();
@@ -106,7 +106,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_secret() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         set_secret(&pool, uid, "SECRET1").await.unwrap();
         set_secret(&pool, uid, "SECRET2").await.unwrap();
@@ -118,14 +118,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_enrolled_at_none_when_not_enrolled() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         assert_eq!(enrolled_at(&pool, uid).await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn test_enrolled_at_matches_created_at_after_setup() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         let before = chrono::Utc::now().timestamp();
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
@@ -137,7 +137,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_enrolled_at_none_after_delete() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool).await;
         set_secret(&pool, uid, "JBSWY3DPEHPK3PXP").await.unwrap();
         assert!(enrolled_at(&pool, uid).await.unwrap().is_some());

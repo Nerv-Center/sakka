@@ -3,7 +3,7 @@
 /* On post/wiki pages reader.js adds .sakka-bar--reader which picks up the     */
 /* active theme's CSS variables for a native look.                             */
 
-@layer theme {
+/* Controls are injected into every theme, including unlayered custom CSS. */
 
 .sakka-bar {
     font-family: Inter, system-ui, -apple-system, sans-serif;
@@ -46,7 +46,16 @@
 }
 
 .sakka-bar[hidden] { display: none !important; }
+.sakka-bar,
+.sakka-bar * { box-sizing: border-box; }
 .sakka-bar a { text-decoration: none; }
+.sakka-bar button {
+    margin: 0;
+    width: auto;
+    box-shadow: none;
+    text-transform: none;
+}
+.sakka-bar svg { flex-shrink: 0; }
 
 /* ── Floating variant (bottom-right) ─────────────────────────────────────── */
 
@@ -54,7 +63,7 @@
     position: fixed;
     bottom: 1.5rem;
     right: 1.5rem;
-    z-index: var(--z-modal);
+    z-index: var(--z-modal, 9999);
     font-size: 13px;
 }
 
@@ -125,7 +134,7 @@
     gap: 8px;
     width: 100%;
     padding: 7px 10px;
-    border-radius: var(--radius);
+    border-radius: var(--radius, 6px);
     color: var(--bar-muted);
     border: none;
     background: none;
@@ -169,7 +178,7 @@
     flex: 1;
     gap: 2px;
     background: var(--bar-hover);
-    border-radius: var(--radius);
+    border-radius: var(--radius, 6px);
     padding: 2px;
 }
 .sakka-bar-reader-toggle button {
@@ -182,7 +191,7 @@
     color: var(--bar-dim);
     font-size: 11px;
     line-height: 24px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-sm, 4px);
     cursor: pointer;
     font-family: inherit;
     text-overflow: ellipsis;
@@ -219,7 +228,7 @@
     align-items: center;
     gap: 5px;
     padding: 5px 10px;
-    border-radius: var(--radius);
+    border-radius: var(--radius, 6px);
     border: none;
     background: var(--bar-accent-bg);
     color: var(--bar-accent);
@@ -243,7 +252,7 @@
     top: 0;
     left: 0;
     right: 0;
-    z-index: var(--z-modal);
+    z-index: var(--z-modal, 9999);
     background: var(--bar-bg-solid);
     border-bottom: 1px solid var(--bar-border);
     color: var(--bar-muted);
@@ -259,13 +268,24 @@
     align-items: center;
     gap: 2px;
     width: 100%;
+    min-width: 0;
+}
+#sakka-strip-admin-slot {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow-x: auto;
+}
+#sakka-strip-admin-slot > * {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 .sakka-bar--strip a,
 .sakka-bar--strip button {
     color: var(--bar-muted);
     text-decoration: none;
     padding: 3px 8px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-sm, 4px);
     border: none;
     background: none;
     font: inherit;
@@ -287,11 +307,11 @@
 .sakka-bar--strip .sakka-bar-rebuild:disabled { opacity: 50%; cursor: wait; }
 .sakka-bar--strip .sakka-bar-spacer { flex: 1; }
 .sakka-bar--strip .sakka-bar-user { color: var(--bar-dim); font-size: 11px; padding: 3px 6px; }
-.sakka-bar--strip .sakka-bar-reader-dropdown { position: relative; }
+.sakka-bar--strip .sakka-bar-reader-dropdown { position: relative; flex-shrink: 0; }
 .sakka-bar--strip .sakka-bar-reader-btn {
     color: var(--bar-muted);
     padding: 3px 8px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-sm, 4px);
     border: none;
     background: none;
     font: inherit;
@@ -310,25 +330,40 @@
     background: var(--bar-bg);
     backdrop-filter: blur(4px);
     border: 1px solid var(--bar-border);
-    border-radius: var(--radius);
+    border-radius: var(--radius, 6px);
     box-shadow: var(--bar-shadow);
     padding: 10px;
     display: none;
     overflow: hidden;
-    z-index: var(--z-dropdown);
+    z-index: var(--z-dropdown, 10000);
 }
 .sakka-bar--strip .sakka-bar-reader-panel.open { display: block; }
-body.sakka-bar-strip-active { padding-top: 28px !important; }
+body.sakka-bar-strip-active:has(> .sakka-bar--strip:not([hidden])) {
+    --sakka-toolbar-height: 28px;
+    padding-top: var(--sakka-toolbar-height) !important;
+}
 
 /* ── Mobile: bottom sheet instead of dropdown ──────────────────────────────── */
 
 @media (width <= 767px) {
+    .sakka-bar--strip {
+        height: 44px;
+        padding: 0 8px;
+    }
+    #sakka-strip-admin-slot { flex: 1; }
+    .sakka-bar--strip .sakka-bar-spacer { display: none; }
+    .sakka-bar--strip a,
+    .sakka-bar--strip button { min-height: 44px; }
+    body.sakka-bar-strip-active:has(> .sakka-bar--strip:not([hidden])) {
+        --sakka-toolbar-height: 44px;
+    }
+
     /* Backdrop overlay */
     .sakka-bar-backdrop {
         position: fixed;
         inset: 0;
         background: rgb(0 0 0 / 50%);
-        z-index: var(--z-backdrop);
+        z-index: var(--z-backdrop, 9998);
         opacity: 0%;
         pointer-events: none;
         transition: opacity 0.25s ease;
@@ -354,7 +389,7 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
         display: block;
         opacity: 100%;
         overflow-y: auto;
-        z-index: var(--z-modal);
+        z-index: var(--z-modal, 9999);
         transition: transform 0.3s ease;
     }
     .sakka-bar--strip .sakka-bar-reader-panel.open {
@@ -366,15 +401,15 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
         display: block;
         width: 36px;
         height: 4px;
-        border-radius: var(--radius-xs);
+        border-radius: var(--radius-xs, 2px);
         background: var(--bar-dim);
         margin: 4px auto 12px;
     }
 
     /* Bigger touch targets on mobile */
     .sakka-bar-reader-toggle button {
-        height: 32px;
-        line-height: 32px;
+        height: 44px;
+        line-height: 44px;
         font-size: 13px;
     }
     .sakka-bar-reader-row {
@@ -385,6 +420,12 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
     }
 }
 
+@media (width <= 499px) {
+    .sakka-bar--strip .sakka-bar-user { display: none; }
+    .sakka-bar--strip a,
+    .sakka-bar--strip button { padding-inline: 6px; }
+}
+
 /* Hide drag handle on desktop */
 @media (width >= 768px) {
     .sakka-bar-sheet-handle { display: none; }
@@ -393,5 +434,3 @@ body.sakka-bar-strip-active { padding-top: 28px !important; }
 /* Hide old theme reader settings when unified bar is active */
 #reader-settings-btn,
 #reader-settings-popover { display: none !important; }
-
-} /* end @layer theme */

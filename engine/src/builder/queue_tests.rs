@@ -44,7 +44,7 @@ async fn dropped_waiter_does_not_discard_followup_request() {
 #[tokio::test]
 async fn actual_queue_propagates_failure_to_all_callers() {
     let temp = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     let queue = BuildQueue::new(temp.path().into(), temp.path().join("public"), pool);
     let first = queue.request();
     let second = queue.request();
@@ -62,7 +62,7 @@ fn page_draft(title: &str) -> sakka_content::page_document::PageDraft {
 #[tokio::test]
 async fn page_promotion_waits_for_existing_build_writer() {
     let temp = tempfile::tempdir().unwrap();
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::page_drafts::create(&pool,"game",&page_draft("Published"),"blank-sections").await.unwrap();
     sakka_db::page_drafts::promote(&pool,"game",0).await.unwrap().unwrap();
     sakka_db::page_drafts::save(&pool,"game",&page_draft("Candidate"),0).await.unwrap();
@@ -73,7 +73,8 @@ async fn page_promotion_waits_for_existing_build_writer() {
     let (started_tx,started_rx) = oneshot::channel();
     let mut publish = tokio::spawn(async move {
         started_tx.send(()).unwrap();
-        queue.publish_page("game",1).await
+        sakka_db::publications::enqueue_page(&queue.pool,"game",1,"test-request").await.unwrap().unwrap();
+        queue.build().await
     });
     started_rx.await.unwrap();
     assert!(tokio::time::timeout(std::time::Duration::from_millis(50),&mut publish).await.is_err());
@@ -90,7 +91,7 @@ async fn page_promotion_waits_for_existing_build_writer() {
 #[tokio::test]
 async fn rollback_retains_writer_until_competing_build_can_read_snapshot() {
     let temp = tempfile::tempdir().unwrap();
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::page_drafts::create(&pool,"game",&page_draft("Published"),"blank-sections").await.unwrap();
     sakka_db::page_drafts::promote(&pool,"game",0).await.unwrap().unwrap();
     sakka_db::page_drafts::save(&pool,"game",&page_draft("Candidate"),0).await.unwrap();

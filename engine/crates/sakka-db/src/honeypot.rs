@@ -8,7 +8,7 @@ pub async fn record_hit(pool: &Pool, ip: &str, ua: &str) -> Result<(), sqlx::Err
         crate::sq("INSERT INTO honeypot_hits (ip, user_agent, hits, first_seen, last_seen)
          VALUES ($1, $2, 1, $3, $4)
          ON CONFLICT(ip) DO UPDATE SET
-            hits = hits + 1,
+            hits = honeypot_hits.hits + 1,
             user_agent = excluded.user_agent,
             last_seen = excluded.last_seen"),
     )
@@ -86,7 +86,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocked_ip_set_returns_all_ips() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         record_hit(&pool, "1.2.3.4", "bot").await.unwrap();
         record_hit(&pool, "5.6.7.8", "scraper").await.unwrap();
         record_hit(&pool, "1.2.3.4", "bot").await.unwrap(); // duplicate
@@ -99,7 +99,7 @@ mod tests {
 
     #[tokio::test]
     async fn blocked_ip_set_empty_when_no_hits() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let set = blocked_ip_set(&pool).await.unwrap();
         assert!(set.is_empty());
     }
@@ -109,7 +109,7 @@ mod tests {
     /// This test proves the HashSet lookup matches the DB is_blocked() result.
     #[tokio::test]
     async fn blocked_ip_set_matches_is_blocked() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         record_hit(&pool, "10.0.0.1", "bot").await.unwrap();
 
         let set = blocked_ip_set(&pool).await.unwrap();
@@ -127,7 +127,7 @@ mod tests {
     /// limit to 100 and caps it at 500; this guards the DB layer it calls.
     #[tokio::test]
     async fn list_blocked_paginated_enforces_limit() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         // More rows than a single page holds.
         for i in 0..150u32 {
@@ -151,7 +151,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_older_than_removes_stale_entries() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         // Insert two entries
         record_hit(&pool, "1.1.1.1", "old-bot").await.unwrap();
@@ -179,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_older_than_noop_when_all_recent() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         record_hit(&pool, "3.3.3.3", "bot").await.unwrap();
 

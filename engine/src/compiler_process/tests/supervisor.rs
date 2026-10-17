@@ -1,0 +1,230 @@
+use super::*;
+use crate::compiler_process::tests::support::probe_path;
+use std::time::Instant;
+
+fn request() -> CompileRequest {
+    CompileRequest {
+        body: "= Recovered".into(),
+        modules: vec![],
+        spoiler_labels_json: "{}".into(),
+        media_base: "/media".into(),
+    }
+}
+
+fn assert_child_gone(service: &CompilerService) {
+    let pid = service.0.last_pid.load(Ordering::Acquire);
+    assert!(pid != 0);
+    assert!(
+        !crate::compiler_process::tests::support::process_exists(pid),
+        "worker {pid} survived cleanup"
+    );
+}
+
+#[test]
+fn cancellation_and_shutdown_reap_before_capacity_is_reused() {
+    for shutdown in [false, true] {
+        let service = fault_service("wait", Duration::from_secs(5));
+        let permit = service.try_reserve().unwrap();
+        let cancel = CancelSignal::default();
+        let running = service.clone();
+        let signal = cancel.clone();
+        let job = std::thread::spawn(move || running.compile_reserved(permit, request(), signal));
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while service.0.last_pid.load(Ordering::Acquire) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(matches!(service.try_reserve(), Err(CompileError::Busy)));
+        if shutdown {
+            service.shutdown();
+        } else {
+            cancel.cancel();
+        }
+        assert!(matches!(job.join().unwrap(), Err(CompileError::Cancelled)));
+        assert_child_gone(&service);
+        if !shutdown {
+            assert!(service.try_reserve().is_ok());
+        }
+    }
+}
+
+#[test]
+fn cancellation_before_launch_creates_no_worker() {
+    let service = fault_service("wait", Duration::from_secs(5));
+    let cancel = CancelSignal::default();
+    cancel.cancel();
+    assert!(matches!(
+        service.compile_reserved(service.try_reserve().unwrap(), request(), cancel),
+        Err(CompileError::Cancelled)
+    ));
+    assert_eq!(service.0.last_pid.load(Ordering::Acquire), 0);
+    assert!(service.try_reserve().is_ok());
+}
+
+#[test]
+fn malformed_crashing_and_flooding_workers_are_reaped() {
+    for operation in [
+        "crash",
+        "panic",
+        "stdout-flood",
+        "stderr-flood",
+        "truncated",
+    ] {
+        let service = fault_service(operation, Duration::from_secs(5));
+        let start = Instant::now();
+        let result = service.compile_reserved(
+            service.try_reserve().unwrap(),
+            request(),
+            CancelSignal::default(),
+        );
+        assert!(result.is_err(), "{operation}");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{operation}: {result:?}"
+        );
+        assert_child_gone(&service);
+        assert!(service.try_reserve().is_ok());
+    }
+}
+
+#[test]
+fn one_hundred_failure_recovery_cycles_leave_no_workers_or_handle_growth() {
+    let cold = crate::compiler_process::tests::support::handle_count();
+    let valid = CompilerService::fixture(
+        probe_path(),
+        vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+        Duration::from_secs(30),
+    );
+    // Windows initializes process-wide runtime handles on the first launch.
+    // Record that cost, then measure repeated failures against a warm baseline.
+    assert!(
+        valid
+            .compile_reserved(
+                valid.try_reserve().unwrap(),
+                request(),
+                CancelSignal::default()
+            )
+            .is_ok()
+    );
+    assert_child_gone(&valid);
+    let baseline = crate::compiler_process::tests::support::handle_count();
+    eprintln!("cold handles {cold}; initialized baseline {baseline}");
+    for index in 0..100 {
+        let failed = fault_service(
+            ["crash", "truncated", "stdout-flood", "stderr-flood"][index % 4],
+            Duration::from_secs(5),
+        );
+        assert!(
+            failed
+                .compile_reserved(
+                    failed.try_reserve().unwrap(),
+                    request(),
+                    CancelSignal::default()
+                )
+                .is_err()
+        );
+        assert_child_gone(&failed);
+        assert!(
+            valid
+                .compile_reserved(
+                    valid.try_reserve().unwrap(),
+                    request(),
+                    CancelSignal::default()
+                )
+                .unwrap()
+                .contains("Recovered")
+        );
+        assert_child_gone(&valid);
+        if matches!(index, 0 | 1 | 9 | 49 | 99) {
+            eprintln!(
+                "cycle {}: {} handles (baseline {baseline})",
+                index + 1,
+                crate::compiler_process::tests::support::handle_count()
+            );
+        }
+    }
+    let after = crate::compiler_process::tests::support::handle_count();
+    assert!(
+        after <= baseline + 2,
+        "handle growth: {baseline} -> {after}"
+    );
+}
+
+fn fault_service(operation: &str, timeout: Duration) -> CompilerService {
+    CompilerService::fixture(
+        probe_path(),
+        vec!["--fault-worker".into(), operation.into()],
+        timeout,
+    )
+}
+
+#[test]
+fn supervisor_keeps_capacity_until_the_owner_drops_it() {
+    let service = fault_service("wait", Duration::from_secs(2));
+    let permit = service.try_reserve().unwrap();
+    assert!(matches!(service.try_reserve(), Err(CompileError::Busy)));
+    drop(permit);
+    assert!(service.try_reserve().is_ok());
+}
+
+#[test]
+fn supervisor_deadline_reaps_a_worker_that_never_reads_input() {
+    let service = fault_service("wait", Duration::from_millis(500));
+    let mut source = request();
+    source.body = "x".repeat(crate::compiler_process::MAX_DOCUMENT_BYTES);
+    let start = Instant::now();
+    assert!(matches!(
+        service.compile_reserved(
+            service.try_reserve().unwrap(),
+            source,
+            CancelSignal::default()
+        ),
+        Err(CompileError::Deadline)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(service.try_reserve().is_ok());
+}
+
+#[test]
+fn supervisor_returns_real_compilation_and_sanitizes_worker_html() {
+    let service = CompilerService::fixture(
+        probe_path(),
+        vec![crate::compiler_process::worker::WORKER_ARGUMENT.into()],
+        Duration::from_secs(30),
+    );
+    let result = service
+        .compile_reserved(
+            service.try_reserve().unwrap(),
+            request(),
+            CancelSignal::default(),
+        )
+        .unwrap();
+    assert!(result.contains("Recovered"));
+    let service = fault_service("unsafe-html", Duration::from_secs(5));
+    let result = service
+        .compile_reserved(
+            service.try_reserve().unwrap(),
+            request(),
+            CancelSignal::default(),
+        )
+        .unwrap();
+    assert!(!result.contains("script"));
+    assert!(!result.contains("onerror"));
+    assert!(result.contains("Safe"));
+}
+
+#[test]
+fn sanitized_output_must_still_fit_the_html_limit() {
+    let service = fault_service("expanding-html", Duration::from_secs(30));
+    let result = service.compile_reserved(
+        service.try_reserve().unwrap(),
+        request(),
+        CancelSignal::default(),
+    );
+    assert!(
+        matches!(result, Err(CompileError::OutputLimit)),
+        "Output length after sanitizing: {:?}",
+        result.as_ref().map(String::len)
+    );
+    assert_child_gone(&service);
+    assert!(service.try_reserve().is_ok());
+}

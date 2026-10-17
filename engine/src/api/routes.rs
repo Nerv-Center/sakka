@@ -320,6 +320,7 @@ pub fn router(state: ApiState) -> Router {
             get(git_handler::get_diff),
         )
         .route("/build", post(build_handler::trigger_build))
+        .route("/build/{id}", get(build_handler::build_status))
         .route("/preview", post(build_handler::preview))
         .route("/git/restore", post(git_handler::restore))
         .route("/git/sync", post(git_handler::trigger_sync))
@@ -391,6 +392,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/admin/crawlers/observation", get(crawlers_handler::observation_status))
         .route("/admin/crawlers/canary/verify",  post(crawlers_handler::canary_verify))
         .merge(pages_handler::routes())
+        .merge(crate::api::space_portals::routes())
+        .merge(crate::api::space_pages::routes())
+        .merge(crate::api::space_navigation::routes())
         .route("/auth/password",                 axum::routing::put(password_handler::change_password_handler))
         .route("/admin/users",                  get(users_handler::list))
         .route("/admin/users/{id}/role",        axum::routing::patch(users_handler::update_role))

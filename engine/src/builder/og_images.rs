@@ -21,7 +21,7 @@ pub(super) fn generate_og_images(
     let config = graph.config();
 
     // Extract theme colors from the active theme's style.css
-    let theme_name = config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME);
+    let theme_name = config.theme();
     let style_path = themes_dir.join(theme_name).join("static").join("style.css");
     let style_css = std::fs::read_to_string(&style_path).unwrap_or_default();
     let colors = og::extract_theme_colors(&style_css);
@@ -183,12 +183,12 @@ pub(super) fn generate_og_images(
     let mut spaces_generated = 0usize;
     for (_space_id, space) in graph.spaces() {
         let theme_name = space.config.theme.as_deref().unwrap_or_else(|| {
-            config.default_theme.as_deref().unwrap_or(sakka_db::theme_assignments::BUILTIN_THEME)
+            config.theme()
         });
         // Normalize the "default"/"" sentinels to the built-in theme so we never
         // build a bogus themes/""/style.css path (→ wrong-color fallback).
         let theme_name = if theme_name.is_empty() || theme_name == "default" {
-            sakka_db::theme_assignments::BUILTIN_THEME
+            "vanilla-base"
         } else {
             theme_name
         };

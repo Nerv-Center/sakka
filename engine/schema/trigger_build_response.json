@@ -1,23 +1,60 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "TriggerBuildResponse",
+  "title": "BuildOperation",
   "type": "object",
   "properties": {
-    "status": {
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
       "type": "string"
     },
-    "theme_exclusions": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/ThemeExclusion"
-      }
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BuildReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "$ref": "#/$defs/BuildStatus"
     }
   },
   "required": [
-    "status",
-    "theme_exclusions"
+    "id",
+    "status"
   ],
   "$defs": {
+    "BuildReport": {
+      "description": "Outcome of a build beyond plain success/failure: right now, just which\nthemes (if any) were silently excluded and fell back to the default.",
+      "type": "object",
+      "properties": {
+        "theme_exclusions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThemeExclusion"
+          }
+        }
+      },
+      "required": [
+        "theme_exclusions"
+      ]
+    },
+    "BuildStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "building",
+        "succeeded",
+        "failed"
+      ]
+    },
     "ThemeExclusion": {
       "description": "One theme (or per-scope theme assignment) that couldn't be used as\nconfigured and fell back to the site default — surfaced through the\nbuild result so a caller doesn't need to tail server logs to notice.\n`theme` is the name/slug that couldn't be used; `reason` is a one-line\nhuman-readable cause (the underlying Tera error, or which scope's\nassignment was dangling).",
       "type": "object",

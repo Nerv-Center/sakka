@@ -143,4 +143,28 @@ const navItems = computed<{ key: SettingsSection; label: string; danger?: boolea
   padding: 28px 36px;
   max-width: 720px;
 }
+@media (max-width: 699px) {
+  .settings-tab { flex-direction: column; min-width: 0; min-height: 0; }
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--admin-border);
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .nav-item {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    white-space: nowrap;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .nav-item.active { border-bottom-color: var(--admin-accent); }
+  .nav-item.danger.active { border-bottom-color: var(--admin-danger); }
+  .nav-divider { flex: 0 0 1px; height: 24px; margin: 10px 4px; }
+  .settings-content { min-width: 0; max-width: none; padding: 16px 8px; }
+}
 </style>

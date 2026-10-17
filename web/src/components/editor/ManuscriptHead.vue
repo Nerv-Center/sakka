@@ -375,6 +375,18 @@ function handleDelete() {
   padding: 0 6px;
 }
 .head-menu-trigger:hover { color: var(--admin-accent); }
+@media (max-width: 699px) {
+  .head { padding: 18px 16px 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; flex-shrink: 0; }
+  .title { grid-column: 1 / -1; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
+  h1.title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kicker, .dek, .dateline > :not(.status) { display: none; }
+  .dateline { align-items: center; letter-spacing: normal; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-top: 0; margin-right: 32px; min-width: 0; scrollbar-width: thin; }
+  .chip { flex-shrink: 0; white-space: nowrap; }
+  .chip-add, .chip-remove { min-width: 32px; min-height: 32px; }
+  .chip-input { flex-shrink: 0; min-height: 32px; }
+  .head-menu-trigger { width: 44px; height: 44px; right: 4px; bottom: 8px; }
+}
 .head-menu {
   position: absolute;
   bottom: 38px;

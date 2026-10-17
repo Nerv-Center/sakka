@@ -15,6 +15,24 @@ No new unsafe code, dependencies, features or build script. No blocking issue
 found in the delta. The archive checksum matches the locked package.
 """
 
+[[audits.ammonia]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "4.1.4 -> 4.1.7"
+notes = """
+Reviewed the complete published production delta and added upstream tests;
+archive checksums verified against crates.io. CSS URL reserialization uses
+the CSS serializer for quoted strings. SVG URL-attribute validation now covers
+animateMotion, animateTransform and animateColor. No new dependencies, features,
+unsafe code or build script. Sakka's SVG regression fails on 4.1.4 and passes
+on 4.1.7. All 24 sanitizer tests pass, including CSS URL quoting and continued
+exclusion of animation elements from the site's allowlist. Sakka does not use
+the optional CSS property filter involved in the URL reserialization advisory;
+this review does not certify unrestricted inline CSS as a sandbox. No blocking
+issue found in the delta. Full upstream suites were not run. Historical baseline
+exemptions remain exemptions, not retrospective whole-crate certification.
+"""
+
 [[audits.aws-lc-rs]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -117,6 +135,21 @@ checksum verified. Upstream full suites and benchmarks were not run; no general
 performance or whole-crate certification is claimed beyond this delta.
 """
 
+[[audits.quinn-proto]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.11.16 -> 0.11.18"
+notes = """
+Reviewed every changed production file, manifests and added upstream tests;
+both published archive checksums verified. Checked transport-parameter lengths,
+bounded ACK ranges, assembler fragmentation, retained send-buffer and datagram
+memory accounting, reset/0-RTT credit handling, MTU/path validation and flow
+control. No dependency, feature or build-script changes. No blocking correctness,
+security, performance or architecture issue identified in the delta. The
+upstream tests were inspected, not executed; this is not a live QUIC or
+whole-crate certification. The existing 0.11.16 baseline is still an exemption.
+"""
+
 [[audits.rustls]]
 who = "Codex (AI reviewer)"
 criteria = "safe-to-deploy"
@@ -133,6 +166,48 @@ their coverage is recorded separately. The AWS-LC delta entries retain the
 historical baseline exemptions and state the native review and testing limits.
 """
 
+[[audits.rustls]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "0.23.45 -> 0.23.46"
+notes = """
+Reviewed the complete published production delta, manifests and new regression
+tests; archive checksums verified. Checked ECH rejection before application
+traffic, HRR decision persistence, authenticated key-exchange hint updates,
+early-data PSK selection, exact certificate-decompression consumption, record
+exhaustion, encrypted CCS rejection, authenticated HPKE sequence advancement
+and Debug secret redaction. No dependency or feature changes and no blocking
+regression identified. The practically unreachable record-sequence exhaustion
+path retains a pre-existing write-accounting limitation; no general guarantee
+of delivery at exhaustion is claimed. Upstream suites were read, not executed.
+The locked ureq/Rustls client passed real local TLS 1.2 and TLS 1.3 HTTP requests;
+both protocols rejected wrong hostnames and untrusted issuers. Sakka's isolated
+authenticated HTTP rebuild and published-content checks also passed. These
+smoke checks do not reproduce every upstream advisory. Sakka does not enable
+Brotli/zlib certificate decompression. This delta does
+not certify the historically exempted baseline, native crypto, other platforms
+or side-channel properties; native crypto reviews are recorded separately.
+"""
+
+[[audits.tempfile]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+version = "3.27.0"
+notes = """
+Reviewed the complete published production source, manifest and documented
+security contracts, including Windows/Unix file operations, named-path cleanup,
+reopen identity checks, atomic creation, persist/no-clobber fallbacks, random
+name retries and spooled-buffer bounds. Archive and every packaged source file
+were checked against Cargo's locked checksum. No build script or network code.
+No blocking issue found. Named temporary paths remain subject to external
+cleanup and caller-selected directory/prefix trust; directories inherit default
+permissions and must not be treated as private secret storage. Sakka uses empty
+short-lived workspace directories and separately enforces worker filesystem
+access. Actual Windows/Linux isolation tests exercise directory lifetime and
+cleanup. Full upstream tests and other-platform runtime tests were not run.
+This is source review, not a claim that a temporary path is a sandbox.
+"""
+
 [[audits.wait-timeout]]
 who = "0xdev <0xdev@noreply.codeberg.org>"
 criteria = "safe-to-deploy"
@@ -144,4 +219,24 @@ dependencies beyond libc. unix.rs is the classic SIGCHLD self-pipe + poll +
 waitpid pattern; windows.rs is a WaitForSingleObject wrapper. No network, fs,
 or process spawning; all unsafe is the necessary signal/wait FFI. Already
 audited safe-to-run upstream by Google (0.2.0) and Mozilla (0.2.0 -> 0.2.1).
+"""
+
+[[audits.zip]]
+who = "Codex (AI reviewer)"
+criteria = "safe-to-deploy"
+delta = "8.6.0 -> 9.0.4"
+notes = """
+Reviewed manifests and the published source delta for Sakka's deflate-only
+Windows/Linux configuration: central-directory and header parsing, ZIP64 and
+Unicode fields, CRC and decompression-size enforcement, entry reading, writer
+finalization, path containment and extraction permissions. Both archive hashes
+match their locked checksums; all 47 old and 65 new packaged regular files match
+the unpacked source. No build script or automatic process/network behavior.
+The privileged-mode and symlink extraction fixes are present. Sakka performs
+bounded manual extraction, rejects symlinks and traversal paths, and does not
+call the affected high-level extraction functions. No blocking issue found in
+the inspected configuration. Included inline tests were read; upstream tests
+and fuzzing were not run. This does not certify optional AES/legacy codecs,
+LZMA, PPMd, Zstd or BSD/macOS behavior. The exempted 8.6.0 baseline remains
+historical; it is not certified by this delta review.
 """

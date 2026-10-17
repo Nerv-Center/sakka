@@ -595,7 +595,7 @@ mod hub_proxy_tests {
 
         // A Sakka AppState configured to PROXY the hub.
         let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let token_hash = crate::api::auth::hash_password("admin-global").unwrap();
         let mut st = crate::serve::test_app_state(tmp.path(), pool.clone()).await;
         st.api_token_hash = Some(token_hash);
@@ -716,7 +716,7 @@ mod hub_proxy_tests {
         }
 
         let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         sakka_db::media::upsert(
             &pool,
             &sakka_db::media::MediaRow {

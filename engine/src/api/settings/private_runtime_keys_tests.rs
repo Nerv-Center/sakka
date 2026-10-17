@@ -195,7 +195,7 @@ base_url = "http://localhost"
 #[tokio::test]
 async fn dev_mode_anon_reads_private_keys_but_never_secrets() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     let mut app = crate::serve::test_app_state(tmp.path(), pool).await;
     app.dev_mode = true;
     let state = Arc::new(app);

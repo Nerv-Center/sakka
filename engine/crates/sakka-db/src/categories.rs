@@ -11,6 +11,10 @@ pub struct CategoryRow {
     pub sort_order: i32,
 }
 
+pub async fn list_all(pool: &Pool) -> Result<Vec<CategoryRow>, sqlx::Error> {
+    sqlx::query_as("SELECT * FROM categories ORDER BY space,slug").fetch_all(pool).await
+}
+
 pub async fn list(pool: &Pool, space: &str) -> Result<Vec<CategoryRow>, sqlx::Error> {
     sqlx::query_as::<_, CategoryRow>(
         crate::sq("SELECT space, slug, name, description, icon, color, sort_order
@@ -37,6 +41,9 @@ pub async fn get(
 }
 
 pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
+    let mut tx=pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    check_page_route(&mut tx,&row.space,&row.slug).await?;
     sqlx::query(
         crate::sq("INSERT INTO categories (space, slug, name, description, icon, color, sort_order)
          VALUES ($1, $2, $3, $4, $5, $6, $7)"),
@@ -48,13 +55,22 @@ pub async fn insert(pool: &Pool, row: &CategoryRow) -> Result<(), sqlx::Error> {
     .bind(&row.icon)
     .bind(&row.color)
     .bind(row.sort_order)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    crate::content_references::ensure_owned(&mut tx,"category",&row.space,"",&row.slug).await?;
+    tx.commit().await?;
     Ok(())
 }
 
-pub async fn update(
-    pool: &Pool,
+pub async fn update(pool: &Pool, space: &str, slug: &str, row: &CategoryRow) -> Result<(), sqlx::Error> {
+    let mut tx=crate::content_references::begin_write(pool).await?;
+    update_in(&mut tx,space,slug,row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn update_in(
+    conn: &mut crate::content_references::Connection,
     space: &str,
     slug: &str,
     row: &CategoryRow,
@@ -70,32 +86,61 @@ pub async fn update(
     .bind(row.sort_order)
     .bind(space)
     .bind(slug)
-    .execute(pool)
+    .execute(conn)
     .await?;
     Ok(())
 }
 
 pub async fn delete(pool: &Pool, space: &str, slug: &str) -> Result<(), sqlx::Error> {
+    let mut tx=crate::content_references::begin_write(pool).await?;
+    delete_in(&mut tx,space,slug).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn delete_in(conn: &mut crate::content_references::Connection, space: &str, slug: &str) -> Result<(), sqlx::Error> {
+    if let Some(record)=crate::content_references::owned(&mut *conn,"category",space,"",slug,crate::content_references::ReferenceState::Active).await? {
+        crate::content_references::set_state(&mut *conn,&record.key,crate::content_references::ReferenceState::Deleted).await?;
+    }
     sqlx::query(crate::sq("DELETE FROM categories WHERE space = $1 AND slug = $2"))
         .bind(space)
         .bind(slug)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     Ok(())
 }
 
-pub async fn rename(
-    pool: &Pool,
+pub async fn rename(pool: &Pool, space: &str, old_slug: &str, new_slug: &str) -> Result<(), sqlx::Error> {
+    let mut tx=crate::content_references::begin_write(pool).await?;
+    rename_in(&mut tx,space,old_slug,new_slug).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn rename_in(
+    conn: &mut crate::content_references::Connection,
     space: &str,
     old_slug: &str,
     new_slug: &str,
 ) -> Result<(), sqlx::Error> {
+    check_page_route(conn,space,new_slug).await?;
+    crate::content_references::ensure_owned(&mut *conn,"category",space,"",old_slug).await?;
+    let record=crate::content_references::owned(&mut *conn,"category",space,"",old_slug,crate::content_references::ReferenceState::Active).await?;
     sqlx::query(crate::sq("UPDATE categories SET slug = $1 WHERE space = $2 AND slug = $3"))
         .bind(new_slug)
         .bind(space)
         .bind(old_slug)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
+    if let Some(record)=record { crate::content_references::rekey(&mut *conn,&record.key,&record.owner_key,"",new_slug).await?; }
+    crate::posts::rename_category_in(&mut *conn,space,old_slug,new_slug).await?;
+    Ok(())
+}
+
+async fn check_page_route(conn:&mut crate::content_references::Connection,space:&str,slug:&str)->Result<(),sqlx::Error> {
+    let used:i64=sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM space_page_routes WHERE space_slug=$1 AND slug=LOWER($2)"))
+        .bind(space).bind(slug).fetch_one(conn).await?;
+    if used>0 {return Err(sqlx::Error::Protocol("This URL is reserved by a supporting page".into()));}
     Ok(())
 }
 
@@ -123,7 +168,7 @@ pub async fn move_to_space(
 }
 
 pub async fn exists(pool: &Pool, space: &str, slug: &str) -> Result<bool, sqlx::Error> {
-    let row: (i32,) =
+    let row: (i64,) =
         sqlx::query_as(crate::sq("SELECT COUNT(*) FROM categories WHERE space = $1 AND slug = $2"))
             .bind(space)
             .bind(slug)
@@ -141,13 +186,21 @@ pub async fn count(pool: &Pool, space: &str) -> Result<i64, sqlx::Error> {
     Ok(row.0)
 }
 
+/// Count all spaces in one query; spaces without categories have no entry.
+pub async fn counts_by_space(pool: &Pool) -> Result<std::collections::HashMap<String, i64>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT space, COUNT(*) FROM categories GROUP BY space",
+    ).fetch_all(pool).await?;
+    Ok(rows.into_iter().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn setup() -> Pool {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Insert a space first (FK constraint)
         crate::spaces::insert(
             &pool,

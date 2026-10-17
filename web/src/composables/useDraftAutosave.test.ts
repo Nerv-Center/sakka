@@ -7,7 +7,7 @@ function makeFields(overrides: Record<string, unknown> = {}) {
     title: ref(''),
     body: ref(''),
     tags: ref<string[]>([]),
-    summary: ref(''),
+    summary: ref(''), byline: ref(''),
     draft: ref(true),
     date:ref(''), publishAt:ref<string|null>(null), visibility:ref('public'), sticky:ref(false),
     parentCategory:ref<string|null>(null), parentSlug:ref<string|null>(null), license:ref<string|null>(null), cover:ref<string|null>(null),
@@ -42,6 +42,21 @@ describe('useDraftAutosave', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('recovers byline changes and accepts older drafts without a byline', () => {
+    const fields = makeFields({ byline: ref('Aya') })
+    const autosave = useDraftAutosave(fields, { accountId: 'tester' })
+    autosave.persistDraft()
+    fields.byline.value = ''
+    autosave.loadDraft()
+    expect(fields.byline.value).toBe('Aya')
+    const legacy = JSON.parse(localStorage.getItem(autosave.draftKey())!)
+    delete legacy.byline
+    localStorage.setItem(autosave.draftKey(), JSON.stringify(legacy))
+    fields.byline.value = 'Current author'
+    autosave.loadDraft()
+    expect(fields.byline.value).toBe('Current author')
   })
 
   // ── draftKey ──────────────────────────────────────────────────────

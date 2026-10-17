@@ -3,6 +3,7 @@ import { useRouter } from 'vue-router'
 import { createPost, updatePost, deletePost } from '@/api/client'
 import { readEditorForm, type EditorForm, type EditorFormRefs } from '@/editor/editor-form'
 import { toErrorMessage } from '@/utils/error'
+import { isPublicationDateValid } from '@/utils/publication-date'
 
 export type EditorSaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error'
 
@@ -45,7 +46,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
   if (getCurrentScope()) onScopeDispose(() => { disposed = true })
   const canSave = computed(() => !disposed && opts.loaded?.value !== false && !saving.value &&
     !!opts.title.value.trim() && !!opts.selectedSpace.value &&
-    !!opts.selectedCategory.value && !!opts.effectiveSlug.value)
+    !!opts.selectedCategory.value && !!opts.effectiveSlug.value && isPublicationDateValid(opts.date.value))
   const hasScheduledDate = computed(() => !!opts.publishAt.value &&
     new Date(opts.publishAt.value) > new Date())
 
@@ -68,7 +69,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
       category === opts.selectedCategory.value && oldSlug === opts.slug.value
     try {
       const common = {
-        title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
+        byline: sent.byline, title: sent.title, tags: sent.tags, summary: sent.summary || undefined,
         draft: sent.draft, body: sent.body, visibility: sent.visibility,
         sticky: sent.sticky, license: sent.license ?? undefined, cover: sent.cover ?? undefined,
       }
@@ -82,6 +83,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
         })
         : await createPost(space, category, {
           ...common, slug: sent.slugManuallyEdited ? effectiveSlug : undefined,
+          date: sent.date || undefined,
           publish_at: sent.publishAt ?? undefined,
           parent_category: sent.parentCategory ?? undefined, parent_slug: sent.parentSlug ?? undefined,
         })
@@ -161,6 +163,7 @@ export function useEditorSave(opts: UseEditorSaveOptions) {
           body: source.body,
           tags: source.tags,
           summary: source.summary,
+          byline: source.byline,
           draft: true,
           visibility: 'private',
           sticky: false,

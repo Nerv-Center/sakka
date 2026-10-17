@@ -12,7 +12,7 @@ pub fn build(
     project_dir: &Path,
     output_dir: &Path,
     include_drafts: bool,
-    overrides: &sakka_db::settings::SiteOverrides,
+    overrides: &sakka_content::config::SiteOverrides,
     spoiler_labels_json: &str,
     home_sections: &str,
     standalone_pages: &[PageData],
@@ -24,22 +24,34 @@ pub fn build(
     let generation = BuildGeneration::begin(output_dir)?;
     let report = render_into(project_dir, generation.path(), include_drafts, overrides,
         spoiler_labels_json, home_sections, standalone_pages, canary_secret, minify,
-        preloaded, video_variants)?;
+        preloaded, video_variants, Default::default())?;
     finish(project_dir, generation, minify)?;
     Ok(report)
 }
 
 pub(super) fn finish(project: &Path, generation: BuildGeneration, compress: bool) -> Result<()> {
-    let config = SiteConfig::load(project)?;
-    run_hooks(&config.hooks.post_build, "post_build", project, generation.path())?;
-    if compress {
-        precompress_static_assets(generation.path())?;
-    }
-    let published = generation.publish()?;
-    println!("Output: {}", tool_path(&published).unwrap_or(published).display());
+    prepare(project,&generation,compress)?;
+    activate(generation.prepare_publication()?)?.cleanup();
     Ok(())
 }
 
+pub(super) fn prepare(project:&Path,generation:&BuildGeneration,compress:bool)->Result<()> {
+    let config = SiteConfig::load(project)?;
+    run_hooks(&config.hooks.post_build, "post_build", project, generation.path())?;
+    crate::builder::assets::version_page_controls(generation.path(), &config.base_url)?;
+    if compress {
+        precompress_static_assets(generation.path())?;
+    }
+    Ok(())
+}
+
+pub(super) fn activate(generation:crate::publication::PreparedGeneration)->Result<crate::publication::PublishedGeneration> {
+    let published = generation.activate()?;
+    println!("Output: {}", tool_path(published.path()).unwrap_or_else(|_|published.path().to_owned()).display());
+    Ok(published)
+}
+
+#[cfg(feature = "serve")]
 pub(super) async fn begin(output: std::path::PathBuf) -> Result<BuildGeneration> {
     tokio::task::spawn_blocking(move || BuildGeneration::begin(&output)).await?
 }

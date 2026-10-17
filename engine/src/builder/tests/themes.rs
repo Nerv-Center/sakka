@@ -3,6 +3,24 @@
 use super::*;
 
 #[test]
+fn nested_theme_assets_overlay_all_ancestors() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let output = tmp.path().join("out");
+    write_theme_with_static(&themes, "base", "base {}");
+    fs::write(themes.join("base/static/components.js"), "base script").unwrap();
+    write_theme_with_static(&themes, "middle", "middle {}");
+    fs::write(themes.join("middle/theme.toml"), "inherits = \"base\"\n").unwrap();
+    fs::create_dir_all(themes.join("child")).unwrap();
+    fs::write(themes.join("child/theme.toml"), "inherits = \"middle\"\n").unwrap();
+    copy_theme_static_assets(&themes, &output, "child").unwrap();
+    for target in [output.join("static"), output.join("static/themes/child")] {
+        assert_eq!(fs::read_to_string(target.join("components.js")).unwrap(), "base script");
+        assert!(fs::read_to_string(target.join("style.css")).unwrap().contains("middle {}"));
+    }
+}
+
+#[test]
 fn merge_component_cfg_db_wins_manifest_fills() {
     let db = serde_json::json!({ "depth": "elevated" });
     let mut m = std::collections::BTreeMap::new();
@@ -39,6 +57,7 @@ fn build_survives_a_broken_non_default_theme() {
         false,
         None,
         &std::collections::HashMap::new(),
+        Default::default(),
     );
     assert!(result.is_ok(), "a broken non-default theme must not fail the build: {result:?}");
 
@@ -79,7 +98,7 @@ async fn build_async_survives_a_dangling_theme_assignment() {
     )
     .unwrap();
 
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::spaces::insert(&pool, &sakka_db::spaces::SpaceRow {
         slug: "kernel".into(), name: "Kernel".into(), description: None,
         theme: None, space_type: "blog".into(),
@@ -132,7 +151,7 @@ async fn resolve_space_theme_dangling_assignment_falls_back_card_default_too() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let themes_dir = tmp.path().join("themes");
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::theme_assignments::set(&pool, "space.kernel", "ghost").await.unwrap();
 
     let mut cache = std::collections::HashMap::new();
@@ -161,7 +180,7 @@ async fn resolve_space_theme_live_assignment_is_used_as_is() {
     let tmp = TempDir::new().unwrap();
     crate::commands::restore_default_theme(tmp.path()).unwrap();
     let themes_dir = tmp.path().join("themes");
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
     sakka_db::theme_assignments::set(&pool, "space.kernel", "vanilla-base").await.unwrap();
 
     let mut cache = std::collections::HashMap::new();
@@ -413,6 +432,21 @@ fn static_build_emits_stylesheet_for_unused_theme() {
     assert!(fs::read_to_string(&root).unwrap().contains("--used:1"));
 }
 
+#[test]
+fn invalid_unused_inheritance_does_not_abort_asset_publication() {
+    let tmp = TempDir::new().unwrap();
+    let themes = tmp.path().join("themes");
+    let output = tmp.path().join("out");
+    write_theme_with_static(&themes, "valid", ":root{--valid:1}");
+    write_theme_with_static(&themes, "broken", ":root{--broken:1}");
+    fs::write(themes.join("broken/theme.toml"), "inherits = 'missing'").unwrap();
+
+    copy_theme_static_assets(&themes, &output, "valid").unwrap();
+    assert!(output.join("static/themes/valid/style.css").is_file());
+    assert!(!output.join("static/themes/broken").exists());
+    assert!(copy_theme_static_assets(&themes, &output, "broken").is_err());
+}
+
 #[tokio::test]
 #[cfg(feature = "serve")]
 async fn structure_resolution_overlays_default_scope_override() {
@@ -425,7 +459,7 @@ async fn structure_resolution_overlays_default_scope_override() {
     // A second theme with no manifest contributes nothing to the map.
     fs::create_dir_all(themes_dir.join("plain")).unwrap();
 
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
 
     // No override yet → manifest defaults surface (chrome=on, scanlines=on).
     let resolved = resolve_structure_by_theme(project_dir, &pool).await.unwrap();

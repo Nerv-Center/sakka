@@ -54,7 +54,7 @@ mod tests {
     }
 
     async fn call_list(tmp: &std::path::Path) -> Vec<TagInfo> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         let content_dir = tmp.join("content");
         sakka_db::posts::sync_from_dir(&pool, &content_dir)
             .await

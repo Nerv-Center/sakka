@@ -119,7 +119,7 @@ pub async fn delete_expired(pool: &Pool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
@@ -129,7 +129,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_and_find_by_hash() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         let id = create(&pool, uid, "CI token", "deadbeef", "user", None).await.unwrap();
         assert!(id > 0);
@@ -143,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_expired_token_not_found() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
         let past = chrono::Utc::now().timestamp() - 1;
         create(&pool, uid, "old", "expiredhash", "user", Some(past)).await.unwrap();
@@ -152,7 +152,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_non_expiring_token_always_valid() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "carol").await;
         create(&pool, uid, "forever", "foreverhash", "user", None).await.unwrap();
         assert!(find_by_hash(&pool, "foreverhash").await.unwrap().is_some());
@@ -160,13 +160,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_nonexistent_returns_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(find_by_hash(&pool, "ghost").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_list_for_user_isolates_by_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
         create(&pool, u1, "tok1", "hash1", "user", None).await.unwrap();
@@ -183,7 +183,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_touch_last_used() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "dave").await;
         let id = create(&pool, uid, "tok", "touchhash", "user", None).await.unwrap();
 
@@ -198,7 +198,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_removes_token() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         let id = create(&pool, uid, "tok", "delhash", "user", None).await.unwrap();
         delete(&pool, id).await.unwrap();
@@ -207,13 +207,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_nonexistent_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         delete(&pool, 999).await.unwrap();
     }
 
     #[tokio::test]
     async fn test_delete_expired_removes_only_expired() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "frank").await;
         let past = chrono::Utc::now().timestamp() - 1;
         let future = chrono::Utc::now().timestamp() + 9999;
@@ -230,7 +230,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_token_hash() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "grace").await;
         let injection = "'; DROP TABLE api_tokens; --";
         let id = create(&pool, uid, "tok", injection, "user", None).await.unwrap();
@@ -241,7 +241,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_unicode_in_name() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "heidi").await;
         let name = "CI 🦀 日本語";
         let id = create(&pool, uid, name, "unihash", "user", None).await.unwrap();
@@ -253,7 +253,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_with_baitai_scope_round_trips() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "ivan").await;
         create(&pool, uid, "encoder", "convhash", "baitai", None).await.unwrap();
         let tok = find_by_hash(&pool, "convhash").await.unwrap().expect("token");
@@ -262,7 +262,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_used_at_for_scope_returns_max_or_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "judy").await;
 
         // No tokens at all → None.

@@ -29,10 +29,15 @@ def main() -> None:
     failed: list[str] = []
 
     if scope in ("all", "engine"):
-        print("Running Rust tests (cargo test --workspace)...")
+        print("Preparing native compiler isolation tests...")
         result = subprocess.run(
-            ["cargo", "test", "--workspace"], cwd=REPO_ROOT,
+            ["cargo", "build", "-p", "sakka", "--locked", "--example", "compiler_probe"], cwd=REPO_ROOT,
         )
+        if result.returncode == 0:
+            print("Running Rust tests (cargo test --workspace --locked)...")
+            # Native confinement tests measure process-wide handles and recovery
+            # journals. Other test workers must not change those counts mid-test.
+            result = subprocess.run(["cargo", "test", "--workspace", "--locked", "--", "--test-threads=1"], cwd=REPO_ROOT)
         if result.returncode != 0:
             failed.append("engine")
         else:

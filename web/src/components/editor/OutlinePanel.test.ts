@@ -194,9 +194,9 @@ describe('OutlinePanel — keyboard navigation', () => {
     const w = makeWrapper(body)
     const tree = w.find('[role="tree"]')
     await tree.trigger('keydown', { key: 'ArrowDown' })
-    expect((w.vm as any).focusedIdx).toBe(0)
+    expect(w.findAll('[role="treeitem"]')[0]!.attributes('tabindex')).toBe('0')
     await tree.trigger('keydown', { key: 'ArrowDown' })
-    expect((w.vm as any).focusedIdx).toBe(1)
+    expect(w.findAll('[role="treeitem"]')[1]!.attributes('tabindex')).toBe('0')
   })
 
   it('ArrowUp moves focus back, ArrowUp on first item stays at first', async () => {
@@ -206,19 +206,19 @@ describe('OutlinePanel — keyboard navigation', () => {
     await tree.trigger('keydown', { key: 'ArrowDown' })  // -> 1
     await tree.trigger('keydown', { key: 'ArrowDown' })  // -> 2
     await tree.trigger('keydown', { key: 'ArrowUp' })    // -> 1
-    expect((w.vm as any).focusedIdx).toBe(1)
+    expect(w.findAll('[role="treeitem"]')[1]!.attributes('tabindex')).toBe('0')
     await tree.trigger('keydown', { key: 'ArrowUp' })    // -> 0
     await tree.trigger('keydown', { key: 'ArrowUp' })    // already 0; stays
-    expect((w.vm as any).focusedIdx).toBe(0)
+    expect(w.findAll('[role="treeitem"]')[0]!.attributes('tabindex')).toBe('0')
   })
 
   it('Home jumps to first, End jumps to last', async () => {
     const w = makeWrapper(body)
     const tree = w.find('[role="tree"]')
     await tree.trigger('keydown', { key: 'End' })
-    expect((w.vm as any).focusedIdx).toBe(5)
+    expect(w.findAll('[role="treeitem"]')[5]!.attributes('tabindex')).toBe('0')
     await tree.trigger('keydown', { key: 'Home' })
-    expect((w.vm as any).focusedIdx).toBe(0)
+    expect(w.findAll('[role="treeitem"]')[0]!.attributes('tabindex')).toBe('0')
   })
 
   it('Enter on a focused item emits jump-to-line for that line', async () => {

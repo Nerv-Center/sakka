@@ -79,6 +79,7 @@ export const SPACE_DOMAINS: DomainDef[] = [
       { id: 'overview', label: 'Overview', icon: 'i-carbon-dashboard', path: '' },
       { id: 'write', label: 'Write', icon: 'i-carbon-edit', path: '' },
       { id: 'posts',    label: 'Posts',    icon: 'i-carbon-document',  path: '' },
+      { id: 'pages',    label: 'Pages',    icon: 'i-carbon-document-blank', path: '' },
       { id: 'media',    label: 'Media',    icon: 'i-carbon-image',     path: '' },
     ] },
   ] },
@@ -86,6 +87,7 @@ export const SPACE_DOMAINS: DomainDef[] = [
     { title: 'Appearance', views: [
       { id: 'customize', label: 'Identity & appearance', icon: 'i-carbon-color-palette', path: '' },
       { id: 'portal', label: 'Portal', icon: 'i-carbon-home', path: '' },
+      { id: 'navigation', label: 'Navigation', icon: 'i-carbon-tree-view', path: '' },
     ] },
   ] },
   { id: 'admin', label: 'Settings', icon: 'i-carbon-settings', groups: [

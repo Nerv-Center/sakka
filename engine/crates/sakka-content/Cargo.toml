@@ -22,11 +22,14 @@ toml         = { workspace = true }
 petgraph     = "0.8.3"
 chrono       = { workspace = true }
 anyhow       = { workspace = true }
+url          = { workspace = true }
+uuid         = { workspace = true }
+sha2         = { workspace = true }
 resvg        = "0.47"
 fontdb       = "0.23"
 image        = { workspace = true, features = ["png", "jpeg", "webp"] }
 regex        = { workspace = true }
-ammonia      = "4"
+ammonia      = "~4.1.7"
 schemars     = { workspace = true }
 
 # The sandboxed-CSS scanner, extracted into its own crate (lean lightningcss

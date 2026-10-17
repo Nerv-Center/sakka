@@ -1,0 +1,113 @@
+//! Isolated, migrated database fixtures for both supported backends.
+//! PostgreSQL tests require a disposable database; its owner removes any
+//! schemas left by a panic or tests that rely on database teardown.
+pub async fn pool() -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        crate::init_in_memory().await.unwrap()
+    }
+    #[cfg(feature = "postgres")]
+    {
+        let pool = postgres_pool(sqlx::migrate!("./migrations-pg")).await;
+        crate::content_references::backfill(&pool).await.unwrap();
+        pool
+    }
+}
+
+pub async fn firewall_pool() -> crate::Pool {
+    #[cfg(feature = "sqlite")]
+    {
+        crate::firewall::init_in_memory().await.unwrap()
+    }
+    #[cfg(feature = "postgres")]
+    {
+        postgres_pool(sqlx::migrate!("./firewall-migrations-pg")).await
+    }
+}
+
+#[cfg(feature = "postgres")]
+pub(crate) async fn postgres_pool(mut migrations: sqlx::migrate::Migrator) -> crate::Pool {
+    use std::str::FromStr;
+    let url = std::env::var("SAKKA_TEST_DATABASE_URL")
+        .expect("SAKKA_TEST_DATABASE_URL is required for PostgreSQL tests");
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    let schema = format!("owned_test_{}", uuid::Uuid::new_v4().simple());
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+    let options = sqlx::postgres::PgConnectOptions::from_str(&url)
+        .unwrap()
+        .application_name(&schema)
+        .options([("search_path", schema)]);
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with(options)
+        .await
+        .unwrap();
+    // Each schema has its own migration history; SQLx's advisory lock is
+    // database-wide and would serialize unrelated fixtures. Production keeps it.
+    migrations.set_locking(false).run(&pool).await.unwrap();
+    pool
+}
+
+pub async fn seed(pool: &crate::Pool) {
+    sqlx::query("INSERT INTO spaces(slug,name) VALUES('game','Game'),('other','Other')")
+        .execute(pool)
+        .await
+        .unwrap();
+    crate::content_references::backfill(pool).await.unwrap();
+}
+
+/// Reject a write inside the database so callers must exercise rollback paths.
+pub async fn reject_write(pool: &crate::Pool, table: &str, event: &str) {
+    assert!(!table.is_empty() && table.bytes().all(|c| c.is_ascii_lowercase() || c == b'_'));
+    assert!(matches!(event, "INSERT" | "UPDATE" | "DELETE"));
+    #[cfg(feature = "postgres")]
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION reject_test_write() RETURNS trigger AS $$
+         BEGIN RAISE EXCEPTION 'injected write failure'; END;
+         $$ LANGUAGE plpgsql",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    #[cfg(feature = "postgres")]
+    let statement = format!(
+        "CREATE TRIGGER reject_{table}_{event} BEFORE {event} ON {table}
+         FOR EACH ROW EXECUTE FUNCTION reject_test_write()"
+    );
+    #[cfg(feature = "sqlite")]
+    let statement = format!(
+        "CREATE TRIGGER reject_{table}_{event} BEFORE {event} ON {table}
+         BEGIN SELECT RAISE(ABORT, 'injected write failure'); END"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(statement))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+pub async fn cleanup(pool: crate::Pool) {
+    #[cfg(feature = "postgres")]
+    {
+        let schema: String = sqlx::query_scalar("SELECT current_schema()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let suffix = schema
+            .strip_prefix("owned_test_")
+            .expect("isolated test schema");
+        assert!(suffix.len() == 32 && suffix.chars().all(|c| c.is_ascii_hexdigit()));
+        sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    pool.close().await;
+}

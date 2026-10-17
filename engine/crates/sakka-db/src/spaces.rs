@@ -59,6 +59,8 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<SpaceRow>, sqlx::Erro
 }
 
 pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
+    let mut tx=pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
     sqlx::query(
         crate::sq("INSERT INTO spaces (slug, name, description, theme, space_type, layout,
             sections_json, cover, cover_remix_id, visibility,
@@ -86,12 +88,32 @@ pub async fn insert(pool: &Pool, row: &SpaceRow) -> Result<(), sqlx::Error> {
     .bind(&row.accent_color)
     .bind(&row.card_source)
     .bind(&row.card_animation)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    crate::content_references::ensure(&mut tx,"space","","",&row.slug).await?;
+    tx.commit().await?;
     Ok(())
 }
 
 pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    let current: Option<String> = sqlx::query_scalar(crate::sq("SELECT space_type FROM spaces WHERE slug=$1"))
+        .bind(slug).fetch_optional(&mut *tx).await?;
+    if current.as_deref().is_some_and(|kind| kind != row.space_type) {
+        check_portal_owner_change(&mut tx, slug).await?;
+        let published: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM space_portals WHERE space_slug=$1 AND published_json IS NOT NULL"))
+            .bind(slug).fetch_one(&mut *tx).await?;
+        if published > 0 { return Err(sqlx::Error::Protocol("A space with a published Portal must remain a blog".into())); }
+        let owned:i64=sqlx::query_scalar(crate::sq("SELECT (SELECT COUNT(*) FROM space_pages WHERE space_slug=$1)+(SELECT COUNT(*) FROM space_navigation WHERE space_slug=$2)"))
+            .bind(slug).bind(slug).fetch_one(&mut *tx).await?;
+        if owned>0 {return Err(sqlx::Error::Protocol("A space with supporting pages or navigation must remain a blog".into()));}
+    }
+    if row.visibility=="private" {
+        if let Some(owner)=crate::content_references::at_address(&mut *tx,"space","","",slug).await? {
+            crate::content_dependencies::guard_delete(&mut tx,&owner.key).await?;
+        }
+    }
     sqlx::query(
         crate::sq("UPDATE spaces SET name = $1, description = $2, theme = $3, space_type = $4,
             layout = $5, sections_json = $6, cover = $7,
@@ -121,25 +143,64 @@ pub async fn update(pool: &Pool, slug: &str, row: &SpaceRow) -> Result<(), sqlx:
     .bind(&row.card_source)
     .bind(&row.card_animation)
     .bind(slug)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
 pub async fn delete(pool: &Pool, slug: &str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    check_portal_owner_change(&mut tx, slug).await?;
+    sqlx::query(crate::sq("DELETE FROM space_permissions WHERE space_slug=$1"))
+        .bind(slug).execute(&mut *tx).await?;
+    if let Some(owner)=crate::content_references::at_address(&mut *tx,"space","","",slug).await? {
+        sqlx::query(crate::sq("DELETE FROM content_dependencies WHERE source_owner=$1"))
+            .bind(&owner.key).execute(&mut *tx).await?;
+        crate::content_dependencies::guard_delete(&mut tx,&owner.key).await?;
+        sqlx::query(crate::sq("UPDATE content_references SET state=2 WHERE key=$1 OR owner_key=$2"))
+            .bind(&owner.key).bind(&owner.key).execute(&mut *tx).await?;
+    }
     sqlx::query(crate::sq("DELETE FROM spaces WHERE slug = $1"))
         .bind(slug)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
 pub async fn rename(pool: &Pool, old_slug: &str, new_slug: &str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    check_portal_owner_change(&mut tx, old_slug).await?;
+    let record=crate::content_references::ensure(&mut tx,"space","","",old_slug).await?;
     sqlx::query(crate::sq("UPDATE spaces SET slug = $1 WHERE slug = $2"))
         .bind(new_slug)
         .bind(old_slug)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    crate::content_references::rekey(&mut tx,&record.key,"","",new_slug).await?;
+    sqlx::query(crate::sq("UPDATE space_permissions SET space_slug=$1 WHERE space_slug=$2"))
+        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
+    sqlx::query(crate::sq("UPDATE posts SET space=$1 WHERE space=$2"))
+        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
+    sqlx::query(crate::sq("UPDATE post_contributors SET space=$1 WHERE space=$2"))
+        .bind(new_slug).bind(old_slug).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn check_portal_owner_change(tx: &mut sqlx::Transaction<'_, crate::Db>, slug: &str) -> Result<(), sqlx::Error> {
+    let active: i64 = sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations WHERE resource_kind='space_portal' AND status IN ('queued','building') AND resource_id=(SELECT id FROM space_portals WHERE space_slug=$1)"))
+        .bind(slug).fetch_one(&mut **tx).await?;
+    if active > 0 { return Err(sqlx::Error::Protocol("Wait for Portal publication before changing its owner".into())); }
+    let active:i64=sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building') AND ((resource_kind='space_page' AND resource_id IN (SELECT id FROM space_pages WHERE space_slug=$1)) OR (resource_kind='space_navigation' AND resource_id IN (SELECT id FROM space_navigation WHERE space_slug=$2)))"))
+        .bind(slug).bind(slug).fetch_one(&mut **tx).await?;
+    if active>0 {return Err(sqlx::Error::Protocol("Wait for page or navigation publication before changing its owner".into()));}
+    let referenced:i64=sqlx::query_scalar(crate::sq("SELECT COUNT(*) FROM content_dependencies WHERE phase='pending' AND owner_key=(SELECT key FROM content_references WHERE kind='space' AND slug=$1 AND state=0)"))
+        .bind(slug).fetch_one(&mut **tx).await?;
+    if referenced>0 {return Err(sqlx::Error::Protocol("A pending publication uses this space".into()));}
     Ok(())
 }
 
@@ -158,7 +219,7 @@ pub async fn update_cover_refs(
 }
 
 pub async fn exists(pool: &Pool, slug: &str) -> Result<bool, sqlx::Error> {
-    let row: (i32,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
+    let row: (i64,) = sqlx::query_as(crate::sq("SELECT COUNT(*) FROM spaces WHERE slug = $1"))
         .bind(slug)
         .fetch_one(pool)
         .await?;
@@ -308,10 +369,10 @@ pub async fn ingest_from_filesystem(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn setup() -> Pool {
-        init_in_memory().await.unwrap()
+        test_database().await
     }
 
     fn test_space(slug: &str, name: &str) -> SpaceRow {

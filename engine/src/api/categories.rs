@@ -215,57 +215,29 @@ pub async fn update(
         row.color = if color.is_empty() { None } else { Some(color.clone()) };
     }
 
-    // Handle slug rename (except "general" which is protected)
-    let new_slug = slug::slugify(&row.name);
-    if new_slug.is_empty() {
-        return Err(ApiError::bad_request("Name resolves to empty slug after sanitization"));
-    }
+    let new_slug=if slug=="general" { slug.clone() } else { slug::slugify(&row.name) };
+    if new_slug.is_empty() { return Err(ApiError::bad_request("Name resolves to empty slug after sanitization")); }
     validate_slug(&new_slug)?;
-
-    let final_slug = if slug == "general" {
-        "general".to_string()
-    } else if new_slug != slug {
-        // Check target doesn't exist
-        if sakka_db::categories::exists(&state.pool, &space, &new_slug).await? {
-            return Err(ApiError::conflict(format!("Category '{}' already exists", new_slug)));
+    let mut tx=sakka_db::content_references::begin_write(&state.pool).await?;
+    let space_dir=state.project_dir.join("content").join(&space);
+    let old_dir=space_dir.join(&slug);
+    let new_dir=space_dir.join(&new_slug);
+    let renamed=new_slug!=slug;
+    if renamed {
+        if new_dir.exists() { return Err(ApiError::conflict("A category already occupies that URL")); }
+        sakka_db::categories::rename_in(&mut tx,&space,&slug,&new_slug).await?;
+    }
+    row.slug=new_slug.clone();
+    sakka_db::categories::update_in(&mut tx,&space,&new_slug,&row).await?;
+    let moved=renamed && old_dir.exists();
+    if moved { std::fs::rename(&old_dir,&new_dir)?; }
+    if let Err(error)=tx.commit().await {
+        if moved {
+            std::fs::rename(&new_dir,&old_dir).map_err(|undo|ApiError::internal(format!("Category commit failed: {error}; directory restoration failed: {undo}")))?;
         }
-
-        // Rename filesystem directory
-        let space_dir = state.project_dir.join("content").join(&space);
-        let old_dir = space_dir.join(&slug);
-        let new_dir = space_dir.join(&new_slug);
-        if old_dir.exists() {
-            std::fs::rename(&old_dir, &new_dir)?;
-        }
-
-        // Rename in DB
-        sakka_db::categories::rename(&state.pool, &space, &slug, &new_slug).await?;
-
-        // Update posts index
-        if let Err(e) = sakka_db::posts::rename_category(&state.pool, &space, &slug, &new_slug).await {
-            eprintln!("DB rename_category failed: {}", e);
-        }
-
-        // Phase-2 wiki: retarget any cross-category wiki children whose
-        // parent_category points at the old slug.  NOT in the same
-        // transaction as the rename itself — a crash between the two
-        // would leave children with a dangling parent_category until
-        // sync_from_dir reconciles.  Acceptable narrow window; matches
-        // the cascade_slug_rename pattern in posts.rs.
-        if let Err(e) = sakka_db::posts::cascade_category_rename(
-            &state.pool, &space, &slug, &new_slug,
-        ).await {
-            eprintln!("cascade_category_rename failed: {}", e);
-        }
-
-        new_slug
-    } else {
-        slug.clone()
-    };
-
-    // Update row in DB (with final slug)
-    row.slug = final_slug.clone();
-    sakka_db::categories::update(&state.pool, &space, &final_slug, &row).await?;
+        return Err(error.into());
+    }
+    let final_slug=new_slug;
 
     super::commit_for_space(&state, &space, vec![], if final_slug != slug {
             format!("Rename category {}/{} to {}/{}", space, slug, space, final_slug)
@@ -315,6 +287,14 @@ async fn ensure_general(state: &AppState, space: &str) -> Result<std::path::Path
     Ok(general_dir)
 }
 
+mod deletion;
+pub use deletion::delete;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
 /// Move `.typ` files from `src_dir` matching the given slugs to `dest_dir`.
 fn move_posts_by_slug(
     src_dir: &std::path::Path,
@@ -363,100 +343,7 @@ fn move_all_remaining_posts(
     Ok(moved)
 }
 
-pub async fn delete(
-    State(state): State<Arc<AppState>>,
-    Extension(auth_user): Extension<AuthUser>,
-    Path((space, slug)): Path<(String, String)>,
-    Json(payload): Json<DeleteCategoryPayload>,
-) -> Result<Json<CategoryDeleteResponse>, ApiError> {
-    validate_slug(&space)?;
-    validate_slug(&slug)?;
 
-    if slug == "general" {
-        return Err(ApiError::bad_request("The 'general' category cannot be deleted"));
-    }
-
-    if !sakka_db::categories::exists(&state.pool, &space, &slug).await? {
-        return Err(ApiError::not_found(format!("Category '{}/{}' not found", space, slug)));
-    }
-
-    let space_dir = state.project_dir.join("content").join(&space);
-    let cat_dir = space_dir.join(&slug);
-
-    let mut moved_to_target = 0usize;
-
-    // 1. Move selected posts to chosen target
-    if !payload.selected_posts.is_empty() {
-        for s in &payload.selected_posts { validate_slug(s)?; }
-        if let Some(ref target_cat) = payload.target_category {
-            let target_space_slug = payload.target_space.as_deref().unwrap_or(&space);
-            validate_slug(target_space_slug)?;
-            validate_slug(target_cat)?;
-
-            let target_dir = state.project_dir.join("content").join(target_space_slug).join(target_cat);
-            if !target_dir.exists() {
-                return Err(ApiError::not_found(format!(
-                    "Target category '{}/{}' not found", target_space_slug, target_cat
-                )));
-            }
-
-            moved_to_target = move_posts_by_slug(&cat_dir, &target_dir, &payload.selected_posts)?;
-
-            if let Err(e) = sakka_db::posts::move_category_posts(
-                &state.pool, &space, &slug, target_space_slug, target_cat,
-            ).await {
-                eprintln!("DB move_category_posts (to target) failed: {}", e);
-            }
-        }
-    }
-
-    // 2. Move remaining posts to "general"
-    let general_dir = ensure_general(&state, &space).await?;
-    let moved_to_general = if cat_dir.exists() {
-        move_all_remaining_posts(&cat_dir, &general_dir)?
-    } else {
-        0
-    };
-
-    if moved_to_general > 0
-        && let Err(e) = sakka_db::posts::move_category_posts(
-            &state.pool, &space, &slug, &space, "general",
-        ).await {
-            eprintln!("DB move_category_posts (to general) failed: {}", e);
-        }
-
-    // 3. Remove category from DB and filesystem
-    sakka_db::categories::delete(&state.pool, &space, &slug).await?;
-    if cat_dir.exists() {
-        std::fs::remove_dir_all(&cat_dir)?;
-    }
-
-    super::commit_for_space(&state, &space, vec![], format!("Delete category {}/{} ({} to target, {} to general)", space, slug, moved_to_target, moved_to_general),
-    ).await;
-
-    state.build_queue.build_background();
-
-    let pool = state.pool.clone();
-    let uid = auth_user.id;
-    let resource = format!("{}/{}", space, slug);
-    tokio::spawn(async move {
-        let _ = sakka_db::audit::log(
-            &pool, Some(uid), sakka_db::audit::actions::CATEGORY_DELETE,
-            Some("category"), Some(&resource), None, None,
-        ).await;
-    });
-
-    Ok(Json(CategoryDeleteResponse {
-        deleted: slug,
-        moved_to_target,
-        moved_to_general,
-    }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::TempDir;
 
     fn make_post(dir: &std::path::Path, slug: &str) {
         std::fs::write(
@@ -577,7 +464,7 @@ mod tests {
         use crate::api::auth::AuthUser;
 
         let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
 
         let user_id = sakka_db::users::create(
@@ -662,7 +549,7 @@ mod tests {
         use crate::api::auth::AuthUser;
 
         let tmp = TempDir::new().unwrap();
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let state = Arc::new(crate::serve::test_app_state(tmp.path(), pool.clone()).await);
 
         let user_id = sakka_db::users::create(

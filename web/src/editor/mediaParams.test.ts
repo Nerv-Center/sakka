@@ -73,6 +73,52 @@ describe('buildMediaCall', () => {
 })
 
 describe('replaceMediaOnLine', () => {
+  it('preserves links, captions and text around the edited call', () => {
+    const source = '#link("https://example.com")[#media("photo.jpg", caption: [A *caption*, with (details)], width: 50%)] after'
+    const params = parseMediaCall(source)!
+    expect(replaceMediaOnLine(source, { ...params, width: '60%' }))
+      .toBe(source.replace('width: 50%', 'width: 60%'))
+  })
+
+  it('retains arguments the inspector does not edit', () => {
+    const source = '#media("photo.jpg", caption: [#text(fill: red)[A caption]], custom: (one: 1, two: 2))'
+    expect(replaceMediaOnLine(source, { filename: 'photo.jpg', width: '60%' }))
+      .toBe(source.replace(/\)$/, ', width: 60%)'))
+  })
+
+  it('keeps CSS pixel dimensions quoted', () => {
+    const source = '#media("photo.jpg", width: "300px", alt: "A (photo), detail")'
+    expect(parseMediaCall(source)?.width).toBe('300px')
+    expect(replaceMediaOnLine(source, { ...parseMediaCall(source)!, align: 'center' }))
+      .toContain('width: "300px"')
+    expect(buildMediaCall({ filename: 'photo.jpg', width: '300px' }))
+      .toBe('#media("photo.jpg", width: "300px")')
+  })
+
+  it('round trips escaped literal strings without injecting Typst', () => {
+    const params = { filename: 'a"b\\c.jpg', alt: 'A "quote"\nand \\slash' }
+    expect(parseMediaCall(buildMediaCall(params))).toEqual(params)
+  })
+
+  it.each([
+    '#media("a.jpg") #media("b.jpg")',
+    '// #media("a.jpg")',
+    '`#media("a.jpg")`',
+    '\\#media("a.jpg")',
+    '#let example = "#media(\\"a.jpg\\")"',
+    '#media("a.jpg", width: measure())',
+    '#media("a.jpg", width: 20%, width: 30%)',
+    '#media("a.jpg", caption: [unclosed)',
+  ])('does not edit ambiguous or unsupported source: %s', (source) => {
+    expect(parseMediaCall(source)).toBeNull()
+    expect(replaceMediaOnLine(source, { filename: 'a.jpg', width: '60%' })).toBe(source)
+  })
+
+  it('leaves a line alone if the selected image has moved', () => {
+    const line = '#media("other.jpg")'
+    expect(replaceMediaOnLine(line, { filename: 'selected.jpg', width: '80%' })).toBe(line)
+  })
+
   it('replaces with no alignment', () => {
     const result = replaceMediaOnLine(
       '#media("hero.jpg")',

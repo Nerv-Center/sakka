@@ -2,6 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { buildMediaLineMap, injectMediaLineAttrs } from './mediaLineMap'
 
 describe('buildMediaLineMap', () => {
+  it('does not point repeated filenames at the last occurrence', () => {
+    expect(buildMediaLineMap('#media("a.jpg")\n#media("a.jpg")').has('a.jpg')).toBe(false)
+  })
+
+  it('does not annotate multiple calls on one line or calls in comments', () => {
+    const source = '/*\n#media("comment.jpg")\n*/\n#media("a.jpg") #media("b.jpg")\n#media("real.jpg")'
+    expect([...buildMediaLineMap(source)]).toEqual([['real.jpg', 5]])
+  })
+
   it('finds media calls with line numbers', () => {
     const source = `#import "sakka.typ": media
 = Hello
@@ -23,6 +32,11 @@ Some text
     expect(map.get('blog/photo.jpg')).toBe(1)
   })
 
+  it('does not attach controls to another scoped image with the same basename', () => {
+    const source = '<img src="/media/other/photo.jpg">'
+    expect(injectMediaLineAttrs(source, new Map([['photo.jpg', 3]]))).toBe(source)
+  })
+
   it('returns empty map for no media calls', () => {
     const map = buildMediaLineMap('= Just a heading\n\nSome text.')
     expect(map.size).toBe(0)
@@ -30,6 +44,17 @@ Some text
 })
 
 describe('injectMediaLineAttrs', () => {
+  it('does not annotate repeated rendered media, including unsupported source calls', () => {
+    const map = buildMediaLineMap('#media("a.jpg", width: measure())\n#media("a.jpg")')
+    const html = '<img src="/media/a.jpg"><img src="/media/a.jpg">'
+    expect(injectMediaLineAttrs(html, map)).toBe(html)
+  })
+
+  it('does not confuse remote URLs with registered local media', () => {
+    const html = '<img src="https://example.com/photo.jpg">'
+    expect(injectMediaLineAttrs(html, new Map([['photo.jpg', 4]]))).toBe(html)
+  })
+
   it('adds data-media-line to matching img tags', () => {
     const html = '<img src="/media/hero.jpg" alt="" style="width:100%">'
     const map = new Map([['hero.jpg', 4]])

@@ -61,11 +61,11 @@ pub async fn touch_last_used(pool: &Pool, id: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn create_find_round_trip_and_role_preserved() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = create(&pool, "hash-abc", "submit", "sakka").await.unwrap();
         assert!(id > 0);
         let k = find_by_hash(&pool, "hash-abc").await.unwrap().expect("key");
@@ -77,7 +77,7 @@ mod tests {
 
     #[tokio::test]
     async fn find_excludes_revoked_and_unknown() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         create(&pool, "live", "worker", "w1").await.unwrap();
         assert!(find_by_hash(&pool, "live").await.unwrap().is_some());
         assert!(find_by_hash(&pool, "ghost").await.unwrap().is_none());
@@ -93,7 +93,7 @@ mod tests {
 
     #[tokio::test]
     async fn touch_sets_last_used() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = create(&pool, "th", "worker", "w").await.unwrap();
         let before = chrono::Utc::now().timestamp();
         touch_last_used(&pool, id).await.unwrap();

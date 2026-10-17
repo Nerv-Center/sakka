@@ -720,7 +720,7 @@ mod tests {
     /// Simulates the DB sequence in `move_file`: delete old + upsert new + set_probe_json.
     #[tokio::test]
     async fn move_file_preserves_probe_json() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // Insert source row and set probe_json on it.
         sakka_db::media::upsert(&pool, &base_row("clip.mp4")).await.unwrap();
@@ -752,7 +752,7 @@ mod tests {
     /// followed by set_probe_json for files that had probe data.
     #[tokio::test]
     async fn bulk_move_preserves_probe_json() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         sakka_db::media::upsert(&pool, &base_row("video.mp4")).await.unwrap();
         sakka_db::media::set_probe_json(&pool, "video.mp4",
@@ -786,7 +786,7 @@ mod tests {
     /// set_probe_json (filename stays the same, only backend changes).
     #[tokio::test]
     async fn migrate_preserves_probe_json() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         sakka_db::media::upsert(&pool, &base_row("movie.mp4")).await.unwrap();
         sakka_db::media::set_probe_json(&pool, "movie.mp4",

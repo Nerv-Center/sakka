@@ -153,7 +153,7 @@ watch(() => props.disabled, disabled => { if (disabled) close() })
 
 // --- Single select ---
 
-function select(opt: Record<string, any>) {
+function select(opt: OptionRecord) {
   if (props.disabled) return
   emit('update:modelValue', opt[props.valueKey] as string)
   close(true)
@@ -172,7 +172,7 @@ function clearSelection(e: Event) {
 
 // --- Multi: dropdown toggle ---
 
-function toggleMultiOption(opt: Record<string, any>) {
+function toggleMultiOption(opt: OptionRecord) {
   if (props.disabled) return
   const value = opt[props.valueKey] as string
   const selected = props.modelValue as string[]
@@ -208,18 +208,18 @@ function removeTag(index: number) {
 
 // --- Shared ---
 
-function isSelected(opt: Record<string, any>): boolean {
+function isSelected(opt: OptionRecord): boolean {
   if (props.multiple) {
     return (props.modelValue as string[]).includes(opt[props.valueKey] as string)
   }
   return opt[props.valueKey] === props.modelValue
 }
 
-function selectOption(opt: Record<string, any>) {
+function selectOption(opt: OptionRecord) {
   if (isDropdownMulti.value) {
     toggleMultiOption(opt)
   } else if (props.multiple) {
-    addTag(opt[props.valueKey])
+    addTag(opt[props.valueKey] as string)
     nextTick(() => searchEl.value?.focus())
   } else {
     select(opt)

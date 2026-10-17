@@ -79,3 +79,6 @@ __pycache__/
 .superpowers/
 
 .docs-vault.json
+
+# hallmark design-skill cache (local)
+.hallmark/

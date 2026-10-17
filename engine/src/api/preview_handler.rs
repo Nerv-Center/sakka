@@ -58,6 +58,13 @@ pub(crate) fn section_preview_script_sources(base_url: &str, theme: &str, defaul
         "sakka-effects.min.js", "sakka-cards.min.js", "backgrounds.js",
         "decorations.js", "highlight-cards.js", "bg-config.js", "deco-config.js",
     ].into_iter().map(|name| format!("{theme_path}/{name}")).collect();
+    // Child themes may reuse the shared native interaction assets rather
+    // than provide copies in their own static directory.
+    if theme != default_theme {
+        for name in ["components.js", "reveal.js"] {
+            sources.push(format!("{base}/static/{name}"));
+        }
+    }
     sources.push(format!("{base}/static/search.js"));
     sources.into_iter().map(|source| Ok(url::Url::parse(&source)?.to_string())).collect()
 }
@@ -167,11 +174,13 @@ fn render_preview_response(entry: PreviewEntry, nonce: &str) -> (String, String)
     let restricted = entry.script_sources.is_some();
     let (body, sources) = match entry.script_sources {
         Some(sources) => (entry.html.replace("<script data-sakka-preview-script>",
-            &format!("<script nonce=\"{nonce}\">")), sources.join(" ")),
+            &format!("<script nonce=\"{nonce}\">"))
+            .replace("<script data-sakka-preview-script ", &format!("<script nonce=\"{nonce}\" ")), sources.join(" ")),
         None => (entry.html.replace("<script>", &format!("<script nonce=\"{nonce}\">")), "'self'".into()),
     };
     let csp = format!(
         "default-src 'self'; script-src {sources} 'nonce-{nonce}'; \
+         frame-src 'self' https://www.youtube-nocookie.com; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'"
     );
     let csp = if restricted {
@@ -189,6 +198,37 @@ pub struct StorePayload {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn scoped_editor_bridge_receives_nonce_without_authorizing_custom_code() {
+        let html = sakka_content::render::pages::document_editor_preview(
+            "<html><body><script>custom()</script></body></html>".into(), false, "sidebar-news");
+        let entry = PreviewEntry { html, created_at: Instant::now(), script_sources: Some(vec![]) };
+        let (body, csp) = render_preview_response(entry, "test-nonce");
+        assert!(body.contains("<script nonce=\"test-nonce\" data-editor-root=\"sidebar-news\">"));
+        assert!(body.contains("<script>custom()</script>"));
+        assert_eq!(body.matches("nonce=").count(), 1);
+        assert!(csp.contains("sandbox allow-scripts;"));
+    }
+
+    #[test]
+    fn child_theme_preview_allows_shared_native_interactions() {
+        let sources = section_preview_script_sources("http://localhost:4884", "child", "vanilla-base").unwrap();
+        for name in ["components.js", "reveal.js"] {
+            assert!(sources.contains(&format!("http://localhost:4884/static/{name}")));
+        }
+        assert!(!sources.iter().any(|source| source.ends_with("custom.js") || source.ends_with("/static/")));
+    }
+
+    #[test]
+    fn section_video_provider_does_not_widen_script_or_sandbox_permissions() {
+        let entry = PreviewEntry { html: "<html></html>".into(), created_at: Instant::now(), script_sources: Some(vec!["http://localhost/static/components.js".into()]) };
+        let (_, csp) = render_preview_response(entry, "nonce");
+        assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com;"));
+        assert!(csp.contains("sandbox allow-scripts;"));
+        assert!(!csp.contains("allow-same-origin"));
+        assert!(!csp.contains("script-src 'self'"));
+    }
 
     #[test]
     fn section_preview_blocks_legacy_custom_scripts_and_allows_only_marked_inline_code() {

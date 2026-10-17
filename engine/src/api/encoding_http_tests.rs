@@ -86,7 +86,7 @@ async fn encoding_routes_require_instance_admin() {
 
 #[tokio::test]
 async fn encoding_default_reports_a_deleted_preset_as_conflict() {
-    let pool = sakka_db::init_in_memory().await.unwrap();
+    let pool = sakka_db::test_support::pool().await;
 
     let error = super::encoding_handler::assign_default(
         &pool,

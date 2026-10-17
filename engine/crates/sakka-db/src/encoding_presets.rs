@@ -165,7 +165,7 @@ mod tests {
 
     #[tokio::test]
     async fn presets_round_trip_and_list_in_name_order() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         let zebra = create(&pool, "Zebra", r#"{"version":1,"kind":"video"}"#)
             .await
@@ -182,7 +182,7 @@ mod tests {
 
     #[tokio::test]
     async fn preset_names_are_unique_case_insensitively() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         create(&pool, "Web video", "{}").await.unwrap();
 
         let error = create(&pool, "WEB VIDEO", "{}").await.unwrap_err();
@@ -196,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_uses_revision_compare_and_swap() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let original = create(&pool, "Web video", r#"{"quality":70}"#)
             .await
             .unwrap();
@@ -226,14 +226,14 @@ mod tests {
 
     #[tokio::test]
     async fn update_of_missing_preset_returns_none() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         assert_eq!(update(&pool, 404, 1, "missing", "{}").await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn defaults_reference_presets_and_can_be_cleared() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let avif = create(&pool, "AVIF default", "{}").await.unwrap();
         let video = create(&pool, "Video default", "{}").await.unwrap();
 
@@ -255,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn defaults_reject_missing_presets() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
 
         let error = set_default(&pool, "video", Some(404)).await.unwrap_err();
 
@@ -268,7 +268,7 @@ mod tests {
 
     #[tokio::test]
     async fn conditional_default_assignment_reports_a_deleted_preset() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let preset = create(&pool, "Temporary", "{}").await.unwrap();
         assert!(delete(&pool, preset.id).await.unwrap());
 
@@ -282,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn referenced_presets_cannot_be_deleted() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let preset = create(&pool, "AVIF default", "{}").await.unwrap();
         set_default(&pool, "avif", Some(preset.id)).await.unwrap();
 
@@ -298,7 +298,7 @@ mod tests {
 
     #[tokio::test]
     async fn unreferenced_presets_can_be_deleted() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let preset = create(&pool, "Temporary", "{}").await.unwrap();
 
         assert!(delete(&pool, preset.id).await.unwrap());

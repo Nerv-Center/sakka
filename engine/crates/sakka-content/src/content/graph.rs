@@ -35,6 +35,8 @@ pub fn is_future_publish_at(fm: &Frontmatter) -> bool {
     }
 }
 use super::space::SpaceConfig;
+mod portals;
+mod owned_pages;
 
 // --- Typed handles ---
 
@@ -104,6 +106,8 @@ pub enum EdgeKind {
 
 #[derive(Debug)]
 pub struct ContentGraph {
+    owned: owned_pages::OwnedContent,
+    portals: HashMap<String, crate::page_document::PageDocument>,
     graph: DiGraph<NodeKind, EdgeKind>,
     site: NodeIndex,
     /// slug → ContentId for O(1) wikilink resolution (first match wins).
@@ -162,6 +166,8 @@ impl ContentGraph {
 
         if !content_dir.exists() {
             return Ok(ContentGraph {
+                owned: Default::default(),
+                portals: HashMap::new(),
                 graph,
                 site,
                 slug_index: HashMap::new(),
@@ -397,6 +403,8 @@ impl ContentGraph {
         }
 
         let mut cg = ContentGraph {
+            owned: Default::default(),
+            portals: HashMap::new(),
             graph,
             site,
             slug_index: HashMap::new(),
@@ -404,6 +412,7 @@ impl ContentGraph {
             structure_by_theme,
         };
         cg.rebuild_slug_indexes();
+        if preloaded.is_none() { cg.load_portal_exports(content_dir)?; cg.load_owned_exports(content_dir)?; }
         Ok(cg)
     }
 
@@ -573,7 +582,7 @@ impl ContentGraph {
             })
             .collect();
         // Sort by date descending (matches previous SiteTree behavior)
-        contents.sort_by(|a, b| b.1.frontmatter.date.cmp(&a.1.frontmatter.date));
+        contents.sort_by_cached_key(|(_, data)| std::cmp::Reverse(crate::publication_date::sort_key(&data.frontmatter.date)));
         contents
     }
 
@@ -905,12 +914,13 @@ fn file_stat(path: &Path) -> (u64, u64) {
 /// True for the files [`ContentGraph::load`] actually reads under `content/`:
 /// post bodies (`.typ`) and the per-space / per-category metadata TOMLs.
 fn is_graph_input(path: &Path) -> bool {
+    if path.parent().and_then(Path::file_name).and_then(|n|n.to_str())==Some("_pages") && path.extension().and_then(|n|n.to_str())==Some("json") { return true; }
     if path.extension().and_then(|e| e.to_str()) == Some("typ") {
         return true;
     }
     matches!(
         path.file_name().and_then(|n| n.to_str()),
-        Some("_space.toml") | Some("_category.toml")
+        Some("_space.toml") | Some("_category.toml") | Some("_portal.json") | Some("_navigation.json")
     )
 }
 

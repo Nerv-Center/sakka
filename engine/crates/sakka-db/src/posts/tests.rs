@@ -1,6 +1,6 @@
 //! Post index and contributor synchronization regressions.
 use super::*;
-use crate::init_in_memory;
+use crate::test_support::pool as test_database;
 use tempfile::TempDir;
 
 fn write_post(dir: &std::path::Path, space: &str, category: &str, slug: &str, title: &str) {
@@ -15,7 +15,7 @@ fn write_post(dir: &std::path::Path, space: &str, category: &str, slug: &str, ti
 
 #[tokio::test]
 async fn test_upsert_and_list() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row_a = PostRow {
         space: "blog".to_string(),
@@ -57,7 +57,7 @@ async fn test_upsert_and_list() {
 
 #[tokio::test]
 async fn test_delete_removes_row() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -90,7 +90,7 @@ async fn test_delete_removes_row() {
 #[tokio::test]
 async fn test_sync_from_dir() {
     let tmp = TempDir::new().unwrap();
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     write_post(tmp.path(), "blog", "posts", "alpha", "Alpha Post");
     write_post(tmp.path(), "blog", "posts", "beta", "Beta Post");
@@ -108,7 +108,7 @@ async fn test_sync_from_dir() {
 #[tokio::test]
 async fn test_sync_deletes_removed_files() {
     let tmp = TempDir::new().unwrap();
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     write_post(tmp.path(), "blog", "posts", "keep", "Keep");
     write_post(tmp.path(), "blog", "posts", "gone", "Gone");
@@ -131,7 +131,7 @@ async fn test_sync_deletes_removed_files() {
 
 #[tokio::test]
 async fn test_list_tags() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -172,7 +172,7 @@ async fn test_list_tags() {
 /// Verifies parameterized queries prevent SQL injection attempts.
 #[tokio::test]
 async fn test_sql_injection_in_fields() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "'; DROP TABLE posts; --".to_string(),
@@ -207,7 +207,7 @@ async fn test_sql_injection_in_fields() {
 /// round-trip through the DB without corruption.
 #[tokio::test]
 async fn test_unicode_in_fields() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -242,7 +242,7 @@ async fn test_unicode_in_fields() {
 /// not as empty strings or the text "NULL".
 #[tokio::test]
 async fn test_none_fields_round_trip() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -278,7 +278,7 @@ async fn test_none_fields_round_trip() {
 /// INSERT OR REPLACE must update all columns, not create a duplicate row.
 #[tokio::test]
 async fn test_upsert_replaces_on_pk_conflict() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     // Create real users — author_id is a FK to users(id).
     let original_uid = crate::users::create(
@@ -331,7 +331,7 @@ async fn test_upsert_replaces_on_pk_conflict() {
 /// Deleting a row that doesn't exist must succeed silently.
 #[tokio::test]
 async fn test_delete_nonexistent_is_noop() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     delete(&pool, "ghost", "phantom", "missing").await.unwrap();
     assert!(list_all(&pool, 1000, 0).await.unwrap().is_empty());
 }
@@ -340,7 +340,7 @@ async fn test_delete_nonexistent_is_noop() {
 
 #[tokio::test]
 async fn test_list_all_ordered_by_date_desc() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     for (slug, date) in [
         ("oldest", "2026-01-01"),
@@ -381,7 +381,7 @@ async fn test_list_all_ordered_by_date_desc() {
 /// Posts with an empty tags array must not contribute any entries.
 #[tokio::test]
 async fn test_list_tags_empty_array_contributes_nothing() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -413,7 +413,7 @@ async fn test_list_tags_empty_array_contributes_nothing() {
 /// This verifies the invariant maintained by `serde_json::to_string`.
 #[tokio::test]
 async fn test_list_tags_special_chars_round_trip() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let special_tags = vec![
         "rust🦀".to_string(),
@@ -462,7 +462,7 @@ async fn test_list_tags_special_chars_round_trip() {
 #[tokio::test]
 async fn test_sync_is_idempotent() {
     let tmp = TempDir::new().unwrap();
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     write_post(tmp.path(), "blog", "posts", "alpha", "Alpha");
     let content_dir = tmp.path().join("content");
@@ -480,7 +480,7 @@ async fn test_sync_is_idempotent() {
 #[tokio::test]
 async fn test_sync_skips_unchanged_files() {
     let tmp = TempDir::new().unwrap();
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     write_post(tmp.path(), "blog", "posts", "stable", "Stable");
     let content_dir = tmp.path().join("content");
@@ -507,7 +507,7 @@ async fn test_sync_skips_unchanged_files() {
 #[tokio::test]
 async fn test_sync_reparsed_after_file_change() {
     let tmp = TempDir::new().unwrap();
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     write_post(tmp.path(), "blog", "posts", "article", "Original Title");
     let content_dir = tmp.path().join("content");
@@ -528,7 +528,7 @@ async fn test_sync_reparsed_after_file_change() {
 
 #[tokio::test]
 async fn test_find_author_id_returns_stored_value() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     // Create a real user — author_id is a FK to users(id).
     let uid = crate::users::create(
@@ -563,7 +563,7 @@ async fn test_find_author_id_returns_stored_value() {
 
 #[tokio::test]
 async fn test_find_author_id_returns_none_for_anonymous() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -593,7 +593,7 @@ async fn test_find_author_id_returns_none_for_anonymous() {
 
 #[tokio::test]
 async fn test_find_author_id_missing_post_returns_none() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let id = find_author_id(&pool, "s", "c", "nonexistent").await.unwrap();
     assert_eq!(id, None);
 }
@@ -606,7 +606,7 @@ async fn test_find_author_id_missing_post_returns_none() {
 /// layer collapse a per-post N+1 into a single query.
 #[tokio::test]
 async fn test_find_author_ids_matches_per_post_lookup() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let alice = crate::users::create(
         &pool, "alice_b", "$2b$hash", crate::users::Role::User,
     ).await.unwrap();
@@ -649,7 +649,7 @@ async fn test_find_author_ids_matches_per_post_lookup() {
 /// Empty input must not issue a query and must return an empty map.
 #[tokio::test]
 async fn test_find_author_ids_empty_input() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let map = find_author_ids(&pool, &[]).await.unwrap();
     assert!(map.is_empty());
 }
@@ -658,7 +658,7 @@ async fn test_find_author_ids_empty_input() {
 /// size must still resolve every authored post correctly.
 #[tokio::test]
 async fn test_find_author_ids_spans_multiple_chunks() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let uid = crate::users::create(
         &pool, "chunk_author", "$2b$hash", crate::users::Role::User,
     ).await.unwrap();
@@ -687,7 +687,7 @@ async fn test_find_author_ids_spans_multiple_chunks() {
 /// calls: existing posts map to their title, absent keys are omitted.
 #[tokio::test]
 async fn test_find_titles_matches_per_post_lookup() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let base = PostRow {
         space: "s".into(), category: "c".into(), slug: String::new(),
         title: String::new(), date: "2026-01-01".into(), summary: None,
@@ -717,7 +717,7 @@ async fn test_find_titles_matches_per_post_lookup() {
 
 #[tokio::test]
 async fn test_find_titles_empty_input() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     assert!(find_titles(&pool, &[]).await.unwrap().is_empty());
 }
 
@@ -728,7 +728,7 @@ async fn test_find_titles_empty_input() {
 /// draft / author_id, absent keys are omitted.
 #[tokio::test]
 async fn test_find_post_metadata_many_matches_per_post() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let uid = crate::users::create(
         &pool, "meta_author", "$2b$hash", crate::users::Role::User,
     ).await.unwrap();
@@ -764,7 +764,7 @@ async fn test_find_post_metadata_many_matches_per_post() {
 
 #[tokio::test]
 async fn test_find_post_metadata_many_empty_input() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     assert!(find_post_metadata_many(&pool, &[]).await.unwrap().is_empty());
 }
 
@@ -774,7 +774,7 @@ async fn test_find_post_metadata_many_empty_input() {
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn test_fts_populated_on_insert() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -821,7 +821,7 @@ async fn test_fts_populated_on_insert() {
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn test_fts_updated_on_upsert() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -870,7 +870,7 @@ async fn test_fts_updated_on_upsert() {
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn test_fts_cleaned_on_delete() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -909,7 +909,7 @@ async fn test_fts_cleaned_on_delete() {
 
 #[tokio::test]
 async fn test_list_all_pagination() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     for i in 0..5 {
         let row = PostRow {
@@ -952,7 +952,7 @@ async fn test_list_all_pagination() {
 
 #[tokio::test]
 async fn test_cover_field_round_trip() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -982,7 +982,7 @@ async fn test_cover_field_round_trip() {
 
 #[tokio::test]
 async fn test_cover_field_none_round_trip() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -1012,7 +1012,7 @@ async fn test_cover_field_none_round_trip() {
 
 #[tokio::test]
 async fn test_cover_field_updated_on_upsert() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let row = PostRow {
         space: "s".to_string(),
@@ -1059,7 +1059,7 @@ async fn test_cover_field_updated_on_upsert() {
 /// within the same filesystem mtime granularity window).
 #[tokio::test]
 async fn test_restore_without_upsert_leaves_stale_db() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
 
@@ -1121,7 +1121,7 @@ async fn test_restore_without_upsert_leaves_stale_db() {
 /// space but the DB still points to the old space.
 #[tokio::test]
 async fn test_cross_space_move_leaves_stale_space() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
 
@@ -1152,7 +1152,7 @@ async fn test_cross_space_move_leaves_stale_space() {
 /// Same-space category move should update category but keep the space.
 #[tokio::test]
 async fn test_same_space_move_preserves_space() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
 
@@ -1202,7 +1202,7 @@ async fn seed_post(
 
 #[tokio::test]
 async fn walk_ancestors_returns_chain_root_to_self() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Seed three posts: docs/reference/api → docs/reference/overview → docs (root)
     seed_post(&pool, "docs", "reference", "overview", None, None).await;
     seed_post(&pool, "docs", "reference", "api", Some("reference"), Some("overview")).await;
@@ -1218,7 +1218,7 @@ async fn walk_ancestors_returns_chain_root_to_self() {
 
 #[tokio::test]
 async fn walk_ancestors_caps_at_32_hops_for_cycles() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Cycle: a → b → a (b's parent is a; a's parent is b — illegal, but defend).
     seed_post(&pool, "x", "g", "a", Some("g"), Some("b")).await;
     seed_post(&pool, "x", "g", "b", Some("g"), Some("a")).await;
@@ -1230,7 +1230,7 @@ async fn walk_ancestors_caps_at_32_hops_for_cycles() {
 
 #[tokio::test]
 async fn walk_ancestors_stops_at_missing_parent() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Child references a nonexistent parent slug.
     seed_post(&pool, "x", "g", "orphan", Some("g"), Some("ghost")).await;
 
@@ -1242,7 +1242,7 @@ async fn walk_ancestors_stops_at_missing_parent() {
 
 #[tokio::test]
 async fn walk_ancestors_returns_empty_for_nonexistent_self() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Don't seed anything — the starting slug doesn't exist at all.
     let chain = walk_ancestors(&pool, "x", "g", "ghost").await.unwrap();
     assert_eq!(chain.len(), 0);
@@ -1252,7 +1252,7 @@ async fn walk_ancestors_returns_empty_for_nonexistent_self() {
 
 #[tokio::test]
 async fn children_of_returns_matching_posts() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
     seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
@@ -1266,7 +1266,7 @@ async fn children_of_returns_matching_posts() {
 
 #[tokio::test]
 async fn children_of_returns_empty_when_no_children() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     let kids = children_of(&pool, "docs", "reference", "api").await.unwrap();
     assert!(kids.is_empty());
@@ -1276,7 +1276,7 @@ async fn children_of_returns_empty_when_no_children() {
 
 #[tokio::test]
 async fn cascade_slug_rename_updates_children_parent_slug() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
     seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
@@ -1298,7 +1298,7 @@ async fn cascade_slug_rename_updates_children_parent_slug() {
 
 #[tokio::test]
 async fn orphan_children_clears_parent_refs() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     seed_post(&pool, "docs", "reference", "auth", Some("reference"), Some("api")).await;
     seed_post(&pool, "docs", "reference", "users", Some("reference"), Some("api")).await;
@@ -1313,7 +1313,7 @@ async fn orphan_children_clears_parent_refs() {
 
 #[tokio::test]
 async fn orphan_children_is_noop_when_no_children() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     // No children — should silently succeed.
     orphan_children(&pool, "docs", "reference", "api").await.unwrap();
@@ -1323,7 +1323,7 @@ async fn orphan_children_is_noop_when_no_children() {
 
 #[tokio::test]
 async fn cascade_category_rename_updates_parent_category() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Seed posts where some have parent_category = "reference"
     seed_post(&pool, "docs", "reference", "api", None, None).await;
     seed_post(&pool, "docs", "guides", "auth-guide", Some("reference"), Some("api")).await;
@@ -1345,7 +1345,7 @@ async fn cascade_category_rename_updates_parent_category() {
 
 #[tokio::test]
 async fn cascade_category_rename_scoped_to_space() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Two different spaces with the same category name
     seed_post(&pool, "docs", "guides", "doc-guide", Some("reference"), Some("api")).await;
     seed_post(&pool, "blog", "guides", "blog-guide", Some("reference"), Some("api")).await;
@@ -1370,7 +1370,7 @@ async fn cascade_category_rename_scoped_to_space() {
 async fn sync_from_dir_writes_contributors_from_codename_repo() {
     use std::process::Command;
 
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     let td = tempfile::tempdir().unwrap();
     let project = td.path();
 
@@ -1466,7 +1466,7 @@ async fn sync_from_dir_writes_contributors_from_codename_repo() {
 
 #[tokio::test]
 async fn sync_from_dir_skips_contributor_reconciliation_for_local_only_spaces() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     let td = tempfile::tempdir().unwrap();
     let project = td.path();
 

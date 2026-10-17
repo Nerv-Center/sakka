@@ -11,7 +11,7 @@ const i18n = createI18n({
   messages: { en },
 })
 
-function makeProps(overrides: Record<string, any> = {}) {
+function makeProps(overrides: Partial<InstanceType<typeof NoteHead>['$props']> = {}) {
   return {
     title: 'Rust syntax notes',
     tags: ['rust', 'lang'],

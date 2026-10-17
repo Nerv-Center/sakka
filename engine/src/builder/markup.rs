@@ -96,7 +96,8 @@ pub(super) fn resolve_wikilinks_in_html(html: &str, graph: &ContentGraph) -> Str
                     // Emit any remaining attrs, then replace slug text with title
                     out.push_str(remaining_attrs);
                     out.push('>');
-                    out.push_str(title);
+                    // Frontmatter is text and enters after compiler sanitization.
+                    out.push_str(&title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
                     out.push_str("</a>");
                     rest = &after_gt[slug_end_tag.len()..];
                     continue;
@@ -167,7 +168,7 @@ pub(super) fn rewrite_video_variants(
     media_base: &str,
     manifest: &std::collections::HashMap<String, bool>,
 ) -> String {
-    use sakka_media::convert::video::video_variant_path;
+    use sakka_content::video_paths::video_variant_path;
     let prefix = format!("{}/", media_base.trim_end_matches('/'));
     let mut out = String::with_capacity(html.len());
     let mut rest = html;

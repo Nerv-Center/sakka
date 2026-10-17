@@ -195,7 +195,7 @@ pub async fn has_space_admin_role(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
         crate::users::create(pool, username, "$2b$hash", crate::users::Role::User)
@@ -205,7 +205,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_set_and_get() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         set(&pool, uid, "tech", "editor").await.unwrap();
         let perm = get(&pool, uid, "tech").await.unwrap().expect("must exist");
@@ -214,7 +214,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_overwrites_role() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "bob").await;
         set(&pool, uid, "tech", "author").await.unwrap();
         set(&pool, uid, "tech", "editor").await.unwrap();
@@ -224,14 +224,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_get_nonexistent_returns_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "carol").await;
         assert!(get(&pool, uid, "nonexistent").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_delete_one_leaves_others() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "dave").await;
         set(&pool, uid, "tech", "author").await.unwrap();
         set(&pool, uid, "cooking", "author").await.unwrap();
@@ -244,7 +244,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_all_for_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "eve").await;
         set(&pool, uid, "tech", "author").await.unwrap();
         set(&pool, uid, "cooking", "author").await.unwrap();
@@ -256,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_any_write_role_true_only_with_a_write_role() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "grace").await;
         // No per-space rows → no write access anywhere.
         assert!(!has_any_write_role(&pool, uid).await.unwrap());
@@ -281,7 +281,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_space_admin_role_only_for_space_admin() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "heidi").await;
         // No row, then editor, then space-admin.
         assert!(!has_space_admin_role(&pool, uid, "tech").await.unwrap());
@@ -295,7 +295,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_for_user_ordered_by_space_slug() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "frank").await;
         set(&pool, uid, "zzz", "author").await.unwrap();
         set(&pool, uid, "aaa", "author").await.unwrap();
@@ -310,7 +310,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_for_space() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let u1 = make_user(&pool, "u1").await;
         let u2 = make_user(&pool, "u2").await;
         let u3 = make_user(&pool, "u3").await;
@@ -406,7 +406,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_sql_injection_in_space_slug() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "grace").await;
         let injection = "'; DROP TABLE space_permissions; --";
         set(&pool, uid, injection, "author").await.unwrap();
@@ -417,7 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_any_role_in_space_true_for_member() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         set(&pool, uid, "docs", "reader").await.unwrap();
         assert!(has_any_role_in_space(&pool, uid, "docs").await.unwrap());
@@ -425,14 +425,14 @@ mod tests {
 
     #[tokio::test]
     async fn has_any_role_in_space_false_for_non_member() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         assert!(!has_any_role_in_space(&pool, uid, "docs").await.unwrap());
     }
 
     #[tokio::test]
     async fn has_write_role_in_space_true_for_author_editor_admin() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let author_id = make_user(&pool, "author_w1").await;
         let editor_id = make_user(&pool, "editor_w1").await;
         let admin_id = make_user(&pool, "admin_w1").await;
@@ -447,7 +447,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_write_role_in_space_false_for_reader() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         set(&pool, uid, "docs", "reader").await.unwrap();
         assert!(!has_write_role_in_space(&pool, uid, "docs").await.unwrap());
@@ -455,7 +455,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_write_role_in_space_false_for_non_member() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let uid = make_user(&pool, "alice").await;
         assert!(!has_write_role_in_space(&pool, uid, "docs").await.unwrap());
     }

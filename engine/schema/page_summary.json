@@ -28,6 +28,13 @@
     "slug": {
       "type": "string"
     },
+    "space": {
+      "description": "Space selected in the saved section-page draft; legacy pages are unassigned.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "template": {
       "type": [
         "string",

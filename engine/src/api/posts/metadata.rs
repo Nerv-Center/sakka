@@ -37,6 +37,9 @@ pub struct PostInfo {
     pub(super) date: String,
     pub(super) tags: Vec<String>,
     pub(super) summary: Option<String>,
+    /// Authored public credit, included by single-post reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) byline: Option<String>,
     pub(super) draft: bool,
     pub(super) content_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,9 +83,11 @@ pub struct PostEntry {
 #[derive(Deserialize, Default)]
 pub struct CreatePost {
     pub(super) title: String,
+    pub(super) date: Option<String>,
     pub(super) slug: Option<String>,
     pub(super) tags: Option<Vec<String>>,
     pub(super) summary: Option<String>,
+    pub(super) byline: Option<String>,
     pub(super) draft: Option<bool>,
     pub(super) body: String,
     pub(super) publish_at: Option<String>,
@@ -100,6 +105,7 @@ pub struct UpdatePost {
     pub(super) slug: Option<String>,
     pub(super) tags: Option<Vec<String>>,
     pub(super) summary: Option<String>,
+    pub(super) byline: Option<String>,
     pub(super) draft: Option<bool>,
     pub(super) body: Option<String>,
     pub(super) note: Option<String>,
@@ -119,13 +125,14 @@ pub struct PostAccessQuery {
     pub token: Option<String>,
 }
 
-pub(super) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
+pub(crate) fn post_info(slug: String, fm: &Frontmatter) -> PostInfo {
     PostInfo {
         slug,
         title: fm.title.clone(),
         date: fm.date.clone(),
         tags: fm.tags.clone(),
         summary: fm.summary.clone(),
+        byline: fm.byline.clone(),
         draft: fm.draft,
         content_type: fm.content_type.clone(),
         publish_at: fm.publish_at.clone(),
@@ -150,6 +157,7 @@ impl From<sakka_db::posts::PostRow> for PostEntry {
                 date: row.date,
                 tags,
                 summary: row.summary,
+                byline: None,
                 draft: row.draft,
                 content_type: row.content_type,
                 publish_at: row.publish_at,

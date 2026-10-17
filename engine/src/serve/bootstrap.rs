@@ -2,6 +2,20 @@
 
 use crate::serve::*;
 
+#[cfg(test)] mod owned_restore_tests;
+
+async fn restore_owned_exports(pool:&db::Pool,content:&std::path::Path)->Result<()> {
+    if !db::space_exports::restore::needed(pool).await? {return Ok(())}
+    let owners=db::spaces::list(pool).await?.into_iter().map(|s|s.slug).collect::<Vec<_>>();
+    let content=content.to_owned();
+    let snapshots=tokio::task::spawn_blocking(move ||
+        sakka_content::content::graph::ContentGraph::read_owned_exports(&content,&owners)
+    ).await??;
+    let restored=db::space_exports::restore::restore(pool,&snapshots).await?;
+    if restored>0 {tracing::info!(restored,"Restored published space pages, navigation and Portals");}
+    Ok(())
+}
+
 pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, watch: bool) -> Result<()> {
     // Initialise structured logging. RUST_LOG controls verbosity (e.g.
     // RUST_LOG=info or RUST_LOG=sakka=debug,tower_http=warn).
@@ -151,6 +165,7 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         }
 
         db::posts::sync_from_dir(&pool, &content_dir).await?;
+        restore_owned_exports(&pool, &content_dir).await?;
 
         // Migrate themes/default/ → themes/vanilla-base/ if the old name exists.
         // The DB migration renames the slug but can't touch the filesystem.
@@ -627,29 +642,8 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
                 let path = req.uri().path().to_owned();
                 async move {
                     let mut res = next.run(req).await;
-                    let is_preview = path.starts_with("/api/preview/");
                     apply_security_headers(&mut res, &hdrs);
-                    // Cache control by path type:
-                    // - Static assets + media: immutable, 1-year max-age (rebuilt on `sakka build`)
-                    // - Reader HTML pages: short cache with revalidation (changes on rebuild)
-                    // - API / CMS: no caching (handled by auth middleware)
-                    // Only apply the default when the handler hasn't already set its own
-                    // Cache-Control (e.g. serve_media sets private,no-store for private files).
-                    if path.starts_with("/static/") || path.starts_with("/media/") {
-                        if !res.headers().contains_key(header::CACHE_CONTROL) {
-                            res.headers_mut().insert(
-                                header::CACHE_CONTROL,
-                                HeaderValue::from_static(static_cache_control(&path)),
-                            );
-                        }
-                    } else if !path.starts_with("/api/") && !path.starts_with("/_kanri") && !is_preview {
-                        if !res.headers().contains_key(header::CACHE_CONTROL) {
-                            res.headers_mut().insert(
-                                header::CACHE_CONTROL,
-                                HeaderValue::from_static("public, max-age=3600, must-revalidate"),
-                            );
-                        }
-                    }
+                    apply_cache_headers(&path, &mut res);
                     res
                 }
             }))
@@ -699,8 +693,12 @@ pub fn run(project_dir: PathBuf, output_dir: PathBuf, port: u16, bind: &str, wat
         // Apply Landlock sandbox — restrict filesystem and network access
         // to only what the server needs. Gracefully degrades on older kernels.
         #[cfg(target_os = "linux")]
-        if let Err(e) = crate::sandbox::apply(&project_dir, port) {
-            tracing::warn!("Landlock sandbox setup failed: {e} — continuing without sandbox");
+        {
+            let worker_images: Vec<_> = std::env::current_exe().into_iter()
+                .chain(crate::api::lsp::resolve_tinymist().map(|(path, _)| path)).collect();
+            if let Err(e) = crate::sandbox::apply(&project_dir, port, &worker_images) {
+                tracing::warn!("Landlock sandbox setup failed: {e} — continuing without sandbox");
+            }
         }
 
         let listener = tokio::net::TcpListener::bind(&addr).await?;

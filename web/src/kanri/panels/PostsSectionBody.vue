@@ -14,7 +14,7 @@ import type { SpaceSection, SpaceInfo } from '@/api/types'
 
 export function postsSummary(
   sec: SpaceSection,
-  spaces: SpaceInfo[],
+  spaces: Pick<SpaceInfo, 'slug' | 'name'>[],
   t: (key: string, params?: Record<string, unknown>) => string,
 ): string {
   if (sec.source === 'featured') {
@@ -82,13 +82,16 @@ const props = defineProps<{
   posts: PostEntry[]
   /** All spaces (HomeSectionsPage's listSpaces()) — the Recent source select,
    *  and the tray/picker's "Space" label resolution. */
-  spaces: SpaceInfo[]
+  spaces: Pick<SpaceInfo, 'slug' | 'name'>[]
   /** The engine's own FieldDef for 'layout' (field_type 'preset'), rendered
    *  via SectionFieldRow so the Layout control (PresetPicker) stays exactly
    *  what the generic renderer would have produced instead of a hand-rolled
    *  stand-in. Optional only for defensive/test contexts — production always
    *  has it (the 'posts' typeDef always declares a 'layout' field). */
   layoutField?: FieldDef
+  selectionOnly?: boolean
+  allowAll?: boolean
+  defaultSpace?: string
   theme: string
 }>()
 
@@ -130,7 +133,7 @@ function onModeKeydown(e: KeyboardEvent) {
 }
 
 // ── Recent: the sentence rule (count + space) ───────────────────────────
-const countValue = computed(() => typeof props.modelValue.count === 'number' ? props.modelValue.count : 6)
+const countValue = computed(() => typeof props.modelValue.count === 'number' ? props.modelValue.count : props.allowAll ? '' : 6)
 function onCountChange(raw: string) {
   const next = { ...props.modelValue }
   if (raw === '') {
@@ -294,6 +297,7 @@ function onTitleChange(raw: string) {
          layout via :deep() overrides, so this mirrors its visual/interaction
          pattern (radio dot, border+bg highlight, arrow-key nav) locally. -->
     <div
+      v-if="!selectionOnly"
       class="modes"
       role="radiogroup"
       :aria-label="t('kanri.panels.postsSectionBody.modeGroupLabel')"
@@ -322,9 +326,11 @@ function onTitleChange(raw: string) {
           class="slot n"
           type="number"
           min="1"
+          max="100"
           :aria-label="t('kanri.panels.postsSectionBody.countInputLabel')"
           data-testid="posts-count-input"
           :value="countValue"
+          :placeholder="allowAll ? t('kanri.panels.postsSectionBody.allPosts') : undefined"
           @change="onCountChange(($event.target as HTMLInputElement).value)"
         >
         {{ t('kanri.panels.postsSectionBody.recentSentencePost') }}
@@ -335,10 +341,11 @@ function onTitleChange(raw: string) {
           :value="spaceValue"
           @change="onSpaceChange(($event.target as HTMLSelectElement).value)"
         >
-          <option value="">{{ t('kanri.panels.postsSectionBody.allSpaces') }}</option>
+          <option value="">{{ defaultSpace ? spaceLabel(defaultSpace) : t('kanri.panels.postsSectionBody.allSpaces') }}</option>
           <option v-for="sp in spaces" :key="sp.slug" :value="sp.slug">{{ sp.name }}</option>
         </select>
       </p>
+      <slot name="recent-filters" />
       <div class="ghost-strip" aria-hidden="true">
         <div class="ghost-card"><div class="g-bar"></div><div class="g-bar short"></div></div>
         <div class="ghost-card"><div class="g-bar"></div><div class="g-bar short"></div></div>
@@ -398,7 +405,7 @@ function onTitleChange(raw: string) {
       <p class="order-note">{{ t('kanri.panels.postsSectionBody.shownInOrder') }}</p>
     </div>
 
-    <div class="shared">
+    <div v-if="!selectionOnly" class="shared">
       <SectionFieldRow
         v-if="layoutField"
         :field="layoutField"

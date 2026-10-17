@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { sectionEntries } from '@/utils/page-sections'
 import type { PageSection } from '@/api/page-editor'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
-defineProps<{ sections: PageSection[]; selectedId: string }>()
+const props = defineProps<{ sections: PageSection[]; selectedId: string; settingsLabel?: string }>()
 const emit = defineEmits<{ select: [id: string] }>()
 const { t } = usePageEditorI18n()
+const entries = computed(() => sectionEntries(props.sections))
 </script>
 <template>
   <nav class="section-outline" :aria-label="t('sections')">
-    <button v-for="(section, index) in sections" :key="section.id" type="button" :class="{ active: selectedId === section.id }" :aria-pressed="selectedId === section.id" @click="emit('select', section.id)">
-      <span class="section-index">{{ index + 1 }}</span><span class="section-name">{{ section.name }}</span><small>{{ section.type }}</small>
+    <button v-for="({ section, depth }, index) in entries" :style="{ marginLeft: `${depth * 12}px` }" :key="section.id" type="button" :class="{ active: selectedId === section.id }" :aria-pressed="selectedId === section.id" @click="emit('select', section.id)">
+      <span v-if="section.type === 'group'" class="i-carbon-stacked-scrolling-1" aria-hidden="true" /><span v-else class="section-index">{{ index + 1 }}</span><span class="section-name">{{ section.name }}</span><small>{{ section.type }}</small>
     </button>
-    <button type="button" :class="{ active: selectedId === 'page' }" :aria-pressed="selectedId === 'page'" @click="emit('select', 'page')"><span class="i-carbon-settings" aria-hidden="true" /><span>{{ t('pageSettings') }}</span></button>
+    <button type="button" :class="{ active: selectedId === 'page' }" :aria-pressed="selectedId === 'page'" @click="emit('select', 'page')"><span class="i-carbon-settings" aria-hidden="true" /><span>{{ settingsLabel ?? t('pageSettings') }}</span></button>
   </nav>
 </template>
 <style scoped>

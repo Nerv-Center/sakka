@@ -393,7 +393,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolves_placed_addon_scoped() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
         seed_addon(tmp.path(), "scanlines", ".frame { opacity: 0.5; }");
         sakka_db::addon_placements::place(
@@ -409,7 +409,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_when_no_placements() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
         let css = resolve_addons_css(&pool, tmp.path(), "default").await.unwrap();
         assert!(css.is_empty());
@@ -417,7 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn skips_missing_addon_package() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
         // Placement references an addon that isn't on disk → skipped, not an error.
         sakka_db::addon_placements::place(&pool, "default", "card", "ghost", &serde_json::json!({}))
@@ -429,7 +429,7 @@ mod tests {
 
     #[tokio::test]
     async fn includes_both_default_and_page_scope() {
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
         let tmp = TempDir::new().unwrap();
         seed_addon(tmp.path(), "a", ".a { color: red; }");
         seed_addon(tmp.path(), "b", ".b { color: blue; }");

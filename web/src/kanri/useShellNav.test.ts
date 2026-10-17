@@ -1,8 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import { deriveShell } from './useShellNav'
 
-const ADMIN  = { value: { role: 'admin' } } as any
-const READER = { value: { role: 'user' } } as any
+const ADMIN  = { value: { role: 'admin' } }
+const READER = { value: { role: 'user' } }
+
+it('keeps supporting Pages under Manage and Navigation under Customize with owner permissions', () => {
+  const pages = deriveShell('/s/game/pages/stable-key', undefined, ADMIN)
+  expect(pages).toMatchObject({ level: 'space', domain: 'manage', view: 'pages', space: 'game' })
+  expect(pages.subnav.flatMap(group => group.views).some(view => view.id === 'pages')).toBe(true)
+  const navigation = deriveShell('/s/game/navigation', undefined, ADMIN)
+  expect(navigation).toMatchObject({ level: 'space', domain: 'customize', view: 'navigation' })
+  const reader = deriveShell('/s/game/posts', undefined, READER, { role: 'reader', can_read: true, can_write: false, can_customize: false, space_visibility: 'public' })
+  expect(reader.subnav.flatMap(group => group.views).some(view => view.id === 'pages')).toBe(false)
+})
 
 describe('deriveShell', () => {
   it('derives domain/view from an admin route', () => {
@@ -15,7 +25,7 @@ describe('deriveShell', () => {
     expect(titles).toContain('Appearance')
   })
   it('gives a non-admin no house tabs (the house console is admin-only)', () => {
-    const r = deriveShell('/admin/posts', 'posts', { value: { role: 'author' } } as any)
+    const r = deriveShell('/admin/posts', 'posts', { value: { role: 'author' } })
     expect(r.tabs).toEqual([])
   })
   it('falls back to house Home when the path is unmapped', () => {
@@ -30,15 +40,15 @@ describe('deriveShell', () => {
 
   // --- space level ---
   it('space route: Manage always shown; Customize and Settings gated by per-space role', () => {
-    const editor = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_write: true } as any)
+    const editor = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_read: true, can_write: true, can_customize: false, space_visibility: 'public' })
     expect(editor.tabs.map(t => t.id)).toEqual(['manage'])   // no admin (not space-admin)
-    const reader = deriveShell('/s/alpha/posts', undefined, READER, { role: 'reader', can_write: false } as any)
+    const reader = deriveShell('/s/alpha/posts', undefined, READER, { role: 'reader', can_read: true, can_write: false, can_customize: false, space_visibility: 'public' })
     expect(reader.tabs.map(t => t.id)).toEqual(['manage'])             // read-only: manage only
-    const spaceAdmin = deriveShell('/s/alpha/settings', undefined, READER, { role: 'space-admin', can_write: true } as any)
+    const spaceAdmin = deriveShell('/s/alpha/settings', undefined, READER, { role: 'space-admin', can_read: true, can_write: true, can_customize: true, space_visibility: 'public' })
     expect(spaceAdmin.tabs.map(t => t.id)).toEqual(['manage', 'customize', 'admin'])
   })
   it('space view paths resolve to /s/<space>/<view>', () => {
-    const r = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_write: true } as any)
+    const r = deriveShell('/s/alpha/posts', undefined, READER, { role: 'editor', can_read: true, can_write: true, can_customize: false, space_visibility: 'public' })
     const posts = r.subnav.flatMap(g => g.views).find(v => v.id === 'posts')
     expect(posts!.path).toBe('/s/alpha/posts')
     const manageTab = r.tabs.find(t => t.id === 'manage')

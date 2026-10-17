@@ -376,7 +376,7 @@ async fn import_settings_hot_applies_reputation_settings() {
     settings.insert("security.ip_reputation_enabled".to_string(), "false".to_string());
     let payload = SettingsImport { version: EXPORT_VERSION, settings, infra: HashMap::new(), extra: HashMap::new() };
 
-    import_settings(
+    let _ = import_settings(
         axum::extract::State(state.clone()), Extension(admin_auth()), Json(payload),
     ).await.unwrap();
 

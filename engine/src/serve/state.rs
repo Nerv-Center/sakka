@@ -287,7 +287,7 @@ impl AppState {
 /// only the fields a given test cares about via struct-update syntax:
 ///
 /// ```ignore
-/// let pool = sakka_db::init_in_memory().await.unwrap();
+/// let pool = sakka_db::test_support::pool().await;
 /// let state = Arc::new(AppState {
 ///     api_token_hash: Some(hash),   // this test enforces auth
 ///     ..crate::serve::test_app_state(tmp.path(), pool.clone()).await
@@ -304,7 +304,7 @@ pub(crate) async fn test_app_state(project_dir: &std::path::Path, pool: db::Pool
         project_dir,
     )
     .expect("test media backends");
-    let firewall_pool = db::firewall::init_in_memory().await.expect("test firewall db");
+    let firewall_pool = sakka_db::test_support::firewall_pool().await;
     let output_dir = project_dir.join("public");
     // Bind anything that needs `pool` before the literal moves it.
     let build_queue = builder::BuildQueue::new(project_dir.to_path_buf(), output_dir.clone(), pool.clone());

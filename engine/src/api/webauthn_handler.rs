@@ -421,7 +421,7 @@ mod tests {
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<crate::serve::AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 

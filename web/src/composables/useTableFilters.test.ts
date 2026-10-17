@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, expectTypeOf } from 'vitest'
 import { ref } from 'vue'
 import { useTableFilters } from './useTableFilters'
 
@@ -11,6 +11,30 @@ const rows = ref<Row[]>([
 ])
 
 describe('useTableFilters', () => {
+  it('keeps string and array filter values paired with their predicates', () => {
+    const role = ref('admin')
+    const names = ref(['alice'])
+    const filters = useTableFilters<Row, [string, string[]]>(rows, [
+      { key: 'role', value: role, predicate: (row, value) => {
+        expectTypeOf(value).toEqualTypeOf<string>()
+        return !value || row.role === value
+      } },
+      { key: 'names', value: names, isActive: () => names.value.length > 0, predicate: (row, value) => {
+        expectTypeOf(value).toEqualTypeOf<string[]>()
+        return value.length === 0 || value.includes(row.name)
+      } },
+    ])
+    expect(filters.filtered.value.map(row => row.name)).toEqual(['alice'])
+    expect(filters.activeCount.value).toBe(2)
+    names.value = ['bob']
+    expect(filters.filtered.value).toEqual([])
+    filters.clear()
+    expect(role.value).toBe('')
+    expect(names.value).toEqual(['bob'])
+    expect(filters.filtered.value.map(row => row.name)).toEqual(['bob'])
+    expect(filters.activeCount.value).toBe(1)
+  })
+
   it('returns all rows when no filters are active', () => {
     const { filtered, activeCount } = useTableFilters(rows, [])
     expect(filtered.value).toHaveLength(3)

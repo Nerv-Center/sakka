@@ -18,6 +18,7 @@ use super::{validate_media_filename, validate_slug, ApiError};
 pub struct SpaceInfo {
     slug: String,
     name: String,
+    category_count: i64,
     description: Option<String>,
     theme: Option<String>,
     space_type: String,
@@ -43,7 +44,7 @@ pub struct SpaceInfo {
     git_remote: Option<String>,
 }
 
-fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
+fn space_info_from_row(row: SpaceRow, theme: Option<String>, category_count: i64) -> SpaceInfo {
     let sections: Option<Vec<Section>> = row
         .sections_json
         .as_deref()
@@ -52,6 +53,7 @@ fn space_info_from_row(row: SpaceRow, theme: Option<String>) -> SpaceInfo {
     SpaceInfo {
         slug: row.slug,
         name: row.name,
+        category_count,
         description: row.description,
         theme,
         space_type: row.space_type,
@@ -167,9 +169,11 @@ pub async fn list(
         .filter(|(scope, _)| scope.starts_with("space."))
         .map(|(scope, theme)| (scope[6..].to_string(), theme))
         .collect();
+    let category_counts = sakka_db::categories::counts_by_space(&state.pool).await?;
     let spaces = rows.into_iter().map(|row| {
         let theme = theme_map.get(&row.slug).cloned();
-        space_info_from_row(row, theme)
+        let count = category_counts.get(&row.slug).copied().unwrap_or(0);
+        space_info_from_row(row, theme, count)
     }).collect();
     Ok(Json(spaces))
 }
@@ -190,7 +194,8 @@ pub async fn get_one(
         .ok_or_else(|| ApiError::not_found(format!("Space '{}' not found", space)))?;
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    Ok(Json(space_info_from_row(row, theme)))
+    let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
+    Ok(Json(space_info_from_row(row, theme, count)))
 }
 
 #[derive(Deserialize)]
@@ -315,7 +320,8 @@ pub async fn create(
     });
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    Ok(Json(space_info_from_row(row, theme)))
+    let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
+    Ok(Json(space_info_from_row(row, theme, count)))
 }
 
 #[derive(Deserialize)]
@@ -347,6 +353,7 @@ pub async fn update(
     Json(payload): Json<UpdateSpace>,
 ) -> Result<Json<SpaceInfo>, ApiError> {
     validate_slug(&space)?;
+    crate::api::space_portals::check_legacy_write(&state,&space,payload.layout.is_some() || payload.sections.is_some() || payload.space_type.as_deref().is_some_and(|kind|kind!="blog")).await?;
 
     let mut row = sakka_db::spaces::get(&state.pool, &space)
         .await?
@@ -462,7 +469,8 @@ pub async fn update(
     });
 
     let theme = resolve_space_theme(&state.pool, &row.slug).await;
-    Ok(Json(space_info_from_row(row, theme)))
+    let count = sakka_db::categories::count(&state.pool, &row.slug).await?;
+    Ok(Json(space_info_from_row(row, theme, count)))
 }
 
 /// `GET /api/spaces/section-types` — the space landing-page section vocabulary
@@ -475,9 +483,13 @@ pub async fn update(
 ///
 /// [`section_post_demand`]: sakka_content::content::space::section_post_demand
 pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> {
+    Json(section_type_defs())
+}
+
+pub(crate) fn section_type_defs() -> Vec<super::home_sections::SectionTypeDef> {
     use super::home_sections::{FieldDef, SectionTypeDef};
 
-    Json(vec![
+    vec![
         SectionTypeDef {
             name: "posts",
             label: "Posts",
@@ -533,7 +545,7 @@ pub async fn section_types() -> Json<Vec<super::home_sections::SectionTypeDef>> 
                            group: Some("Mascot"), collapsible: true, ..Default::default() },
             ],
         },
-    ])
+    ]
 }
 
 #[cfg(test)]

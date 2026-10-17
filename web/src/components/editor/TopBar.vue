@@ -192,4 +192,14 @@ function goManage() {
   color: var(--admin-muted);
   font-size: 11px;
 }
+@media (max-width: 699px) {
+  .top-bar { height: 44px; padding: 0 10px; gap: 6px; }
+  .crumb { flex: 1; min-width: 0; }
+  .crumb-seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 2px; letter-spacing: 0.04em; }
+  button.crumb-seg { min-height: 44px; }
+  .crumb-sep { flex-shrink: 0; }
+  .spacer, .manage-link, .saved-at, .search-placeholder, .search-kbd { display: none; }
+  .search-wrap { flex: 0 0 44px; height: 44px; justify-content: center; border-color: transparent; background: transparent; }
+  .search-icon { font-size: 16px; }
+}
 </style>

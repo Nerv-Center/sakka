@@ -89,6 +89,7 @@ function handlePublish() {
     </div>
 
     <div class="save-actions">
+      <div v-if="$slots['view-switch']" class="view-switch"><slot name="view-switch" /></div>
       <span v-if="saveState !== 'loading'" data-testid="editor-save-status" class="save-status" :class="{ 'save-error': saveState === 'error' }" role="status" aria-atomic="true">
         <span v-if="saveState === 'saved'" class="i-carbon-checkmark" aria-hidden="true"></span>
         <span v-else-if="saveState === 'error'" class="i-carbon-warning-alt" aria-hidden="true"></span>
@@ -136,6 +137,7 @@ function handlePublish() {
 .tabs { display: flex; align-items: stretch; flex: 1; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .save-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; padding-left: 12px; }
+.view-switch { display: none; }
 .save-status { display: inline-flex; align-items: center; gap: 5px; color: var(--admin-fg); font-size: 12px; text-transform: none; letter-spacing: normal; white-space: nowrap; }
 .save-status > span { width: 14px; height: 14px; flex-shrink: 0; }
 .save-error { color: color-mix(in srgb, var(--admin-danger) 60%, var(--admin-fg)); }
@@ -194,9 +196,22 @@ function handlePublish() {
   padding: 4px 12px;
 }
 .save-btn-secondary:disabled { background: var(--admin-accent-soft); color: #c0bba8; border-color: var(--admin-border); }
-@media (max-width: 600px) {
-  .tab-strip { padding-inline: 12px; }
-  .save-actions { gap: 8px; padding-left: 8px; }
+@media (max-width: 699px) {
+  .tab-strip { height: auto; flex-wrap: wrap; padding: 0; }
+  .tabs { flex: 1 0 100%; height: 44px; padding-inline: 12px; box-sizing: border-box; }
+  .tab { min-height: 44px; margin-right: 20px; letter-spacing: 0.04em; }
+  .save-actions {
+    width: 100%; min-height: 52px; box-sizing: border-box;
+    padding: 4px 12px; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+    border-top: 1px solid var(--admin-border);
+  }
+  .view-switch { display: flex; margin-right: auto; }
+  .save-btn { min-height: 44px; padding-inline: 10px; }
+  .save-status:not(.save-error) {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .save-error { flex: 1 0 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .saving-icon { animation: none; }

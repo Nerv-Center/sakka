@@ -41,11 +41,11 @@ pub async fn get_palette_overrides(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{init_in_memory, theme_configs::set};
+    use crate::{test_support::pool as test_database, theme_configs::set};
 
     #[tokio::test]
     async fn batches_more_than_300_themes_and_isolates_scope_and_key() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let themes: Vec<_> = (0..310).map(|i| format!("theme-{i}")).collect();
         for theme in &themes {
             set(
@@ -84,7 +84,7 @@ mod tests {
 
     #[tokio::test]
     async fn oversized_or_invalid_rows_do_not_poison_other_palettes() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(
             &pool,
             "huge",

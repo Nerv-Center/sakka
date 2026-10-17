@@ -11,6 +11,7 @@ import { postStatus } from '@/utils/post-status'
 import { usePublicationClock } from '@/composables/usePublicationClock'
 import Badge from '@/components/ui/Badge.vue'
 import QuickEditRow from './QuickEditRow.vue'
+import { comparePublicationDates } from '@/utils/publication-date'
 
 
 const { t } = useI18n()
@@ -176,7 +177,7 @@ const sortedPosts = computed(() => {
   result.sort((a, b) => {
     let cmp = 0
     if (sortBy.value === 'date') {
-      cmp = a.date.localeCompare(b.date)
+      cmp = comparePublicationDates(a.date, b.date)
     } else if (sortBy.value === 'title') {
       cmp = a.title.localeCompare(b.title)
     } else if (sortBy.value === 'location') {

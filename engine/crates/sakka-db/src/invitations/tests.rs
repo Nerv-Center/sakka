@@ -1,7 +1,7 @@
 //! Invitation creation, expiry and atomic redemption regression tests.
 
 use super::*;
-use crate::init_in_memory;
+use crate::test_support::pool as test_database;
 
 async fn make_user(pool: &Pool) -> i64 {
     crate::users::create(pool, "inviter", "$2b$hash", crate::users::Role::Admin)
@@ -28,7 +28,7 @@ fn default_params(token_hash: &str) -> CreateParams<'_> {
 
 #[tokio::test]
 async fn test_create_and_find_valid() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let uid = make_user(&pool).await;
     let p = CreateParams {
         email: Some("user@example.com"),
@@ -47,7 +47,7 @@ async fn test_create_and_find_valid() {
 
 #[tokio::test]
 async fn test_expired_invitation_not_found() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams { ttl_secs: -1, ..default_params("exphash") };
     create(&pool, &p).await.unwrap();
     assert!(find_valid(&pool, "exphash").await.unwrap().is_none());
@@ -55,7 +55,7 @@ async fn test_expired_invitation_not_found() {
 
 #[tokio::test]
 async fn test_used_invitation_not_found() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("usedhash")).await.unwrap();
     claim(&pool, "usedhash").await.unwrap();
     assert!(find_valid(&pool, "usedhash").await.unwrap().is_none());
@@ -63,7 +63,7 @@ async fn test_used_invitation_not_found() {
 
 #[tokio::test]
 async fn test_claim_then_find_valid_returns_none() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams { email: Some("a@b.com"), role: "editor", ..default_params("markhash") };
     create(&pool, &p).await.unwrap();
     assert!(find_valid(&pool, "markhash").await.unwrap().is_some());
@@ -77,7 +77,7 @@ async fn test_claim_then_find_valid_returns_none() {
 
 #[tokio::test]
 async fn test_multi_use_token() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams { max_uses: 3, ..default_params("multihash") };
     create(&pool, &p).await.unwrap();
 
@@ -104,7 +104,7 @@ async fn test_multi_use_token() {
 
 #[tokio::test]
 async fn test_identity_based_invitation() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams {
         identity_type: Some("email"),
         identity_value: Some("alice@example.com"),
@@ -123,7 +123,7 @@ async fn test_identity_based_invitation() {
 
 #[tokio::test]
 async fn test_scoped_invitation() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams {
         scope_type: "space",
         scope_value: Some("tech"),
@@ -137,7 +137,7 @@ async fn test_scoped_invitation() {
 
 #[tokio::test]
 async fn test_theme_and_message() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams {
         theme: Some("prism"),
         message: Some("Welcome aboard!"),
@@ -151,7 +151,7 @@ async fn test_theme_and_message() {
 
 #[tokio::test]
 async fn test_delete_expired_removes_only_expired() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p1 = CreateParams { ttl_secs: -1, ..default_params("exphash2") };
     create(&pool, &p1).await.unwrap();
     create(&pool, &default_params("validhash")).await.unwrap();
@@ -164,7 +164,7 @@ async fn test_delete_expired_removes_only_expired() {
 
 #[tokio::test]
 async fn test_list_all() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("h1")).await.unwrap();
     let p2 = CreateParams { role: "editor", ..default_params("h2") };
     create(&pool, &p2).await.unwrap();
@@ -175,7 +175,7 @@ async fn test_list_all() {
 
 #[tokio::test]
 async fn test_count_by_status() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Active
     create(&pool, &default_params("active1")).await.unwrap();
     create(&pool, &default_params("active2")).await.unwrap();
@@ -194,7 +194,7 @@ async fn test_count_by_status() {
 
 #[tokio::test]
 async fn test_claim_is_atomic_no_double_use() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("atomichash")).await.unwrap();
 
     let first = claim(&pool, "atomichash").await.unwrap();
@@ -206,7 +206,7 @@ async fn test_claim_is_atomic_no_double_use() {
 
 #[tokio::test]
 async fn test_claim_expired_returns_none() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams { ttl_secs: -1, ..default_params("expclaimhash") };
     create(&pool, &p).await.unwrap();
     assert!(claim(&pool, "expclaimhash").await.unwrap().is_none());
@@ -214,13 +214,13 @@ async fn test_claim_expired_returns_none() {
 
 #[tokio::test]
 async fn test_claim_nonexistent_returns_none() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     assert!(claim(&pool, "ghost").await.unwrap().is_none());
 }
 
 #[tokio::test]
 async fn test_list_pagination() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     for i in 0..5 {
         create(&pool, &default_params(&format!("page{i}"))).await.unwrap();
     }
@@ -240,7 +240,7 @@ async fn test_list_pagination() {
 
 #[tokio::test]
 async fn test_sql_injection_in_token_hash() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let injection = "'; DROP TABLE invitations; --";
     create(&pool, &default_params(injection)).await.unwrap();
     let inv = find_valid(&pool, injection).await.unwrap().expect("must survive injection");
@@ -249,7 +249,7 @@ async fn test_sql_injection_in_token_hash() {
 
 #[tokio::test]
 async fn test_unicode_in_email() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let p = CreateParams { email: Some("用户@example.日本語"), ..default_params("unihash") };
     create(&pool, &p).await.unwrap();
     let inv = find_valid(&pool, "unihash").await.unwrap().unwrap();
@@ -260,7 +260,7 @@ async fn test_unicode_in_email() {
 
 #[tokio::test]
 async fn test_update_role() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("upd1")).await.unwrap();
 
     let inv = update(&pool, "upd1", &UpdateParams {
@@ -276,7 +276,7 @@ async fn test_update_role() {
 
 #[tokio::test]
 async fn test_update_multiple_fields() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("upd2")).await.unwrap();
 
     let inv = update(&pool, "upd2", &UpdateParams {
@@ -298,7 +298,7 @@ async fn test_update_multiple_fields() {
 
 #[tokio::test]
 async fn test_update_no_fields_returns_existing() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("upd3")).await.unwrap();
 
     let inv = update(&pool, "upd3", &UpdateParams {
@@ -310,7 +310,7 @@ async fn test_update_no_fields_returns_existing() {
 
 #[tokio::test]
 async fn test_update_nonexistent_returns_none() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
 
     let inv = update(&pool, "doesnotexist", &UpdateParams {
         role: Some("admin".into()),
@@ -321,7 +321,7 @@ async fn test_update_nonexistent_returns_none() {
 
 #[tokio::test]
 async fn test_delete_one_removes_invitation() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     create(&pool, &default_params("del1")).await.unwrap();
     assert!(find_valid(&pool, "del1").await.unwrap().is_some());
 
@@ -336,14 +336,14 @@ async fn test_delete_one_removes_invitation() {
 
 #[tokio::test]
 async fn test_delete_one_nonexistent_returns_false() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let found = delete_one(&pool, "nosuchhash").await.unwrap();
     assert!(!found);
 }
 
 #[tokio::test]
 async fn test_record_and_list_redemptions() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let uid = make_user(&pool).await;
     create(&pool, &default_params("redeemhash")).await.unwrap();
 
@@ -363,7 +363,7 @@ async fn test_record_and_list_redemptions() {
 
 #[tokio::test]
 async fn test_list_redeemers_resolves_usernames() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let uid = make_user(&pool).await; // username "inviter"
     create(&pool, &default_params("rdz")).await.unwrap();
     record_redemption(&pool, "rdz", uid, None).await.unwrap();
@@ -376,7 +376,7 @@ async fn test_list_redeemers_resolves_usernames() {
 
 #[tokio::test]
 async fn test_list_for_scope_filters_to_space() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // Two space-scoped invites for "tech", one for "cooking", one site-wide.
     create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t1") }).await.unwrap();
     create(&pool, &CreateParams { scope_type: "space", scope_value: Some("tech"),    ..default_params("t2") }).await.unwrap();
@@ -393,7 +393,7 @@ async fn test_list_for_scope_filters_to_space() {
 
 #[tokio::test]
 async fn test_find_by_token_hash_returns_any_status() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     // An already-expired invite — find_valid rejects it, but revoke must
     // still be able to find (and delete) it.
     create(&pool, &CreateParams { ttl_secs: -10, ..default_params("dead") })
@@ -413,7 +413,7 @@ async fn test_find_by_token_hash_finds_invite_beyond_the_scan_window() {
     // the first 500 rows of a scope (list_for_scope limit 500). An invite
     // past that window was silently un-revokable. The point lookup finds
     // every invite regardless of position.
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let mut tokens = Vec::new();
     for i in 0..501 {
         let tok = format!("k{i:04}");
@@ -440,7 +440,7 @@ async fn test_find_by_token_hash_finds_invite_beyond_the_scan_window() {
 
 #[tokio::test]
 async fn test_list_redeemers_for_tokens_groups_by_token() {
-    let pool = init_in_memory().await.unwrap();
+    let pool = test_database().await;
     let u1 = make_user(&pool).await; // "inviter"
     let u2 = crate::users::create(&pool, "joiner", "$2b$h", crate::users::Role::User)
         .await

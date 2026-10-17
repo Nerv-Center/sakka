@@ -423,39 +423,73 @@ impl BuildGeneration {
         &self.path
     }
 
+    pub(crate) fn id(&self) -> &str { &self.id }
+
+    /// Read the active identity while this generation owns the build writer.
+    pub(crate) fn active_id(&self) -> Result<Option<String>> {
+        Ok(self.store.manifest()?.map(|m| m.current))
+    }
+
     /// Retain this exact file-lock owner while a consumed generation finishes.
-    /// A publisher holds it through snapshot rollback before other builders read.
+    /// A publisher holds it through snapshot finalization before other builders read.
     pub(crate) fn keep_writer(&self) -> Arc<File> {
         Arc::clone(&self._writer)
     }
 
-    pub fn publish(self) -> Result<PathBuf> {
+    /// Validate the complete tree before acquiring a database activation guard.
+    pub(crate) fn prepare_publication(self) -> Result<PreparedGeneration> {
         validate_tree(&self.path)?;
         ensure!(
             self.path.join("index.html").is_file(),
             "Build produced no index.html"
         );
-        let publication = lock_file(&self.store.root.join("publication.lock"))?;
+        Ok(PreparedGeneration(self))
+    }
+}
+
+/// A validated candidate still holding its exclusive output writer.
+pub(crate) struct PreparedGeneration(BuildGeneration);
+
+impl PreparedGeneration {
+    pub(crate) fn activate(self) -> Result<PublishedGeneration> {
+        let Self(build) = self;
+        let BuildGeneration { store, id, path: staging, _writer } = build;
+        let publication = lock_file(&store.root.join("publication.lock"))?;
         FileExt::lock_exclusive(&publication)?;
-        let previous = self.store.manifest()?.map(|m| m.current);
-        let path = self.store.generation(&self.id);
-        fs::rename(&self.path, &path)?;
+        let previous = store.manifest()?.map(|m| m.current);
+        let path = store.generation(&id);
+        fs::rename(&staging, &path)?;
         let manifest = Manifest {
             version: 1,
-            current: self.id.clone(),
+            current: id,
             previous,
         };
-        self.store.write_manifest(&manifest)?;
+        store.write_manifest(&manifest)?;
         // After the pointer switch, publication succeeded. Cleanup errors must
         // never turn that success into a false 'previous site retained' report.
-        if let Err(error) = self.store.retire(Some(&manifest)) {
+        if let Err(error) = store.retire(Some(&manifest)) {
             eprintln!("Public generation cleanup deferred: {error:#}");
         }
         drop(publication);
+        Ok(PublishedGeneration { store, path, _writer })
+    }
+}
+
+/// Activation succeeded; recursive cleanup must run after database locks release.
+pub(crate) struct PublishedGeneration {
+    store: Store,
+    path: PathBuf,
+    _writer: Arc<File>,
+}
+
+impl PublishedGeneration {
+    pub(crate) fn path(&self) -> &Path { &self.path }
+
+    pub(crate) fn cleanup(self) -> PathBuf {
         if let Err(error) = self.store.clean_owned("trash") {
             eprintln!("Public generation cleanup deferred: {error:#}");
         }
-        Ok(path)
+        self.path
     }
 }
 

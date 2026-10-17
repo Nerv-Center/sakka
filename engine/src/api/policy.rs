@@ -40,6 +40,30 @@ pub(crate) struct RoutePolicy {
 use AuthLevel::{Admin, Auth, HandlerGated, Public, SpaceAdmin, SpaceRead, SpaceWrite};
 
 pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/pages",auth:SpaceAdmin},
+    RoutePolicy {method:Method::POST,path:"/spaces/{space}/pages",auth:SpaceAdmin},
+    RoutePolicy {method:Method::DELETE,path:"/spaces/{space}/pages/{key}",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/pages/templates",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/pages/{key}/editor",auth:SpaceAdmin},
+    RoutePolicy {method:Method::PUT,path:"/spaces/{space}/pages/{key}/editor",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/pages/{key}/catalog",auth:SpaceAdmin},
+    RoutePolicy {method:Method::POST,path:"/spaces/{space}/pages/{key}/preview",auth:SpaceAdmin},
+    RoutePolicy {method:Method::POST,path:"/spaces/{space}/pages/{key}/publish",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/pages/{key}/publications/{id}",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/navigation/editor",auth:SpaceAdmin},
+    RoutePolicy {method:Method::PUT,path:"/spaces/{space}/navigation/editor",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/navigation/catalog",auth:SpaceAdmin},
+    RoutePolicy {method:Method::POST,path:"/spaces/{space}/navigation/preview",auth:SpaceAdmin},
+    RoutePolicy {method:Method::POST,path:"/spaces/{space}/navigation/publish",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/navigation/publications/{id}",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/destinations",auth:SpaceAdmin},
+    RoutePolicy {method:Method::GET,path:"/spaces/{space}/destinations/{key}/sections",auth:SpaceAdmin},
+    RoutePolicy { method: Method::GET, path: "/spaces/{space}/portal/editor", auth: SpaceAdmin },
+    RoutePolicy { method: Method::PUT, path: "/spaces/{space}/portal/editor", auth: SpaceAdmin },
+    RoutePolicy { method: Method::GET, path: "/spaces/{space}/portal/catalog", auth: SpaceAdmin },
+    RoutePolicy { method: Method::POST, path: "/spaces/{space}/portal/preview", auth: SpaceAdmin },
+    RoutePolicy { method: Method::POST, path: "/spaces/{space}/portal/publish", auth: SpaceAdmin },
+    RoutePolicy { method: Method::GET, path: "/spaces/{space}/portal/publications/{id}", auth: SpaceAdmin },
     // ── Public: auth flows (rate-limited) ────────────────────────────
     RoutePolicy { method: Method::POST, path: "/auth/login",                         auth: Public },
     RoutePolicy { method: Method::POST, path: "/auth/register",                      auth: Public },
@@ -207,6 +231,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
 
     // ── Protected: build & preview ───────────────────────────────────
     RoutePolicy { method: Method::POST, path: "/build",                              auth: Admin },
+    RoutePolicy { method: Method::GET, path: "/build/{id}",                          auth: Admin },
     // POST /preview: HandlerGated (require_any_space_writer — any space writer, not a named Space* gate).
     RoutePolicy { method: Method::POST, path: "/preview",                            auth: HandlerGated("require_any_space_writer") },
 
@@ -367,6 +392,13 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::POST,   path: "/admin/posts/{space}/{category}/{slug}/share/revoke",       auth: Admin },
 
     // ── Admin: pages ─────────────────────────────────────────────────
+    RoutePolicy { method: Method::GET, path: "/admin/sidebars", auth: Admin },
+    RoutePolicy { method: Method::POST, path: "/admin/sidebars", auth: Admin },
+    RoutePolicy { method: Method::GET, path: "/admin/sidebars/targets", auth: Admin },
+    RoutePolicy { method: Method::GET, path: "/admin/sidebars/{slug}/editor", auth: Admin },
+    RoutePolicy { method: Method::PUT, path: "/admin/sidebars/{slug}/editor", auth: Admin },
+    RoutePolicy { method: Method::POST, path: "/admin/sidebars/{slug}/publish", auth: Admin },
+    RoutePolicy { method: Method::POST, path: "/admin/sidebars/{slug}/preview", auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/admin/pages",              auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/pages",              auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/admin/pages/templates",    auth: Admin },
@@ -374,6 +406,7 @@ pub(crate) const ROUTE_POLICIES: &[RoutePolicy] = &[
     RoutePolicy { method: Method::GET,    path: "/admin/pages/{slug}/editor", auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/admin/pages/{slug}/editor", auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/pages/{slug}/publish", auth: Admin },
+    RoutePolicy { method: Method::GET,    path: "/admin/publications/{id}", auth: Admin },
     RoutePolicy { method: Method::POST,   path: "/admin/pages/{slug}/preview", auth: Admin },
     RoutePolicy { method: Method::GET,    path: "/admin/pages/{slug}",       auth: Admin },
     RoutePolicy { method: Method::PUT,    path: "/admin/pages/{slug}",       auth: Admin },

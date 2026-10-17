@@ -123,10 +123,10 @@ pub async fn unassign_spaces(pool: &Pool, codename: &str) -> Result<u64, sqlx::E
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn setup() -> Pool {
-        init_in_memory().await.unwrap()
+        test_database().await
     }
 
     fn now() -> i64 {

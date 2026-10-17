@@ -3,6 +3,38 @@
 use anyhow::Result;
 use std::path::Path;
 
+/// Version injected reader assets after theme overlays, transforms and hooks.
+/// Hash each final file once; keep compressed HTML generation after this pass.
+pub(super) fn version_page_controls(output_dir: &Path, base_url: &str) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let mut replacements = Vec::new();
+    for (asset, prefix, suffix) in [
+        ("reader.js", "<script src=\"", "\" defer></script>"),
+        ("page-controls.css", "<link rel=\"stylesheet\" href=\"", "\">"),
+    ] {
+        let bytes = match std::fs::read(output_dir.join("static").join(asset)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let url = format!("{base_url}/static/{asset}");
+        replacements.push((format!("{prefix}{url}{suffix}"), format!("{prefix}{url}?v={digest}{suffix}")));
+    }
+    if replacements.is_empty() { return Ok(()); }
+    for entry in walkdir::WalkDir::new(output_dir) {
+        let entry = entry?;
+        if !entry.file_type().is_file() || entry.path().extension().is_none_or(|ext| ext != "html") {
+            continue;
+        }
+        let original = std::fs::read_to_string(entry.path())?;
+        let mut html = original.clone();
+        for (old, new) in &replacements { html = html.replace(old, new); }
+        if html != original { std::fs::write(entry.path(), html)?; }
+    }
+    Ok(())
+}
+
 /// Copy every theme's static assets into the output tree and append its
 /// generated identity layer.
 ///
@@ -13,7 +45,7 @@ use std::path::Path;
 /// identity skin) to exist too.
 ///
 /// Inheritance: a theme that declares `inherits = "base"` in `theme.toml` gets
-/// its base's `static/` copied first, then its own `static/` overlaid (child
+/// its ancestors' `static/` copied first, then its own `static/` overlaid (child
 /// files win); a child without its own `static/` still gets the base assets.
 /// Token CSS is emitted as base+delta so overridden tokens take effect, and the
 /// theme's `identity.css` structural skin is appended last (both via
@@ -31,21 +63,18 @@ pub(super) fn copy_theme_static_assets(
         }
     }
     for theme_name in &all_themes {
-        let theme_dir = themes_dir.join(theme_name);
-        let static_dir = theme_dir.join("static");
-        let inherits =
-            sakka_content::render::templates::theme_inherits(&theme_dir);
-        let base_static = inherits
-            .as_deref()
-            .map(|b| themes_dir.join(b).join("static"));
-
-        // Enter the body when the theme has its own static/ OR inherits one.
-        let has_own_static = static_dir.exists();
-        let has_base_static = base_static
-            .as_ref()
-            .map(|p| p.exists())
-            .unwrap_or(false);
-        if !has_own_static && !has_base_static {
+        let directories = match sakka_content::render::templates::theme_directories(themes_dir, theme_name) {
+            Ok(directories) => directories,
+            Err(error) if theme_name != default_theme => {
+                eprintln!("ERROR: static assets for theme '{theme_name}' excluded: {error}");
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        let sources: Vec<_> = directories
+            .into_iter().map(|directory| directory.join("static"))
+            .filter(|directory| directory.is_dir()).collect();
+        if sources.is_empty() {
             continue;
         }
 
@@ -55,25 +84,15 @@ pub(super) fn copy_theme_static_assets(
             .join("themes")
             .join(theme_name);
         // Base first, then child overlay (child files win over base).
-        if let Some(ref base_src) = base_static {
-            if base_src.exists() {
-                copy_dir_recursive(base_src, &out_themed)?;
-            }
-        }
-        if has_own_static {
-            copy_dir_recursive(&static_dir, &out_themed)?;
+        for source in &sources {
+            copy_dir_recursive(source, &out_themed)?;
         }
 
         // Default theme also copies to /static/ root for backward compat.
         if theme_name == default_theme {
             let out_static = output_dir.join("static");
-            if let Some(ref base_src) = base_static {
-                if base_src.exists() {
-                    copy_dir_recursive(base_src, &out_static)?;
-                }
-            }
-            if has_own_static {
-                copy_dir_recursive(&static_dir, &out_static)?;
+            for source in &sources {
+                copy_dir_recursive(source, &out_static)?;
             }
         }
 
@@ -191,6 +210,7 @@ pub(super) fn refresh_precompressed_variants(path: &Path, data: &[u8]) -> Result
 /// custom CSS, `custom.js` receives custom snippets. Only variants that already
 /// exist are regenerated, so dev builds (which never precompress) stay untouched
 /// while production keeps its compressed copies in sync with the served content.
+#[cfg(feature = "serve")]
 pub(super) async fn refresh_appended_static_variants(output_dir: &Path) -> Result<()> {
     let static_dir = output_dir.join("static");
     let mut targets = vec![static_dir.join("style.css"), static_dir.join("custom.js")];
@@ -246,7 +266,10 @@ pub(super) fn minify_js_file(path: &Path) -> Result<()> {
 
     // Parse → minify → codegen via oxc
     let allocator = oxc::allocator::Allocator::default();
-    let source_type = oxc::span::SourceType::mjs();
+    // Theme assets include classic scripts. Assuming module semantics changes
+    // block-function hoisting and can make mangled closures read the wrong
+    // binding when the browser executes the output as a classic script.
+    let source_type = oxc::span::SourceType::unambiguous();
     let ret = oxc::parser::Parser::new(&allocator, source_text, source_type).parse();
 
     if ret.diagnostics.is_empty() {
@@ -418,7 +441,7 @@ pub(super) fn strip_font_face_blocks(css: &str) -> String {
 
 /// Generate @font-face CSS rules from font files in a directory.
 pub(super) fn generate_font_faces(fonts_dir: &Path) -> Result<String> {
-    use crate::api::themes::font_meta_from_filename;
+    use crate::font_metadata::font_meta_from_filename;
 
     if !fonts_dir.exists() {
         return Ok(String::new());
@@ -472,9 +495,9 @@ pub(super) fn inject_font_faces(static_out_dir: &Path) -> Result<()> {
 
     let existing = std::fs::read_to_string(&style_path)?;
 
-    // Strip existing @font-face blocks then prepend generated ones
+    // Append generated fonts after removing old faces, preserving leading imports.
     let stripped = strip_font_face_blocks(&existing);
-    let result = format!("{}{}", font_css, stripped);
+    let result = format!("{}\n{}", stripped, font_css);
 
     std::fs::write(&style_path, result)?;
     Ok(())
@@ -547,8 +570,9 @@ pub(super) fn copy_content_assets(
         return Ok(());
     }
     for entry in walkdir::WalkDir::new(content_dir).into_iter().filter_entry(|entry| {
-        entry.depth() != 1 || !entry.file_type().is_dir()
-            || entry.file_name().to_str().is_some_and(|name| included_spaces.contains(name))
+        (entry.depth()==0 || !entry.file_type().is_dir() || !entry.file_name().to_string_lossy().starts_with('_'))
+            && (entry.depth() != 1 || !entry.file_type().is_dir()
+            || entry.file_name().to_str().is_some_and(|name| included_spaces.contains(name)))
     }) {
         let entry = entry?;
         let path = entry.path();

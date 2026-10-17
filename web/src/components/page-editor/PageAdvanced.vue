@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import { sectionEntries } from '@/utils/page-sections'
 import { computed, ref } from 'vue'
 import type { PageDocument, PageEditorCatalog, PageSection } from '@/api/page-editor'
 import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import BaseModal from '@/components/ui/BaseModal.vue'
 
-const props = defineProps<{ document: PageDocument; title: string; selectedId: string; catalog: PageEditorCatalog; theme: string }>()
+const props = defineProps<{ document: PageDocument; title: string; selectedId: string; catalog: PageEditorCatalog; theme: string; sidebar?: boolean; rootLabel?: string }>()
 const emit = defineEmits<{ select: [id: string]; update: [values: Record<string, unknown>]; back: []; preview: [scripts: boolean] }>()
 const { t } = usePageEditorI18n()
 const tab = ref<'css' | 'js'>('css')
 const viewingCode = ref(false)
-const target = computed(() => props.document.sections.find(s => s.id === props.selectedId) ?? props.document)
+const target = computed(() => sectionEntries(props.document.sections).find(e => e.section.id === props.selectedId)?.section ?? props.document)
 const isPage = computed(() => target.value === props.document)
 const snippets = computed(() => props.catalog.snippets.filter(s => s.type === 'js' && s.placement === 'pages'))
 const selectedSnippet = computed(() => props.catalog.snippets.find(s => s.id === target.value.script))
@@ -29,12 +30,12 @@ const targetName = computed(() => isPage.value ? props.title : (target.value as 
     <h2>{{ t('advanced') }}</h2>
     <label class="field"><span>{{ tab === 'css' ? t('scope') : t('attachedTo') }}</span>
       <select :value="selectedId" @change="emit('select', ($event.target as HTMLSelectElement).value)">
-        <option value="page">{{ t('pageSettings') }}: {{ title }}</option>
-        <option v-for="(section, index) in document.sections" :key="section.id" :value="section.id">{{ index + 1 }}. {{ section.name }}</option>
+        <option value="page">{{ rootLabel ?? t(sidebar ? 'sidebarSettings' : 'pageSettings') }}: {{ title }}</option>
+        <option v-for="({ section }, index) in sectionEntries(document.sections)" :key="section.id" :value="section.id">{{ index + 1 }}. {{ section.name }}</option>
       </select>
     </label>
-    <dl class="base-values"><dt>{{ t('theme') }}</dt><dd>{{ theme }} ({{ isPage ? document.theme ? t('pageTheme') : document.space ? t('fromSpace') : t('fromSite') : t('fromPage') }})</dd>
-      <template v-if="!isPage"><dt>{{ t('pageCss') }}</dt><dd>{{ document.css_enabled && document.css ? t('enabled') : t('none') }}</dd></template>
+    <dl class="base-values"><dt>{{ t('theme') }}</dt><dd>{{ theme }}<template v-if="!sidebar"> ({{ rootLabel ? t('fromSpace') : isPage ? document.theme ? t('pageTheme') : document.space ? t('fromSpace') : t('fromSite') : t('fromPage') }})</template></dd>
+      <template v-if="!isPage"><dt>{{ t(rootLabel ? 'css' : sidebar ? 'sidebarCss' : 'pageCss') }}</dt><dd>{{ document.css_enabled && document.css ? t('enabled') : t('none') }}</dd></template>
       <template v-else><dt>{{ t('siteSnippets') }}</dt><dd>{{ catalog.snippets.filter(s => s.enabled && s.placement === 'site').map(s => s.name).join(', ') || t('none') }}</dd></template>
     </dl>
     <div class="tabs" role="group" :aria-label="t('advanced')">
@@ -43,7 +44,7 @@ const targetName = computed(() => isPage.value ? props.title : (target.value as 
     </div>
     <template v-if="tab === 'css'">
       <label class="check"><input type="checkbox" :checked="target.css_enabled" @change="emit('update', { css_enabled: ($event.target as HTMLInputElement).checked })">{{ t('enableCss') }}</label>
-      <label class="field"><span>{{ isPage ? t('pageCss') : t('sectionCss') }}</span>
+      <label class="field"><span>{{ isPage ? t(rootLabel ? 'css' : sidebar ? 'sidebarCss' : 'pageCss') : t('sectionCss') }}</span>
         <textarea :value="target.css" :placeholder="t('cssPlaceholder')" rows="10" spellcheck="false" autocapitalize="off"
           @input="emit('update', { css: ($event.target as HTMLTextAreaElement).value })" />
       </label>
@@ -71,7 +72,7 @@ const targetName = computed(() => isPage.value ? props.title : (target.value as 
           <p class="message">{{ t('trusted') }}</p>
           <div class="actions"><button type="button" :disabled="!selectedSnippet" @click="viewingCode = true">{{ t('viewCode') }}</button>
             <button type="button" class="primary" :disabled="!!snippetProblem || !target.script_enabled" @click="emit('preview', true)">{{ t('testInteraction') }}</button></div>
-          <details><summary>{{ t('details') }}</summary><dl class="base-values"><dt>{{ t('target') }}</dt><dd>{{ targetName }}</dd><dt>{{ t('load') }}</dt><dd>{{ t('pageOnly') }}</dd></dl><p class="message">{{ t('trustedScope') }}</p></details>
+          <details><summary>{{ t('details') }}</summary><dl class="base-values"><dt>{{ t('target') }}</dt><dd>{{ targetName }}</dd><dt>{{ t('load') }}</dt><dd>{{ t(sidebar ? 'assignedPages' : 'pageOnly') }}</dd></dl><p class="message">{{ t('trustedScope') }}</p></details>
         </template>
         <p v-else class="message">{{ t('noAttached') }}</p>
       </template>

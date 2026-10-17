@@ -57,6 +57,73 @@ The switch covers individual requests, not all requests made during a browser
 visit. It does not provide power-loss durability or guarantees for network
 filesystems.
 
+## Tag archive links in custom themes
+
+Use `{{ tag | tag_url_segment }}` for the tag component of archive links,
+for example `/blogs/{{ space.slug }}/tags/{{ tag | tag_url_segment }}/`.
+Keep `{{ tag }}` for the displayed label. Encoding the label with `urlencode`
+alone does not produce the archive path for tags containing reserved characters.
+
+Existing valid tag folder names are preserved. Labels that cannot be used as a
+portable folder name, exceed 255 UTF-8 bytes, or start with the reserved `~tag-`
+prefix use `~tag-` followed by a stable SHA-256 identifier. Links are then
+URL-encoded. Tag names in articles and stored content do not change. Custom
+themes that construct tag URLs need to adopt the filter; Sakka does not rewrite
+their templates. Tag names differing only in case still cause a route conflict
+on export rather than silently sharing an archive.
+
+## Compiler isolation
+
+Article previews and builds run Typst in separate, short-lived processes. The
+server and CLI require enforced isolation: Windows uses a less-privileged
+AppContainer and a Job Object; Linux requires Landlock ABI 6 or newer, seccomp
+and resource limits. Unsupported hosts fail compilation explicitly. There is no
+in-process fallback. Linux containers must allow these confinement mechanisms.
+
+Workers receive article source and bounded helper modules over pipes. They
+cannot read the live site's files or credentials, write files, use the network,
+or launch child processes. The parent validates and sanitizes returned HTML.
+Failed compilation does not populate the cache or replace the published site.
+
+| Budget | Article compiler | Language server |
+| --- | --- | --- |
+| Concurrent processes | 2 shared by previews and builds | 2 sessions |
+| Memory per process | 1 GiB | 1 GiB |
+| Total CPU time | 20 seconds | 300 seconds |
+| Additional deadline | 30 seconds including startup and IPC | 10 seconds to initialize; 20 CPU seconds per rolling 30 seconds |
+
+Windows limits committed memory; Linux limits virtual address space. These are
+not RSS measurements. Documents are limited to 4 MiB, with at most 256 helpers
+and 8 MiB combined source. HTML is limited to 10 MiB and diagnostics to 64 KiB.
+Language-server frames are limited to 4 MiB, with at most eight queued messages
+and 8 MiB of queued bytes in each direction. Edit batches allow at most 256
+changes and a conservative 32 MiB processing budget in the parent. A failure releases capacity only
+after the process exits and its pipes are closed.
+
+Editor completion uses an offline build of Tinymist 0.14.10. Build and install it
+with `just tinymist`; verify an installation with `just tinymist --check`. This
+downloads a pinned, hash-verified source archive and builds locked dependencies,
+so Rust, Git, build tools and sufficient build-cache space are required. It
+installs as `~/.local/bin/tinymist-sakka` (`.exe` on Windows), leaving an existing
+Tinymist installation alone. Add that directory to the server's PATH or set
+`SAKKA_TINYMIST_PATH` to its absolute executable path. See
+[the build instructions](scripts/tinymist/README.md) for the pin and patch.
+
+The server fixes offline mode and thread-pool limits itself. Package-index
+requests and package downloads are disabled. Linux permits private unnamed Unix
+stream socket pairs for Tinymist's internal event loop; external sockets remain denied.
+A stock Tinymist found on PATH receives the same confinement and may fail to
+initialize. Language-server failure does not prevent saving or article previews.
+
+**The upstream YAML risk remains unresolved.** Typst's dependency on
+`unsafe-libyaml` is unmaintained ([RUSTSEC-2024-0449](https://rustsec.org/advisories/RUSTSEC-2024-0449.html)).
+Isolation reduces its access and resource impact; it does not repair the parser.
+`deny.toml` temporarily accepts only this advisory. Review this acceptance by
+2027-01-15 and whenever Typst changes; the audit tool does not enforce that date.
+`just audit` still reports the warning through cargo-audit and runs every check;
+other advisories are unaffected by this exception. Remove the exception when
+Typst/Hayagriva adopt a maintained parser.
+
 ## Development
 
 Requires: Rust 1.89+, Node.js ^22.22.2, ^24.15.0, or >=26, [`just`](https://just.systems/) (task runner)

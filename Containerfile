@@ -25,45 +25,21 @@
 # All Cargo features (s3, analytics, monitor) are compiled into the binary
 # at CI build time. Features are activated at runtime via sakka.toml.
 
-# ── Tinymist LSP (download + verify, multi-arch) ────────────────────────────
-#
-# Pinned to a known release. The sha256 values are pasted from upstream's
-# `*.sha256` files. To bump:
-#   1. Pick a new version from https://github.com/Myriad-Dreamin/tinymist/releases
-#   2. Replace TINYMIST_VERSION below
-#   3. Replace BOTH sha256 values with the contents of the matching .sha256 files
-#   4. Rebuild and verify `tinymist --version` matches inside the image
-#
-# Keep TINYMIST_VERSION in lockstep with `scripts/_tinymist.py:TINYMIST_VERSION` so dev
-# and prod use the same LSP build — different LSP versions can have different
-# sandbox semantics (security-relevant).
-FROM docker.io/library/almalinux:10-minimal AS tinymist-fetch
-
-ARG TARGETARCH
-ARG TINYMIST_VERSION=0.14.10
-ARG TINYMIST_SHA256_AMD64=235301eb14c46f35dac1cb014e5c09f2bac131d315ad8f8713c5df6b355c1a41
-ARG TINYMIST_SHA256_ARM64=3dc0bf16246dfbc8510c277d1bcc5f204c393d365059110a51471ffc66fd1600
-
-RUN microdnf install -y curl tar gzip && \
-    case "${TARGETARCH:-amd64}" in \
-      amd64)  ARCH="x86_64";   SHA="${TINYMIST_SHA256_AMD64}" ;; \
-      arm64)  ARCH="aarch64";  SHA="${TINYMIST_SHA256_ARM64}" ;; \
-      *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac && \
-    URL="https://github.com/Myriad-Dreamin/tinymist/releases/download/v${TINYMIST_VERSION}/tinymist-${ARCH}-unknown-linux-musl.tar.gz" && \
-    curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/tinymist.tar.gz "${URL}" && \
-    echo "${SHA}  /tmp/tinymist.tar.gz" | sha256sum -c - && \
-    tar -xzf /tmp/tinymist.tar.gz -C /tmp && \
-    mv "/tmp/tinymist-${ARCH}-unknown-linux-musl/tinymist" /usr/local/bin/tinymist && \
-    chmod 0755 /usr/local/bin/tinymist && \
-    /usr/local/bin/tinymist --version | grep -q "${TINYMIST_VERSION}" && \
-    rm -rf /tmp/tinymist.tar.gz /tmp/tinymist-${ARCH}-unknown-linux-musl
+# ── Offline Tinymist LSP (native build for the image platform) ────────────
+# Use the same pinned source, patch, tests and version check as development.
+# Only the executable enters the runtime image. Buildx runs this stage for
+# each requested platform; native arm64 Podman builds use it unchanged.
+FROM docker.io/library/rust:1.94-bookworm AS tinymist-build
+RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 git && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY scripts/_tinymist.py scripts/_tinymist.py
+COPY scripts/tinymist/offline.patch scripts/tinymist/offline.patch
+RUN python3 scripts/_tinymist.py --build-dir /build/tinymist --output /out/tinymist-sakka
 
 # ── Runtime (AlmaLinux — RHEL-compatible, small, security-patched) ──────────
-# AlmaLinux 10-minimal ships glibc 2.39+; binaries built on rust:1.94-bookworm
-# require glibc >= 2.35, so AlmaLinux 9-minimal (glibc 2.34) would crash at
-# startup with `GLIBC_2.35 not found`. shadow-utils provides useradd, which
-# the 10-minimal image — unlike the 9-minimal one — no longer ships by default.
+# Keep the runtime's glibc newer than the Bookworm builder's. shadow-utils
+# supplies useradd for the unprivileged runtime account.
 FROM docker.io/library/almalinux:10-minimal AS runtime
 
 ARG MEDIA_TOOLS=false
@@ -105,16 +81,15 @@ RUN ARCH="${TARGETARCH:-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm6
     rm -rf /tmp/bins
 
 # Tinymist LSP for the kanri editor (syntax/hover/completion/diagnostics).
-# Coupled with `engine/src/api/auth.rs::lsp_ticket` role gate (commit c3a44e4):
-# the role gate keeps authors out of the LSP, the binary install closes the
-# 503 the editor was serving for editors+admins.
-COPY --from=tinymist-fetch /usr/local/bin/tinymist /usr/local/bin/tinymist
+# The authenticated editor starts it through the confined worker launcher.
+COPY --from=tinymist-build /out/tinymist-sakka /usr/local/bin/tinymist-sakka
+RUN /usr/local/bin/tinymist-sakka --version | grep -Fx 'sakka-offline: 1'
 
 # Pin the resolved binary explicitly. /usr/local/bin is on PATH, so the
 # fallback resolution would find it anyway — but the explicit pin documents
 # the runtime expectation in the Containerfile itself and survives PATH
 # mutations in derived images.
-ENV SAKKA_TINYMIST_PATH=/usr/local/bin/tinymist
+ENV SAKKA_TINYMIST_PATH=/usr/local/bin/tinymist-sakka
 
 # Run as non-root user for security
 RUN useradd -r -s /sbin/nologin -d /site sakka && \

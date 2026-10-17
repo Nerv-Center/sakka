@@ -12,11 +12,16 @@ import MediaPanel from './panels/MediaPanel.vue'
 import WritePanel from './panels/WritePanel.vue'
 import SettingsPanel from './panels/SettingsPanel.vue'
 import CustomizePanel from './panels/CustomizePanel.vue'
+import { usePageEditorI18n } from '@/composables/usePageEditorI18n'
 import PortalSurface from './panels/PortalSurface.vue'
+import SpacePagesSurface from './panels/SpacePagesSurface.vue'
+import SpacePageSurface from './panels/SpacePageSurface.vue'
+import SpaceNavigationSurface from './panels/SpaceNavigationSurface.vue'
 import MembersSurface from './panels/MembersSurface.vue'
 import InvitationsSurface from '@/components/invitations/InvitationsSurface.vue'
 
 const { t } = useI18n()
+const { t: pageText } = usePageEditorI18n()
 const route = useRoute()
 const router = useRouter()
 const { isAdmin } = useAuth()
@@ -75,6 +80,10 @@ function goTab(id: string) { router.push(spaceViewPath(slug.value, id)) }
          their space prop (and a newly-added panel can't forget to). -->
     <OverviewPanel v-if="view === 'overview'" :key="space.slug" :space="space" :role="perm?.role ?? null" :can-write="canWrite" @open-tab="goTab" />
     <PostsPanel    v-else-if="view === 'posts'"    :key="space.slug" :scope="space" :can-write="canWrite" />
+    <SpacePageSurface v-else-if="view === 'pages' && route.params.key && canManage" :key="`${space.slug}:${route.params.key}`" :scope="space" :page-key="String(route.params.key)" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
+    <SpacePagesSurface v-else-if="view === 'pages' && canManage" :key="space.slug" :scope="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
+    <SpaceNavigationSurface v-else-if="view === 'navigation' && canManage" :key="space.slug" :scope="space" :can-customize="canCustomize" @permission-denied="_handlePermissionDenied" />
+    <div v-else-if="view === 'pages' || view === 'navigation'" class="sv-state">{{ pageText('customizationDenied') }}</div>
     <MediaPanel    v-else-if="view === 'media'"    :key="space.slug" :scope="space" />
     <WritePanel    v-else-if="view === 'write' && canWrite"    :key="space.slug" :space="space" />
     <div v-else-if="view === 'write'" class="sv-state">You do not have permission to write in this space.</div>

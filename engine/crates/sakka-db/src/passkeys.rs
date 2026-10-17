@@ -123,7 +123,7 @@ mod tests {
     use super::*;
 
     async fn pool() -> Pool {
-        crate::init_in_memory().await.unwrap()
+        crate::test_support::pool().await
     }
 
     /// Opaque password-hash placeholder. These tests exercise passkey CRUD,

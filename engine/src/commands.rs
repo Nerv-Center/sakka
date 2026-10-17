@@ -3,11 +3,10 @@
 #[cfg(feature = "serve")]
 mod server;
 #[cfg(feature = "serve")]
-pub use server::{reset_password, validate_baitai_role, baitai_key, password_audit, setup};
+pub use server::{reset_password, baitai_key, password_audit, setup};
 #[cfg(test)]
 mod tests;
 
-use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
@@ -709,7 +708,7 @@ fn token_set(project_dir: &Path) -> Result<()> {
         return Err(anyhow!("Token cannot be empty"));
     }
 
-    let hash = crate::api::auth_core::hash_password(&token)
+    let hash = sakka_auth::hash_password(&token)
         .map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
@@ -730,7 +729,7 @@ fn token_generate(project_dir: &Path) -> Result<()> {
         .map(char::from)
         .collect();
 
-    let hash = crate::api::auth_core::hash_password(&token)
+    let hash = sakka_auth::hash_password(&token)
         .map_err(|e| anyhow!("{e}"))?;
     config.api_token_hash = Some(hash);
 
@@ -776,7 +775,7 @@ fn setup_token_generate(project_dir: &Path) -> Result<()> {
         .map(char::from)
         .collect();
 
-    let hash = crate::api::auth_core::hash_password(&token)
+    let hash = sakka_auth::hash_password(&token)
         .map_err(|e| anyhow!("{e}"))?;
     config.setup_token_hash = Some(hash);
     config.save(project_dir)?;

@@ -47,7 +47,7 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
         // Tag indexes (page 1 only)
         let tags = graph.tags_for_space(space_id);
         for tag in tags.keys() {
-            let encoded_tag = percent_encode_path(tag);
+            let encoded_tag = crate::navigation::tags::url_segment(tag);
             let tag_url = format!("{}/{}/{}/tags/{}/", base_url, prefix, space_data.slug, encoded_tag);
             urls.push_str(&sitemap_url(&tag_url, None, "0.4"));
         }
@@ -60,22 +60,6 @@ pub fn render_sitemap(graph: &ContentGraph) -> String {
          </urlset>\n",
         urls,
     )
-}
-
-/// Percent-encode a URL path segment (RFC 3986 unreserved chars pass through).
-fn percent_encode_path(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => {
-                out.push_str(&format!("%{:02X}", b));
-            }
-        }
-    }
-    out
 }
 
 fn sitemap_url(loc: &str, lastmod: Option<&str>, priority: &str) -> String {
@@ -121,32 +105,4 @@ mod tests {
         assert!(xml.contains("<loc>https://example.com/a&amp;b/</loc>"));
     }
 
-    // ── percent_encode_path ───────────────────────────────────────────
-
-    #[test]
-    fn percent_encode_passes_through_unreserved() {
-        assert_eq!(percent_encode_path("hello-world_v2.0~draft"), "hello-world_v2.0~draft");
-    }
-
-    #[test]
-    fn percent_encode_encodes_spaces() {
-        assert_eq!(percent_encode_path("hello world"), "hello%20world");
-    }
-
-    #[test]
-    fn percent_encode_encodes_special_chars() {
-        assert_eq!(percent_encode_path("a&b#c?d"), "a%26b%23c%3Fd");
-    }
-
-    #[test]
-    fn percent_encode_handles_utf8() {
-        // "café" → "caf%C3%A9"
-        let encoded = percent_encode_path("café");
-        assert_eq!(encoded, "caf%C3%A9");
-    }
-
-    #[test]
-    fn percent_encode_empty_string() {
-        assert_eq!(percent_encode_path(""), "");
-    }
 }

@@ -11,6 +11,7 @@ use crate::serve::AppState;
 use super::responses::DeletedName;
 use super::ApiError;
 pub mod editor;
+pub mod sidebars;
 
 // ── Page templates ───────────────────────────────────────────────────
 
@@ -22,7 +23,7 @@ pub struct PageTemplate {
     pub layout: &'static str,
 }
 
-const TEMPLATES: &[PageTemplate] = &[
+pub(crate) const TEMPLATES: &[PageTemplate] = &[
     PageTemplate { id: "blank-sections", name: "Blank sections", mode: "sections", layout: "default" },
     PageTemplate { id: "game-release", name: "Game release", mode: "sections", layout: "default" },
     PageTemplate { id: "blank-block", name: "Blank (block mode)", mode: "block", layout: "default" },
@@ -222,6 +223,10 @@ pub async fn delete(
     Path(slug): Path<String>,
 ) -> Result<Json<DeletedName>, ApiError> {
     let _guard = editor::publication_guard().await;
+    if sakka_db::publications::latest_page(&state.pool, &slug).await?
+        .is_some_and(|op| matches!(op.status.as_str(), "queued" | "building")) {
+        return Err(ApiError::conflict("Wait for publication to finish before deleting this page"));
+    }
     let deleted = sakka_db::pages::delete(&state.pool, &slug)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -239,7 +244,7 @@ mod tests {
     use tower::ServiceExt;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         let token_hash = crate::api::auth::hash_password("test-token").expect("hash");
         Arc::new(AppState {
             api_token_hash: Some(token_hash),

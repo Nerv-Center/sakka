@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use crate::builder::BuildReport;
-use crate::builder::{enrichment::build_in_generation, pipeline};
+use crate::builder::{publications, pipeline};
+use crate::builder::{jobs::Jobs, BuildOperation};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -15,6 +16,7 @@ struct Requests {
     next: u64,
     running: bool,
     waiters: Vec<(u64, oneshot::Sender<Completion>)>,
+    jobs: Jobs,
 }
 
 impl Requests {
@@ -28,6 +30,8 @@ impl Requests {
     }
 
     fn complete(&mut self, through: u64, result: Completion) -> bool {
+        if let Err(error) = &result { tracing::error!("Rebuild failed: {error}"); }
+        self.jobs.complete(through, &result);
         let pending = self.waiters.partition_point(|(ticket, _)| *ticket <= through);
         for (_, tx) in self.waiters.drain(..pending) {
             let _ = tx.send(result.clone());
@@ -53,6 +57,11 @@ impl BuildQueue {
 
     fn request(self: &Arc<Self>) -> oneshot::Receiver<Completion> {
         let (rx, start) = self.requests.lock().unwrap().enqueue();
+        self.start_worker(start);
+        rx
+    }
+
+    fn start_worker(self: &Arc<Self>, start: bool) {
         if start {
             let worker = Arc::clone(self);
             let handle = tokio::spawn(async move { worker.run().await; });
@@ -65,7 +74,22 @@ impl BuildQueue {
                 }
             });
         }
-        rx
+    }
+
+    /// Accept a manual rebuild without waiting for the writer or rendering.
+    /// Capacity is checked before adding any work to the queue.
+    pub fn start_tracked(self: &Arc<Self>) -> Option<BuildOperation> {
+        let mut requests = self.requests.lock().unwrap();
+        let ticket = requests.next.checked_add(1).expect("build request counter exhausted");
+        let operation = requests.jobs.accept(ticket)?;
+        let (_, start) = requests.enqueue();
+        drop(requests);
+        self.start_worker(start);
+        Some(operation)
+    }
+
+    pub fn operation(&self, id: &str) -> Option<BuildOperation> {
+        self.requests.lock().unwrap().jobs.get(id)
     }
 
     async fn run(self: Arc<Self>) {
@@ -73,42 +97,39 @@ impl BuildQueue {
             // Waiting for another process must happen before the ticket snapshot
             // and all source/DB reads. Requests received while waiting are covered.
             let generation = pipeline::begin(self.output_dir.clone()).await;
-            let through = self.requests.lock().unwrap().next;
+            let began = generation.is_ok();
+            let before = sakka_db::publications::next_queued_id(&self.pool).await.ok().flatten();
+            let through = {
+                let mut requests = self.requests.lock().unwrap();
+                let through = requests.next;
+                requests.jobs.building(through);
+                through
+            };
             let result = match generation {
-                Ok(generation) => build_in_generation(self.project_dir.clone(), generation,
-                    false, self.pool.clone()).await,
+                Ok(generation) => publications::build(self.project_dir.clone(), generation,
+                    self.pool.clone()).await,
                 Err(error) => Err(error),
             }.map_err(|error| format!("{error:#}"));
-            if !self.requests.lock().unwrap().complete(through, result) { break; }
+            // Accepted jobs from a previous process have no in-memory waiter.
+            // Drain them too, without opening a second concurrent worker.
+            let queued = if began {
+                match sakka_db::publications::next_queued_id(&self.pool).await {
+                    // A failed operation can leave another queued one. A
+                    // failure without progress must not spin on the same job.
+                    Ok(next) => next.is_some() && (result.is_ok() || next != before),
+                    Err(error) => { tracing::error!("Could not read pending publications: {error:#}"); false }
+                }
+            } else { false };
+            let mut requests = self.requests.lock().unwrap();
+            let more = requests.complete(through, result);
+            requests.running = more || queued;
+            if !requests.running { break; }
         }
     }
 
     /// Request and await the build covering this request, including failures.
     pub async fn build(self: &Arc<Self>) -> Result<BuildReport> {
         self.request().await?.map_err(anyhow::Error::msg)
-    }
-
-    /// Publish exactly one saved page revision under the same cross-process
-    /// writer lock that every build acquires before reading database inputs.
-    /// A stale revision returns None without changing public output.
-    pub async fn publish_page(self: &Arc<Self>, slug: &str, expected: i64) -> Result<Option<BuildReport>> {
-        let generation = pipeline::begin(self.output_dir.clone()).await?;
-        let writer = generation.keep_writer();
-        let Some(previous) = sakka_db::page_drafts::promote(&self.pool,slug,expected).await? else {
-            return Ok(None);
-        };
-        // Catch a worker panic as a build failure too; the retained writer stays
-        // owned by this task until its published snapshot has been restored.
-        let project = self.project_dir.clone();
-        let pool = self.pool.clone();
-        let result = tokio::spawn(async move {
-            build_in_generation(project,generation,false,pool).await
-        }).await.unwrap_or_else(|error|Err(anyhow::anyhow!("Page build worker failed: {error}")));
-        if result.is_err() {
-            sakka_db::page_drafts::restore_published(&self.pool,slug,expected,&previous).await?;
-        }
-        drop(writer);
-        result.map(Some)
     }
 
     /// Enqueue immediately; report errors without cancelling work when callers leave.

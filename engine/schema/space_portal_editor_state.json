@@ -1,0 +1,1244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpacePortalEditorState",
+  "type": "object",
+  "properties": {
+    "draft": {
+      "$ref": "#/$defs/SpacePortalDraft"
+    },
+    "public_url": {
+      "type": "string"
+    },
+    "publication": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PublicationOperation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "published_revision": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "int64"
+    },
+    "revision": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "space": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space",
+    "public_url",
+    "draft",
+    "revision",
+    "published_revision",
+    "publication"
+  ],
+  "$defs": {
+    "CarouselSlide": {
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": "string",
+          "default": ""
+        },
+        "body": {
+          "type": "string",
+          "default": ""
+        },
+        "details": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SlideDetail"
+          }
+        },
+        "heading_image": {
+          "type": "string",
+          "default": ""
+        },
+        "id": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string",
+          "default": ""
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "mobile_image": {
+          "type": "string",
+          "default": ""
+        },
+        "section_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Destination"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thumbnail": {
+          "type": "string",
+          "default": ""
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "url": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "heading_image",
+        "details",
+        "body",
+        "image",
+        "mobile_image",
+        "alt",
+        "thumbnail",
+        "url",
+        "label"
+      ]
+    },
+    "ContentKey": {
+      "description": "An opaque identity, independent of a mutable content path.",
+      "type": "string"
+    },
+    "Destination": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "portal"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "category"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "post"
+            },
+            "scope": {
+              "$ref": "#/$defs/SpaceSelector"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "scope",
+            "key"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "url"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "url"
+          ]
+        }
+      ]
+    },
+    "GalleryImage": {
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": "string",
+          "default": ""
+        },
+        "caption": {
+          "type": "string",
+          "default": ""
+        },
+        "section_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "src": {
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Destination"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "src",
+        "alt",
+        "caption",
+        "url"
+      ]
+    },
+    "HeroLayer": {
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": "string",
+          "default": ""
+        },
+        "id": {
+          "type": "string"
+        },
+        "mobile_src": {
+          "type": "string",
+          "default": ""
+        },
+        "placement": {
+          "$ref": "#/$defs/LayerPlacement",
+          "default": "foreground"
+        },
+        "src": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "src",
+        "mobile_src",
+        "alt",
+        "placement"
+      ]
+    },
+    "HeroStyle": {
+      "type": "string",
+      "enum": [
+        "split",
+        "stack"
+      ]
+    },
+    "LayerPlacement": {
+      "type": "string",
+      "enum": [
+        "background",
+        "foreground",
+        "left",
+        "right",
+        "logo"
+      ]
+    },
+    "LinkDestination": {
+      "type": "object",
+      "properties": {
+        "section_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Destination"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "target"
+      ]
+    },
+    "PageButton": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "default": ""
+        },
+        "label": {
+          "type": "string"
+        },
+        "section_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Destination"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "label",
+        "url",
+        "image"
+      ]
+    },
+    "PageDocument": {
+      "type": "object",
+      "properties": {
+        "css": {
+          "type": "string",
+          "default": ""
+        },
+        "css_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "script_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "sections": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PageSection"
+          }
+        },
+        "space": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "theme": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "version",
+        "theme",
+        "space",
+        "css",
+        "css_enabled",
+        "script",
+        "script_enabled",
+        "sections"
+      ]
+    },
+    "PageSection": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "$ref": "#/$defs/SectionBand",
+          "default": {
+            "background_color": "",
+            "background_image": "",
+            "full_bleed": false,
+            "sticky": false,
+            "sticky_height": ""
+          }
+        },
+        "css": {
+          "type": "string",
+          "default": ""
+        },
+        "css_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "type": "string"
+        },
+        "links": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LinkDestination"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "reveal": {
+          "$ref": "#/$defs/Reveal",
+          "default": "none"
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "script_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "show_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SectionAudience"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "decorator": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_image": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_style": {
+              "type": "string",
+              "default": ""
+            },
+            "limit": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 5,
+              "minimum": 0
+            },
+            "mascot_anchor": {
+              "type": "string",
+              "default": "bottom-right"
+            },
+            "mascot_flip": {
+              "type": "boolean",
+              "default": false
+            },
+            "mascot_layer": {
+              "type": "string",
+              "default": "behind"
+            },
+            "mascot_size": {
+              "type": "string",
+              "default": "lg"
+            },
+            "sidebar_bg": {
+              "type": "string",
+              "default": "transparent"
+            },
+            "slugs": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "type": "string",
+              "default": "recent"
+            },
+            "top_bar": {
+              "type": "boolean",
+              "default": false
+            },
+            "type": {
+              "type": "string",
+              "const": "featured_posts"
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "limit",
+            "slugs",
+            "hero_style",
+            "decorator",
+            "top_bar",
+            "sidebar_bg",
+            "hero_image",
+            "mascot_size",
+            "mascot_layer",
+            "mascot_anchor",
+            "mascot_flip"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "masthead"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "background_video": {
+              "type": "string",
+              "default": ""
+            },
+            "buttons": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PageButton"
+              }
+            },
+            "cta_section_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cta_target": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Destination"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cta_text": {
+              "type": "string",
+              "default": ""
+            },
+            "cta_url": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_image": {
+              "type": "string",
+              "default": ""
+            },
+            "hero_style": {
+              "$ref": "#/$defs/HeroStyle",
+              "default": "split"
+            },
+            "layers": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/HeroLayer"
+              }
+            },
+            "subtitle": {
+              "type": "string",
+              "default": ""
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "hero"
+            },
+            "video_autoplay": {
+              "type": "boolean",
+              "default": false
+            },
+            "video_loop": {
+              "type": "boolean",
+              "default": false
+            },
+            "video_poster": {
+              "type": "string",
+              "default": ""
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "subtitle",
+            "cta_text",
+            "cta_url",
+            "hero_image",
+            "background_video",
+            "video_poster",
+            "video_autoplay",
+            "video_loop",
+            "hero_style",
+            "layers",
+            "buttons"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "autoplay": {
+              "type": "boolean",
+              "default": false
+            },
+            "interval": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 5000,
+              "minimum": 0
+            },
+            "loop_slides": {
+              "type": "boolean",
+              "default": true
+            },
+            "slides": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/CarouselSlide"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "carousel"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "slides",
+            "loop_slides",
+            "autoplay",
+            "interval"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "poster": {
+              "type": "string",
+              "default": ""
+            },
+            "presentation": {
+              "$ref": "#/$defs/VideoPresentation",
+              "default": "inline"
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "video"
+            },
+            "url": {
+              "type": "string",
+              "default": ""
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "url",
+            "poster",
+            "presentation"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tabs": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PageTab"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "tabs"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "tabs"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sections": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PageSection"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "group"
+            }
+          },
+          "required": [
+            "type",
+            "sections"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "images": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/GalleryImage"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "gallery"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "images"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string",
+              "default": ""
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "body"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string",
+              "default": ""
+            },
+            "items": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/PageButton"
+              }
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "buttons"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "body",
+            "items"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "allocation": {
+              "$ref": "#/$defs/PostsAllocation",
+              "default": "independent"
+            },
+            "byline": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "category": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "count": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "default": 6,
+              "minimum": 0
+            },
+            "pagination": {
+              "type": "boolean",
+              "default": false
+            },
+            "presentation": {
+              "$ref": "#/$defs/PostsPresentation",
+              "default": {
+                "kind": "cards",
+                "layout": "cards"
+              }
+            },
+            "slugs": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "$ref": "#/$defs/PostsSource",
+              "default": "recent"
+            },
+            "space": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "tag": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "posts"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "source",
+            "count",
+            "pagination",
+            "space",
+            "slugs",
+            "allocation",
+            "presentation"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "card_style": {
+              "type": "string",
+              "default": "standard"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 6,
+              "minimum": 0
+            },
+            "layout": {
+              "type": "string",
+              "default": "cards"
+            },
+            "title": {
+              "type": "string",
+              "default": ""
+            },
+            "type": {
+              "type": "string",
+              "const": "spaces"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "count",
+            "layout",
+            "card_style"
+          ]
+        }
+      ],
+      "required": [
+        "id",
+        "name",
+        "style",
+        "band",
+        "reveal",
+        "css",
+        "css_enabled",
+        "script",
+        "script_enabled"
+      ]
+    },
+    "PageTab": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PageSection"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "sections"
+      ]
+    },
+    "PostsAllocation": {
+      "type": "string",
+      "enum": [
+        "independent",
+        "remaining"
+      ]
+    },
+    "PostsPresentation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cards"
+            },
+            "layout": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "layout"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "section"
+            },
+            "style": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "style"
+          ]
+        }
+      ]
+    },
+    "PostsSource": {
+      "type": "string",
+      "enum": [
+        "recent",
+        "featured"
+      ]
+    },
+    "PublicationOperation": {
+      "type": "object",
+      "properties": {
+        "details": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "status": {
+          "$ref": "#/$defs/PublicationStatus"
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "status",
+        "details"
+      ]
+    },
+    "PublicationStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "building",
+        "succeeded",
+        "failed",
+        "interrupted"
+      ]
+    },
+    "Reveal": {
+      "type": "string",
+      "enum": [
+        "none",
+        "fade-up",
+        "fade-down",
+        "fade-left",
+        "fade-right",
+        "fade-in",
+        "zoom-in"
+      ]
+    },
+    "SectionAudience": {
+      "type": "string",
+      "enum": [
+        "all",
+        "articles",
+        "pages"
+      ]
+    },
+    "SectionBand": {
+      "type": "object",
+      "properties": {
+        "background_color": {
+          "type": "string",
+          "default": ""
+        },
+        "background_image": {
+          "type": "string",
+          "default": ""
+        },
+        "full_bleed": {
+          "type": "boolean",
+          "default": false
+        },
+        "sticky": {
+          "type": "boolean",
+          "default": false
+        },
+        "sticky_height": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "full_bleed",
+        "background_color",
+        "background_image",
+        "sticky",
+        "sticky_height"
+      ]
+    },
+    "SlideDetail": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "SpacePortalDraft": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/PageDocument"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "document"
+      ]
+    },
+    "SpaceSelector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "this_space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "$ref": "#/$defs/ContentKey"
+            },
+            "kind": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "key"
+          ]
+        }
+      ]
+    },
+    "VideoPresentation": {
+      "type": "string",
+      "enum": [
+        "inline",
+        "overlay"
+      ]
+    }
+  }
+}

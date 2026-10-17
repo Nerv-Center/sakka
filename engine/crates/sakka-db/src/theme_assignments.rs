@@ -117,24 +117,24 @@ pub async fn migrate_space_themes(pool: &Pool) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn get_returns_none_for_missing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(get(&pool, "space.foo").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn set_and_get_roundtrip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         assert_eq!(get(&pool, "default").await.unwrap().unwrap(), "vanilla-base");
     }
 
     #[tokio::test]
     async fn set_upserts_on_conflict() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         set(&pool, "default", "dark").await.unwrap();
         assert_eq!(get(&pool, "default").await.unwrap().unwrap(), "dark");
@@ -142,14 +142,14 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_falls_back_to_default() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         assert_eq!(resolve(&pool, "space.photography").await.unwrap(), "vanilla-base");
     }
 
     #[tokio::test]
     async fn resolve_uses_specific_over_default() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         set(&pool, "space.photography", "dark").await.unwrap();
 
@@ -159,7 +159,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_homepage_falls_back_to_default() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         assert_eq!(resolve(&pool, "homepage").await.unwrap(), "vanilla-base");
 
@@ -169,7 +169,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_with_no_default_uses_fallback() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Remove the migration-seeded default row to test the hardcoded fallback.
         delete(&pool, "default").await.unwrap();
         assert_eq!(resolve(&pool, "space.foo").await.unwrap(), "vanilla-base");
@@ -177,7 +177,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_for_theme_filters_correctly() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         set(&pool, "homepage", "vanilla-base").await.unwrap();
         set(&pool, "space.photo", "dark").await.unwrap();
@@ -193,7 +193,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_removes_assignment() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "homepage", "dark").await.unwrap();
         assert!(delete(&pool, "homepage").await.unwrap());
         assert!(get(&pool, "homepage").await.unwrap().is_none());
@@ -201,13 +201,13 @@ mod tests {
 
     #[tokio::test]
     async fn delete_nonexistent_returns_false() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(!delete(&pool, "nope").await.unwrap());
     }
 
     #[tokio::test]
     async fn get_all_returns_all_assignments() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
         set(&pool, "homepage", "dark").await.unwrap();
 
@@ -217,7 +217,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_default_returns_fallback_when_unset() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Remove the migration-seeded default row to test the hardcoded fallback.
         delete(&pool, "default").await.unwrap();
         assert_eq!(get_default(&pool).await.unwrap(), "vanilla-base");
@@ -225,14 +225,14 @@ mod tests {
 
     #[tokio::test]
     async fn get_default_returns_configured_value() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "custom").await.unwrap();
         assert_eq!(get_default(&pool).await.unwrap(), "custom");
     }
 
     #[tokio::test]
     async fn migrate_space_themes_moves_to_assignments() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Create a space with a theme set.
         crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
             slug: "blog".into(), name: "Blog".into(), description: None,
@@ -257,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrate_space_themes_idempotent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Space with no theme — nothing to migrate.
         crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
             slug: "plain".into(), name: "Plain".into(), description: None,
@@ -276,7 +276,7 @@ mod tests {
 
     #[tokio::test]
     async fn migrate_space_themes_skips_existing_assignment() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
             slug: "photos".into(), name: "Photos".into(), description: None,
             theme: Some("dark".into()), space_type: "blog".into(),
@@ -304,7 +304,7 @@ mod tests {
     // row and the theme should be in theme_assignments only.
     #[tokio::test]
     async fn regression_space_theme_column_stays_null_after_assignment() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         crate::spaces::insert(&pool, &crate::spaces::SpaceRow {
             slug: "test".into(), name: "Test".into(), description: None,
             theme: None, space_type: "blog".into(),
@@ -331,7 +331,7 @@ mod tests {
     // Regression: resolve must fall back to default when space has no assignment.
     #[tokio::test]
     async fn regression_space_without_assignment_falls_back_to_default() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "default", "vanilla-base").await.unwrap();
 
         // No space-specific assignment exists.

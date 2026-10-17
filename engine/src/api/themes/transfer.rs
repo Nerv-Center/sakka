@@ -232,13 +232,14 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         let mut entry = archive
             .by_index(i)
             .map_err(|e| ImportError::BadArchive(format!("Corrupt entry {i}: {e}")))?;
+        let raw_name = entry.name()
+            .map_err(|e| ImportError::BadArchive(format!("Invalid entry name {i}: {e}")))?;
 
         // Reject symlinks before touching the filesystem — a symlink entry is
         // the canonical way to smuggle a later write outside the root.
         if entry.is_symlink() {
             return Err(ImportError::BadArchive(format!(
-                "Archive contains a symlink entry: '{}'",
-                entry.name()
+                "Archive contains a symlink entry: '{raw_name}'"
             )));
         }
 
@@ -258,7 +259,6 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         // package only ever uses relative, non-traversing paths, so fail closed
         // here instead of trusting the crate's normalization to stay strict
         // across versions.
-        let raw_name = entry.name();
         let is_absolute = raw_name.starts_with('/')
             || raw_name.starts_with('\\')
             || raw_name.as_bytes().get(1) == Some(&b':'); // drive prefix, e.g. C:\
@@ -275,8 +275,7 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         // gate #0. `None` still means a name it cannot make safe at all.
         let rel = entry.enclosed_name().ok_or_else(|| {
             ImportError::BadArchive(format!(
-                "Archive entry escapes the extraction root: '{}'",
-                entry.name()
+                "Archive entry escapes the extraction root: '{raw_name}'"
             ))
         })?;
 
@@ -307,8 +306,13 @@ fn extract_and_validate(zip_bytes: &[u8], dest: &Path) -> Result<Vec<String>, Im
         let mut limited = (&mut entry).take(remaining + 1);
         let mut out = std::fs::File::create(&out_path)
             .map_err(|e| ImportError::Io(format!("create file: {e}")))?;
-        let written = std::io::copy(&mut limited, &mut out)
-            .map_err(|e| ImportError::Io(format!("write file: {e}")))?;
+        let written = std::io::copy(&mut limited, &mut out).map_err(|e| {
+            if matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof) {
+                ImportError::BadArchive("Archive contains corrupt or truncated file data".into())
+            } else {
+                ImportError::Io(format!("write file: {e}"))
+            }
+        })?;
         if written > remaining {
             return Err(ImportError::BadArchive(format!(
                 "Archive exceeds uncompressed size limit ({MAX_UNCOMPRESSED_BYTES} bytes)"
@@ -586,6 +590,19 @@ mod tests {
         ])
     }
 
+    #[test]
+    fn import_rejects_false_uncompressed_size_as_bad_archive() {
+        let mut bytes = make_zip(&[("theme.toml", VALID_MANIFEST.as_bytes())]);
+        let central = bytes.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
+        // Both headers claim one byte, while the compressed manifest is longer.
+        bytes[22..26].copy_from_slice(&1_u32.to_le_bytes());
+        bytes[central + 24..central + 28].copy_from_slice(&1_u32.to_le_bytes());
+        let tmp = tempfile::tempdir().unwrap();
+        let error = install_theme_from_zip_bytes(&bytes, tmp.path(), "lying-size").unwrap_err();
+        assert!(matches!(error, ImportError::BadArchive(_)), "{error:?}");
+        assert!(!tmp.path().join("lying-size").exists());
+    }
+
     // ── Export ──────────────────────────────────────────────────────────
 
     #[test]
@@ -604,7 +621,7 @@ mod tests {
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
 
         let mut names: Vec<String> =
-            (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().to_string()).collect();
+            (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned()).collect();
         names.sort();
 
         assert!(names.contains(&"theme.toml".to_string()));

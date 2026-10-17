@@ -1,17 +1,28 @@
 //! Builds public site output through synchronous CLI and queued server entrypoints.
 
 mod assets;
+#[cfg(feature = "serve")]
 mod enrichment;
 mod markup;
 mod og_images;
+#[cfg(feature = "serve")]
 mod queue;
+#[cfg(feature = "serve")]
+mod jobs;
+#[cfg(feature = "serve")]
+mod publications;
 mod render;
 mod pipeline;
 
+#[cfg(feature = "serve")]
 pub use queue::BuildQueue;
+#[cfg(feature = "serve")]
+pub use jobs::BuildOperation;
+#[cfg(all(test, feature = "serve"))]
+pub use jobs::BuildStatus;
 pub use pipeline::build;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "serve"))]
 mod tests;
 
 /// Standalone page data passed from the async build layer.
@@ -39,7 +50,7 @@ pub struct ThemeExclusion {
 
 /// Outcome of a build beyond plain success/failure: right now, just which
 /// themes (if any) were silently excluded and fell back to the default.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct BuildReport {
     pub theme_exclusions: Vec<ThemeExclusion>,
 }

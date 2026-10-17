@@ -103,6 +103,7 @@ function onMediaSelect(url: string) {
   <ToggleSwitch
     v-else-if="field.field_type === 'boolean'"
     :model-value="!!value"
+    :aria-label="field.label"
     @update:model-value="emit('update', $event)"
   />
   <span v-else-if="field.field_type === 'image'" class="image-field">

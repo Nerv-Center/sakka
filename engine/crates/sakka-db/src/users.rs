@@ -86,7 +86,7 @@ pub async fn create_first_admin(
     sqlx::query("PRAGMA busy_timeout = 5000").execute(&mut *tx).await?;
 
     let now = chrono::Utc::now().timestamp();
-    let claimed = sqlx::query_scalar::<_, i64>(
+    let claimed = sqlx::query_scalar::<_, i32>(
         crate::sq("INSERT INTO bootstrap_claim (id, claimed_at)
          VALUES (1, $1)
          ON CONFLICT(id) DO NOTHING
@@ -238,7 +238,7 @@ pub async fn update_password_by_id(
 /// surface in public contributor stacks; when `false`, they remain hidden.
 pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> Result<()> {
     sqlx::query(crate::sq("UPDATE users SET public_contributions = $1 WHERE id = $2"))
-        .bind(opted_in as i64)
+        .bind(opted_in)
         .bind(id)
         .execute(pool)
         .await?;
@@ -250,13 +250,13 @@ pub async fn set_public_contributions(pool: &Pool, id: i64, opted_in: bool) -> R
 /// Missing users return `false` (deny by default — callers must never reveal
 /// nonexistent ids by treating "missing" differently from "opted out").
 pub async fn is_public_contributor(pool: &Pool, id: i64) -> Result<bool> {
-    let row: Option<(i64,)> = sqlx::query_as(
+    let row: Option<(bool,)> = sqlx::query_as(
         crate::sq("SELECT public_contributions FROM users WHERE id = $1"),
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|r| r.0 != 0).unwrap_or(false))
+    Ok(row.map(|r| r.0).unwrap_or(false))
 }
 
 /// Set (or clear) the display name for a user. `None` clears it back to
@@ -290,7 +290,7 @@ pub async fn public_contributor_ids(
         let placeholders: Vec<String> =
             (1..=chunk.len()).map(|i| format!("${i}")).collect();
         let raw = format!(
-            "SELECT id FROM users WHERE public_contributions <> 0 AND id IN ({})",
+            "SELECT id FROM users WHERE public_contributions = TRUE AND id IN ({})",
             placeholders.join(", "),
         );
         let sql = q(&raw);
@@ -308,7 +308,7 @@ pub async fn public_contributor_ids(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     async fn make_user(pool: &Pool, username: &str) -> i64 {
         create(pool, username, "$2b$hash", Role::User).await.unwrap()
@@ -316,7 +316,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_and_find_by_id() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = make_user(&pool, "alice").await;
         let user = find_by_id(&pool, id).await.unwrap().expect("user must exist");
         assert_eq!(user.username, "alice");
@@ -326,7 +326,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_by_username() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         make_user(&pool, "bob").await;
         let user = find_by_username(&pool, "bob").await.unwrap().expect("must find bob");
         assert_eq!(user.username, "bob");
@@ -334,14 +334,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_find_nonexistent_returns_none() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(find_by_id(&pool, 999).await.unwrap().is_none());
         assert!(find_by_username(&pool, "ghost").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn test_duplicate_username_is_error() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         make_user(&pool, "carol").await;
         // Duplicate username is rejected regardless of role
         let result = create(&pool, "carol", "$2b$hash2", Role::User).await;
@@ -350,7 +350,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_returns_all_in_insertion_order() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         make_user(&pool, "alpha").await;
         make_user(&pool, "beta").await;
         make_user(&pool, "gamma").await;
@@ -364,7 +364,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_role() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = make_user(&pool, "dave").await;
         update_role(&pool, id, Role::Admin).await.unwrap();
 
@@ -374,7 +374,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_removes_user() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = make_user(&pool, "eve").await;
         delete(&pool, id).await.unwrap();
         assert!(find_by_id(&pool, id).await.unwrap().is_none());
@@ -382,14 +382,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_delete_nonexistent_is_noop() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         delete(&pool, 999).await.unwrap(); // must not error
     }
 
     /// SQL metacharacters in username must be stored and matched exactly.
     #[tokio::test]
     async fn test_sql_injection_in_username() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let injection = "'; DROP TABLE users; --";
         let id = create(&pool, injection, "$2b$hash", Role::User).await.unwrap();
 
@@ -404,7 +404,7 @@ mod tests {
     /// Unicode in username must round-trip correctly.
     #[tokio::test]
     async fn test_unicode_username() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let username = "用户-🦀-المستخدم";
         let id = create(&pool, username, "$2b$hash", Role::User).await.unwrap();
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
@@ -417,7 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_password() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = make_user(&pool, "grace").await;
 
         let updated = update_password(&pool, "grace", "$2b$newhash").await.unwrap();
@@ -442,7 +442,7 @@ mod tests {
     /// created_at and updated_at are set on create; updated_at advances on role change.
     #[tokio::test]
     async fn test_timestamps() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let before = chrono::Utc::now().timestamp();
         let id = make_user(&pool, "frank").await;
         let after = chrono::Utc::now().timestamp();
@@ -464,7 +464,7 @@ mod tests {
     /// be rejected by the CHECK constraint.
     #[tokio::test]
     async fn regression_legacy_role_rejected_by_constraint() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
 
         // Attempt to bypass the Role enum and INSERT a legacy role string directly.
         let now = chrono::Utc::now().timestamp();
@@ -491,7 +491,7 @@ mod tests {
     /// Regression: 'user' is accepted as a valid role (new base role name).
     #[tokio::test]
     async fn regression_user_role_accepted() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let id = create(&pool, "newuser", "$2b$hash", Role::User).await.unwrap();
         let user = find_by_id(&pool, id).await.unwrap().unwrap();
         assert_eq!(user.role, "user");
@@ -506,7 +506,7 @@ mod tests {
     /// After fix: `list()` will accept limit/offset for pagination.
     #[tokio::test]
     async fn scalability_list_returns_all_users_no_pagination() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
 
         for i in 0..50 {
             make_user(&pool, &format!("user_{i:03}")).await;
@@ -518,7 +518,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_count_admins() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert_eq!(count_admins(&pool).await.unwrap(), 0);
 
         let id1 = create(&pool, "admin1", "$2b$hash", Role::Admin).await.unwrap();
@@ -540,7 +540,7 @@ mod tests {
 
     #[tokio::test]
     async fn public_contributions_defaults_to_false() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice",
                          "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
                          Role::Admin).await.unwrap();
@@ -550,7 +550,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_public_contributions_toggles_value() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice",
                          "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
                          Role::Admin).await.unwrap();
@@ -566,14 +566,14 @@ mod tests {
 
     #[tokio::test]
     async fn is_public_contributor_returns_false_for_missing_user() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         assert!(!is_public_contributor(&pool, 9999).await.unwrap(),
                 "missing user should return false (deny by default)");
     }
 
     #[tokio::test]
     async fn is_public_contributor_returns_true_after_opt_in() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice",
                          "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz1234",
                          Role::Admin).await.unwrap();
@@ -588,7 +588,7 @@ mod tests {
     /// per-contributor N+1 in the post handlers.
     #[tokio::test]
     async fn public_contributor_ids_matches_per_user_check() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let opted_in_a  = create(&pool, "in_a",  "$2b$hash", Role::User).await.unwrap();
         let opted_in_b  = create(&pool, "in_b",  "$2b$hash", Role::User).await.unwrap();
         let opted_out_c = create(&pool, "out_c", "$2b$hash", Role::User).await.unwrap();
@@ -614,7 +614,7 @@ mod tests {
     /// Empty input returns an empty set without issuing a query.
     #[tokio::test]
     async fn public_contributor_ids_empty_input() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         assert!(public_contributor_ids(&pool, &[]).await.unwrap().is_empty());
     }
 
@@ -622,7 +622,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_display_name_stores_value() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
         set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().unwrap();
@@ -631,7 +631,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_display_name_none_clears_to_null() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
         set_display_name(&pool, uid, Some("Alice W.")).await.unwrap();
         set_display_name(&pool, uid, None).await.unwrap();
@@ -641,9 +641,19 @@ mod tests {
 
     #[tokio::test]
     async fn set_display_name_defaults_to_null() {
-        let pool = crate::init_in_memory().await.unwrap();
+        let pool = crate::test_support::pool().await;
         let uid = create(&pool, "alice", "$2b$hash", Role::User).await.unwrap();
         let row = find_by_id(&pool, uid).await.unwrap().unwrap();
         assert_eq!(row.display_name, None, "no display name set at creation");
+    }
+
+    #[tokio::test]
+    async fn first_admin_claim_creates_exactly_one_administrator() {
+        let pool = crate::test_support::pool().await;
+        let id = create_first_admin(&pool, "first-admin", "hash").await.unwrap().unwrap();
+        assert_eq!(find_by_id(&pool, id).await.unwrap().unwrap().role, "admin");
+        assert_eq!(create_first_admin(&pool, "second-admin", "hash").await.unwrap(), None);
+        assert_eq!(count(&pool).await.unwrap(), 1);
+        crate::test_support::cleanup(pool).await;
     }
 }

@@ -5,11 +5,12 @@ import { useEditorState } from '@/composables/useEditorState'
 import { useLocale } from '@/composables/useLocale'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import PublicationDateInput from '@/components/ui/PublicationDateInput.vue'
 import SearchSelect from '@/components/ui/SearchSelect.vue'
 
 const props = defineProps<{ zone: 'header' | 'panel' }>()
 
-const { versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
+const { byline, versionNote, date, isEditing, publishAt, visibility, sticky, postStatus } = useEditorState()
 const { t: tLocale, formatDate } = useLocale()
 const { t } = useI18n()
 
@@ -111,9 +112,12 @@ const localPublishAt = computed({
       </div>
 
       <!-- Publish date (editable) -->
+      <PublicationDateInput v-model="date" />
+
       <div>
-        <label class="text-xs font-medium text-admin-muted mb-1.5 block">{{ tLocale('created') }}</label>
-        <DateInput v-model="date" class="w-full" />
+        <label for="post-byline" class="text-xs font-medium text-admin-muted mb-1.5 block">{{ t('editor.publishingBlock.byline') }}</label>
+        <input id="post-byline" v-model="byline" type="text" maxlength="200"
+          class="w-full text-sm px-2.5 py-1.5 rounded-md border border-admin-border bg-admin-surface text-admin-fg outline-none focus:border-admin-accent" />
       </div>
 
       <!-- Schedule datetime -->

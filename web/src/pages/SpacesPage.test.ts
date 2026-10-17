@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { Value } from '@sinclair/typebox/value'
+import { SpaceInfo } from '@/api/generated/space_info.tb'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createSpace, getSettings, listCategories, listSpaces } from '@/api/client'
@@ -39,7 +41,7 @@ describe('space creation shortcut', () => {
     expect(wrapper.find('input[type="text"]').exists()).toBe(false)
   })
   it('publishes the new space to its shell and clears the creation request', async () => {
-    const created = { slug: 'new-space', name: 'New space', theme: null }
+    const created = { slug: 'new-space', name: 'New space', theme: null, category_count: 1 }
     vi.mocked(createSpace).mockResolvedValue(created as never)
     const { wrapper, router } = await render('?create=space')
     await wrapper.get('input[type="text"]').setValue('New space')
@@ -60,4 +62,15 @@ describe('space creation shortcut', () => {
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe('Duplicate')
     expect(wrapper.emitted('space-created')).toBeUndefined()
   })
+})
+
+it('shows category counts for 300 spaces without fetching each category list', async () => {
+  vi.mocked(listSpaces).mockResolvedValue(Array.from({ length: 300 }, (_, i) => ({
+    ...Value.Create(SpaceInfo), slug: `circle-${i}`, name: `Circle ${i}`, category_count: i % 3,
+  })))
+  const { wrapper } = await render()
+  expect(wrapper.text()).toContain('Circle 299')
+  expect(listCategories).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('2 categories')
+  expect(wrapper.text()).toContain('0 categories')
 })

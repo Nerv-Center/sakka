@@ -22,9 +22,29 @@ pub fn is_unique_violation(e: &anyhow::Error) -> bool {
     })
 }
 
+/// A storage failure may expose only a known authoring conflict to a caller.
+pub enum StorageFailure<'a> {
+    Conflict(&'a str),
+    Internal,
+}
+
+pub fn classify_storage_failure(error: &anyhow::Error) -> Option<StorageFailure<'_>> {
+    error.downcast_ref::<sqlx::Error>().map(|storage| match storage {
+        sqlx::Error::Database(detail) if detail.is_unique_violation() =>
+            StorageFailure::Conflict("This URL is already in use"),
+        sqlx::Error::Protocol(message) if matches!(message.as_str(),
+            "Published or pending links still use this destination"
+            | "Retarget published links before moving this destination to another space") =>
+            StorageFailure::Conflict(message),
+        _ => StorageFailure::Internal,
+    })
+}
+
 pub mod api_tokens;
 pub mod audit;
 pub mod categories;
+pub mod content_references;
+pub mod content_dependencies;
 pub mod baitai_api_keys;
 pub mod baitai_jobs;
 pub mod addon_placements;
@@ -41,6 +61,18 @@ pub mod notify;
 pub mod oidc;
 pub mod pages;
 pub mod page_drafts;
+pub mod publications;
+pub mod sidebars;
+pub mod space_portals;
+pub mod space_pages;
+pub mod space_exports;
+pub mod build_revision;
+pub mod destinations;
+pub mod space_navigation;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(all(test, feature = "postgres"))]
+mod postgres_tests;
 pub mod passkeys;
 pub mod permissions;
 pub mod post_access;
@@ -102,6 +134,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
+        content_references::backfill(&pool).await?;
 
         Ok(pool)
     }
@@ -127,6 +160,7 @@ pub async fn init(project_dir: &Path) -> Result<Pool> {
             .await?;
 
         sqlx::migrate!("./migrations-pg").run(&pool).await?;
+        content_references::backfill(&pool).await?;
 
         Ok(pool)
     }
@@ -145,6 +179,7 @@ pub async fn init_in_memory() -> Result<Pool> {
         .await?;
 
     sqlx::migrate!("./migrations-sqlite").run(&pool).await?;
+    content_references::backfill(&pool).await?;
 
     Ok(pool)
 }

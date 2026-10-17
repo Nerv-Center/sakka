@@ -28,6 +28,7 @@ vi.mock('vue-router', () => ({
 // ── Mock useEditorState ──────────────────────────────────────────────────────
 const mockAllSpaces = ref<SpaceInfo[]>([
   { slug: 'notes', name: 'My Notes', description: null, theme: null, space_type: 'notes',
+    category_count: 0,
     layout: null, cover: null, cover_remix_id: null, visibility: 'private',
     default_visibility: null, default_license: null, backend_name: null, git_remote: null },
 ])
@@ -460,7 +461,7 @@ describe('NavigatorPanel — localStorage sanitization (Fix 5)', () => {
     expect(w.find('[data-testid="nav-section-recent"]').exists()).toBe(true)
     expect(w.find('[data-testid="nav-item-note-0"]').exists()).toBe(false)
     // Prototype must not be polluted
-    expect(({}  as any).polluted).toBeUndefined()
+    expect({}).not.toHaveProperty('polluted')
   })
 
   it('ignores non-boolean values for known section keys, keeping defaults', async () => {

@@ -126,6 +126,7 @@ export interface PostInfo {
   title: string
   date: string
   tags: string[]
+  byline?: string | null
   summary?: string | null
   draft: boolean
   content_type: string
@@ -180,8 +181,10 @@ export interface BacklinkRef {
 
 export interface CreatePost {
   title: string
+  date?: string
   slug?: string
   tags?: string[]
+  byline?: string
   summary?: string
   draft?: boolean
   body: string
@@ -198,6 +201,7 @@ export interface UpdatePost {
   title?: string
   slug?: string
   tags?: string[]
+  byline?: string
   summary?: string
   draft?: boolean
   body?: string
@@ -849,6 +853,7 @@ export interface PageSummary {
   template?: string | null
   created_at: number
   updated_at: number
+  space?: string | null
 }
 
 export interface PageFull extends PageSummary {

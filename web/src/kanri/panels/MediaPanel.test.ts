@@ -21,6 +21,7 @@ enableAutoUnmount(afterEach)
 function space(slug: string) {
   return {
     slug, name: slug, space_type: 'blog', description: '',
+    category_count: 0,
     theme: null, layout: null, cover: null,
     cover_remix_id: null, visibility: 'private', default_visibility: null,
     default_license: null, backend_name: null, git_remote: null,

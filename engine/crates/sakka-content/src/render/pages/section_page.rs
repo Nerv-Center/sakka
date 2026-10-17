@@ -2,9 +2,32 @@
 //! Theme templates own the chrome; document validation precedes rendering.
 use super::*;
 use crate::page_document::{
-    ManagedSnippet, PageDocument, PageSectionProps, SnippetPlacement, scoped_css,
+    ManagedSnippet, PageDocument, PageSection, PageSectionProps, SnippetPlacement, scoped_css,
 };
 use anyhow::bail;
+mod pagination;
+mod sections;
+mod fragment;
+mod owner;
+mod collections;
+mod catalog;
+mod links;
+pub(super) use fragment::{sidebar_fragment, prepare_sidebar_feeds, SidebarFeeds};
+pub use pagination::section_page_count;
+
+/// Public post choices available to a space's Portal, including its own
+/// unlisted articles only when those articles are individually public.
+pub fn portal_collection_posts(graph: &ContentGraph, space: SpaceId) -> Vec<ContentId> {
+    collections::public_posts(graph, owner::Owner::SpacePortal(space))
+}
+
+/// Distinct authored credits per space from the same public pool used by feeds.
+pub fn collection_bylines(graph: &ContentGraph) -> Vec<(String, String)> {
+    all_public_posts(graph).into_iter().filter_map(|id| {
+        let byline = graph.content(id).frontmatter.byline.as_ref().filter(|value| !value.is_empty())?;
+        Some((graph.parent_space_of_content(id).1.slug.clone(), byline.clone()))
+    }).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
 
 /// Render one validated document using the same theme and feed partials as the site.
 /// `run_scripts` is false for ordinary editor previews, regardless of permission.
@@ -20,149 +43,272 @@ pub fn render_section_page(
     run_scripts: bool,
     preview: bool,
 ) -> Result<String> {
-    document.validate(slug)?;
-    let space = document
-        .space
-        .as_ref()
-        .and_then(|slug| graph.spaces().into_iter().find(|(_, s)| &s.slug == slug));
-    let theme = document
-        .theme
-        .as_deref()
-        .or_else(|| space.as_ref().and_then(|(_, s)| s.config.theme.as_deref()))
-        .unwrap_or_else(|| graph.config().theme());
-    let scope = space
-        .as_ref()
-        .map(|(_, s)| format!("space.{}", s.slug))
-        .unwrap_or_else(|| "default".into());
-    let mut ctx = Context::new();
-    insert_site_scoped(&mut ctx, graph, theme, &scope);
-    insert_nav(&mut ctx, graph);
-    ctx.insert("page_title", title);
-    ctx.insert("page_editor_preview", &preview);
-    ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
-    ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
-    ctx.insert(
-        "card_style_default",
-        &theme_default_card_style(themes_dir, theme),
-    );
+    render_section_page_number(
+        engine,
+        graph,
+        themes_dir,
+        title,
+        slug,
+        document,
+        snippets,
+        run_scripts,
+        preview,
+        1,
+    )
+}
 
-    let posts = all_public_posts(graph);
-    let spaces = build_spaces_list(graph);
-    let public_urls: std::collections::HashSet<_> =
-        posts.iter().map(|&id| post_card(graph, id).url).collect();
-    let mut css = include_str!("section_page/styles.css").to_owned();
-    let mut scripts = String::new();
-    let page_id = format!("page-{slug}");
-    if document.css_enabled {
-        css.push_str(&scoped_css(&document.css, &page_id)?);
+/// Render a static archive page. Page numbers are one-based and bounded by the collection.
+#[allow(clippy::too_many_arguments)]
+pub fn render_section_page_number(
+    engine: &TemplateEngine,
+    graph: &ContentGraph,
+    themes_dir: &Path,
+    title: &str,
+    slug: &str,
+    document: &PageDocument,
+    snippets: &[ManagedSnippet],
+    run_scripts: bool,
+    preview: bool,
+    page: usize,
+) -> Result<String> {
+    SectionPageRenderer::new(
+        engine,
+        graph,
+        themes_dir,
+        title,
+        slug,
+        document,
+        snippets,
+        run_scripts,
+        preview,
+    )?
+    .render(page)
+}
+
+/// Prepared public collections reused across every static page of one document.
+/// Preparation validates the document and never renders article bodies.
+pub struct SectionPageRenderer<'a> {
+    engine: &'a TemplateEngine,
+    graph: &'a ContentGraph,
+    themes_dir: &'a Path,
+    title: &'a str,
+    slug: &'a str,
+    owner: owner::Owner<'a>,
+    document: &'a PageDocument,
+    snippets: &'a [ManagedSnippet],
+    run_scripts: bool,
+    preview: bool,
+    posts: Vec<ContentId>,
+    spaces: Vec<SpaceView>,
+    public_urls: std::collections::HashSet<String>,
+    collections: std::collections::HashMap<String, Vec<ContentId>>,
+    page_count: usize,
+}
+
+impl<'a> SectionPageRenderer<'a> {
+    /// Validate once and select all public feeds for this document.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        engine: &'a TemplateEngine,
+        graph: &'a ContentGraph,
+        themes_dir: &'a Path,
+        title: &'a str,
+        slug: &'a str,
+        document: &'a PageDocument,
+        snippets: &'a [ManagedSnippet],
+        run_scripts: bool,
+        preview: bool,
+    ) -> Result<Self> {
+        Self::owned(engine, graph, themes_dir, title, owner::Owner::Page(slug), document, snippets, run_scripts, preview)
     }
-    if preview && run_scripts && document.script_enabled {
-        append_script(
-            &mut scripts,
+
+    /// Render an authored blog-space index with immutable ownership and theme.
+    pub fn for_portal(engine: &'a TemplateEngine, graph: &'a ContentGraph, themes_dir: &'a Path, space: SpaceId, document: &'a PageDocument, snippets: &'a [ManagedSnippet], run_scripts: bool, preview: bool) -> Result<Self> {
+        Self::owned(engine, graph, themes_dir, &graph.space(space).config.name, owner::Owner::SpacePortal(space), document, snippets, run_scripts, preview)
+    }
+
+    /// Supporting pages use their owner's theme and a stable CSS/script identity.
+    pub fn for_space_page(engine:&'a TemplateEngine,graph:&'a ContentGraph,themes_dir:&'a Path,space:SpaceId,page:&'a crate::space_page::SpacePageSnapshot,snippets:&'a [ManagedSnippet],run_scripts:bool,preview:bool)->Result<Self> {
+        Self::owned(engine,graph,themes_dir,&page.draft.title,owner::Owner::SpacePage(space,page),&page.draft.document,snippets,run_scripts,preview)
+    }
+
+    fn owned(engine: &'a TemplateEngine, graph: &'a ContentGraph, themes_dir: &'a Path, title: &'a str, owner: owner::Owner<'a>, document: &'a PageDocument, snippets: &'a [ManagedSnippet], run_scripts: bool, preview: bool) -> Result<Self> {
+        owner.check(graph, document)?;
+        let slug = owner.slug(graph);
+        let posts = collections::public_posts(graph, owner);
+        let spaces = build_spaces_list(graph);
+        let public_urls = posts
+            .iter()
+            .map(|&id| graph.url_path(id, &graph.config().base_url))
+            .collect();
+        let (collections, page_count) = collections::prepare(graph, document, &posts, owner)?;
+        owner.check_routes(graph, page_count)?;
+        Ok(Self {
+            engine,
+            graph,
+            themes_dir,
+            title,
+            slug,
+            owner,
+            document,
             snippets,
-            document.script.as_deref(),
-            &page_id,
+            run_scripts,
             preview,
-        )?;
+            posts,
+            spaces,
+            public_urls,
+            collections,
+            page_count,
+        })
     }
-    let mut content = format!("<div id=\"{page_id}\" class=\"section-page\">");
-    for (index, section) in document.sections.iter().enumerate() {
-        let root = format!("section-{}", section.id);
-        let mut data = serde_json::to_value(section)?;
-        match &section.props {
-            PageSectionProps::Posts { count, .. } | PageSectionProps::Spaces { count, .. } => {
-                // An empty space selection means all public spaces.
-                if data.get("space").and_then(|v| v.as_str()) == Some("") {
-                    data.as_object_mut().unwrap().remove("space");
-                }
-                let mut resolved = resolve_home_sections(
-                    graph,
-                    &serde_json::to_string(&vec![data])?,
-                    themes_dir,
-                    theme,
-                    &posts,
-                    &spaces,
-                );
-                let view = resolved
-                    .first_mut()
-                    .expect("validated collection type resolves");
-                view.posts.retain(|post| public_urls.contains(&post.url));
-                view.posts.truncate(*count as usize);
-                view.spaces.truncate(*count as usize);
-                data = serde_json::to_value(view)?;
-            }
-            PageSectionProps::Text { body, .. } | PageSectionProps::Buttons { body, .. } => {
-                data["body"] = ammonia::clean(body).into();
-            }
-            PageSectionProps::Hero { hero_image, .. } => {
-                data["hero_image"] = normalize_media_src(hero_image).into();
-            }
-            PageSectionProps::Gallery { images, .. } => {
-                for (index, image) in images.iter().enumerate() {
-                    data["images"][index]["src"] = normalize_media_src(&image.src).into();
-                }
-            }
+
+    /// Number of pages in the selected archive, including an empty first page.
+    pub fn page_count(&self) -> usize {
+        self.page_count
+    }
+
+    /// External script source scoped to this document's immutable owner.
+    pub fn scripts(&self) -> Result<String> {
+        if !self.run_scripts { return Ok(String::new()); }
+        document_scripts(self.document, self.snippets, self.slug, &self.owner.root(self.graph), &self.owner.section_prefix(self.graph))
+    }
+
+    /// Render a one-based page using the prepared public collections.
+    pub fn render(&self, page: usize) -> Result<String> {
+        let Self {
+            engine,
+            graph,
+            themes_dir,
+            title,
+            slug,
+            document,
+            snippets,
+            run_scripts,
+            preview,
+            ..
+        } = *self;
+        if page == 0 || page > self.page_count {
+            bail!("Page number is outside this collection");
         }
-        ctx.insert("section", &data);
-        ctx.insert("first_section", &(index == 0));
-        let template = match section.props {
-            PageSectionProps::Posts { .. } => "partials/home_posts.html",
-            PageSectionProps::Spaces { .. } => "partials/home_spaces.html",
-            _ => "partials/page_section.html",
-        };
-        // Built-in authored sections are rendered from a fixed template, never user HTML templates.
-        let mut body = if template == "partials/page_section.html" {
-            authored_sections().render("section.html", &ctx)?
+        let space = self.owner.space().map(|id| (id, graph.space(id))).or_else(|| document
+            .space
+            .as_ref()
+            .and_then(|slug| graph.spaces().into_iter().find(|(_, s)| &s.slug == slug)));
+        let theme = document
+            .theme
+            .as_deref()
+            .or_else(|| space.as_ref().and_then(|(_, s)| s.config.theme.as_deref()))
+            .unwrap_or_else(|| graph.config().theme());
+        let scope = space
+            .as_ref()
+            .map(|(_, s)| format!("space.{}", s.slug))
+            .unwrap_or_else(|| "default".into());
+        let mut ctx = Context::new();
+        insert_site_scoped(&mut ctx, graph, theme, &scope);
+        insert_nav(&mut ctx, graph);
+        if let Some((id,_))=space { navigation::insert(&mut ctx,engine,graph,id,theme,&pagination::url(&self.owner.public_base(graph),page))?; }
+        ctx.insert("page_title", title);
+        ctx.insert(
+            "page_url",
+            &pagination::url(&self.owner.public_base(graph), page),
+        );
+        ctx.insert("page_editor_preview", &preview);
+        if let Some((id, data)) = space {
+            let base_path = format!("/{}/{}", type_prefix(&data.config.space_type), data.slug);
+            ctx.insert("space", &serde_json::json!({"name":data.config.name,"slug":data.slug,"description":data.config.description.clone().unwrap_or_default(),"base_path":base_path,"post_count":graph.post_count_for_space(id),"space_type":data.config.space_type}));
+            ctx.insert("admin_path", &format!("spaces/{}", data.slug));
+            ctx.insert("categories", &graph.categories_of(id).iter().map(|(_, c)| serde_json::json!({"name":c.config.name,"slug":c.slug})).collect::<Vec<_>>());
         } else {
-            engine.render(theme, template, &ctx)?
-        };
-        if let PageSectionProps::Spaces { title, .. } = &section.props {
-            if !title.is_empty() {
-                body = format!("<h2>{}</h2>{body}", escape_attr(title));
-            }
+            ctx.insert("space", &serde_json::json!({"name":title,"description":"","slug":"","base_path":format!("/{slug}")}));
+            ctx.insert("categories", &Vec::<String>::new());
         }
-        content.push_str(&format!("<section id=\"{root}\" data-page-section=\"{}\" class=\"page-section\">{body}</section>",section.id));
-        if section.css_enabled {
-            css.push_str(&scoped_css(&section.css, &root)?);
+        ctx.insert("card_specs", &build_card_specs(themes_dir, graph));
+        ctx.insert("catalog", &build_card_catalog(themes_dir, theme));
+        ctx.insert(
+            "card_style_default",
+            &theme_default_card_style(themes_dir, theme),
+        );
+
+        let mut css = include_str!("section_page/styles.css").to_owned();
+        let mut scripts = String::new();
+        let page_id = self.owner.root(graph);
+        let section_prefix = self.owner.section_prefix(graph);
+        let public_base = self.owner.public_base(graph);
+        if document.css_enabled {
+            css.push_str(&scoped_css(&document.css, &page_id)?);
         }
-        if preview && run_scripts && section.script_enabled {
+        if preview && run_scripts && document.script_enabled {
             append_script(
                 &mut scripts,
                 snippets,
-                section.script.as_deref(),
-                &root,
-                true,
+                document.script.as_deref(),
+                &page_id,
+                preview,
             )?;
         }
-    }
-    content.push_str("</div>");
-    if !preview && run_scripts && !section_page_scripts(document, snippets, slug)?.is_empty() {
-        scripts = format!(
-            "<script src=\"{}/static/pages/{slug}.js\" defer></script>",
-            escape_attr(&graph.config().base_url)
+        let mut content = format!("<div id=\"{page_id}\" class=\"section-page\">");
+        {
+            let mut renderer = sections::Sections {
+                engine,
+                graph,
+                themes_dir,
+                theme,
+                posts: &self.posts,
+                spaces: &self.spaces,
+                public_urls: &self.public_urls,
+                collections: &self.collections,
+                ctx: &mut ctx,
+                css: &mut css,
+                scripts: &mut scripts,
+                snippets,
+                run_scripts,
+                preview,
+                page,
+                public_base: &public_base,
+                root_prefix: &section_prefix,
+                owner_key: space.and_then(|(_,s)|graph.owner_key(&s.slug)),
+            };
+            content.push_str(&renderer.render(&document.sections, true)?);
+        }
+        content.push_str("</div>");
+        if !preview && run_scripts && !document_scripts(document, snippets, slug, &page_id, &section_prefix)?.is_empty() {
+            let script_path = self.owner.script_path(graph);
+            scripts = format!(
+                "<script src=\"{}/static/{script_path}\" defer></script>",
+                escape_attr(&graph.config().base_url)
+            );
+        }
+        ctx.insert("content", &content);
+        ctx.insert(
+            "has_hero_heading",
+            &has_hero_heading(&document.sections),
         );
+        let template = if engine.has_template(theme, "section_page.html") {
+            "section_page.html"
+        } else {
+            "page.html"
+        };
+        let audience = if let Some(id)=self.owner.space() { SidebarRoute::Archive(&graph.space(id).slug) } else { SidebarRoute::Page { slug, space: space.map(|(_,s)|s.slug.as_str()) } };
+        let no_sidebar=matches!(self.owner,owner::Owner::SpacePage(_,page) if page.draft.sidebar==crate::space_page::SpacePageSidebar::None);
+        let html = if no_sidebar { engine.render(theme,template,&ctx)? } else { sidebars::render(engine, graph, theme, template, &ctx, audience)? };
+        // CSS scanner permits strings: escaping a closing style tag keeps authored
+        // text inside its stylesheet even when a string contains HTML markup.
+        let css = css.replace('<', "\\3c ");
+        let html = html.replacen("</head>", &format!("<style>{css}</style></head>"), 1);
+        let mut html = html;
+        let end = html.rfind("</body>").unwrap_or(html.len());
+        html.insert_str(end, &scripts);
+        Ok(html)
     }
-    ctx.insert("content", &content);
-    ctx.insert(
-        "has_hero_heading",
-        &document.sections.first().is_some_and(
-            |s| matches!(&s.props, PageSectionProps::Hero {title,..} if !title.is_empty()),
-        ),
-    );
-    let template = if engine.has_template(theme, "section_page.html") {
-        "section_page.html"
-    } else {
-        "page.html"
-    };
-    let html = engine.render(theme, template, &ctx)?;
-    // CSS scanner permits strings: escaping a closing style tag keeps authored
-    // text inside its stylesheet even when a string contains HTML markup.
-    let css = css.replace('<', "\\3c ");
-    let html = html.replacen("</head>", &format!("<style>{css}</style></head>"), 1);
-    let mut html = html;
-    let end = html.rfind("</body>").unwrap_or(html.len());
-    html.insert_str(end, &scripts);
-    Ok(html)
+}
+
+fn has_hero_heading(sections: &[PageSection]) -> bool {
+    match sections.first().map(|section| &section.props) {
+        Some(PageSectionProps::Hero { title, .. }) => !title.is_empty(),
+        Some(PageSectionProps::Masthead {}) => true,
+        Some(PageSectionProps::Group { sections }) => has_hero_heading(sections),
+        _ => false,
+    }
 }
 
 fn authored_sections() -> &'static tera::Tera {
@@ -211,6 +357,10 @@ pub fn section_page_scripts(
     snippets: &[ManagedSnippet],
     slug: &str,
 ) -> Result<String> {
+    document_scripts(document, snippets, slug, &format!("page-{slug}"), "section-")
+}
+
+pub(super) fn document_scripts(document: &PageDocument, snippets: &[ManagedSnippet], slug: &str, root: &str, section_prefix: &str) -> Result<String> {
     document.validate(slug)?;
     let mut out = String::new();
     let mut attach = |id: Option<&str>, root: String| -> Result<()> {
@@ -229,11 +379,11 @@ pub fn section_page_scripts(
         Ok(())
     };
     if document.script_enabled {
-        attach(document.script.as_deref(), format!("page-{slug}"))?;
+        attach(document.script.as_deref(), root.into())?;
     }
-    for section in &document.sections {
+    for section in document.all_sections()? {
         if section.script_enabled {
-            attach(section.script.as_deref(), format!("section-{}", section.id))?;
+            attach(section.script.as_deref(), format!("{section_prefix}{}", section.id))?;
         }
     }
     Ok(out)
@@ -241,6 +391,12 @@ pub fn section_page_scripts(
 
 /// Add preview-only selection messaging without giving the parent DOM access.
 pub fn page_editor_preview(html: &str, test_scripts: bool) -> String {
+    document_editor_preview(html,test_scripts,"")
+}
+
+/// Limit selection controls to the document being edited when shared sections
+/// and a page both contain a section with the same local identity.
+pub fn document_editor_preview(html: &str, test_scripts: bool, root_id:&str) -> String {
     let bridge = include_str!("section_page/preview.js").replace(
         "TEST_INTERACTION",
         if test_scripts { "true" } else { "false" },
@@ -249,10 +405,12 @@ pub fn page_editor_preview(html: &str, test_scripts: bool) -> String {
     let end = html.rfind("</body>").unwrap_or(html.len());
     html.insert_str(
         end,
-        &format!("<script data-sakka-preview-script>{bridge}</script>"),
+        &format!("<script data-sakka-preview-script data-editor-root=\"{}\">{bridge}</script>",escape_attr(root_id)),
     );
     html
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod portal_tests;

@@ -94,11 +94,11 @@ pub async fn list_for_scope(pool: &Pool, scope: &str) -> Result<Vec<AddonPlaceme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn place_and_list_round_trip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         place(&pool, "space.blog", "page-background", "scanlines", &serde_json::json!({"opacity": 0.2}))
             .await
             .unwrap();
@@ -112,7 +112,7 @@ mod tests {
 
     #[tokio::test]
     async fn place_upserts_params() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         place(&pool, "default", "card", "glow", &serde_json::json!({"r": 1})).await.unwrap();
         place(&pool, "default", "card", "glow", &serde_json::json!({"r": 5})).await.unwrap();
 
@@ -123,7 +123,7 @@ mod tests {
 
     #[tokio::test]
     async fn distinct_addons_and_slots_coexist() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         // Two addons on one slot, and one addon across two slots.
         place(&pool, "default", "page-background", "scanlines", &serde_json::json!({})).await.unwrap();
         place(&pool, "default", "page-background", "vignette",  &serde_json::json!({})).await.unwrap();
@@ -139,7 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_for_scope_is_scoped() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         place(&pool, "default",   "card", "a", &serde_json::json!({})).await.unwrap();
         place(&pool, "space.x",   "card", "b", &serde_json::json!({})).await.unwrap();
 
@@ -150,7 +150,7 @@ mod tests {
 
     #[tokio::test]
     async fn remove_deletes_placement() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         place(&pool, "default", "card", "glow", &serde_json::json!({})).await.unwrap();
 
         assert!(remove(&pool, "default", "card", "glow").await.unwrap());

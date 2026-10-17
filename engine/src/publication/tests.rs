@@ -1,5 +1,11 @@
 use super::*;
 
+impl BuildGeneration {
+    pub(crate) fn publish(self) -> Result<PathBuf> {
+        Ok(self.prepare_publication()?.activate()?.cleanup())
+    }
+}
+
 fn publish(root: &std::path::Path, content: &str) -> std::path::PathBuf {
     let build = BuildGeneration::begin(root).unwrap();
     std::fs::write(build.path().join("index.html"), content).unwrap();
@@ -20,6 +26,22 @@ fn incomplete_build_does_not_replace_active_generation() {
         std::fs::read_to_string(snapshot.path().join("index.html")).unwrap(),
         "old"
     );
+}
+
+#[test]
+fn prepared_activation_keeps_recursive_cleanup_outside_the_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = publish(tmp.path(), "one");
+    publish(tmp.path(), "two");
+    let build = BuildGeneration::begin(tmp.path()).unwrap();
+    std::fs::write(build.path().join("index.html"), "three").unwrap();
+    let prepared = build.prepare_publication().unwrap();
+    let published = prepared.activate().unwrap();
+    assert_eq!(std::fs::read_to_string(Snapshot::open(tmp.path()).unwrap().path().join("index.html")).unwrap(), "three");
+    let trash = tmp.path().join(DIRECTORY).join("trash").join(first.file_name().unwrap());
+    assert!(trash.join("index.html").is_file(), "activation must defer recursive deletion until the database guard is released");
+    published.cleanup();
+    assert!(!trash.exists());
 }
 
 #[test]

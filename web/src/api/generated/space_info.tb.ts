@@ -25,6 +25,7 @@ export const SpaceInfo = Type.Object(
     card_animation: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     card_label: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     card_source: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    category_count: Type.Number({ format: "int64" }),
     cover: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     cover_remix_id: Type.Optional(
       Type.Union([

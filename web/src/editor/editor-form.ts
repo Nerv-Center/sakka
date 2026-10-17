@@ -6,6 +6,7 @@ export interface EditorForm {
   body: string
   tags: string[]
   summary: string
+  byline: string
   draft: boolean
   date: string
   publishAt: string | null
@@ -24,7 +25,7 @@ export type EditorFormRefs = { [K in keyof EditorForm]: Ref<EditorForm[K]> }
 export function readEditorForm(fields: EditorFormRefs): EditorForm {
   return {
     title: fields.title.value, body: fields.body.value, tags: [...fields.tags.value],
-    summary: fields.summary.value, draft: fields.draft.value, date: fields.date.value,
+    summary: fields.summary.value, byline: fields.byline.value, draft: fields.draft.value, date: fields.date.value,
     publishAt: fields.publishAt.value, visibility: fields.visibility.value,
     sticky: fields.sticky.value, parentCategory: fields.parentCategory.value,
     parentSlug: fields.parentSlug.value, license: fields.license.value, cover: fields.cover.value,

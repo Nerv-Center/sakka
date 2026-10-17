@@ -46,7 +46,7 @@ function onCustomRangeChange() {
   if (dateFilter.applyCustomRange()) ageSelectRef.value?.close()
 }
 
-const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilters(
+const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilters<TrashedPost, [string, string[], string]>(
   items,
   [
     {
@@ -57,7 +57,7 @@ const { filtered: filteredItems, activeCount: activeFilterCount } = useTableFilt
     {
       key: 'categories',
       value: loc.categories,
-      predicate: (p, v: string[]) => v.length === 0 || v.includes(p.category),
+      predicate: (p, v) => v.length === 0 || v.includes(p.category),
       isActive: () => loc.categories.value.length > 0,
     },
     {

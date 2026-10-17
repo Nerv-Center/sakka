@@ -263,7 +263,7 @@ mod tests {
         let themes = tmp.path().join("themes");
         write_theme_fixture(&themes);
         let manifest = load_manifest(&themes);
-        let pool = sakka_db::init_in_memory().await.unwrap();
+        let pool = sakka_db::test_support::pool().await;
 
         // No overrides → manifest defaults surface as-is.
         let values = resolve_values(&pool, &manifest, "terminal", "space.kernel").await;

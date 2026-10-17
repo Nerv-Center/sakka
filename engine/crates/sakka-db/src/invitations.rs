@@ -278,62 +278,28 @@ pub async fn update(
     token_hash: &str,
     p:          &UpdateParams,
 ) -> Result<Option<InvitationRow>> {
-    let mut sets = Vec::new();
-    let mut binds: Vec<String> = Vec::new();
-    let mut param_idx = 1usize;
-
-    if let Some(ref v) = p.role {
-        sets.push(format!("role = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.clone());
-    }
-    if let Some(ref v) = p.scope_type {
-        sets.push(format!("scope_type = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.clone());
-    }
-    if let Some(ref v) = p.scope_value {
-        sets.push(format!("scope_value = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.clone());
-    }
-    if let Some(v) = p.max_uses {
-        sets.push(format!("max_uses = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.to_string());
-    }
-    if let Some(ref v) = p.theme {
-        sets.push(format!("theme = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.clone());
-    }
-    if let Some(ref v) = p.message {
-        sets.push(format!("message = ${param_idx}"));
-        param_idx += 1;
-        binds.push(v.clone());
+    if p.role.is_none() && p.scope_type.is_none() && p.scope_value.is_none()
+        && p.max_uses.is_none() && p.theme.is_none() && p.message.is_none()
+    {
+        return find_by_token_hash(pool, token_hash).await;
     }
 
-    if sets.is_empty() {
-        return Ok(sqlx::query_as::<_, InvitationRow>(
-            crate::sq("SELECT * FROM invitations WHERE token_hash = $1"),
-        )
-        .bind(token_hash)
-        .fetch_optional(pool)
-        .await?);
-    }
-
-    let sql = q(&format!(
-        "UPDATE invitations SET {} WHERE token_hash = ${param_idx} RETURNING *",
-        sets.join(", ")
-    ));
-
-    let mut query = sqlx::query_as::<_, InvitationRow>(sqlx::AssertSqlSafe(sql));
-    for b in &binds {
-        query = query.bind(b.to_string());
-    }
-    query = query.bind(token_hash);
-
-    Ok(query.fetch_optional(pool).await?)
+    Ok(sqlx::query_as::<_, InvitationRow>(crate::sq(
+        "UPDATE invitations SET
+         role=COALESCE($1,role), scope_type=COALESCE($2,scope_type),
+         scope_value=COALESCE($3,scope_value), max_uses=COALESCE($4,max_uses),
+         theme=COALESCE($5,theme), message=COALESCE($6,message)
+         WHERE token_hash=$7 RETURNING *",
+    ))
+    .bind(&p.role)
+    .bind(&p.scope_type)
+    .bind(&p.scope_value)
+    .bind(p.max_uses)
+    .bind(&p.theme)
+    .bind(&p.message)
+    .bind(token_hash)
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// Fetch one invitation by its token hash, regardless of status (used or

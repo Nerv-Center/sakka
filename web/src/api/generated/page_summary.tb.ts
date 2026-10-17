@@ -27,6 +27,18 @@ export const PageSummary = Type.Object(
     mode: Type.String(),
     nav_order: Type.Number({ format: "int32" }),
     slug: Type.String(),
+    space: Type.Optional(
+      Type.Union([
+        Type.String({
+          description:
+            "Space selected in the saved section-page draft; legacy pages are unassigned.",
+        }),
+        Type.Null({
+          description:
+            "Space selected in the saved section-page draft; legacy pages are unassigned.",
+        }),
+      ])
+    ),
     template: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     title: Type.String(),
     updated_at: Type.Number({ format: "int64" }),

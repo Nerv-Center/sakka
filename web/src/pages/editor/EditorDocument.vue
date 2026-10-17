@@ -107,6 +107,7 @@ const {
   compilePreview,
   exitFocus,
   previewLayout,
+  isCompactEditor,
   previewTabActive,
   splitRatio,
   onEditorDragEnter,
@@ -325,7 +326,16 @@ const {
       @update="updatePublished"
       @publish="requestPublish"
       @schedule="requestSchedule"
-    />
+    >
+      <template v-if="isCompactEditor && activeTab === 'editor'" #view-switch>
+        <div class="compact-view-switch" role="group" :aria-label="t('pages.editorPage.preview')">
+          <button type="button" :aria-pressed="!showPreview || previewTabActive === 'editor'"
+            @click="previewTabActive = 'editor'">{{ t('pages.editorPage.tabEditor') }}</button>
+          <button type="button" :aria-pressed="showPreview && previewTabActive === 'preview'"
+            @click="showPreview = true; previewTabActive = 'preview'; compilePreview()">{{ t('pages.editorPage.tabPreview') }}</button>
+        </div>
+      </template>
+    </EditorTabStrip>
 
     <!-- Editor tab content — v-show (not v-if) keeps CodeMirror's DOM mounted
          across tab switches; otherwise the EditorView loses its parent node and
@@ -334,6 +344,7 @@ const {
 
     <!-- EditorTab: TypstToolbar + floating SelectionFormatBar + SlashCommandPopover -->
     <EditorTab
+      v-show="!isCompactEditor || !previewVisible || !!focusMode"
       ref="editorTabRef"
       :show-preview="showPreview"
       :focused="!!focusMode"
@@ -405,7 +416,7 @@ const {
     </div>
 
     <!-- Tab mode tab bar (not focus mode — header/format bar stay visible) -->
-    <div v-if="showPreview && previewLayout === 'tab' && !focusMode" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
+    <div v-if="showPreview && previewLayout === 'tab' && !focusMode && !isCompactEditor" class="flex items-center bg-white border-b border-gray-200 shrink-0 px-3">
       <button
         class="px-4 py-1.5 text-xs border-b-2 bg-transparent border-none cursor-pointer transition-colors"
         :class="previewTabActive === 'editor'
@@ -509,7 +520,8 @@ const {
           :style="previewIsFullWidth ? { flex: 1 } : { flex: (100 - splitRatio) + ' 1 0%' }"
         >
           <PreviewToolbar
-            v-if="previewLayout === 'split' && !focusMode"
+            v-if="(previewLayout === 'split' || isCompactEditor) && !focusMode"
+            :show-split-lock="previewLayout === 'split'"
             :mode="previewMode"
             :locked="splitLocked"
             :status="previewStatus"
@@ -722,6 +734,13 @@ const {
 </template>
 
 <style>
+.compact-view-switch { display: flex; gap: 8px; }
+.compact-view-switch button {
+  min-height: 44px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--admin-muted); font-size: 13px; cursor: pointer;
+}
+.compact-view-switch button[aria-pressed="true"] { color: var(--admin-accent); border-bottom-color: var(--admin-accent); }
+.compact-view-switch button:focus-visible { outline: 2px solid var(--admin-accent); outline-offset: -2px; }
 /* Floating sidebar CSS lives in EditorSidebar.vue (migrated from here). */
 
 .cm-mergeView {

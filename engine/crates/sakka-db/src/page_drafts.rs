@@ -19,15 +19,21 @@ pub async fn get(pool: &Pool, slug: &str) -> Result<Option<PageEditorState>> {
     let row = sqlx::query_as::<_, DraftRow>(crate::sq(
         "SELECT p.slug, d.draft_json, d.revision, d.published_revision FROM page_drafts d JOIN pages p ON p.id = d.page_id WHERE p.slug = $1 AND p.mode = 'sections'"))
         .bind(slug).fetch_optional(pool).await?;
-    row.map(|r| {
+    let mut state = row.map(|r| -> Result<_> {
         Ok(PageEditorState {
             slug: r.slug,
             draft: serde_json::from_str(&r.draft_json)?,
             revision: r.revision,
             published_revision: r.published_revision,
+            publication: None,
         })
     })
-    .transpose()
+    .transpose()?;
+    if let Some(state) = &mut state {
+        state.publication = crate::publications::latest_page(pool, slug).await?
+            .map(|op| op.response()).transpose()?;
+    }
+    Ok(state)
 }
 
 /// Create the page and its initial unpublished draft atomically.
@@ -81,6 +87,7 @@ pub async fn save_state(
         draft: draft.clone(),
         revision,
         published_revision,
+        publication: None,
     }))
 }
 

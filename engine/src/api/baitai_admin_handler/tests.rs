@@ -11,7 +11,7 @@
     /// Build an AppState with auth enforcement enabled (NOT dev mode), so the
     /// auth middleware enforces authentication instead of injecting __dev__.
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         let token_hash =
             crate::api::auth::hash_password("admin-test-global-token").expect("hash");
         Arc::new(AppState {

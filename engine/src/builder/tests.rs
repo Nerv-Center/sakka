@@ -30,6 +30,8 @@ mod markup;
 mod content;
 mod snippets;
 mod section_pages;
+mod owned_pages;
+mod tags;
 
 /// Compile `#media(src)` to the real `<video>`/`<img>` HTML the builder sees.
 fn media_html(src: &str) -> String {
@@ -234,3 +236,14 @@ fn write_theme_with_structure(themes_dir: &Path, name: &str) {
 }
 
 mod publication;
+
+#[test]
+fn generated_fonts_preserve_leading_css_imports() {
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir(tmp.path().join("fonts")).unwrap();
+    fs::write(tmp.path().join("fonts/example.woff2"), b"fixture").unwrap();
+    fs::write(tmp.path().join("style.css"), "@layer theme;\n@import url(\"interactions.css\") layer(theme);\n@layer theme { body {color:red} }").unwrap();
+    crate::builder::assets::inject_font_faces(tmp.path()).unwrap();
+    let css = fs::read_to_string(tmp.path().join("style.css")).unwrap();
+    assert!(css.find("@import").unwrap() < css.find("@font-face").unwrap(), "imports must precede font-face rules");
+}

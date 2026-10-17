@@ -1,0 +1,293 @@
+//! Durable publication requests. Acceptance captures a saved snapshot; only a
+//! caller holding the output writer may start, reconcile or finalize it.
+
+use crate::Pool;
+use anyhow::{Result, ensure};
+use sakka_content::publication_operation::{PublicationOperation, PublicationStatus};
+mod dependencies;
+mod owned;
+mod portals;
+pub use owned::{
+    enqueue_space_navigation, enqueue_space_page, latest_space_navigation, latest_space_page,
+};
+pub use portals::{enqueue_portal, latest_portal};
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Operation {
+    pub id: String,
+    pub resource_kind: String,
+    pub resource_id: i64,
+    pub revision: i64,
+    pub snapshot_json: String,
+    pub status: String,
+    pub generation: Option<String>,
+    pub details: Option<String>,
+}
+
+impl Operation {
+    pub fn response(&self) -> Result<PublicationOperation> {
+        let status: PublicationStatus =
+            serde_json::from_value(serde_json::Value::String(self.status.clone()))?;
+        Ok(PublicationOperation {
+            id: self.id.clone(),
+            revision: self.revision,
+            status,
+            details: self.details.clone(),
+        })
+    }
+}
+
+pub async fn get(pool: &Pool, id: &str) -> Result<Option<Operation>> {
+    Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1"))
+        .bind(id).fetch_optional(pool).await?)
+}
+
+pub async fn page_input(pool: &Pool, op: &Operation) -> Result<crate::page_drafts::PublishedPage> {
+    ensure!(
+        op.resource_kind == "page",
+        "Unsupported publication resource"
+    );
+    let slug: String = sqlx::query_scalar(crate::sq(
+        "SELECT slug FROM pages WHERE id=$1 AND mode='sections'",
+    ))
+    .bind(op.resource_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(crate::page_drafts::PublishedPage {
+        slug,
+        draft: serde_json::from_str(&op.snapshot_json)?,
+        revision: op.revision,
+    })
+}
+
+pub enum Input {
+    Page(crate::page_drafts::PublishedPage),
+    Sidebar(sakka_content::sidebar_document::SidebarSnapshot),
+    SpacePortal(sakka_content::space_portal::PortalSnapshot),
+    SpacePage(sakka_content::space_page::SpacePageSnapshot),
+    SpaceNavigation(sakka_content::navigation::NavigationSnapshot),
+}
+
+pub async fn input(pool: &Pool, op: &Operation) -> Result<Input> {
+    if matches!(op.resource_kind.as_str(), "space_page" | "space_navigation") {
+        return owned::input(pool, op).await;
+    }
+    if op.resource_kind == "space_portal" {
+        return Ok(Input::SpacePortal(portals::input(pool, op).await?));
+    }
+    if op.resource_kind == "page" {
+        return Ok(Input::Page(page_input(pool, op).await?));
+    }
+    ensure!(
+        op.resource_kind == "sidebar",
+        "Unsupported publication resource"
+    );
+    let slug: String = sqlx::query_scalar(crate::sq("SELECT slug FROM sidebars WHERE id=$1"))
+        .bind(op.resource_id)
+        .fetch_one(pool)
+        .await?;
+    Ok(Input::Sidebar(
+        sakka_content::sidebar_document::SidebarSnapshot {
+            slug,
+            draft: serde_json::from_str(&op.snapshot_json)?,
+        },
+    ))
+}
+
+pub async fn latest_sidebar(pool: &Pool, slug: &str) -> Result<Option<Operation>> {
+    Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='sidebar' AND resource_id=(SELECT id FROM sidebars WHERE slug=$1) ORDER BY created_at DESC,id DESC LIMIT 1"))
+        .bind(slug).fetch_optional(pool).await?)
+}
+
+pub async fn enqueue_sidebar(
+    pool: &Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> Result<Option<Operation>> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut tx = pool.begin().await?;
+    let now = crate::sidebars::lock_queue(&mut tx).await?;
+    sqlx::query(crate::sq("INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) SELECT $1,$2,'sidebar',id,revision,draft_json,'queued',$3,$4 FROM sidebars WHERE slug=$5 AND revision=$6 AND (SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')) < 64 ON CONFLICT DO NOTHING"))
+        .bind(&id).bind(request_id).bind(now).bind(now).bind(slug).bind(expected).execute(&mut *tx).await?;
+    let request: Option<(String, i64, i64)> = sqlx::query_as(crate::sq(
+        "SELECT resource_kind,resource_id,revision FROM publication_operations WHERE request_id=$1",
+    ))
+    .bind(request_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let resource: Option<i64> =
+        sqlx::query_scalar(crate::sq("SELECT id FROM sidebars WHERE slug=$1"))
+            .bind(slug)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if request.is_some_and(|(kind, resource_id, revision)| {
+        kind != "sidebar" || Some(resource_id) != resource || revision != expected
+    }) {
+        return Ok(None);
+    }
+    let result:Option<Operation>=sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='sidebar' AND resource_id=$1 AND revision=$2 AND (request_id=$3 OR status IN ('queued','building')) ORDER BY created_at DESC,id DESC LIMIT 1"))
+        .bind(resource).bind(expected).bind(request_id).fetch_optional(&mut *tx).await?;
+    if let Some(op) = result.as_ref().filter(|op| op.id == id) {
+        dependencies::capture(&mut tx, op).await?;
+    }
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn latest_page(pool: &Pool, slug: &str) -> Result<Option<Operation>> {
+    Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='page' AND resource_id=(SELECT id FROM pages WHERE slug=$1) ORDER BY created_at DESC,id DESC LIMIT 1"))
+        .bind(slug).fetch_optional(pool).await?)
+}
+
+/// One INSERT captures the requested revision and enforces cross-process
+/// exclusion. A retry may recover an earlier operation after the draft changes.
+pub async fn enqueue_page(
+    pool: &Pool,
+    slug: &str,
+    expected: i64,
+    request_id: &str,
+) -> Result<Option<Operation>> {
+    let now = chrono::Utc::now().timestamp_millis();
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut tx = pool.begin().await?;
+    // Serialize queue admission across processes, including its global bound,
+    // and give submissions a stable order even within one clock millisecond.
+    let now: i64 = sqlx::query_scalar(crate::sq("UPDATE publication_queue_state SET last_created_at=CASE WHEN last_created_at >= $1 THEN last_created_at+1 ELSE $2 END WHERE id=1 RETURNING last_created_at"))
+        .bind(now).bind(now).fetch_one(&mut *tx).await?;
+    // Serialize request capture with deletion of this resource on both DBs.
+    sqlx::query(crate::sq(
+        "UPDATE pages SET id=id WHERE slug=$1 AND mode='sections'",
+    ))
+    .bind(slug)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(crate::sq("INSERT INTO publication_operations (id,request_id,resource_kind,resource_id,revision,snapshot_json,status,created_at,updated_at) SELECT $1,$2,'page',p.id,d.revision,d.draft_json,'queued',$3,$4 FROM page_drafts d JOIN pages p ON p.id=d.page_id WHERE p.slug=$5 AND p.mode='sections' AND d.revision=$6 AND (SELECT COUNT(*) FROM publication_operations WHERE status IN ('queued','building')) < 64 ON CONFLICT DO NOTHING"))
+        .bind(&id).bind(request_id).bind(now).bind(now).bind(slug).bind(expected).execute(&mut *tx).await?;
+    // A request ID bound to something else must never alias this resource.
+    let request: Option<(String, i64, i64)> = sqlx::query_as(crate::sq(
+        "SELECT resource_kind,resource_id,revision FROM publication_operations WHERE request_id=$1",
+    ))
+    .bind(request_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let resource: Option<i64> = sqlx::query_scalar(crate::sq(
+        "SELECT id FROM pages WHERE slug=$1 AND mode='sections'",
+    ))
+    .bind(slug)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if request.is_some_and(|(kind, resource_id, revision)| {
+        kind != "page" || Some(resource_id) != resource || revision != expected
+    }) {
+        return Ok(None);
+    }
+    let result:Option<Operation> = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE resource_kind='page' AND resource_id=$1 AND revision=$2 AND (request_id=$3 OR status IN ('queued','building')) ORDER BY created_at DESC,id DESC LIMIT 1"))
+        .bind(resource).bind(expected).bind(request_id).fetch_optional(&mut *tx).await?;
+    if let Some(op) = result.as_ref().filter(|op| op.id == id) {
+        dependencies::capture(&mut tx, op).await?;
+    }
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn building(pool: &Pool) -> Result<Vec<Operation>> {
+    Ok(sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE status='building' ORDER BY created_at,id"))
+        .fetch_all(pool).await?)
+}
+
+pub async fn next_queued_id(pool: &Pool) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(crate::sq("SELECT id FROM publication_operations WHERE status='queued' ORDER BY created_at,id LIMIT 1"))
+        .fetch_optional(pool).await?)
+}
+
+pub async fn start(pool: &Pool, id: &str, generation: &str) -> Result<()> {
+    let changed = sqlx::query(crate::sq("UPDATE publication_operations SET status='building',generation=$1,updated_at=$2 WHERE id=$3 AND status='queued'"))
+        .bind(generation).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(pool).await?;
+    ensure!(changed.rows_affected() == 1, "Publication was not queued");
+    Ok(())
+}
+
+/// Finalize the immutable request, never today's draft. The output generation
+/// must already be active and the caller must still own its writer lock.
+pub async fn succeed(pool: &Pool, id: &str) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    let op: Operation = sqlx::query_as(crate::sq("SELECT id,resource_kind,resource_id,revision,snapshot_json,status,generation,details FROM publication_operations WHERE id=$1 AND status='building'"))
+        .bind(id).fetch_one(&mut *tx).await?;
+    let sql = match op.resource_kind.as_str() {
+        "page" => "UPDATE page_drafts SET published_json=$1,published_revision=$2 WHERE page_id=$3",
+        "sidebar" => "UPDATE sidebars SET published_json=$1,published_revision=$2 WHERE id=$3",
+        "space_portal" => {
+            "UPDATE space_portals SET published_json=$1,published_revision=$2 WHERE id=$3"
+        }
+        "space_page" => {
+            "UPDATE space_pages SET published_json=$1,published_revision=$2 WHERE id=$3"
+        }
+        "space_navigation" => {
+            "UPDATE space_navigation SET published_json=$1,published_revision=$2 WHERE id=$3"
+        }
+        _ => anyhow::bail!("Unsupported publication resource"),
+    };
+    let changed = sqlx::query(crate::sq(sql))
+        .bind(&op.snapshot_json)
+        .bind(op.revision)
+        .bind(op.resource_id)
+        .execute(&mut *tx)
+        .await?;
+    ensure!(
+        changed.rows_affected() == 1,
+        "Published page no longer exists"
+    );
+    sqlx::query(crate::sq("UPDATE publication_operations SET status='succeeded',updated_at=$1,details=NULL WHERE id=$2 AND status='building'"))
+        .bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+    if op.resource_kind == "sidebar" {
+        crate::sidebars::reserve(&mut tx, op.resource_id).await?;
+    }
+    if matches!(op.resource_kind.as_str(), "space_page" | "space_navigation") {
+        owned::promote(&mut tx, &op).await?;
+    } else {
+        crate::content_dependencies::promote(&mut tx, &op.resource_kind, op.resource_id).await?;
+    }
+    tx.commit().await?;
+    prune(pool).await?;
+    Ok(())
+}
+
+/// Only fixed, non-sensitive diagnostic messages belong in public status.
+pub async fn terminal(pool: &Pool, id: &str, status: &str, details: &str) -> Result<()> {
+    ensure!(
+        matches!(status, "failed" | "interrupted"),
+        "Invalid terminal status"
+    );
+    let mut tx = pool.begin().await?;
+    crate::sidebars::lock_queue(&mut tx).await?;
+    sqlx::query(crate::sq("UPDATE publication_operations SET status=$1,details=$2,updated_at=$3 WHERE id=$4 AND status IN ('queued','building')"))
+        .bind(status).bind(details).bind(chrono::Utc::now().timestamp_millis()).bind(id).execute(&mut *tx).await?;
+    let sidebar: Option<i64> = sqlx::query_scalar(crate::sq(
+        "SELECT resource_id FROM publication_operations WHERE id=$1 AND resource_kind='sidebar'",
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(sidebar) = sidebar {
+        crate::sidebars::reserve(&mut tx, sidebar).await?;
+    }
+    if let Some((kind,resource))=sqlx::query_as::<_,(String,i64)>(crate::sq("SELECT resource_kind,resource_id FROM publication_operations WHERE id=$1 AND status IN ('failed','interrupted')")).bind(id).fetch_optional(&mut *tx).await? {
+        crate::content_dependencies::clear(&mut tx,&kind,resource,"pending").await?;
+        if kind=="space_page" {crate::space_pages::reserve(&mut tx,resource).await?;}
+    }
+    tx.commit().await?;
+    prune(pool).await
+}
+
+async fn prune(pool: &Pool) -> Result<()> {
+    // Active snapshots survive pruning. Retain 100 completed operations across
+    // resources, including deleted resources, rather than growing per page.
+    sqlx::query(crate::sq("DELETE FROM publication_operations WHERE id IN (SELECT id FROM publication_operations WHERE status NOT IN ('queued','building') ORDER BY updated_at DESC,id DESC LIMIT 2147483647 OFFSET 100)"))
+        .execute(pool).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

@@ -145,7 +145,7 @@ mod tests {
     use tempfile::TempDir;
 
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
@@ -220,7 +220,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let state = make_state(tmp.path()).await;
         for width in [20, 24, 29, 120] {
-            update_layout(State(state.clone()), Json(LayoutPatch { max_width: Some(width), ..empty_patch() })).await.unwrap();
+            let _ = update_layout(State(state.clone()), Json(LayoutPatch { max_width: Some(width), ..empty_patch() })).await.unwrap();
             let Json(st) = get_layout(State(state.clone())).await.unwrap();
             assert_eq!(st.values.max_width, width);
             assert_eq!(st.values.post_width, 42);

@@ -1,13 +1,16 @@
 mod page_controls;
 mod cache;
+mod compiler_process;
 mod cli;
 mod commands;
+mod font_metadata;
 mod builder;
 mod publication;
 #[cfg(test)]
 mod http2_regression;
 #[cfg(test)]
 mod dependency_regressions;
+#[cfg(feature = "serve")]
 mod layout_cascade;
 
 #[cfg(feature = "serve")]
@@ -25,6 +28,9 @@ use clap::Parser;
 use cli::{Cli, Command};
 
 fn main() -> Result<()> {
+    if let Some(result) = compiler_process::worker::dispatch_worker(&std::env::args_os().collect::<Vec<_>>()) {
+        return result;
+    }
     let cli = Cli::parse();
     let project_dir = std::env::current_dir()?;
 
@@ -33,7 +39,7 @@ fn main() -> Result<()> {
         Command::New { kind } => commands::new(&project_dir, kind),
         Command::Build { drafts, output } => builder::build(
             &project_dir, &output, drafts,
-            &sakka_db::settings::SiteOverrides::default(),
+            &sakka_content::config::SiteOverrides::default(),
             &sakka_content::compiler::typst_compiler::default_spoiler_labels_json(),
             r#"[{"type":"spaces"}]"#,
             &[],  // No standalone pages in CLI build (no DB access)

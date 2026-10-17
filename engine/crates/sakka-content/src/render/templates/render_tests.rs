@@ -1,6 +1,19 @@
 use super::*;
 use tera::Context;
 
+#[test]
+fn sharing_urls_encode_query_values_without_changing_the_destination() {
+    let tmp = tempfile::tempdir().unwrap();
+    let theme = tmp.path().join("test");
+    std::fs::create_dir(&theme).unwrap();
+    std::fs::write(theme.join("post.html"), "<a href=\"https://example.org/share?text={{ title|urlencode }}&amp;url={{ url|urlencode }}\">Share</a>").unwrap();
+    let engine = TemplateEngine::load(tmp.path(), &["test"]).unwrap();
+    let ctx = Context::from_serialize(&serde_json::json!({"title":"東方 & #story", "url":"https://site.test/post/?a=1&b=2"})).unwrap();
+    let html = engine.render("test", "post.html", &ctx).unwrap();
+    assert!(html.contains("%E6%9D%B1%E6%96%B9%20%26%20%23story"));
+    assert!(html.contains("https%3A%2F%2Fsite.test%2Fpost%2F%3Fa%3D1%26b%3D2"));
+}
+
 /// Build the `card_specs` map from the REAL scaffold manifests — the same
 /// data the home render context threads in production (see
 /// `pages::build_card_specs`). Keyed by theme name.

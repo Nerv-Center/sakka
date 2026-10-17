@@ -8,7 +8,7 @@ use sakka_content::{
 };
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiError> {
+pub(crate) async fn preload(state: &AppState) -> Result<PreloadedConfig, ApiError> {
     let rows = sakka_db::spaces::list(&state.pool).await?;
     let metadata = sakka_db::page_drafts::context::load(&state.pool).await?;
     let category_rows = metadata.categories;

@@ -130,28 +130,6 @@ pub async fn get_job(hub_url: &str, admin_key: &str, id: i64) -> Result<Option<H
         .context("baitai-hub get-job task panicked")?
 }
 
-/// Blocking POST `{hub}/admin/jobs/{id}/retry`. Returns the hub's `retried` flag.
-fn retry_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
-    let url = format!("{}/admin/jobs/{}/retry", hub_url.trim_end_matches('/'), id);
-    let resp: RetryResp = request_agent().post(&url)
-        .header("authorization", &format!("Bearer {admin_key}"))
-        .send_empty()
-        .context("retry on baitai-hub failed")?
-        .body_mut()
-        .read_json()
-        .context("parse baitai-hub retry response")?;
-    Ok(resp.retried)
-}
-
-/// Retry a hub job from an async context.
-pub async fn retry(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
-    let hub_url = hub_url.to_string();
-    let admin_key = admin_key.to_string();
-    tokio::task::spawn_blocking(move || retry_blocking(&hub_url, &admin_key, id))
-        .await
-        .context("baitai-hub retry task panicked")?
-}
-
 /// Blocking POST `{hub}/admin/jobs/{id}/cancel`. Returns the hub's `canceled` flag.
 fn cancel_blocking(hub_url: &str, admin_key: &str, id: i64) -> Result<bool> {
     let url = format!("{}/admin/jobs/{}/cancel", hub_url.trim_end_matches('/'), id);
@@ -407,7 +385,12 @@ mod tests {
         assert!(!cancel(&hub_url, &admin_key, job_id).await.unwrap());
 
         // Retry only resurrects terminal `failed` jobs, never `canceled` → false.
-        assert!(!retry(&hub_url, &admin_key, job_id).await.unwrap());
+        let submitted = spec();
+        let refs = baitai_types::RetryJobRefs {
+            download_url: submitted.download_url,
+            outputs: submitted.outputs,
+        };
+        assert!(!retry_with_refs(&hub_url, &admin_key, job_id, refs).await.unwrap());
     }
 
     #[test]

@@ -2,6 +2,39 @@
 
 use super::*;
 
+#[test]
+fn reader_cache_versions_follow_final_theme_assets() {
+    use sha2::{Digest, Sha256};
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("site");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(project.join("sakka.toml"), "title = \"Test\"\nbase_url = \"https://example.com\"\n").unwrap();
+    let output = project.join("public");
+    let source = format!("<html><head></head><body>{}</body></html>", "content ".repeat(200));
+    let mut urls = Vec::new();
+    for script in ["console.log('first theme');", "console.log('overridden theme');"] {
+        let generation = crate::publication::BuildGeneration::begin(&output).unwrap();
+        fs::create_dir_all(generation.path().join("static")).unwrap();
+        fs::write(generation.path().join("static/reader.js"), script).unwrap();
+        fs::write(generation.path().join("static/page-controls.css"), "body{color:black}").unwrap();
+        fs::write(generation.path().join("index.html"), crate::page_controls::inject_page_scripts(&source, "https://example.com", None, None)).unwrap();
+        let digest: String = Sha256::digest(script.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        let expected = format!("reader.js?v={digest}");
+        // Exercise real finalization with manually staged final theme assets.
+        crate::builder::pipeline::finish(&project, generation, true).unwrap();
+        let published = crate::publication::Snapshot::open(&output).unwrap();
+        let html = fs::read_to_string(published.path().join("index.html")).unwrap();
+        assert!(html.contains(&expected), "URL did not track served bytes: {html}");
+        assert!(html.contains("page-controls.css?v="));
+        let mut compressed_html = String::new();
+        let gzip = fs::read(published.path().join("index.html.gz")).unwrap();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gzip[..]), &mut compressed_html).unwrap();
+        assert_eq!(compressed_html, html);
+        urls.push(expected);
+    }
+    assert_ne!(urls[0], urls[1]);
+}
+
 /// Regression: `ServeDir` is configured with `.precompressed_br()` /
 /// `.precompressed_gzip()`, so a page rewritten *after* its `.br`/`.gz` were
 /// generated must have those variants refreshed. Otherwise every
@@ -234,6 +267,49 @@ fn minify_static_skips_min_files() {
     minify_js_file(&js).unwrap();
 
     assert_eq!(fs::read_to_string(&js).unwrap(), content);
+}
+
+#[test]
+fn minify_classic_script_keeps_block_functions_from_shadowing_closures() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("video.js");
+    fs::write(&path, r#"
+        document.querySelectorAll('.page-video').forEach(function(container) {
+            var trigger = container.querySelector('button');
+            trigger.addEventListener('click', function() {
+                var source = container.dataset.videoUrl;
+                if (source) {
+                    var dialog = document.createElement('dialog');
+                    function dismiss() { dialog.close(); trigger.focus(); }
+                    dialog.addEventListener('cancel', dismiss);
+                    document.body.appendChild(dialog);
+                    dialog.showModal();
+                }
+            });
+        });
+    "#).unwrap();
+    minify_js_file(&path).unwrap();
+    let output = fs::read_to_string(&path).unwrap();
+    // In a non-strict classic script, the block function also creates a
+    // function-scoped binding (Annex B). Reusing the closed-over container's
+    // name makes the dataset read hit that hoisted, undefined binding.
+    let access = regex::Regex::new(r"([A-Za-z_$][\w$]*)\.dataset\.videoUrl").unwrap();
+    let container = &access.captures(&output).unwrap()[1];
+    assert!(!output.contains(&format!("function {container}(")), "{output}");
+}
+
+#[test]
+fn minify_classic_script_preserves_globals_and_module_exports() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("widget.js");
+    fs::write(&path, "var publicWidgetName = 'Widget'; function publicWidget() { return publicWidgetName; }").unwrap();
+    minify_js_file(&path).unwrap();
+    let output = fs::read_to_string(&path).unwrap();
+    assert!(output.contains("publicWidgetName"), "{output}");
+    assert!(output.contains("publicWidget("), "{output}");
+    fs::write(&path, "export function publicWidget() { return 'Widget'; }").unwrap();
+    minify_js_file(&path).unwrap();
+    assert!(fs::read_to_string(&path).unwrap().contains("export"));
 }
 
 #[test]

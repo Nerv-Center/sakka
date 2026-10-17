@@ -12,7 +12,7 @@ fn draft(title: &str) -> PageDraft {
 
 #[tokio::test]
 async fn draft_is_private_until_publish_and_stale_save_cannot_overwrite() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     create(&pool, "game", &draft("First"), "blank-sections")
         .await
         .unwrap();
@@ -38,7 +38,7 @@ async fn draft_is_private_until_publish_and_stale_save_cannot_overwrite() {
 
 #[tokio::test]
 async fn failed_build_rollback_preserves_previous_snapshot_and_new_draft() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     create(&pool, "game", &draft("Published"), "blank-sections")
         .await
         .unwrap();
@@ -64,7 +64,7 @@ async fn failed_build_rollback_preserves_previous_snapshot_and_new_draft() {
 
 #[tokio::test]
 async fn deleting_page_cascades_draft_and_legacy_update_cannot_change_sections() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     create(&pool, "game", &draft("Game"), "blank-sections")
         .await
         .unwrap();
@@ -88,7 +88,7 @@ async fn deleting_page_cascades_draft_and_legacy_update_cannot_change_sections()
 
 #[tokio::test]
 async fn save_response_remains_the_exact_write_after_another_save() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     create(&pool, "game", &draft("Original"), "blank-sections")
         .await
         .unwrap();
@@ -110,7 +110,7 @@ async fn save_response_remains_the_exact_write_after_another_save() {
 
 #[tokio::test]
 async fn administrative_list_tracks_saved_draft_without_changing_public_metadata() {
-    let pool = crate::init_in_memory().await.unwrap();
+    let pool = crate::test_support::pool().await;
     create(&pool, "game", &draft("Published"), "blank-sections")
         .await
         .unwrap();

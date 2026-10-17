@@ -1,45 +1,37 @@
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderName, StatusCode};
 use axum::Extension;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::api::auth::AuthUser;
-use crate::builder::ThemeExclusion;
-use sakka_content::compiler::typst_compiler::{
-    compile_typst, load_lib_files, default_spoiler_labels_json,
-};
+pub use crate::builder::BuildOperation as TriggerBuildResponse;
+use sakka_content::compiler::typst_compiler::default_spoiler_labels_json;
+use crate::compiler_process::{CompileError, CompileRequest, sources::load_modules, supervisor::{self, CompilerService, CompilePermit, CancelSignal, CancelOnDrop}};
 use sakka_content::config::SiteConfig;
 use crate::serve::AppState;
 
 use super::{require_any_space_writer, ApiError};
 
-/// Maximum time allowed for a single Typst compilation (preview).
-const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Maximum size of compiled HTML output (10 MB).
-const MAX_OUTPUT_SIZE: usize = 10 * 1024 * 1024;
-
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-pub struct TriggerBuildResponse {
-    pub status: String,
-    pub theme_exclusions: Vec<ThemeExclusion>,
-}
-
 pub async fn trigger_build(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<TriggerBuildResponse>, ApiError> {
-    let report = state.build_queue.build().await?;
-    // Surface theme exclusions in the response itself: a build that silently
-    // reassigned a space or the homepage to the default theme (a broken
-    // theme, or a dangling theme_assignments row) must not read as a plain
-    // "ok" to a caller that isn't tailing server logs.
-    Ok(Json(TriggerBuildResponse {
-        status: "ok".to_string(),
-        theme_exclusions: report.theme_exclusions,
-    }))
+) -> Result<(StatusCode, Json<TriggerBuildResponse>), ApiError> {
+    let operation = state.build_queue.start_tracked()
+        .ok_or_else(|| ApiError::service_unavailable("Build queue is full. Try again later."))?;
+    Ok((StatusCode::ACCEPTED, Json(operation)))
+}
+
+pub async fn build_status(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<([(HeaderName, &'static str); 1], Json<TriggerBuildResponse>), ApiError> {
+    let operation = state.build_queue.operation(&id).ok_or_else(||
+        ApiError::not_found("Build status is unavailable. The server may have restarted or the result expired."))?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(operation)))
 }
 
 #[derive(Deserialize)]
@@ -57,11 +49,8 @@ pub async fn preview(
     Extension(auth_user): Extension<AuthUser>,
     Json(payload): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResult>, ApiError> {
-    // `compile_typst` runs in a sandbox (static source resolver — no filesystem
-    // or package access), so a preview discloses no cross-space content. Anyone
-    // who can author somewhere may preview their own Typst; the controls below
-    // exist only to bound the 30s CPU budget (the `/auth/*` rate limits don't
-    // reach this route), not to gate confidentiality.
+    // Author authorization and rate limits precede shared compiler admission.
+    // The worker receives virtual sources inside an enforced OS boundary.
     require_any_space_writer(&state.pool, &auth_user).await?;
 
     // Per-user token bucket: one author may flurry-edit but cannot monopolise
@@ -70,16 +59,7 @@ pub async fn preview(
         return Err(ApiError::too_many_requests());
     }
 
-    // Cap global compile concurrency. The permit is held for the whole compile;
-    // when none is free we shed load (503) rather than queue more 30s tasks and
-    // starve the blocking pool.
-    let _permit = state
-        .preview_semaphore
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::service_unavailable("preview server busy, try again"))?;
-
-    let lib_sources = load_lib_files(&state.project_dir);
+    let permit = supervisor::shared().try_reserve().map_err(compiler_error)?;
     let spoiler_labels_json = {
         use sakka_db::settings as s;
         let translations = s::get(&state.pool, s::SP_REVEAL_TRANSLATIONS)
@@ -98,23 +78,44 @@ pub async fn preview(
         .map(|c| c.media.base_url())
         .unwrap_or_else(|_| "/media".to_string());
 
-    let result = tokio::time::timeout(COMPILE_TIMEOUT, tokio::task::spawn_blocking(move || {
-        compile_typst(&payload.body, &lib_sources, &spoiler_labels_json, &media_base)
-    }))
-    .await;
+    let project = state.project_dir.clone();
+    run_preview_compile(supervisor::shared().clone(), permit, move || {
+        let modules = load_modules(&project, payload.body.len())?;
+        Ok(CompileRequest { body: payload.body, modules, spoiler_labels_json, media_base })
+    }).await.map(|html| Json(PreviewResult { html }))
+}
 
-    match result {
-        Err(_) => Err(ApiError::gateway_timeout("Compilation timed out (30s limit)")),
-        Ok(Err(e)) => Err(ApiError::internal(format!("Compilation task failed: {}", e))),
-        Ok(Ok(Err(e))) => Err(ApiError::bad_request(format!("{}", e))),
-        Ok(Ok(Ok(html))) => {
-            if html.len() > MAX_OUTPUT_SIZE {
-                return Err(ApiError::payload_too_large(
-                    "Compiled output exceeds 10 MB limit",
-                ));
-            }
-            Ok(Json(PreviewResult { html }))
-        }
+async fn run_preview_compile(
+    service: CompilerService,
+    permit: CompilePermit,
+    request: impl FnOnce() -> Result<CompileRequest, CompileError> + Send + 'static,
+) -> Result<String, ApiError> {
+    let cancel = CancelSignal::default();
+    let _cancel_on_disconnect = CancelOnDrop(cancel.clone());
+    tokio::task::spawn_blocking(move || service.compile_reserved(permit, request()?, cancel))
+        .await.map_err(|error| {
+            tracing::error!(%error, "Compiler supervisor task failed");
+            ApiError::internal("Compilation failed")
+        })?.map_err(compiler_error)
+}
+
+pub(crate) fn compiler_error(error: CompileError) -> ApiError {
+    match error {
+        CompileError::InputLimit | CompileError::OutputLimit => ApiError::payload_too_large(error),
+        CompileError::InvalidInput(_) => ApiError::bad_request("Invalid compiler input"),
+        CompileError::Source(message) => ApiError::bad_request(message),
+        CompileError::Busy => ApiError::service_unavailable(error),
+        CompileError::Deadline => ApiError::gateway_timeout(error),
+        CompileError::IsolationUnavailable(ref message) => {
+            tracing::error!(%message, "Compiler isolation unavailable");
+            ApiError::service_unavailable("Compiler isolation is unavailable")
+        },
+        CompileError::Cancelled => ApiError::service_unavailable("Compilation was cancelled"),
+        CompileError::ResourceLimit => ApiError::internal(error),
+        error => {
+            tracing::error!(%error, "Compiler worker failed");
+            ApiError::internal("Compilation failed")
+        },
     }
 }
 
@@ -123,8 +124,55 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    #[tokio::test]
+    async fn preview_timeout_reaps_before_releasing_capacity() {
+        use crate::compiler_process::tests::support::{probe_path, process_exists};
+        let service = CompilerService::fixture(probe_path(), vec!["--fault-worker".into(), "wait".into()], Duration::from_millis(500));
+        let result = run_preview_compile(service.clone(), service.try_reserve().unwrap(), || Ok(CompileRequest {
+            body: "x".repeat(4 * 1024 * 1024), modules: vec![], spoiler_labels_json: "{}".into(), media_base: "/media".into(),
+        })).await;
+        assert_eq!(result.unwrap_err().0, StatusCode::GATEWAY_TIMEOUT);
+        assert!(service.last_pid() != 0);
+        assert!(!process_exists(service.last_pid()), "timed-out compiler survived");
+        assert!(service.try_reserve().is_ok());
+    }
+
+    #[tokio::test]
+    async fn rebuild_acceptance_does_not_wait_for_the_publication_writer() {
+        use axum::response::IntoResponse;
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        let generation = crate::publication::BuildGeneration::begin(&tmp.path().join("public")).unwrap();
+        let accepted = tokio::time::timeout(Duration::from_millis(250), trigger_build(State(state))).await;
+        // Release the worker even when the assertion fails.
+        drop(generation);
+        let response = accepted.expect("acceptance must not wait for the build").unwrap().into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
+    async fn failed_build_has_a_terminal_result_and_missing_status_is_explicit() {
+        use crate::builder::BuildStatus;
+        let tmp = TempDir::new().unwrap();
+        let state = make_state(tmp.path()).await;
+        // No config: the actual worker must fail, not just the status test double.
+        let (_, Json(operation)) = trigger_build(State(state.clone())).await.unwrap();
+        let completed = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let (_, Json(current)) = build_status(State(state.clone()), Path(operation.id.clone())).await.unwrap();
+                if current.status == BuildStatus::Failed { break current; }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        assert!(completed.result.is_none());
+        assert_eq!(completed.error.as_deref(), Some("Build failed. Check the server logs."));
+        let fresh = make_state(tmp.path()).await;
+        let error = build_status(State(fresh), Path(operation.id)).await.unwrap_err();
+        assert_eq!(error.0, StatusCode::NOT_FOUND);
+    }
+
     async fn make_state(tmp: &std::path::Path) -> Arc<AppState> {
-        let pool = sakka_db::init_in_memory().await.expect("in-memory DB");
+        let pool = sakka_db::test_support::pool().await;
         Arc::new(crate::serve::test_app_state(tmp, pool.clone()).await)
     }
 
@@ -137,12 +185,22 @@ mod tests {
         crate::commands::restore_default_theme(tmp).unwrap();
     }
 
-    /// A build whose only theme trouble is a dangling `theme_assignments` row
-    /// still returns `"status": "ok"` (the build genuinely did succeed) —
-    /// but the response's `theme_exclusions` must name what silently fell
-    /// back to the default theme. Without this, an admin who isn't tailing
-    /// server logs has no way to learn a space (or the homepage) just lost
-    /// its assigned theme on this exact request.
+    async fn finish_build(state: Arc<AppState>) -> crate::builder::BuildReport {
+        let (status, Json(operation)) = trigger_build(State(state.clone())).await.unwrap();
+        assert_eq!(status, StatusCode::ACCEPTED);
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let (headers, Json(operation)) = build_status(State(state.clone()), Path(operation.id.clone())).await.unwrap();
+                assert_eq!(headers[0].1, "no-store");
+                match operation.status {
+                    crate::builder::BuildStatus::Succeeded => return operation.result.unwrap(),
+                    crate::builder::BuildStatus::Failed => panic!("build failed: {:?}", operation.error),
+                    _ => tokio::time::sleep(Duration::from_millis(10)).await,
+                }
+            }
+        }).await.unwrap()
+    }
+
     #[tokio::test]
     async fn trigger_build_surfaces_theme_exclusions_in_the_response() {
         let tmp = TempDir::new().unwrap();
@@ -170,11 +228,9 @@ mod tests {
         // Dangling: "ghost" has no directory under themes/ at all.
         sakka_db::theme_assignments::set(&state.pool, "space.kernel", "ghost").await.unwrap();
 
-        let Json(body) = trigger_build(State(state))
-            .await
-            .expect("a dangling assignment must not fail the build");
+        let body = finish_build(state).await;
 
-        assert_eq!(body.status, "ok");
+
         assert_eq!(body.theme_exclusions.len(), 1, "the dangling assignment must surface: {body:?}");
         assert_eq!(body.theme_exclusions[0].theme, "ghost");
         assert!(
@@ -191,9 +247,9 @@ mod tests {
         write_minimal_project(tmp.path());
         let state = make_state(tmp.path()).await;
 
-        let Json(body) = trigger_build(State(state)).await.expect("a healthy project must build");
+        let body = finish_build(state).await;
 
-        assert_eq!(body.status, "ok");
+
         assert_eq!(body.theme_exclusions.len(), 0);
     }
 }

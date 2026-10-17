@@ -179,18 +179,18 @@ async fn get_all(pool: &Pool, theme: &str) -> Result<Vec<(String, String, Value)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init_in_memory;
+    use crate::test_support::pool as test_database;
 
     #[tokio::test]
     async fn get_returns_none_for_missing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let result = get(&pool, "mytheme", "component", "spoiler").await.unwrap();
         assert!(result.is_none());
     }
 
     #[tokio::test]
     async fn set_and_get_roundtrip() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let config = serde_json::json!({"blur_amount": "10", "placeholder_bg": "#333"});
         set(&pool, "mytheme", "component", "spoiler", &config).await.unwrap();
 
@@ -201,7 +201,7 @@ mod tests {
 
     #[tokio::test]
     async fn set_overwrites_existing() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let v1 = serde_json::json!({"shape": "sharp"});
         set(&pool, "mytheme", "component", "cards", &v1).await.unwrap();
 
@@ -214,7 +214,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_scope_returns_all_keys() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
         set(&pool, "t", "component", "cards", &serde_json::json!({"b": "2"})).await.unwrap();
         set(&pool, "t", "portal", "sections", &serde_json::json!([1, 2])).await.unwrap();
@@ -228,7 +228,7 @@ mod tests {
 
     #[tokio::test]
     async fn different_themes_are_independent() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "dark", "component", "spoiler", &serde_json::json!({"blur": "20"})).await.unwrap();
         set(&pool, "light", "component", "spoiler", &serde_json::json!({"blur": "5"})).await.unwrap();
 
@@ -240,7 +240,7 @@ mod tests {
 
     #[tokio::test]
     async fn copy_theme_duplicates_all_scopes() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "src", "component", "spoiler", &serde_json::json!({"x": "1"})).await.unwrap();
         set(&pool, "src", "portal", "sections", &serde_json::json!([{"type": "hero"}])).await.unwrap();
 
@@ -255,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_removes_entry() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
         assert!(delete(&pool, "t", "component", "spoiler").await.unwrap());
         assert!(get(&pool, "t", "component", "spoiler").await.unwrap().is_none());
@@ -263,13 +263,13 @@ mod tests {
 
     #[tokio::test]
     async fn delete_nonexistent_returns_false() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(!delete(&pool, "t", "component", "nope").await.unwrap());
     }
 
     #[tokio::test]
     async fn delete_theme_removes_all() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         set(&pool, "t", "component", "spoiler", &serde_json::json!({"a": "1"})).await.unwrap();
         set(&pool, "t", "portal", "sections", &serde_json::json!([])).await.unwrap();
         let count = delete_theme(&pool, "t").await.unwrap();
@@ -283,7 +283,7 @@ mod tests {
     /// contract that replaces the per-scope N+1 in appearance resolution.
     #[tokio::test]
     async fn get_many_for_key_matches_per_pair_get() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         let bg_default = serde_json::json!({"effect": "aurora"});
         let bg_space   = serde_json::json!({"effect": "stars"});
         let bg_light   = serde_json::json!({"effect": "none"});
@@ -316,7 +316,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_many_for_key_empty_input() {
-        let pool = init_in_memory().await.unwrap();
+        let pool = test_database().await;
         assert!(get_many_for_key(&pool, "background", &[]).await.unwrap().is_empty());
     }
 }

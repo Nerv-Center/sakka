@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 
-use super::{q, Pool};
+use super::Pool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ApiKey {

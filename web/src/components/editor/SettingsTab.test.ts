@@ -23,6 +23,7 @@ const i18n = createI18n({
 function space(slug: string, space_type: string): SpaceInfo {
   return {
     slug, name: slug, description: null, theme: null, space_type,
+    category_count: 0,
     layout: null, cover: null, cover_remix_id: null,
     visibility: 'public', default_visibility: null, default_license: null,
     backend_name: null, git_remote: null,
@@ -38,6 +39,25 @@ beforeEach(() => {
 })
 
 describe('SettingsTab — nav items', () => {
+  it('edits the complete mobile title and summary in the shared document', async () => {
+    state.allSpaces.value = [space('b', 'blog')]
+    state.selectedSpace.value = 'b'
+    state.title.value = 'A long article title '.repeat(12)
+    state.summary.value = 'A complete article summary '.repeat(20)
+    const w = mount(SettingsTab, { global: { plugins: [i18n] } })
+    const title = w.get<HTMLTextAreaElement>('[data-testid="settings-article-title"]')
+    const summary = w.get<HTMLTextAreaElement>('[data-testid="settings-article-summary"]')
+    expect(title.element.value).toBe(state.title.value)
+    expect(summary.element.value).toBe(state.summary.value)
+    await title.setValue('Changed title')
+    await summary.setValue('Changed summary')
+    expect(state.title.value).toBe('Changed title')
+    expect(state.summary.value).toBe('Changed summary')
+    for (const control of [title, summary]) {
+      expect(w.get(`label[for="${control.attributes('id')}"]`).text()).not.toBe('')
+    }
+    w.unmount()
+  })
   it('shows Publishing nav item in blog mode', () => {
     state.allSpaces.value = [space('b', 'blog')]
     state.selectedSpace.value = 'b'
