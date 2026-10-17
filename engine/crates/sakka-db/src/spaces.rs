@@ -29,7 +29,7 @@ pub struct SpaceRow {
     pub accent_color: Option<String>,
     /// Card visual source: "auto" | "og" | "video" | "animation". NULL = auto.
     pub card_source: Option<String>,
-    /// Curated card animation id (B3), only when card_source="animation". NULL = none.
+    /// Curated card animation id, only when card_source="animation". NULL = none.
     pub card_animation: Option<String>,
 }
 

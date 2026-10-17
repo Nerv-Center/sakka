@@ -94,8 +94,8 @@ function handleClick(link: ForwardLink) {
 }
 
 /* Broken (unresolved) link styling.
-   In Phase 2 all links appear resolved because the slug cache is empty.
-   The broken styles activate in Phase 3 when knownSlugs is wired. */
+   All links appear resolved while the slug cache is empty. Not done yet:
+   wiring knownSlugs, which activates the broken styles. */
 .flink.broken {
   color: #be4b4b;
 }

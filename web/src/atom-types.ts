@@ -18,7 +18,7 @@ export interface AtomViews {
   admin: LazyComponent
   /** Optional — editor bundle uses this if defined, else falls back to admin. */
   editor?: LazyComponent
-  /** Optional — moderation bundle (V2). */
+  /** Optional — moderation bundle. */
   mod?: LazyComponent
 }
 

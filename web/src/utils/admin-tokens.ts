@@ -42,7 +42,7 @@ export const STATUS_DANGER = '#a04848'
 export const STATUS_WARNING = '#d4a64a'
 export const STATUS_SUCCESS = '#5b9d6e'
 
-/** Default seed shipped to all users (Hokusai blue, matches Phase 3 design). */
+/** Default seed shipped to all users (Hokusai blue). */
 export const DEFAULT_SEED = '#1e3d6f'
 
 /** Admin theme preference modes. */
@@ -72,7 +72,7 @@ type BgPresetDef = { light: BgTriple; dark: BgTriple } | null
 /** Triples for each preset. `null` means "do not override". */
 export const BG_PRESETS: Record<AdminBgPreset, BgPresetDef> = {
   auto: null,
-  // Warm cream — matches the original Phase 3 hardcoded look.
+  // Warm cream — matches the original hardcoded look.
   paper: {
     light: { bg: '#fbfaf6', surface: '#ffffff', border: '#ece8db' },
     dark:  { bg: '#1c1815', surface: '#262019', border: '#352c24' },

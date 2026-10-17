@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(rows[1].1, "bob");
     }
 
-    // ── TOCTOU regression (M6) ───────────────────────────────────
+    // ── TOCTOU regression ───────────────────────────────────
 
     /// Regression: ensure_bit_index must assign distinct indices to
     /// different posts. Before the transaction fix, concurrent calls

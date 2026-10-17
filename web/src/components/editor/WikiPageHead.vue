@@ -23,9 +23,9 @@ const props = withDefaults(defineProps<{
   updatedAt: string | null
   /** Last editor (identity + display name); null when not yet tracked. */
   editedBy?: Contributor | null
-  /** Hierarchy crumbs ordered root → current. Phase-1 ships empty; phase-2 fills. */
+  /** Hierarchy crumbs ordered root → current. */
   breadcrumbs?: Crumb[]
-  /** Avatar stack data; phase-1 ships empty until backend exposes per-post contributors. */
+  /** Avatar stack data (the post's contributors). */
   contributors?: Contributor[]
 }>(), {
   editedBy: null,
@@ -52,7 +52,7 @@ const editedLabel = computed(() => {
 })
 
 // Cap the avatar stack so the title row doesn't get crowded. Overflow
-// collapses into a +N chip; phase-2 attaches a contributor popover.
+// collapses into a +N chip. Not done yet: a contributor popover.
 const MAX_AVATARS = 4
 const visibleContributors = computed(() => props.contributors.slice(0, MAX_AVATARS))
 const overflowCount = computed(() =>

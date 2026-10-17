@@ -122,7 +122,7 @@ test.describe('Wiki phase 1 — chrome + persistence', () => {
   // ── Chrome differentiation ─────────────────────────────────────────────────
   //
   // The wiki-mode editor must render WikiPageHead (not NoteHead or
-  // ManuscriptHead). Phase-1 visual identity: breadcrumb row reserved with
+  // ManuscriptHead). Visual identity: breadcrumb row reserved with
   // italic "wiki page" placeholder, no publish/save chrome.
 
   test('wiki space loads WikiPageHead and suppresses publish chrome', async ({ page }) => {

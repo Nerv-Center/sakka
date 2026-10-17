@@ -2373,7 +2373,7 @@ async fn permissions_me_system_admin_no_role_private_gets_404() {
     );
 }
 
-// ── Tests: space-admin role delegation (M5) over the full stack ───────────────
+// ── Tests: space-admin role delegation over the full stack ───────────────
 // These go through router + auth_enforcement + handler. The handler-direct unit
 // tests in permissions_handler.rs can't reach auth_enforcement, which used to
 // gate these routes `Admin` (blocking space-admins before the handler).

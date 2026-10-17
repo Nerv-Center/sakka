@@ -1,5 +1,5 @@
 /**
- * Regression test for the /home redirect-loop bug (B1).
+ * Regression test for the /home redirect-loop bug.
  *
  * The bug: `/home` was `{ redirect: '/admin/dashboard' }`. Non-admins are sent
  * to `/home` by `landingForUser`, then the admin guard on `/admin/*` bounces

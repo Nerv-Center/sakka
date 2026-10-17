@@ -1,10 +1,10 @@
 /**
  * Reconstruct the displayable URL for a stored cover value.
  *
- * Storage format changed during the editor Phase 3 work:
+ * Storage format changed:
  *   - New posts store the full URL/path emitted by the media picker
  *     (e.g. "/media/example/photo.jpg" or "https://cdn.example.com/foo.jpg")
- *   - Older posts (pre-Phase-3) stored just the basename (e.g. "photo.jpg"),
+ *   - Older posts stored just the basename (e.g. "photo.jpg"),
  *     which fails for space-scoped media. We stay backwards-compatible by
  *     detecting whether the stored value already looks like a URL/path
  *     (starts with "/" or "http(s):") and prefixing "/media/" otherwise.

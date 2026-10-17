@@ -681,7 +681,7 @@ fn apply_os_confinement(
 }
 
 /// Non-Linux: deliberately unconfined. Sakka runs in production on Linux, where
-/// confinement (slice 1) applies; other platforms are dev environments handling
+/// confinement applies; other platforms are dev environments handling
 /// the operator's own trusted media, so a Windows/macOS confinement layer would
 /// be maintenance for a threat that is not present. The env scrub is Linux-only
 /// with it, so a Unix-oriented allowlist can't strip a platform-required var.
@@ -860,7 +860,7 @@ mod tests {
         assert!(spec.rlimits.as_bytes > 0, "address-space cap set");
     }
 
-    // ── Blender spec (slice 2) ──────────────────────────────────────────
+    // ── Blender spec ──────────────────────────────────────────
 
     #[test]
     fn blender_spec_grants_resources_ro_cache_rw_and_no_gpu_dev() {
@@ -1142,7 +1142,7 @@ mod tests {
         }
     }
 
-    /// SLICE 2 behavioural proof (Linux-only, self-skipping like the jail test
+    /// Behavioural proof (Linux-only, self-skipping like the jail test
     /// below): a REAL blender confined with the blender spec (a) starts and
     /// renders a factory scene — proving the discovered resource grants +
     /// fontconfig handling are SUFFICIENT — and (b) the same jail still DENIES

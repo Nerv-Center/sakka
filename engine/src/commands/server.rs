@@ -46,7 +46,7 @@ pub fn reset_password(project_dir: &Path, username: &str) -> Result<()> {
     Ok(())
 }
 
-/// Phase-1 baitai key roles. `submit` = clients (POST jobs + read status);
+/// Baitai key roles. `submit` = clients (POST jobs + read status);
 /// `worker` = encoders (claim + report). Pure guard, kept testable.
 #[cfg(feature = "serve")]
 pub fn validate_baitai_role(role: &str) -> Result<()> {

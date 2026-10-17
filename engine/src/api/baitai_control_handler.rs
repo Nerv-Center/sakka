@@ -5,9 +5,10 @@
 //! user-scoped tokens. This is the API that replaces the in-process `enqueue()`
 //! call; when baitai extracts into its own service this module moves with it.
 //!
-//! Phase 1 scope: image/video kinds. Blender stays on the admin-render endpoint
-//! until a later phase. Image `quality` is defaulted here; a client-specified
-//! quality arrives when Sakka's upload path migrates onto this plane.
+//! Scope: image/video kinds. Blender stays on the admin-render endpoint. Not
+//! done yet: submitting blender jobs through this API. Image `quality` is
+//! defaulted here. Not done yet: a client-specified quality, which waits for
+//! Sakka's upload path to move onto this plane.
 
 use std::sync::Arc;
 
@@ -26,7 +27,7 @@ use super::{ApiError, bearer_token};
 
 /// Default image-encode quality when the submitter doesn't specify one. Image
 /// jobs read `quality` from the job column (avif/jxl); a sane default keeps the
-/// Phase-1 control plane usable before client-supplied quality lands.
+/// control plane usable before client-supplied quality lands.
 const DEFAULT_IMAGE_QUALITY: i64 = 80;
 
 /// Per-submit-key ceiling on in-flight (`pending` + `processing`) jobs. Bounds
@@ -75,7 +76,7 @@ async fn submit_auth_middleware(
     }
 }
 
-/// `POST /v1/baitai/submit` — enqueue an encode job. Phase 1: image/video kinds.
+/// `POST /v1/baitai/submit` — enqueue an encode job for image/video kinds.
 async fn submit(
     State(state): State<Arc<AppState>>,
     Extension(SubmitKey(kid)): Extension<SubmitKey>,
@@ -88,7 +89,7 @@ async fn submit(
     }) {
         return Err(ApiError::bad_request("encoding metadata is server-managed"));
     }
-    // Phase 1 handles image/video; blender stays on the admin-render endpoint.
+    // Image and video are handled here; blender stays on the admin-render endpoint.
     let quality = match req.kind {
         JobKind::Avif | JobKind::Jxl => DEFAULT_IMAGE_QUALITY,
         JobKind::Video => 0,

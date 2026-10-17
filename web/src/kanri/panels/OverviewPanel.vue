@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Space overview — the per-space landing. Counts + your role + recent posts,
- * scoped to one space. (The Media stat joins in slice 3 once per-space media
+ * scoped to one space. (Not done yet: the Media stat, once per-space media
  * for contributors is resolved.)
  */
 import { ref, computed, onMounted } from 'vue'

@@ -471,7 +471,7 @@ mod tests {
     // ---------------------------------------------------------------
 
     // ---------------------------------------------------------------
-    // 11–14. Space-admin delegation (M5): a per-space `space-admin` may
+    // 11–14. Space-admin delegation: a per-space `space-admin` may
     // manage roles in THEIR space, but not others; editors cannot.
     // ---------------------------------------------------------------
 

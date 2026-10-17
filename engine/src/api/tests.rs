@@ -1,6 +1,6 @@
 use super::*;
 
-// ── firewall loopback bypass (F4) ─────────────────────────────────
+// ── firewall loopback bypass ─────────────────────────────────
 
 #[test]
 fn loopback_bypass_requires_genuine_local_peer() {

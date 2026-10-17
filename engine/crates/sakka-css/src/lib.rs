@@ -302,8 +302,8 @@ pub fn scan(css: &str, ctx: &ScanContext) -> ScanResult {
 /// `<addon_id>-<name>` names `namespace_keyframes` gave them first.
 ///
 /// Refinement: the wrapped body keeps CSS-nesting syntax (resolved by every
-/// 2023+ browser). Flattening to plain `<scope> <selector>` for maximum reach
-/// is a `minify`-with-targets pass deferred to a later slice.
+/// 2023+ browser). Not done yet: flattening to plain `<scope> <selector>` for
+/// maximum reach (a `minify`-with-targets pass).
 fn scope_stylesheet(
     stylesheet: &mut StyleSheet<'_, '_>,
     ctx: &ScanContext,

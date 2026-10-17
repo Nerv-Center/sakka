@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn blender_args_factory_startup_and_disable_autoexec_before_scene_load() {
-        // Slice 2 of the render sandbox: blender must run with BOTH
+        // The render sandbox: blender must run with BOTH
         //   --disable-autoexec  (embedded Python in the .blend never executes)
         //   --factory-startup   (no $HOME/.config/blender read — the jail does
         //                        not grant $HOME, and user startup .blend/scripts

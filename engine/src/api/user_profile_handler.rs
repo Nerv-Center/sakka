@@ -116,7 +116,7 @@ pub async fn get_profile(
     };
 
     // Bulk-look-up titles for every referenced post (one query per unique
-    // post).  Acceptable for phase 3 — a typical contributor has tens of
+    // post).  Acceptable — a typical contributor has tens of
     // contributions, not thousands.
     let titles = lookup_titles(&state, &rows).await;
 
@@ -393,7 +393,7 @@ mod tests {
     /// A public (non-draft) post contributed inside a PRIVATE space must be
     /// hidden from a viewer with no per-space role. The post itself is
     /// non-restricted, so the post-level check passes — the SPACE-visibility
-    /// gate is what must exclude it. Regression for the get_profile leak (H1):
+    /// gate is what must exclude it. Regression for the get_profile leak:
     /// without the `can_read_space` gate the post (and the private space's
     /// existence) leaked into any viewer's profile.
     #[tokio::test]

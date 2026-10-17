@@ -20,10 +20,10 @@ const props = defineProps<{
   postSlug: string
   cursorLine: number
   /**
-   * Optional pre-fetched set of known post slugs (Phase 3 wires this from
-   * the autocomplete cache). In Phase 2 this is left empty by the caller,
-   * so ALL forward links are treated as resolved — the broken styling only
-   * activates once the slug cache exists.
+   * Optional pre-fetched set of known post slugs. Not done yet: wiring this
+   * from the autocomplete cache. The caller leaves it empty for now, so ALL
+   * forward links are treated as resolved — the broken styling only activates
+   * once the slug cache exists.
    */
   knownSlugs?: Set<string>
   /** Current note's license (null = inherit from site default). */
@@ -32,7 +32,7 @@ const props = defineProps<{
   defaultLicense?: string | null
   /**
    * Optional O(1) slug → info map for resolving forward link titles.
-   * Comes from useNotesEditor's slugInfoMap (Phase 3+). When absent, forward
+   * Comes from useNotesEditor's slugInfoMap. When absent, forward
    * links are shown with slug-as-title and marked unresolved.
    */
   slugMap?: Map<string, SlugInfo>
@@ -70,8 +70,8 @@ watch(() => props.postSlug, fetchBacklinks)
 
 // ── Forward links ────────────────────────────────────────────────────────────
 
-// Phase 2: if no slug cache is provided, use an empty Set — every forward link
-// is treated as resolved until Phase 3 wires the autocomplete cache.
+// If no slug cache is provided, use an empty Set — every forward link
+// is treated as resolved. Not done yet: wiring the autocomplete cache in.
 const bodyRef = computed(() => props.body)
 const knownRef = computed(() => props.knownSlugs ?? new Set<string>())
 const { links: forwardLinks } = useForwardLinks(bodyRef, knownRef)
@@ -131,7 +131,7 @@ function onForwardNavigate(slug: string) {
   emit('navigate', slug)
 }
 
-// create-new is a Phase 3 hook; emit a navigate with no category for now
+// Not done yet: create-new. Emit a navigate with no category for now.
 function onForwardCreateNew(slug: string) {
   emit('navigate', slug)
 }

@@ -1,7 +1,7 @@
 //! Handler for PATCH /api/profile
 //!
 //! Updates the calling user's own profile preferences: `public_contributions`
-//! (the wiki phase 3 opt-in flag) and `display_name` (the name shown instead
+//! (the wiki opt-in flag) and `display_name` (the name shown instead
 //! of the username around the UI).
 //!
 //! Auth: requires a logged-in user (`auth_user.id != 0`).  An anonymous

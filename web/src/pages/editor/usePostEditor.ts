@@ -489,7 +489,7 @@ export function usePostEditor() {
 
   /**
    * Triggered from the Note info section in EditorMetaRail (notes mode only).
-   * Uses a simple prompt for Phase 5C — a dedicated rename dialog is planned.
+   * Uses a simple prompt. Not done yet: a dedicated rename dialog.
    */
   function handleRenameSlugFromRail() {
     const newSlug = window.prompt(t('pages.editorPage.renameSlugPrompt'), slug.value)

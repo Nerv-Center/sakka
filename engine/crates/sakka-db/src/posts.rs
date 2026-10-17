@@ -738,8 +738,8 @@ pub async fn walk_ancestors(
 /// Return the direct children of (space, parent_category, parent_slug).
 ///
 /// Used by the tree navigator's server-side counterpart and future federation
-/// routes. The frontend derives this client-side from the posts cache for
-/// phase 2 — this helper exists for parity and future consumers.
+/// routes. The frontend derives this client-side from the posts cache.
+/// This helper exists for parity and future consumers.
 pub async fn children_of(
     pool: &Pool,
     space: &str,

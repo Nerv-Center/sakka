@@ -468,8 +468,9 @@ Body here.
 
     #[test]
     fn test_legacy_parent_alias() {
-        // Backward compat: files written before phase 2 used `parent = "..."` for
-        // the slug, with no category (parent assumed same category). Serde alias
+        // Backward compat: files written before parent categories existed used
+        // `parent = "..."` for the slug, with no category (parent assumed same
+        // category). Serde alias
         // lets us still read those.
         let raw = r#"---
 title = "Old Style"

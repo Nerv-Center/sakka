@@ -112,7 +112,7 @@ pub enum CardVisual {
     Cover { src: String },
     /// /media/<cover_video> with /media/<cover> as poster (empty poster if no cover)
     Video { src: String, poster: String },
-    /// a CARD_ANIMATIONS id (B3)
+    /// a CARD_ANIMATIONS id
     Animation { anim: String },
     /// <base_path>/og-image.png — the deliberately text-forward body (opt-in).
     Og { src: String },

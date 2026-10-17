@@ -10,9 +10,9 @@ export interface WikilinkAutocompleteOptions {
    *  space and return its slug. Returning null cancels the insertion. */
   onCreateNew?: (query: string) => Promise<{ slug: string } | null>
   /** Optional: when true, skip autocomplete inside code fences / raw blocks.
-   *  Phase 3 default: false (we accept all positions; Phase 3.x can layer
-   *  syntax-aware filtering later). */
-  // TODO: Phase 3.x — inspect the Lezer syntax tree to bail out inside
+   *  Default: false (we accept all positions). Not done yet: syntax-aware
+   *  filtering. */
+  // TODO: inspect the Lezer syntax tree to bail out inside
   // fenced code blocks (`CodeBlock`, `FencedCode` nodes) when syntaxAware=true.
   syntaxAware?: boolean
 }
