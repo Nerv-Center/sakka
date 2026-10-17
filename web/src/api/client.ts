@@ -1,5 +1,6 @@
 import { API_BASE, request } from './http-request'
-export { previewHomeSections } from './home-preview'
+export { previewHomeSections, renderHomePreview } from './home-preview'
+export { heroPreview } from './hero-preview'
 import type {
   CreateSpace, UpdateSpace, SpaceSettingsUpdate, SpaceSectionTypeDef,
   CategoryInfo, CreateCategory, UpdateCategory, MovePost,
@@ -47,7 +48,6 @@ import type {
   RemixUsage,
   BaitaiJobsResponse,
   EncodingCatalog, EncodingPreset, EncodingBatchResponse, EncodingRecipe,
-  SpaceSection,
 } from './types'
 import type {
   SpaceInfo, PostLight, PostFull, UserProfileResponse, UserEntry,
@@ -73,7 +73,6 @@ import {
   SectionTypeDef as SectionTypeDefSchema,
   HomeSectionsResponse as HomeSectionsResponseSchema,
   PortalConfig as PortalConfigSchema,
-  RenderTokenResponse as RenderTokenResponseSchema,
   OkResponse as OkResponseSchema,
   RemovedResponse as RemovedResponseSchema,
   DeletedName as DeletedNameSchema,
@@ -114,7 +113,6 @@ import {
   CardPayload as CardPayloadSchema,
   SectionPayload as SectionPayloadSchema,
   OkKeyResponse as OkKeyResponseSchema,
-  HtmlFragment as HtmlFragmentSchema,
   ComponentInfo as ComponentInfoSchema,
   ComponentConfigState as ComponentConfigStateSchema,
   LayoutState as LayoutStateSchema,
@@ -1860,31 +1858,6 @@ export function getHeroDecorators(theme: string): Promise<[string, boolean][]> {
   )
 }
 
-/** Fetch a server-rendered hero-partial fragment for the given props.
- *  Returns the fragment HTML string, or '' on any error (the caller
- *  falls back to a placeholder until the fetch resolves). Network/parse
- *  failures propagate like any other fetch; only an HTTP error status or a
- *  response-shape mismatch degrades to ''. */
-export async function heroPreview(theme: string, props: Record<string, unknown>): Promise<string> {
-  const path = `/themes/${e(theme)}/hero-preview`
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: 'POST', credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(props),
-  })
-  if (!res.ok) return ''
-  const data = await res.json()
-  try {
-    // validateResponse only THROWS in dev (contractMode.throwOnMismatch);
-    // a prod build logs and returns the payload as-is, so a drifted shape
-    // (missing/mistyped html) must still be guarded here, not just caught.
-    const r = validateResponse<Static<typeof HtmlFragmentSchema>>(HtmlFragmentSchema, data, path)
-    return typeof r.html === 'string' ? r.html : ''
-  } catch {
-    return ''
-  }
-}
-
 // --- Card authoring (GET/PUT/DELETE /api/themes/{name}/cards/{key}) ---
 
 /** A style-catalog write's result: confirmation plus the key written —
@@ -2065,19 +2038,6 @@ export function updateHomeSections(sections: Record<string, unknown>[]): Promise
   }, OkResponseSchema)
 }
 
-export function renderHomePreview(body: {
-  sections: SpaceSection[]
-  nav_links: { label: string; url: string; icon?: string }[]
-  header: Record<string, unknown>
-  footer: { text: string }
-  theme: string
-  mode: 'light' | 'dark'
-}): Promise<{ token: string }> {
-  return request('/home-sections/render', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  }, RenderTokenResponseSchema)
-}
 
 // ── Portal config ─────────────────────────────────────────────────────
 

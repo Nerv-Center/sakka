@@ -1,3 +1,4 @@
+import type { SpaceSection } from './types'
 import { request } from './http-request'
 import { RenderTokenResponse as RenderTokenResponseSchema } from './generated'
 import type { RenderTokenResponse } from './generated'
@@ -16,4 +17,18 @@ export function previewHomeSections(sections: Record<string, unknown>[], theme?:
 /** Same-origin preview route with the token confined to one path segment. */
 export function homePreviewUrl(token: string): string {
   return `/api/preview/html/${encodeURIComponent(token)}`
+}
+
+export function renderHomePreview(body: {
+  sections: SpaceSection[]
+  nav_links: { label: string; url: string; icon?: string }[]
+  header: Record<string, unknown>
+  footer: { text: string }
+  theme: string
+  mode: 'light' | 'dark'
+}): Promise<{ token: string }> {
+  return request('/home-sections/render', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  }, RenderTokenResponseSchema)
 }
