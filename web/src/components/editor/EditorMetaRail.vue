@@ -131,7 +131,7 @@ function onForwardNavigate(slug: string) {
   emit('navigate', slug)
 }
 
-// Not done yet: create-new. Emit a navigate with no category for now.
+// Create-new emits a navigate with no category for now.
 function onForwardCreateNew(slug: string) {
   emit('navigate', slug)
 }

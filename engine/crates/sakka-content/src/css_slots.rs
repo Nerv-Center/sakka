@@ -2,14 +2,14 @@
 //!
 //! A *slot* is a named region a theme can expose for CSS "addon" effects to
 //! decorate. The catalog is **shared and transparent**: a theme picks which
-//! slots to expose. Not done yet: mapping each slot to a container in its own
-//! markup. New effects grow this list rather than introducing per-theme private
+//! slots to expose and maps each to a container in its own markup; new effects
+//! grow this list rather than introducing per-theme private
 //! slots. An addon targets a catalog slot, so it is portable across any theme
 //! that exposes that slot.
 //!
 //! Each slot carries the default container selector that scoped addon CSS is
-//! bound under. Not done yet: a theme overriding that mapping through its
-//! manifest. Until then [`scan_for_slot`] uses the catalog default.
+//! bound under. A theme may override that mapping through its manifest; without
+//! an override [`scan_for_slot`] uses the catalog default.
 
 use crate::css_addon::Addon;
 use crate::render::tokens::is_safe_css_value;
@@ -80,7 +80,7 @@ pub fn slot(id: &str) -> Option<&'static Slot> {
 /// it.
 ///
 /// `container_override` lets a theme supply its own container selector for the
-/// slot (Not done yet: the manifest mapping); pass `None` to use the catalog
+/// slot (the theme manifest's mapping); pass `None` to use the catalog
 /// default. Returns `Err` for an unknown slot id; the inner [`ScanResult`]
 /// still carries security/perf findings as usual.
 pub fn scan_for_slot(
